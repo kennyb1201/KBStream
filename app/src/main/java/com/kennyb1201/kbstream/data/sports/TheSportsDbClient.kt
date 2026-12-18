@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.sports
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.net.URLEncoder
@@ -373,10 +374,10 @@ class TheSportsDbClient(
         fun keyFor(context: Context): String =
             AppPreferences.getTheSportsDbKey(context).ifBlank { THESPORTSDB_TEST_KEY }
 
-        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15L, TimeUnit.SECONDS)
-            .readTimeout(15L, TimeUnit.SECONDS)
-            .build()
+        private fun defaultClient(): OkHttpClient = BaseHttpClient.derived {
+            connectTimeout(15L, TimeUnit.SECONDS)
+            readTimeout(15L, TimeUnit.SECONDS)
+        }
 
         @Volatile
         private var sharedInstance: TheSportsDbClient? = null

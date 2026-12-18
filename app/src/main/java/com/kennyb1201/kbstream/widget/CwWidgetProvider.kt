@@ -85,7 +85,11 @@ class CwWidgetProvider : AppWidgetProvider() {
      * launcher's first bind of the list.
      */
     private fun render(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
-        val state = runCatching { CwWidgetStore.read(context) }.getOrNull()
+        val configured = CwWidgetConfig.profileFor(context, appWidgetId)
+        val state = runCatching {
+            if (configured != null) CwWidgetStore.read(context, activeProfileId = configured)
+            else CwWidgetStore.read(context)
+        }.getOrNull()
         val views = RemoteViews(context.packageName, R.layout.cw_widget)
 
         views.setTextViewText(

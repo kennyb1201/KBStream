@@ -151,6 +151,7 @@ import com.kennyb1201.kbstream.ui.mobile.rememberMobileWindowWidthClass
 import com.kennyb1201.kbstream.ui.navigation.NavSeam
 import com.kennyb1201.kbstream.ui.mobile.MobileHomeTopRequest
 import com.kennyb1201.kbstream.ui.mobile.MobileNavDestination
+import com.kennyb1201.kbstream.ui.mobile.PhonePredictiveBack
 import com.kennyb1201.kbstream.ui.mobile.mobileNavSelection
 import com.kennyb1201.kbstream.ui.mobile.OnboardingScreenMobile
 import com.kennyb1201.kbstream.ui.profiles.ProfileEditScreen
@@ -233,7 +234,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import com.kennyb1201.kbstream.data.youtube.InnerTubeExtractor
 import com.kennyb1201.kbstream.ui.components.KB_SCREEN_TRANSITION_MS
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
@@ -256,7 +256,6 @@ import kotlinx.coroutines.launch
  * compete for it; short enough that a viewer who goes straight to a trailer still
  * finds the minter warming.
  */
-private const val PO_TOKEN_WARM_DELAY_MS = 2_500L
 
 /** Screen-level log tag for this activity (startup lines use TAG_STARTUP). */
 private const val TAG = "MAIN"
@@ -1695,17 +1694,10 @@ fun AppRoot(
         }
     }
 
-    // Deferred PO-token pre-warm for a cold launch (see
-    // InnerTubeExtractor.prewarmPoTokens). The effect body only runs once the
-    // first composition is done, and the delay keeps the embed page's load off
-    // the launch itself - a cold start that goes straight to a trailer then finds
-    // a warm page instead of paying for one inside the resolve's budget. There
-    // is no timer: re-mints come from resolves finding the cache stale, and from
-    // the trailer triggers on detail and the hero.
-    LaunchedEffect(Unit) {
-        delay(PO_TOKEN_WARM_DELAY_MS)
-        InnerTubeExtractor.prewarmPoTokens()
-    }
+    // PO-token warming is trigger-driven only (Batch H, fifth sweep): the hero
+    // and Detail call prewarmPoTokens when a trailer-capable surface is shown.
+    // A cold launch no longer pays for an embed page before the viewer asks
+    // for a trailer.
 
     // Guard against the autoplay loop: StreamsScreen auto-selects the top
     // stream once, which navigates to the player. When the user backs OUT of
@@ -2590,6 +2582,18 @@ fun AppRoot(
     // dropped-handoff recovery below stand down. A spoken query deliberately
     // does not (it never did: the recovery could override it).
     fun applyLaunchIntentExtras(intent: Intent?): Boolean {
+        // Batch Q share target: shared text/URL lands in Search pre-filled.
+        if (intent?.action == Intent.ACTION_SEND) {
+            val shared = com.kennyb1201.kbstream.ui.search.ShareTargetRules.extractQuery(
+                intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
+                intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)
+            )
+            if (!shared.isNullOrBlank()) {
+                SearchSeed.set(shared)
+                screen = Screen.Search
+                return true
+            }
+        }
         // A Continue Watching widget row tap (spec 2026-11-13, F1): the widget
         // carries the same facts a rail card press carries, and this resolves
         // them into the same auto-playing Detail destination (see
@@ -3120,8 +3124,14 @@ fun AppRoot(
     // Cancelling an in-flight resolve keeps its own arm: on Home the press
     // reaches the destination's handler instead (`interceptBack` is false while
     // `pendingAutoPlay` is set), which is the same order it had before.
-    BackHandler(enabled = interceptBack) {
-        confirmExit = true
+    if (com.kennyb1201.kbstream.FormFactor.isTv) {
+        BackHandler(enabled = interceptBack) {
+            confirmExit = true
+        }
+    } else {
+        PhonePredictiveBack(enabled = interceptBack) {
+            confirmExit = true
+        }
     }
 
     // Kids Mode time lock: a full-screen overlay that covers every screen

@@ -297,7 +297,9 @@ class CwWidgetWiringContractTest {
         )
         assertTrue(
             "the provider and the factory both guard their work",
-            provider.contains("runCatching { render(") && service.contains("runCatching { CwWidgetStore.read(context) }")
+            provider.contains("runCatching { render(") &&
+                service.contains("runCatching {") &&
+                service.contains("CwWidgetStore.read(context, activeProfileId = configured)")
         )
         assertTrue(
             "and a stale or missing read is named, not passed off as current",

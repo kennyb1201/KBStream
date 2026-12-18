@@ -37,6 +37,7 @@
          starts the service, so neither permission is ever exercised there. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Android TV launcher "Watch Next" rows: the launcher's Continue
          watching rail, published by TvLauncherPublisher.
 
@@ -273,7 +274,7 @@
             android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:screenOrientation="landscape"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|fontScale|locale"
             android:theme="@style/Theme.KBStream.Splash"
             android:windowSoftInputMode="stateHidden|adjustResize">
             <intent-filter>
@@ -381,6 +382,11 @@
                     android:scheme="kbstream"
                     android:host="setup" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
@@ -464,7 +470,7 @@
             android:exported="false"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|density|uiMode"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|density|uiMode|fontScale|locale"
             android:screenOrientation="landscape" />
 
         <!-- Backup engine (MPV). Takes the same launch extras as
@@ -480,7 +486,7 @@
             android:exported="false"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|density|uiMode"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|density|uiMode|fontScale|locale"
             android:screenOrientation="landscape" />
 
         <!-- Offline downloads (mobile only). The service media3's DownloadManager
@@ -505,6 +511,19 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Batch P media-session service: foreground playback notification,
+             screen-off audio, and the MediaLibraryService browse surface for
+             Android Auto / Wear (active profile only). -->
+        <service
+            android:name=".ui.player.PlaybackLibraryService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
         <!-- Third engine (External player). Hands the stream to an installed
              video app (VLC, MX Player, Kodi) and keeps the SESSION here: the
              playhead, the watch-history row, both scrobblers and the
@@ -515,7 +534,7 @@
             android:name=".ui.player.ExternalPlayerActivity"
             android:exported="false"
             android:resizeableActivity="false"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|density|uiMode"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|density|uiMode|fontScale|locale"
             android:screenOrientation="landscape" />
 
         <!-- Self-update fallback flow: shares the downloaded APK with the
@@ -575,7 +594,8 @@
         <receiver
             android:name=".widget.CwWidgetProvider"
             android:exported="true"
-            android:label="@string/cw_widget_title">
+            android:label="@string/cw_widget_title"
+            android:configure=".widget.CwWidgetConfigureActivity">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.kennyb1201.kbstream.widget.action.CW_REFRESH" />
@@ -592,5 +612,14 @@
             android:name=".widget.CwWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <activity
+            android:name=".widget.CwWidgetConfigureActivity"
+            android:exported="true"
+            android:theme="@style/Theme.KBStream">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

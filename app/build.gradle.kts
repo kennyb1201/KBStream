@@ -817,11 +817,6 @@ dependencies {
     implementation(libs.androidx.compose.runtime)
 
     implementation(libs.androidx.tv.material)
-    // Still declared even though nothing imports androidx.tv.foundation: no
-    // 1.1.0 exists to bump it to, and tv-material 1.1.0's POM dropped its
-    // transitive dependence on it, so removing this line would take the
-    // artifact off the classpath entirely.
-    implementation(libs.androidx.tv.foundation)
     // Compose 1.12.1 / material3 1.4.0. This BOM sat at 2024.09.03 (Compose
     // 1.7) for as long as it did because nothing newer fit under AGP 8.6.0 +
     // compileSdk 35 - see the ceiling note in .github/dependabot.yml - and
@@ -1086,9 +1081,6 @@ dependencies {
     // as .svg, which base Coil cannot decode — without this those badges
     // render blank.
     implementation(libs.coil.svg)
-    // Animated focus GIFs on KB collection folder tiles (manifest
-    // focusGifUrl / focusGifEnabled); base Coil shows only the first frame.
-    implementation(libs.coil.gif)
 
     when (desugarMode) {
         "off" -> Unit

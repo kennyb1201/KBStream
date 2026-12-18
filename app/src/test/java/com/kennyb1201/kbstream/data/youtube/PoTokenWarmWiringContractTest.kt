@@ -69,20 +69,13 @@ class PoTokenWarmWiringContractTest {
     }
 
     @Test
-    fun `app start defers one warm-up past the first frame`() {
-        val warm = activity.indexOf("InnerTubeExtractor.prewarmPoTokens()")
-        val delay = activity.indexOf("delay(PO_TOKEN_WARM_DELAY_MS)")
-        assertTrue("a cold launch must warm too", warm >= 0)
-        assertTrue("and it must wait for the launch to settle", delay >= 0)
-        assertTrue(
-            "the delay comes first: an embed page loading during Home's first render is " +
-                "exactly the competition the deferral is for",
-            delay < warm
-        )
-        assertTrue(
-            "inside an effect, so nothing runs before the first composition",
-            slice(activity, "LaunchedEffect(Unit) {", "InnerTubeExtractor.prewarmPoTokens()")
-                .contains("delay(PO_TOKEN_WARM_DELAY_MS)")
+    fun `app start no longer warms a trailer page unconditionally`() {
+        // Batch H (fifth sweep): the cold-launch embed prewarm is gone. Only
+        // a trailer-capable surface (hero / Detail) triggers warming.
+        assertFalse(
+            "a cold launch must not pay for an embed page before any trailer is shown",
+            activity.contains("PO_TOKEN_WARM_DELAY_MS") ||
+                activity.contains("InnerTubeExtractor.prewarmPoTokens()")
         )
     }
 

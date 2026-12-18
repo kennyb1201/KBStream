@@ -11493,20 +11493,26 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val audioTracks = tracks.groups
                 .filter { it.type == C.TRACK_TYPE_AUDIO }
                 .flatMap { group -> (0 until group.length).map { i -> group to i } }
-            for ((group, i) in audioTracks) {
+            val preferDescriptive = AppPreferences.getPreferDescriptiveAudio(this)
+            val pick = com.kennyb1201.kbstream.data.player.SystemCaptionRules
+                .preferredAudioIndex(
+                    languages = audioTracks.map { it.first.getTrackFormat(it.second).language },
+                    labels = audioTracks.map { it.first.getTrackFormat(it.second).label },
+                    preferredLanguage = preferredAudioLang,
+                    preferDescriptive = preferDescriptive
+                ) { tag, want -> LanguageMatch.matches(want, tag) }
+            if (pick != null) {
+                val (group, i) = audioTracks[pick]
                 val fmt = group.getTrackFormat(i)
                 val lang = fmt.language?.lowercase()
-                if (LanguageMatch.matches(preferredAudioLang, fmt.language)) {
-                    player.trackSelectionParameters = player.trackSelectionParameters
-                        .buildUpon()
-                        .setOverrideForType(
-                            TrackSelectionOverride(group.mediaTrackGroup, i)
-                        )
-                        .build()
-                    changed = true
-                    Log.i("PLAYER_LANG", "Auto-selected audio: $lang")
-                    break
-                }
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .setOverrideForType(
+                        TrackSelectionOverride(group.mediaTrackGroup, i)
+                    )
+                    .build()
+                changed = true
+                Log.i("PLAYER_LANG", "Auto-selected audio: $lang")
             }
             if (!changed) {
                 // Nothing matched. The muxer's DEFAULT is what opens a dual-audio
@@ -11546,6 +11552,28 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             "taken as it; keeping the muxer default"
                     )
                 }
+            }
+        }
+
+        // Batch M: descriptive audio preference also applies when no language
+        // preference is set; language rules above already outrank it.
+        if (!changed && AppPreferences.getPreferDescriptiveAudio(this)) {
+            val audioTracks = tracks.groups
+                .filter { it.type == C.TRACK_TYPE_AUDIO }
+                .flatMap { group -> (0 until group.length).map { i -> group to i } }
+            val ad = audioTracks.firstOrNull { (group, i) ->
+                com.kennyb1201.kbstream.data.player.SystemCaptionRules
+                    .isDescriptiveLabel(group.getTrackFormat(i).label)
+            }
+            if (ad != null) {
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .setOverrideForType(
+                        TrackSelectionOverride(ad.first.mediaTrackGroup, ad.second)
+                    )
+                    .build()
+                changed = true
+                Log.i("PLAYER_LANG", "Auto-selected descriptive audio")
             }
         }
 

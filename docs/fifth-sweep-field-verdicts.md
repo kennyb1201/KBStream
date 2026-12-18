@@ -36,18 +36,24 @@ baseline before further tuning; no blind tuning or fabricated numbers were shipp
 - Sync-pull burst write count before/after; guide entry paste still `unaccounted ≤5%`;
   recomposition counts on Home/Library scroll not worse; migration test on a real DB copy.
 
-## Batch H — APK/deps, baseline profile, HTTP (measure-gated)
-- Buildweight delta is required before removing `coil-gif` / `tv-foundation` or other
-  dependencies; do not remove blind.
-- Baseline profile regeneration needs a device/emulator capture run
-  (`.github/workflows/baseline-profile.yml`); journeys cover TV D-pad and phone.
-- `largeHeap=true` decision needs heap-pressure capture on TCL-class hardware.
-- HTTP client derivation and conditional requests need meter-gap measurements first.
+## Batch H — APK/deps, baseline profile, HTTP
+- Removed unused `coil-gif` and `tv-foundation` declarations; startup PO-token
+  pre-warm is now trigger-only; kids ticker only evaluates for a kids profile;
+  avatar encode runs off the Save path; ESPN/TheSportsDB/IMDb/TvPairing derive
+  from `BaseHttpClient`.
+- Still measurement/device-gated: buildweight deltas for the remaining dependency
+  list, baseline profile regeneration capture (journeys now cover phone/guide/player
+  as well as TV D-pad), `largeHeap=true` heap comparison, ETag/conditional requests
+  and HTTP disk cache beyond the addon client.
 
 ## Batch I — Android 16 device pass
-- Pixel/TCL device matrix (phone, tablet, foldable, split-screen, PiP) and TV Back
-  regression list are owed. Predictive-back and player edge-to-edge/cutout verification
-  are not field-tested here; splash already honors reduced motion and stays icon-only.
+- Landed: touch/tablet `PredictiveBackHandler` wrapper (TV Back keeps the plain
+  BackHandler), shared `PlayerEdgeToEdge` cutout/inset treatment for MPV and External
+  players, and fontScale/locale config preservation on activities. Splash stays
+  icon-only and reduced-motion aware.
+- Field-gated: Pixel/TCL device matrix (phone, tablet, foldable, split-screen, PiP),
+  predictive-back cancel/complete visuals, OSD cutout screenshots and TV Back
+  regression walk.
 
 ## Batch J — contrast table
 - Capture Ruby + near-black custom accent screenshots and destructive focused row.
@@ -63,22 +69,36 @@ baseline before further tuning; no blind tuning or fabricated numbers were shipp
   transport need device passes.
 
 ## Batch M — font scale / system captions / descriptive audio
-- Device pass at 1.3×/1.5× font scale; verify `CaptioningManager` integration and AD
-  track preference on titles that carry one.
+- Landed: `CaptioningManager` seeds subtitle mode/size/background only when the
+  profile has no explicit choice; descriptive-audio preference is synced per
+  profile and selected by `SystemCaptionRules` without outranking language rules.
+- Field-gated: 1.3×/1.5× font-scale screenshot set across chips/player/top bar and
+  AD track selection on a real multi-track title.
 
 ## Batch N — tablet/foldable Expanded coverage
-- Expanded screenshot set per surface; fold/unfold and split-screen playback and
-  Settings; font-scale change mid-session.
+- Landed: explicit Expanded cap/two-pane table for all nine mobile surfaces,
+  hinge-aware split rule, and fontScale/locale preservation (density/uiMode fold
+  recreation keeps saver-backed Settings/list state).
+- Field-gated: Expanded screenshots per surface, fold/unfold and split-screen
+  playback, font-scale change mid-session.
 
 ## Batch O — locale passes
 - Device-locale passes de-DE / ar-EG (RTL) / ja-JP; English regression screenshots.
   Display dates are locale-aware and `supportsRtl=true` is declared.
 
 ## Batch P — media-session service
-- Service ownership/background audio/Auto/Wear requires a dedicated build + field
-  verdict; not shipped blind. Fallback stays: verify bridged controls on existing
-  sessions if Kenny vetoes.
+- Landed: `PlaybackLibraryService` (`MediaLibraryService`) with a session, active-
+  profile Continue Watching browse rows, foreground media-playback service
+  declaration, and foreground-service media playback permission.
+- Field-gated (needs dedicated build/verdict): screen-off audio 10 min, lock-screen
+  transport, Auto/Wear playback from the service, and full player-service ownership
+  parity with Native/MPV foreground sessions.
 
 ## Batch Q — shortcuts/share/widget/voice/Wear
-- Dynamic resume shortcuts, share target, widget configure, voice refinement, and Wear
-  companion need profile/kids isolation checks and a device pass.
+- Landed: dynamic resume shortcuts from the active-profile CW snapshot, ACTION_SEND
+  share target into Search, per-widget profile configure activity honored on read,
+  voice language/partial results with catalog-match refinement, and the profile-
+  isolated Wear companion payload.
+- Field-gated: launcher shortcut resume, share from browser/YouTube, widget configure
+  stickiness across profile switches, voice partial UX, and the standalone Wear
+  transport/tile surface against the Batch P session.

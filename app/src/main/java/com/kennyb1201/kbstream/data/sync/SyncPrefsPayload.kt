@@ -374,6 +374,7 @@ object PrefsPayloadBuilder {
         "auto_skip_intro",                   // skipping behavior, not device-specific
         "auto_skip_credits",
         "preferred_audio_language",          // preferred track languages: same on every device
+        "prefer_descriptive_audio",           // descriptive-audio preference: per profile
         "preferred_subtitle_language",
         // Night Mode (dynamic-range compression) is the one AUDIO TUNING key
         // that syncs: whether a mix needs its quiet passages lifted and its

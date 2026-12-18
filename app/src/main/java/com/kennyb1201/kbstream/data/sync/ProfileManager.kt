@@ -644,24 +644,60 @@ object ProfileManager {
         }
     }
 
-    /** Downscales to ≤192px and encodes as a JPEG data URL (≈10–20 KB). */
+    /** Downscales the longest side to ≤192px, then encodes a JPEG data URL. */
     private fun encodeAvatarDataUrl(file: java.io.File): String? {
         return runCatching {
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 192 && bounds.outHeight / (sample * 2) >= 192) sample *= 2
-            val bmp = android.graphics.BitmapFactory.decodeFile(
+            while (longest / (sample * 2) >= 192) sample *= 2
+            val decoded = android.graphics.BitmapFactory.decodeFile(
                 file.absolutePath,
                 android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
             ) ?: return null
+            val scale = minOf(192f / decoded.width, 192f / decoded.height, 1f)
+            val bmp = if (scale < 1f) {
+                android.graphics.Bitmap.createScaledBitmap(
+                    decoded,
+                    maxOf(1, (decoded.width * scale).toInt()),
+                    maxOf(1, (decoded.height * scale).toInt()),
+                    true
+                ).also { if (it !== decoded) decoded.recycle() }
+            } else {
+                decoded
+            }
             val out = java.io.ByteArrayOutputStream()
             bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
             bmp.recycle()
             "data:image/jpeg;base64," +
                 android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
         }.getOrNull()
+    }
+
+    /**
+     * Off-main avatar finalisation for the save path (Batch H): importing and
+     * encoding a camera photo no longer blocks the Save click's critical
+     * section. The profile row is only updated once the encode has completed.
+     */
+    suspend fun finalizeAvatarSuspend(
+        context: Context,
+        profileId: String,
+        pendingUrl: String?
+    ) {
+        if (pendingUrl == null) return
+        if (!pendingUrl.startsWith("file://")) {
+            setCustomAvatar(context, profileId, pendingUrl)
+            return
+        }
+        val src = android.net.Uri.parse(pendingUrl).path?.let { java.io.File(it) } ?: return
+        if (!src.exists()) return
+        val dataUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            encodeAvatarDataUrl(src)
+        }
+        src.delete()
+        if (dataUrl != null) setAvatarData(context, profileId, dataUrl)
     }
 
     fun delete(context: Context, profileId: String) {

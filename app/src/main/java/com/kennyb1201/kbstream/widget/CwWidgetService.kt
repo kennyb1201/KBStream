@@ -32,12 +32,18 @@ import kotlin.math.roundToInt
  */
 class CwWidgetService : RemoteViewsService() {
 
-    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
-        CwWidgetFactory(applicationContext)
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
+        val widgetId = intent.getIntExtra(
+            android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,
+            android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        return CwWidgetFactory(applicationContext, widgetId)
+    }
 }
 
 internal class CwWidgetFactory(
-    private val context: Context
+    private val context: Context,
+    private val appWidgetId: Int = android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var state: CwWidgetState = CwWidgetState(snapshot = null, stale = false, profileId = null)
@@ -47,8 +53,15 @@ internal class CwWidgetFactory(
     override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
-        state = runCatching { CwWidgetStore.read(context) }
-            .getOrDefault(CwWidgetState(snapshot = null, stale = true, profileId = null))
+        val configured = if (appWidgetId == android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID) {
+            null
+        } else {
+            CwWidgetConfig.profileFor(context, appWidgetId)
+        }
+        state = runCatching {
+            if (configured != null) CwWidgetStore.read(context, activeProfileId = configured)
+            else CwWidgetStore.read(context)
+        }.getOrDefault(CwWidgetState(snapshot = null, stale = true, profileId = null))
         loadPosters()
     }
 

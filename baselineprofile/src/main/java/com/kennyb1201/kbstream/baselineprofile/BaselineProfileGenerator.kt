@@ -64,6 +64,53 @@ class BaselineProfileGenerator {
     }
 
     /**
+     * Phone touch journey (Batch H): scroll Home, open Detail, and return with
+     * a swipe instead of the D-pad. Runs separately because UiAutomator's
+     * gesture path is different from the TV remote path above.
+     */
+    @Test
+    fun phoneTouchJourney() {
+        rule.collect(packageName = PACKAGE, includeInStartupProfile = false) {
+            coldStartToHome()
+            device.swipe(540, 1500, 540, 500, 12)
+            device.waitForIdle(STEP_IDLE_MS)
+            device.click(540, 900)
+            device.waitForIdle(DETAIL_IDLE_MS)
+            device.pressBack()
+            device.waitForIdle(STEP_IDLE_MS)
+        }
+    }
+
+    /** Guide entry journey: opens the live-TV guide from Home's top bar. */
+    @Test
+    fun guideEntryJourney() {
+        rule.collect(packageName = PACKAGE, includeInStartupProfile = false) {
+            coldStartToHome()
+            device.openChip("GUIDE")
+            device.waitForIdle(STEP_IDLE_MS)
+        }
+    }
+
+    /** Player-start journey: opens the first Detail and presses Play when present. */
+    @Test
+    fun playerStartJourney() {
+        rule.collect(packageName = PACKAGE, includeInStartupProfile = false) {
+            coldStartToHome()
+            firstRailWalk()
+            openDetailAndBack()
+            device.waitForIdle(STEP_IDLE_MS)
+            val play = device.wait(Until.findObject(By.text("PLAY")), CHIP_TIMEOUT_MS)
+                ?: device.wait(Until.findObject(By.text("Play")), CHIP_TIMEOUT_MS)
+            if (play != null) {
+                play.click()
+                device.waitForIdle(DETAIL_IDLE_MS)
+                device.pressBack()
+                device.waitForIdle(STEP_IDLE_MS)
+            }
+        }
+    }
+
+    /**
      * Starts from a cold launch and waits for Home's rails to settle. The first
      * frame is up before the rails are: they are built after onCreate's
      * dispatch, so wait for the window to be quiet rather than stopping there.

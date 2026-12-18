@@ -111,6 +111,7 @@ internal object CwWidgetPublisher {
             )
         }
         CwWidgetUpdater.refresh(application)
+        runCatching { com.kennyb1201.kbstream.widget.ShortcutPublisher.sync(application) }
 
         // The TV launcher's own Continue Watching channel mirrors this same list
         // (spec 2026-11-16): one publish, two launcher surfaces, and the channel

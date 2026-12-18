@@ -1,10 +1,10 @@
 package com.kennyb1201.kbstream.data.sync
 
 import com.kennyb1201.kbstream.BuildConfig
+import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -29,11 +29,11 @@ internal object TvPairingClient {
 
     private val jsonType = "application/json".toMediaType()
     private val http by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .build()
+        BaseHttpClient.derived {
+            connectTimeout(15, TimeUnit.SECONDS)
+            readTimeout(15, TimeUnit.SECONDS)
+            writeTimeout(15, TimeUnit.SECONDS)
+        }
     }
 
     private fun functionUrl(): String =

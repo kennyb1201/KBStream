@@ -12,6 +12,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.kennyb1201.kbstream.data.addon.AppContextHolder
+import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -118,11 +119,11 @@ internal object ImdbTrailerResolver {
     private val webViewGate = Semaphore(permits = 1)
 
     private val manifestClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(2, TimeUnit.SECONDS)
-            .readTimeout(2, TimeUnit.SECONDS)
-            .callTimeout(2, TimeUnit.SECONDS)
-            .build()
+        BaseHttpClient.derived {
+            connectTimeout(2, TimeUnit.SECONDS)
+            readTimeout(2, TimeUnit.SECONDS)
+            callTimeout(2, TimeUnit.SECONDS)
+        }
     }
 
     private data class Entry(

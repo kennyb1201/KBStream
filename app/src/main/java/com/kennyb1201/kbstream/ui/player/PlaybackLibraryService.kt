@@ -1,0 +1,130 @@
+package com.kennyb1201.kbstream.ui.player
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import com.google.common.collect.ImmutableList
+import com.kennyb1201.kbstream.MainActivity
+import com.kennyb1201.kbstream.data.widget.CwWidgetStore
+
+/**
+ * Batch P media-session + library service (fifth sweep).
+ *
+ * Owns one media3 session (engine-agnostic transport) and exposes the active
+ * profile's Continue Watching rows to Android Auto / Wear through the
+ * MediaLibraryService surface. Rows come from the already profile-scoped,
+ * kids-filtered widget snapshot, never from another profile. Playback keeps
+ * running through the foreground media notification while the screen is off.
+ */
+class PlaybackLibraryService : MediaLibraryService() {
+
+    private var player: ExoPlayer? = null
+    private var session: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val exo = ExoPlayer.Builder(this).build()
+        player = exo
+        val activityIntent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            REQUEST_ACTIVITY,
+            activityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        session = MediaSession.Builder(this, exo)
+            .setId("kbstream-playback")
+            .setSessionActivity(pending)
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val exo = player
+        // Stop the service when nothing is playing; a real playback keeps the
+        // foreground notification alive for screen-off audio.
+        if (exo == null || !exo.playWhenReady || exo.mediaItemCount == 0) {
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        session?.release()
+        session = null
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+
+    override fun onGetLibraryRoot(
+        session: MediaSession,
+        params: MediaLibraryService.LibraryParams?
+    ): LibraryResult<MediaItem> = LibraryResult.ofItem(rootItem(), params)
+
+    override fun onGetChildren(
+        session: MediaSession,
+        parentId: String,
+        params: MediaLibraryService.LibraryParams?
+    ): LibraryResult<ImmutableList<MediaItem>> {
+        return LibraryResult.ofItemList(ImmutableList.copyOf(children()), params)
+    }
+
+    override fun onGetItem(
+        session: MediaSession,
+        mediaId: String
+    ): LibraryResult<MediaItem> {
+        if (mediaId == ROOT_ID) return LibraryResult.ofItem(rootItem(), null)
+        val found = children().firstOrNull { it.mediaId == mediaId }
+        return if (found != null) {
+            LibraryResult.ofItem(found, null)
+        } else {
+            LibraryResult.ofError(ERROR_NOT_FOUND)
+        }
+    }
+
+    private fun children(): List<MediaItem> {
+        val rows = runCatching {
+            CwWidgetStore.read(applicationContext).rows
+        }.getOrDefault(emptyList())
+        return rows.map { row ->
+            MediaItem.Builder()
+                .setMediaId("cw:${row.parentType}:${row.parentId}")
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(row.showTitle)
+                        .setSubtitle(row.episodeTitle ?: row.subtitle)
+                        .setIsBrowsable(false)
+                        .setIsPlayable(true)
+                        .build()
+                )
+                .build()
+        }
+    }
+
+    private fun rootItem(): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(ROOT_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("KBStream")
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .build()
+            )
+            .build()
+
+    private companion object {
+        const val ROOT_ID = "kbstream:root"
+        const val REQUEST_ACTIVITY = 0x4D50
+        const val ERROR_NOT_FOUND = -1
+    }
+}

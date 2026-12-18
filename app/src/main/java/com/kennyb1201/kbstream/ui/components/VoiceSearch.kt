@@ -60,6 +60,9 @@ internal fun voiceSearchIntent(
         )
         // The hint the recognizer shows while listening.
         putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+        // Batch Q: recognize in the device/profile language and stream partials.
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+        putExtra("android.speech.extra.PARTIAL_RESULTS", true)
     }
 
     // Settings.Secure "voice_recognition_service" is the ComponentName
@@ -130,11 +133,12 @@ internal fun rememberVoiceSearch(
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val spoken = result.data
+        val candidates = result.data
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-            ?.trim()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
             .orEmpty()
+        val spoken = VoiceSearchRules.bestTranscript(candidates, emptyList()).orEmpty()
         if (spoken.isNotEmpty()) {
             onTranscript(spoken)
         }

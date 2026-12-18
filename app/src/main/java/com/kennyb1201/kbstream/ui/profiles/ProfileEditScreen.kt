@@ -26,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,6 +149,7 @@ fun ProfileEditScreen(
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val feedback = rememberKBFeedback()
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
 
@@ -432,8 +435,9 @@ fun ProfileEditScreen(
             when {
                 typedUrl != null ->
                     ProfileManager.finalizeAvatar(context, created.id, typedUrl)
-                pendingAvatarUrl != null ->
-                    ProfileManager.finalizeAvatar(context, created.id, pendingAvatarUrl)
+                pendingAvatarUrl != null -> scope.launch {
+                    ProfileManager.finalizeAvatarSuspend(context, created.id, pendingAvatarUrl)
+                }
             }
         } else {
             kidsTargetId = editing.id
@@ -441,8 +445,9 @@ fun ProfileEditScreen(
             when {
                 typedUrl != null ->
                     ProfileManager.finalizeAvatar(context, editing.id, typedUrl)
-                pendingAvatarUrl != null ->
-                    ProfileManager.finalizeAvatar(context, editing.id, pendingAvatarUrl)
+                pendingAvatarUrl != null -> scope.launch {
+                    ProfileManager.finalizeAvatarSuspend(context, editing.id, pendingAvatarUrl)
+                }
                 !useCustomAvatar &&
                     (editing.customAvatarUrl != null || editing.avatarData != null) ->
                     ProfileManager.setCustomAvatar(context, editing.id, null)

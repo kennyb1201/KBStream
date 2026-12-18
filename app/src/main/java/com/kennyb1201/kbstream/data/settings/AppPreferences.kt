@@ -151,6 +151,7 @@ object AppPreferences {
     private const val KEY_P5_GLES_CORRECTION = "dv_p5_gles_correction"      // legacy: P5 GLES color path is derived now, see getP5GlesCorrection
     private const val KEY_DEFAULT_ASPECT_RATIO = "default_aspect_ratio"     // 0=fit, 1=zoom, 2=fill
     private const val KEY_PREFERRED_AUDIO_LANG = "preferred_audio_language"   // BCP-47 tag or "" for auto
+    private const val KEY_PREFER_DESCRIPTIVE_AUDIO = "prefer_descriptive_audio" // prefer AD track when present
     private const val KEY_PREFERRED_SUBTITLE_LANG = "preferred_subtitle_language" // BCP-47 tag or "" for auto
     private const val KEY_HERO_TRAILER_AUTOPLAY = "hero_trailer_autoplay"
     private const val KEY_HERO_TRAILER_MUTED = "hero_trailer_muted"
@@ -529,8 +530,19 @@ object AppPreferences {
     // stores an Int, the sync applier stores a Long, and a raw getInt on a
     // Long-stored value throws — mid-recomposition in Settings or at player
     // start, which is the worst possible place for it.
-    fun getDefaultSubtitleSize(context: Context): Int =
-        readIntPref(context, KEY_DEFAULT_SUBTITLE_SIZE, 1)
+    fun getDefaultSubtitleSize(context: Context): Int {
+        val p = prefs(context)
+        if (!p.contains(KEY_DEFAULT_SUBTITLE_SIZE)) {
+            val cm = runCatching {
+                context.getSystemService(Context.CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager
+            }.getOrNull()
+            if (cm?.isEnabled == true) {
+                return com.kennyb1201.kbstream.data.player.SystemCaptionRules
+                    .sizeIndexFor(cm.fontScale)
+            }
+        }
+        return readIntPref(context, KEY_DEFAULT_SUBTITLE_SIZE, 1)
+    }
 
     fun setDefaultSubtitleSize(context: Context, size: Int) {
         prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_SIZE, size).apply()
@@ -538,8 +550,19 @@ object AppPreferences {
     }
 
     // ── Subtitle background ──────────────────────────────────────────
-    fun getDefaultSubtitleBackground(context: Context): Int =
-        readIntPref(context, KEY_DEFAULT_SUBTITLE_BG, 0)
+    fun getDefaultSubtitleBackground(context: Context): Int {
+        val p = prefs(context)
+        if (!p.contains(KEY_DEFAULT_SUBTITLE_BG)) {
+            val cm = runCatching {
+                context.getSystemService(Context.CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager
+            }.getOrNull()
+            if (cm?.isEnabled == true) {
+                return com.kennyb1201.kbstream.data.player.SystemCaptionRules
+                    .backgroundIndexFor(cm.userStyle?.edgeType ?: 0)
+            }
+        }
+        return readIntPref(context, KEY_DEFAULT_SUBTITLE_BG, 0)
+    }
 
     fun setDefaultSubtitleBackground(context: Context, bg: Int) {
         prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_BG, bg).apply()
@@ -1893,6 +1916,15 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
+    /** Batch M: prefer a descriptive-audio track when one exists, language first. */
+    fun getPreferDescriptiveAudio(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PREFER_DESCRIPTIVE_AUDIO, false)
+
+    fun setPreferDescriptiveAudio(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PREFER_DESCRIPTIVE_AUDIO, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
     // ── Preferred subtitle language ───────────────────────────────────
     // Empty string = auto (don't force any subtitle)
     fun getPreferredSubtitleLanguage(context: Context): String =
@@ -1910,8 +1942,16 @@ object AppPreferences {
     // to subtitles the viewer never asked for. The constants live in the UI
     // layer's SubtitleModeRules - this layer must not depend on ui.player, so
     // the default is spelled here and pinned by a test against that object.
-    fun getSubtitleMode(context: Context): Int =
-        readIntPref(context, KEY_SUBTITLE_MODE, 2)
+    fun getSubtitleMode(context: Context): Int {
+        val p = prefs(context)
+        if (!p.contains(KEY_SUBTITLE_MODE)) {
+            val cm = runCatching {
+                context.getSystemService(Context.CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager
+            }.getOrNull()
+            if (cm?.isEnabled == true) return 2
+        }
+        return readIntPref(context, KEY_SUBTITLE_MODE, 2)
+    }
 
     fun setSubtitleMode(context: Context, mode: Int) {
         prefs(context).edit().putInt(KEY_SUBTITLE_MODE, mode).apply()

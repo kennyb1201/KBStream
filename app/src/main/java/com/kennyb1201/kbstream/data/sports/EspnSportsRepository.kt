@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.sports
 
 import android.util.Log
+import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -760,10 +761,10 @@ class EspnSportsRepository(
         /** A table moves at most daily, so it is held for a quarter of a day. */
         private const val STANDINGS_TTL_MS = 6L * 60L * 60_000L
 
-        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15L, TimeUnit.SECONDS)
-            .readTimeout(15L, TimeUnit.SECONDS)
-            .build()
+        private fun defaultClient(): OkHttpClient = BaseHttpClient.derived {
+            connectTimeout(15L, TimeUnit.SECONDS)
+            readTimeout(15L, TimeUnit.SECONDS)
+        }
 
         @Volatile
         private var sharedInstance: EspnSportsRepository? = null

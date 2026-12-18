@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.imdb
 
 import android.util.Log
+import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -52,13 +53,13 @@ internal object ImdbTrailerApi {
     private val backoff = ImdbApiBackoff()
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
-            .callTimeout(BUDGET_MS, TimeUnit.MILLISECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+        BaseHttpClient.derived {
+            connectTimeout(3, TimeUnit.SECONDS)
+            readTimeout(3, TimeUnit.SECONDS)
+            callTimeout(BUDGET_MS, TimeUnit.MILLISECONDS)
+            followRedirects(true)
+            followSslRedirects(true)
+        }
     }
 
     /**

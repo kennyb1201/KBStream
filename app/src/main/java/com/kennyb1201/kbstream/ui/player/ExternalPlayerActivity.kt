@@ -404,6 +404,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         // released in onDestroy, so Home comes back in the viewer's hand.
         com.kennyb1201.kbstream.FormFactor.applyPlaybackOrientation(this)
         super.onCreate(savedInstanceState)
+        PlayerEdgeToEdge.apply(this)
 
         // The window behind this hand-off card: the theme's static
         // colorBackground cannot follow the AMOLED toggle, so an AMOLED install

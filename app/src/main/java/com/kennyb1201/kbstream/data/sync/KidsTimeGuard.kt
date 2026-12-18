@@ -183,7 +183,11 @@ object KidsTimeGuard {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
             while (isActive) {
-                evaluateTicker(30)
+                // Batch H (fifth sweep): the 30 s accumulation ticker is only
+                // relevant while a kids profile is active. Non-kids sessions
+                // do no evaluation work and leave the daily counters alone.
+                val active = ProfileManager.activeProfile.value
+                if (active?.kidsMaxAge != null) evaluateTicker(30)
                 delay(TimeUnit.SECONDS.toMillis(30))
             }
         }
