@@ -94,8 +94,14 @@ class OmdbApiServiceTest {
     /** The repository's cache is irrelevant here; none of its methods are used. */
     private object NoCacheDao : com.kennyb1201.kbstream.data.cache.TmdbJsonCacheDao {
         override suspend fun getByKey(key: String) = null
+        override suspend fun getByKeys(
+            keys: List<String>
+        ) = emptyList<com.kennyb1201.kbstream.data.cache.TmdbJsonCacheEntity>()
         override suspend fun upsert(
             item: com.kennyb1201.kbstream.data.cache.TmdbJsonCacheEntity
+        ) = Unit
+        override suspend fun upsertAll(
+            items: List<com.kennyb1201.kbstream.data.cache.TmdbJsonCacheEntity>
         ) = Unit
         override suspend fun deleteOlderThan(minUpdatedAt: Long) = 0
         override suspend fun deleteByKeys(keys: List<String>) = Unit

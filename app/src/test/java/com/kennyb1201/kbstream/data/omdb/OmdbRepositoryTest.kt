@@ -200,9 +200,16 @@ class OmdbRepositoryTest {
 
         override suspend fun getByKey(key: String): TmdbJsonCacheEntity? = rows[key]
 
+        override suspend fun getByKeys(keys: List<String>): List<TmdbJsonCacheEntity> =
+            keys.mapNotNull { rows[it] }
+
         override suspend fun upsert(item: TmdbJsonCacheEntity) {
             rows[item.key] = item
             upserts += item.key
+        }
+
+        override suspend fun upsertAll(items: List<TmdbJsonCacheEntity>) {
+            items.forEach { upsert(it) }
         }
 
         override suspend fun deleteOlderThan(minUpdatedAt: Long): Int {
