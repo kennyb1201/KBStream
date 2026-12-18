@@ -57,6 +57,8 @@ class PlaybackLibraryService : MediaLibraryService() {
                     session: MediaLibrarySession,
                     browser: MediaSession.ControllerInfo,
                     parentId: String,
+                    page: Int,
+                    pageSize: Int,
                     params: MediaLibraryService.LibraryParams?
                 ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
                     Futures.immediateFuture(
