@@ -128,6 +128,9 @@ import javax.inject.Inject
  */
 private const val META_PROBE_CALL_TIMEOUT_MS = 10_000L
 
+/** Batch D (fifth sweep): stagger meta probes; at most two in flight at once. */
+private const val META_PROBE_MAX_CONCURRENT = 2
+
 /**
  * How long a COMPLETED load keeps ownership of this screen's state.
  *
@@ -3079,15 +3082,18 @@ var lastMetaError: Throwable? = null
 // cancellation turns into a null response here instead of escaping this scope
 // as a cancellation of the whole load.
 val probeResults = coroutineScope {
+    val probeGate = Semaphore(META_PROBE_MAX_CONCURRENT)
     val probes = metaAddons.map { metaAddon ->
         metaAddon to async {
-            val baseUrl = metaAddon.manifestUrl.substringBeforeLast("/manifest.json")
-            val result = runCatchingCancellable {
-                withTimeoutOrNull(META_PROBE_CALL_TIMEOUT_MS) {
-                    repository.getMeta(baseUrl, normalizedType, id)
+            probeGate.withPermit {
+                val baseUrl = metaAddon.manifestUrl.substringBeforeLast("/manifest.json")
+                val result = runCatchingCancellable {
+                    withTimeoutOrNull(META_PROBE_CALL_TIMEOUT_MS) {
+                        repository.getMeta(baseUrl, normalizedType, id)
+                    }
                 }
+                Triple(metaAddon, result.getOrNull(), result.exceptionOrNull())
             }
-            Triple(metaAddon, result.getOrNull(), result.exceptionOrNull())
         }
     }
     val considered = mutableListOf<
