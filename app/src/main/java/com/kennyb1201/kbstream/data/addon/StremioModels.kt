@@ -90,6 +90,7 @@ data class VideoEntry(
     val overview: String? = null
 )
 
+@Immutable
 @JsonClass(generateAdapter = true)
 data class Meta(
     val id: String,
@@ -507,6 +508,7 @@ object ScalarStringAdapterFactory : JsonAdapter.Factory {
 /**
  * Installed addon configuration.
  */
+@Immutable
 @JsonClass(generateAdapter = true)
 data class InstalledAddon(
     val manifestUrl: String,

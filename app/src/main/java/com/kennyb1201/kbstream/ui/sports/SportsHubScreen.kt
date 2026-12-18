@@ -2173,7 +2173,7 @@ private fun LeagueBody(
             }
         }
         if (live.isNotEmpty()) {
-            item(key = "header-live", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "header-live", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 SportsSectionHeader(title = "LIVE NOW", accent = true, count = live.size)
             }
             // Live games keep a row to themselves: the clock, the badge and the
@@ -2197,7 +2197,7 @@ private fun LeagueBody(
         // and they sort with whatever is on now. A leaderboard wants the width,
         // so they span the whole line whatever the display.
         if (section.tournaments.isNotEmpty()) {
-            item(key = "header-tournaments", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "header-tournaments", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 SportsSectionHeader(
                     title = "TOURNAMENTS",
                     accent = section.tournaments.any { it.state == GameState.LIVE },
@@ -2227,7 +2227,7 @@ private fun LeagueBody(
         }
 
         if (upcoming.isNotEmpty()) {
-            item(key = "header-upcoming", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "header-upcoming", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 SportsSectionHeader(title = "UPCOMING", count = upcoming.size)
             }
             gameItems(
@@ -2244,7 +2244,7 @@ private fun LeagueBody(
         }
 
         if (final.isNotEmpty()) {
-            item(key = "header-final", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "header-final", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 SportsSectionHeader(title = "FINAL", count = final.size)
             }
             gameItems(

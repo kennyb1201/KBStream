@@ -52,6 +52,7 @@ data class XmltvProgram(
     val endUtcMillis: Long
 )
 
+@androidx.compose.runtime.Immutable
 data class IptvChannelWithEpg(
     val channel: IptvChannel,
     val epgChannel: XmltvChannel?,

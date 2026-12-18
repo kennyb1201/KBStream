@@ -93,6 +93,7 @@ private typealias DetailNetworkGate = suspend (suspend () -> TmdbDetail?) -> Tmd
 private typealias LookupNetworkGate = suspend (suspend () -> TmdbDetailLookup) -> TmdbDetailLookup?
 
 data class StudioItem(val item: TmdbDiscoverItem, val mediaType: String)
+@androidx.compose.runtime.Immutable
 data class StudioSection(val title: String, val items: List<StudioItem>)
 
 /**

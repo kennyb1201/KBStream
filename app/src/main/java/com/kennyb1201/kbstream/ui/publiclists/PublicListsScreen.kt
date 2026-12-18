@@ -654,7 +654,7 @@ private fun LazyListScope.detailBodyItems(
             // twice, and duplicate keys would fail the list outright.
             // [openable] is remembered by the caller; this list body does no
             // derivation of its own.
-            items(openable.size) { index ->
+            items(openable.size, key = { index -> "detail-row:$index" }) { index ->
                 val (row, detailId) = openable[index]
                 TitleRow(row) {
                     onOpenTitle(if (row.isMovie) "movie" else "series", detailId)

@@ -25,6 +25,7 @@ data class KBCollectionProfile(
 )
 
 @JsonClass(generateAdapter = true)
+@androidx.compose.runtime.Immutable
 data class KBFolder(
     val id: String? = null,
     val title: String = "",
