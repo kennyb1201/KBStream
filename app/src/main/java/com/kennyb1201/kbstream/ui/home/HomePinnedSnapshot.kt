@@ -57,9 +57,14 @@ internal object HomePinnedSnapshot {
      */
     private const val BLOB_VERSION = 2
 
-    /** The scope key: one profile's ceiling is the other's poison. */
-    fun scopeOf(profileId: String, kidsCeiling: Boolean): String =
-        "$profileId|kids=$kidsCeiling|v$BLOB_VERSION"
+    /**
+     * The scope key: one profile's ceiling is the other's poison.
+     *
+     * C3 (kids-rails self-heal, 2026-12-18): the numeric kids ceiling joins the
+     * key so a PG-13 snapshot is never held under a strict PG profile.
+     */
+    fun scopeOf(profileId: String, kidsCeiling: Boolean, ceiling: Int? = null): String =
+        "$profileId|kids=$kidsCeiling|ceil=${if (kidsCeiling) ceiling ?: 0 else 0}|v$BLOB_VERSION"
 
     /** The rails last written for [scope], or empty when there is none. */
     fun load(context: Context, scope: String): List<Rail> {

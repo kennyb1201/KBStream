@@ -593,6 +593,14 @@ object Diagnostics {
                 }
             )
         }
+        // D1 (spec 2026-12-18, kids-rails self-heal): the latest kids leg
+        // attempt, one line plus up to six bounded query lines. Absent until a
+        // kids leg ran; arrangement-hidden rows are visible as hidden=6.
+        if (ProfileManager.activeProfile.value?.kidsMaxAge != null) {
+            com.kennyb1201.kbstream.ui.home.KidsRailDiagStore.line()?.let { kidsLine ->
+                kidsLine.lineSequence().forEach { line -> report.appendLine(line) }
+            }
+        }
         // F1 (spec 2026-11-15, Home art): the landscape-art lookup's parts, the
         // same shape. `home.artLookup`'s 493ms average is the whole lookup from
         // the memo check to the answer; `artWait` is the semaphore queue and

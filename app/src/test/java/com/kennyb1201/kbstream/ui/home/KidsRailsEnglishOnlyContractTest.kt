@@ -251,7 +251,8 @@ class KidsRailsEnglishOnlyContractTest {
         )
         assertTrue(
             "a rail that could not fill still shows what survived - never a backfill",
-            kids.contains("if (filtered.isEmpty()) return@async null")
+            kids.contains("if (filtered.isEmpty()) {") &&
+                kids.contains("deepened.stats.copy(kept = 0)")
         )
     }
 
@@ -279,16 +280,16 @@ class KidsRailsEnglishOnlyContractTest {
             models.contains("override fun toString")
         )
 
-        // The kids path is deliberately not behind that shared page cache - it
-        // calls discoverKB directly - so it can neither write an English row
-        // into a non-English key nor read one back out.
+        // The kids path uses the outcome-bearing pinned variant, so it can
+        // neither write an English row into a non-English key nor read one
+        // back out.
         val home = squash(source(HOME_VM))
         val kids = between(
             home,
             "private suspend fun loadPinnedKidsRails(",
             "private suspend fun loadPinnedGuestRails("
         )
-        assertTrue(kids.contains("tmdbRepository.discoverKB("))
+        assertTrue(kids.contains("tmdbRepository.discoverKBPinnedPage("))
     }
 
     @Test

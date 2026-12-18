@@ -41,7 +41,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -1884,7 +1886,14 @@ class TmdbRepository private constructor(context: Context) :
          * and disk checks above run before it, so a cached answer never waits
          * behind the caller's art semaphore. Null means no gate.
          */
-        networkGate: DetailNetworkGate? = null
+        networkGate: DetailNetworkGate? = null,
+        /**
+         * Kids-pinned self-heal (spec 2026-12-18, B5): bound how long a
+         * waiter can sit on a shared in-flight detail. A timeout returns null
+         * (classified certFailed) without cancelling the owner fetch; null
+         * keeps every existing caller unchanged.
+         */
+        awaitTimeoutMs: Long? = null
     ): TmdbDetail? {
         val key = "${normalizeType(type)}:$imdbId"
         val now = System.currentTimeMillis()
@@ -1983,24 +1992,34 @@ class TmdbRepository private constructor(context: Context) :
         val canonicalKey =
             canonicalFetchBaseKey(imdbId, normalizeType(type)) +
                 if (full) "|full" else "|slim"
+        suspend fun awaitShared(pending: CompletableDeferred<TmdbDetail?>): TmdbDetail? =
+            if (awaitTimeoutMs != null) {
+                withTimeoutOrNull(awaitTimeoutMs) { pending.await() }
+            } else {
+                pending.await()
+            }
         canonicalDetailInFlight[canonicalKey]?.let { pending ->
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("enriched")
-            return pending.await()
+            return awaitShared(pending)
         }
         if (enrichedFetchInFlight[fetchKey] != null) onSource?.invoke("shared")
-        enrichedFetchInFlight[fetchKey]?.let { pending -> return pending.await() }
+        enrichedFetchInFlight[fetchKey]?.let { pending -> return awaitShared(pending) }
 
         val deferred = CompletableDeferred<TmdbDetail?>()
         enrichedFetchInFlight.putIfAbsent(fetchKey, deferred)?.let { pending ->
             onSource?.invoke("shared")
-            return pending.await()
+            return awaitShared(pending)
         }
         val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
         canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
             enrichedFetchInFlight.remove(fetchKey, deferred)
-            val shared = pending.await()
-            deferred.complete(shared)
+            val shared = awaitShared(pending)
+            if (shared == null && awaitTimeoutMs != null) {
+                deferred.complete(null)
+            } else {
+                deferred.complete(shared)
+            }
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("enriched")
             return shared
@@ -3231,6 +3250,168 @@ class TmdbRepository private constructor(context: Context) :
                 }.awaitAll().filterNotNull()
             }
         }
+    }
+
+    /**
+     * Kids pinned discover page with an outcome (spec 2026-12-18, A1).
+     *
+     * Same query/cache/fetch path as [discoverKB], with the kids ceiling kept
+     * inline and a per-item outcome: detail-null is [KidsPageStats.certFailed],
+     * while detail-present with no US cert is [KidsPageStats.certUnknown].
+     * Only the kids pinned leg calls this; the existing [discoverKB] keeps its
+     * exact signature and behaviour for every other caller.
+     */
+    suspend fun discoverKBPinnedPage(
+        mediaType: String,
+        page: Int = 1,
+        sortBy: String? = null,
+        filters: com.kennyb1201.kbstream.data.kb.KBFilters? = null,
+        /** Wrap ONLY the network leg; cache hits never take a permit. */
+        networkGate: (suspend (suspend () -> TmdbDetail?) -> TmdbDetail?)? = null,
+        pageTimeoutMs: Long = KIDS_PINNED_PAGE_TIMEOUT_MS
+    ): KidsPinnedPage {
+        if (apiKey.isBlank()) {
+            return KidsPinnedPage(
+                stats = KidsPageStats(fetchFailed = true, pages = 1)
+            )
+        }
+        val isTv = mediaType.lowercase() == "tv"
+        val yearRange = filters?.yearRange()
+        val dateGte = yearRange?.first ?: filters?.releaseDateGte
+        val dateLte = yearRange?.second ?: filters?.releaseDateLte
+        val releaseRegion = filters?.withReleaseType?.let { filters.watchRegion }
+        val parkedAtStart = tmdbReadParked()
+        val raw = cachedDiscoverPage(
+            DiscoverPageKey(
+                mediaType = mediaType.lowercase(),
+                page = page,
+                sortBy = sortBy,
+                filters = filters,
+                profileId = ProfileManager.activeProfile.value?.id,
+                kidsCeiling = kidsMaxAge()
+            )
+        ) {
+            if (isTv) {
+                api.discoverTvGeneric(
+                    apiKey = apiKey,
+                    page = page,
+                    sortBy = sortBy,
+                    withGenres = filters?.withGenres,
+                    withoutGenres = filters?.withoutGenres,
+                    withKeywords = filters?.withKeywords,
+                    withoutKeywords = filters?.withoutKeywords,
+                    withCompanies = filters?.withCompanies,
+                    withoutCompanies = filters?.withoutCompanies,
+                    withNetworks = filters?.withNetworks,
+                    withWatchProviders = filters?.withWatchProviders,
+                    withoutWatchProviders = filters?.withoutWatchProviders,
+                    watchRegion = filters?.watchRegion,
+                    withOriginalLanguage = filters?.withOriginalLanguage,
+                    withOriginCountry = filters?.withOriginCountry,
+                    voteCountGte = filters?.voteCountGte,
+                    voteAverageGte = filters?.voteAverageGte,
+                    voteAverageLte = filters?.voteAverageLte,
+                    firstAirDateGte = dateGte,
+                    firstAirDateLte = dateLte,
+                    withRuntimeGte = filters?.withRuntimeGte,
+                    withRuntimeLte = filters?.withRuntimeLte,
+                    certificationCountry = filters?.certificationCountry,
+                    certification = filters?.certification,
+                    certificationLte = filters?.certificationLte,
+                    withStatus = filters?.withStatus,
+                    withType = filters?.withType,
+                    withoutNetworks = filters?.withoutNetworks
+                )
+            } else {
+                api.discoverMovieGeneric(
+                    apiKey = apiKey,
+                    page = page,
+                    sortBy = sortBy,
+                    withGenres = filters?.withGenres,
+                    withoutGenres = filters?.withoutGenres,
+                    withKeywords = filters?.withKeywords,
+                    withoutKeywords = filters?.withoutKeywords,
+                    withCompanies = filters?.withCompanies,
+                    withoutCompanies = filters?.withoutCompanies,
+                    withNetworks = filters?.withNetworks,
+                    withWatchProviders = filters?.withWatchProviders,
+                    withoutWatchProviders = filters?.withoutWatchProviders,
+                    watchRegion = filters?.watchRegion,
+                    withOriginalLanguage = filters?.withOriginalLanguage,
+                    withOriginCountry = filters?.withOriginCountry,
+                    voteCountGte = filters?.voteCountGte,
+                    voteAverageGte = filters?.voteAverageGte,
+                    voteAverageLte = filters?.voteAverageLte,
+                    primaryReleaseDateGte = dateGte,
+                    primaryReleaseDateLte = dateLte,
+                    withRuntimeGte = filters?.withRuntimeGte,
+                    withRuntimeLte = filters?.withRuntimeLte,
+                    withCast = filters?.withCast,
+                    certificationCountry = filters?.certificationCountry,
+                    certification = filters?.certification,
+                    certificationLte = filters?.certificationLte,
+                    withReleaseType = filters?.withReleaseType,
+                    region = releaseRegion
+                )
+            }.results
+        }
+        if (raw == null) {
+            return KidsPinnedPage(
+                stats = KidsPageStats(
+                    parked = parkedAtStart,
+                    fetchFailed = true,
+                    pages = 1
+                )
+            )
+        }
+        val ceiling = kidsMaxAge()
+        val detailType = if (isTv) "series" else "movie"
+        val answers = coroutineScope {
+            raw.map { item ->
+                async {
+                    val verdictId = "tmdb:${item.id}"
+                    var timedOut = false
+                    val detail = try {
+                        withTimeout(pageTimeoutMs) {
+                            runCatchingCancellable {
+                                fetchEnrichedMetaCached(
+                                    imdbId = verdictId,
+                                    type = detailType,
+                                    networkGate = networkGate,
+                                    awaitTimeoutMs = pageTimeoutMs
+                                )
+                            }.getOrNull()
+                        }
+                    } catch (e: TimeoutCancellationException) {
+                        timedOut = true
+                        null
+                    }
+                    val cert = gateCertification(verdictId, detailType, isTv, detail)
+                    val allowed = ceiling == null || KidsMode.allowed(ceiling, cert)
+                    PinnedItemAnswer(
+                        item = if (allowed) item else null,
+                        certChecked = detail != null,
+                        certUnknown = detail != null && cert == null,
+                        certFailed = detail == null,
+                        timedOut = timedOut
+                    )
+                }
+            }.awaitAll()
+        }
+        val kept = answers.mapNotNull { it.item }
+        return KidsPinnedPage(
+            items = kept,
+            stats = KidsPageStats(
+                raw = raw.size,
+                kept = kept.size,
+                certChecked = answers.count { it.certChecked },
+                certUnknown = answers.count { it.certUnknown },
+                certFailed = answers.count { it.certFailed },
+                parked = parkedAtStart,
+                timedOut = answers.any { it.timedOut },
+                pages = 1
+            )
+        )
     }
 
     /**

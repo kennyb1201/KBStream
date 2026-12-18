@@ -141,9 +141,10 @@ class HomeColdStartPaintFirstContractTest {
     fun `the hidden set is read once per batch, not inside the legs`() {
         val vm = source(VIEW_MODEL)
         assertEquals(
-            "one read in the batch and one in the custom-catalog loader - a read " +
-                "inside a pinned leg would let a mid-build toggle split the legs",
-            2,
+            "one read in the batch, one in the custom-catalog loader, and the two " +
+                "kids self-heal reads (watchdog visible check and targeted retry) - " +
+                "a read inside a pinned leg would let a mid-build toggle split the legs",
+            4,
             Regex("hiddenSet").findAll(vm).count()
         )
         listOf(

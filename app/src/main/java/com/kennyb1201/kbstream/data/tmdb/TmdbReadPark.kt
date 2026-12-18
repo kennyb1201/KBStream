@@ -107,6 +107,10 @@ internal val tmdbReadGuard = TmdbReadGuard()
 internal fun tmdbReadParked(nowMs: Long = System.currentTimeMillis()): Boolean =
     tmdbReadGuard.parkedForMs(nowMs) > 0L
 
+/** Milliseconds remaining on the TMDB read park; 0 when reads may go now. */
+internal fun tmdbReadParkRemainingMs(nowMs: Long = System.currentTimeMillis()): Long =
+    tmdbReadGuard.parkedForMs(nowMs)
+
 /**
  * Parks the read bucket from one 429's `Retry-After` header and answers the
  * deadline it parked to.

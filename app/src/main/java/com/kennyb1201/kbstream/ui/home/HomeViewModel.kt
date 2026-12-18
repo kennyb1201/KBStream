@@ -70,8 +70,13 @@ import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tmdb.AvailabilityPassStats
 import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
+import com.kennyb1201.kbstream.data.tmdb.KidsPageStats
+import com.kennyb1201.kbstream.data.tmdb.KidsPinnedPage
+import com.kennyb1201.kbstream.data.tmdb.KIDS_PINNED_PAGE_TIMEOUT_MS
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup
+import com.kennyb1201.kbstream.data.tmdb.tmdbReadParkRemainingMs
+import com.kennyb1201.kbstream.data.tmdb.tmdbReadParked
 import com.kennyb1201.kbstream.data.tmdb.namesNoTitle
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
@@ -263,6 +268,31 @@ class HomeViewModel @Inject constructor(
      */
     @Volatile
     private var railBuildJob: Job? = null
+
+    /** Generation guard (spec 2026-12-18, D2): only the claiming build clears the slot. */
+    @Volatile
+    private var railBuildGeneration: Long = 0L
+
+    /** Kids-rails self-heal state (spec 2026-12-18, B2/B3). */
+    @Volatile
+    private var kidsRetryJob: Job? = null
+    @Volatile
+    private var kidsWatchdogJob: Job? = null
+    @Volatile
+    private var kidsRefreshJob: Job? = null
+    @Volatile
+    private var kidsRetryEpoch: Long = -1L
+    private var kidsRetryAttempt: Int = 0
+    private var kidsLegAttempt: Int = 0
+    private var kidsRetryReason: String? = null
+    private var kidsRetryNextDelayMs: Long? = null
+    private var kidsRetryProfileId: String? = null
+    private var kidsRetryCeiling: Int? = null
+    private var kidsLegitEmptyAsked: MutableSet<String> = mutableSetOf()
+    @Volatile
+    private var homeForegroundForKids: Boolean = true
+    @Volatile
+    private var lastProfileKidsCeiling: Int? = null
 
     /** Set when a background caller wants a rebuild while one is already running. */
     @Volatile
@@ -5069,6 +5099,7 @@ Log.d(
                         // against whatever profile was active at creation.
                         first = false
                         lastProfileId = profile?.id
+                        lastProfileKidsCeiling = profile?.kidsMaxAge
                         return@collect
                     }
                     // Editing a profile - rename, avatar, PIN, kids ceiling -
@@ -5082,10 +5113,21 @@ Log.d(
                     // effect skipped and the Continue Watching head landing
                     // re-armed. Only a genuinely different profile is a switch.
                     if (profile?.id == lastProfileId) {
-                        Log.d("HOME_VM", "active profile re-emitted (edit) - no reset")
+                        val newCeiling = profile?.kidsMaxAge
+                        if (newCeiling != lastProfileKidsCeiling) {
+                            // C3: a ceiling change invalidates held/snapshot kids rails.
+                            lastProfileKidsCeiling = newCeiling
+                            railBuildEpoch += 1
+                            cancelStaleRailBuild()
+                            resetKidsSelfHeal()
+                            rebuildRailsForActiveProfile()
+                        } else {
+                            Log.d("HOME_VM", "active profile re-emitted (edit) - no reset")
+                        }
                         return@collect
                     }
                     lastProfileId = profile?.id
+                    lastProfileKidsCeiling = profile?.kidsMaxAge
                     // Note: profile may be null transiently during a switch
                     // (all profiles deleted); still refresh - the stores then
                     // resolve to the legacy namespace, which is the correct
@@ -5104,6 +5146,7 @@ Log.d(
                     // TMDB permits (spec 2026-11-29, F1). Its publishes are
                     // already epoch-guarded, so it has nothing left to say.
                     cancelStaleRailBuild()
+                    resetKidsSelfHeal()
                     // Same for the Upcoming publisher, which is a flow of its
                     // own rather than a derived one (see upcomingBuildEpoch):
                     // clearing it is only half the job, because the build that
@@ -9605,6 +9648,9 @@ Log.d(
                     coalesce = true
                 )
             }
+        } else if (railsBuiltAtMs > 0L) {
+            // B3: returning to kids Home re-checks any missing built-in at once.
+            maybeReaskMissingKidsRails()
         }
     }
 
@@ -18422,8 +18468,29 @@ private suspend fun calculateEpisodesRemaining(
     private fun cancelStaleRailBuild() {
         val stale = railBuildJob ?: return
         railBuildJob = null
+        railBuildGeneration += 1
         Log.d("HOME_VM", "cancelling the previous profile's rail build")
         stale.cancel()
+    }
+
+    /** Leaving Home pauses the kids watchdog/retry schedule (B3). */
+    fun onHomePaused() {
+        homeForegroundForKids = false
+        kidsRetryJob?.cancel()
+        kidsRetryJob = null
+        kidsWatchdogJob?.cancel()
+        kidsWatchdogJob = null
+    }
+
+    /** Coming back to Home resumes the kids watchdog and re-checks at once. */
+    fun onHomeForeground() {
+        homeForegroundForKids = true
+        val ceiling = tmdbRepository.kidsMaxAge()
+        if (ceiling != kidsRetryCeiling) {
+            kidsRetryAttempt = 0
+            kidsLegitEmptyAsked = mutableSetOf()
+        }
+        if (railsBuiltAtMs > 0L) maybeReaskMissingKidsRails()
     }
 
     private suspend fun loadRailsInternal(
@@ -18478,6 +18545,7 @@ private suspend fun calculateEpisodesRemaining(
         // main dispatcher this runs as the coroutine starts, so a resume later in
         // the same frame already sees it (see railBuildInFlight).
         railBuildInFlight = true
+        val myRailBuildGeneration = ++railBuildGeneration
         // The build's own coroutine, registered so a profile switch can cancel
         // it instead of waiting it out (spec 2026-11-29, F1).
         val buildJob = currentCoroutineContext()[Job]
@@ -18584,7 +18652,8 @@ private suspend fun calculateEpisodesRemaining(
             val pinnedSnapshotScope =
                 HomePinnedSnapshot.scopeOf(
                     profileId = profileIdAtStart.orEmpty(),
-                    kidsCeiling = tmdbRepository.kidsMaxAge() != null
+                    kidsCeiling = tmdbRepository.kidsMaxAge() != null,
+                    ceiling = tmdbRepository.kidsMaxAge()
                 )
             val cachedPinnedRails =
                 withContext(Dispatchers.Default) {
@@ -18847,6 +18916,12 @@ private suspend fun calculateEpisodesRemaining(
                         android.os.SystemClock.elapsedRealtime()
                     }
 
+                // Kids self-heal outcomes for this build (spec 2026-12-18).
+                val kidsLegOutcomes =
+                    java.util.Collections.synchronizedList(
+                        mutableListOf<KidsRailOutcome>()
+                    )
+
                 coroutineScope {
 
                     val pinnedDeferred =
@@ -18876,6 +18951,7 @@ private suspend fun calculateEpisodesRemaining(
 
                             val rails =
                                 mutableListOf<Rail>()
+                            var composedPinnedAfterRefine: List<Rail>? = null
 
                             // The "Top ... Today" rows the batch publishes without
                             // their availability verdicts (0.9.397). Written from
@@ -18923,6 +18999,8 @@ private suspend fun calculateEpisodesRemaining(
                                     hidden = hidden,
                                     skipped = skippedPinnedKeys,
                                     verdictsBehind = verdictsBehind,
+                                    onlyKeys = null,
+                                    outcomes = kidsLegOutcomes,
                                     onRailReady = { rail ->
                                         val ordered =
                                             synchronized(streamedKidsRails) {
@@ -19036,14 +19114,40 @@ private suspend fun calculateEpisodesRemaining(
                             val pinnedPublishStartedAtMs =
                                 android.os.SystemClock.elapsedRealtime()
                             if (buildEpochAtStart == railBuildEpoch) {
+                                val kidsOutcomesNow =
+                                    synchronized(kidsLegOutcomes) {
+                                        kidsLegOutcomes.toList()
+                                    }
+                                val kidsLegRan = kidsOutcomesNow.isNotEmpty()
+                                val composedPinned =
+                                    if (kidsLegRan) {
+                                        composeKidsPinnedForPublish(
+                                            rails = rails,
+                                            outcomes = kidsOutcomesNow,
+                                            previous = _rails.value + cachedPinnedRails
+                                        )
+                                    } else {
+                                        rails
+                                    }
+                                val heldRailKeys = kidsOutcomesNow
+                                    .filterIsInstance<KidsRailOutcome.FetchFailed>()
+                                    .mapNotNull { outcome ->
+                                        kidsRailKeyForBuiltinKey(outcome.key)
+                                    }
+                                    .toSet()
                                 publishPinnedInPlace(
-                                    pinnedRails = rails,
+                                    pinnedRails = composedPinned,
                                     buildEpochAtStart = buildEpochAtStart,
-                                    replacing = cachedPinnedKeys
+                                    replacing = if (kidsLegRan) {
+                                        cachedPinnedKeys - heldRailKeys
+                                    } else {
+                                        cachedPinnedKeys
+                                    }
                                 )
+                                if (kidsLegRan) composedPinnedAfterRefine = composedPinned
                                 // The refined rows have replaced the snapshot's
                                 // cards; resolve their head cards' URLs too (F3).
-                                warmHeroArtUrls(rails)
+                                warmHeroArtUrls(composedPinned)
                                 // The next cold start paints from THIS batch, not
                                 // from the one before it - once the rows that are
                                 // still owed their verdicts have answered.
@@ -19056,11 +19160,22 @@ private suspend fun calculateEpisodesRemaining(
                                 // its answer instead ([deferPinnedVerdicts]); here
                                 // there is nothing owed, so the batch is final.
                                 if (verdictsBehind.isEmpty()) {
-                                    HomePinnedSnapshot.save(
-                                        getApplication<Application>(),
-                                        pinnedSnapshotScope,
-                                        rails
-                                    )
+                                    if (kidsLegRan) {
+                                        savePinnedSnapshotForLeg(
+                                            freshRails = rails,
+                                            outcomes = kidsOutcomesNow,
+                                            scope = pinnedSnapshotScope
+                                        )
+                                    } else {
+                                        HomePinnedSnapshot.save(
+                                            getApplication<Application>(),
+                                            pinnedSnapshotScope,
+                                            rails
+                                        )
+                                    }
+                                }
+                                if (kidsLegRan) {
+                                    onKidsLegFinished(kidsOutcomesNow, isRetry = false)
                                 }
                             }
                             // The publish and the snapshot write are one leg on
@@ -19084,7 +19199,10 @@ private suspend fun calculateEpisodesRemaining(
                                 owed = verdictsBehind.toList(),
                                 hideUpcoming = hideUpcoming,
                                 buildEpochAtStart = buildEpochAtStart,
-                                snapshotScope = pinnedSnapshotScope
+                                snapshotScope = pinnedSnapshotScope,
+                                kidsOutcomes = synchronized(kidsLegOutcomes) {
+                                    kidsLegOutcomes.toList()
+                                }
                             )
 
                             // With nothing cached there was no paint-first publish
@@ -19107,7 +19225,7 @@ private suspend fun calculateEpisodesRemaining(
                                     buildStartedAtMs
                             )
 
-                            rails
+                            composedPinnedAfterRefine ?: rails
                         }
 
                     pendingCatalogs
@@ -19532,14 +19650,12 @@ private suspend fun calculateEpisodesRemaining(
 
         } finally {
 
-            // Unconditional, unlike the spinner below: the build slot belongs to
-            // THIS call, and a build that lost its profile still has to hand it
-            // back. Leaving it claimed would retire the empty-Home rebuild (see
-            // railBuildInFlight) for the rest of the session.
-            railBuildInFlight = false
-            // Only the job the slot still points at is this build's to clear -
-            // a newer build may have registered its own by now (F1).
-            if (railBuildJob === buildJob) railBuildJob = null
+            // D2 generation guard: a stale build that finishes after a switch
+            // must not clear the NEW build's slot or job.
+            if (railBuildGeneration == myRailBuildGeneration) {
+                railBuildInFlight = false
+                if (railBuildJob === buildJob) railBuildJob = null
+            }
 
             // Only the build that still owns the active profile may lower the
             // spinner; a build that lost the profile must leave the flag to
@@ -19967,6 +20083,384 @@ private suspend fun calculateEpisodesRemaining(
      * [buildEpochAtStart] is the build's own epoch: a batch that resolves for the
      * profile the viewer just left never reaches the screen.
      */
+    /** The six kids built-ins in their fixed Home order: (builtin key, rail key). */
+    private fun kidsBuiltinSlots(): List<Pair<String, String>> =
+        listOf(
+            "top_kids_movies" to "movie",
+            "top_kids_shows" to "series",
+            "new_kids_movies" to "movie",
+            "new_kids_shows" to "series",
+            "trending_kids_movies" to "movie",
+            "trending_kids_shows" to "series"
+        ).map { (catalogId, type) ->
+            val builtinKey = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                .builtinKeyForCatalogId(catalogId) ?: catalogId
+            builtinKey to railKeyOf(KIDS_ADDON_NAME, catalogId, type)
+        }
+
+    private fun kidsRailKeyForBuiltinKey(builtinKey: String): String? =
+        kidsBuiltinSlots().firstOrNull { it.first == builtinKey }?.second
+
+    private fun kidsVisibleRailKeys(application: Application): List<Pair<String, String>> {
+        val hidden =
+            com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                .get(application)
+                .hiddenSet
+        return kidsBuiltinSlots().filter { (builtinKey, _) -> builtinKey !in hidden }
+    }
+
+    /** C1: compose the pinned head with failed kids rails held in built-in order. */
+    private fun composeKidsPinnedForPublish(
+        rails: List<Rail>,
+        outcomes: List<KidsRailOutcome>,
+        previous: List<Rail>
+    ): List<Rail> {
+        if (outcomes.isEmpty()) return rails
+        val builtKids = rails
+            .filter { rail -> rail.addonName == KIDS_ADDON_NAME }
+            .associateBy { rail -> railKeyOf(rail) }
+        val other = rails.filterNot { rail -> rail.addonName == KIDS_ADDON_NAME }
+        val previousByRailKey = previous.associateBy { rail -> railKeyOf(rail) }
+        val outcomeByBuiltinKey = outcomes.associateBy { it.key }
+        val orderedKids = ArrayList<Rail>()
+        kidsBuiltinSlots().forEach { (builtinKey, railKey) ->
+            when (outcomeByBuiltinKey[builtinKey]) {
+                is KidsRailOutcome.Built -> builtKids[railKey]?.let { orderedKids += it }
+                is KidsRailOutcome.FetchFailed ->
+                    previousByRailKey[railKey]?.let { orderedKids += it }
+                null -> previousByRailKey[railKey]?.let { orderedKids += it }
+                else -> Unit
+            }
+        }
+        return orderedKids + other
+    }
+
+    /** C2: merge-by-key snapshot save when any kids query failed. */
+    private fun savePinnedSnapshotForLeg(
+        freshRails: List<Rail>,
+        outcomes: List<KidsRailOutcome>,
+        scope: String
+    ) {
+        val failedRailKeys = outcomes
+            .filterIsInstance<KidsRailOutcome.FetchFailed>()
+            .mapNotNull { outcome -> kidsRailKeyForBuiltinKey(outcome.key) }
+            .toSet()
+        if (failedRailKeys.isEmpty()) {
+            HomePinnedSnapshot.save(getApplication(), scope, freshRails)
+            return
+        }
+        val previous = HomePinnedSnapshot.load(getApplication(), scope)
+        val merged = KidsRailSnapshotMerge.merge(
+            previous = previous,
+            fresh = freshRails,
+            failedKeys = failedRailKeys,
+            keyOf = { rail -> railKeyOf(rail) }
+        )
+        if (merged.isNotEmpty()) {
+            HomePinnedSnapshot.save(getApplication(), scope, merged)
+        }
+    }
+
+    /** Upsert one kids rail in place at its built-in slot (targeted retry). */
+    private fun publishKidsRailInPlace(rail: Rail, buildEpoch: Long) {
+        if (buildEpoch != railBuildEpoch) return
+        val newKey = railKeyOf(rail)
+        _rails.update { current ->
+            if (current.any { existing -> railKeyOf(existing) == newKey }) {
+                current.map { existing ->
+                    if (railKeyOf(existing) == newKey) rail else existing
+                }
+            } else {
+                val slots = kidsBuiltinSlots()
+                val order = slots.indexOfFirst { it.second == newKey }
+                val kidsKeys = slots.mapTo(HashSet()) { slot -> slot.second }
+                val next = current.toMutableList()
+                val laterKeys: Set<String> =
+                    if (order < 0) emptySet()
+                    else slots.drop(order + 1).mapTo(HashSet()) { slot -> slot.second }
+                val insertAt = if (order < 0) {
+                    next.size
+                } else {
+                    val index = next.indexOfFirst { existing ->
+                        val existingKey = railKeyOf(existing)
+                        existingKey in laterKeys || existingKey !in kidsKeys
+                    }
+                    if (index >= 0) index else next.size
+                }
+                next.add(insertAt, rail)
+                next
+            }
+        }
+    }
+
+    /** Publish targeted retry outcomes: built replace, hidden/empty remove, failed hold. */
+    private fun publishKidsTargetedInPlace(
+        builtRails: List<Rail>,
+        outcomes: List<KidsRailOutcome>,
+        buildEpoch: Long
+    ) {
+        if (buildEpoch != railBuildEpoch || outcomes.isEmpty()) return
+        val builtByRailKey = builtRails
+            .filter { rail -> rail.addonName == KIDS_ADDON_NAME }
+            .associateBy { rail -> railKeyOf(rail) }
+        val outcomeByBuiltinKey = outcomes.associateBy { it.key }
+        _rails.update { current ->
+            val currentByRailKey = current.associateBy { rail -> railKeyOf(rail) }
+            val effective = ArrayList<Rail>()
+            val removed = HashSet<String>()
+            kidsBuiltinSlots().forEach { (builtinKey, railKey) ->
+                val outcome = outcomeByBuiltinKey[builtinKey]
+                when (outcome) {
+                    null -> currentByRailKey[railKey]?.let { effective += it }
+                    is KidsRailOutcome.Built -> builtByRailKey[railKey]?.let { effective += it }
+                    is KidsRailOutcome.FetchFailed ->
+                        currentByRailKey[railKey]?.let { effective += it }
+                    is KidsRailOutcome.Hidden,
+                    is KidsRailOutcome.LegitEmpty -> removed += railKey
+                }
+            }
+            val effectiveKeys = effective.mapTo(HashSet()) { rail -> railKeyOf(rail) }
+            val rest = current.filter { rail ->
+                val key = railKeyOf(rail)
+                key !in effectiveKeys && key !in removed
+            }
+            effective + rest
+        }
+    }
+
+    private fun resetKidsSelfHeal() {
+        kidsRetryJob?.cancel()
+        kidsRetryJob = null
+        kidsWatchdogJob?.cancel()
+        kidsWatchdogJob = null
+        kidsRefreshJob?.cancel()
+        kidsRefreshJob = null
+        kidsRetryEpoch = -1L
+        kidsRetryAttempt = 0
+        kidsLegAttempt = 0
+        kidsRetryReason = null
+        kidsRetryNextDelayMs = null
+        kidsRetryProfileId = null
+        kidsRetryCeiling = null
+        kidsLegitEmptyAsked = mutableSetOf()
+        KidsRailDiagStore.clear()
+    }
+
+    /** B1: targeted kids-only leg; never takes railsRefreshMutex or _isLoading. */
+    private suspend fun refreshKidsBuiltinRails(
+        reason: String,
+        onlyKeys: Set<String>? = null
+    ) {
+        val epoch = railBuildEpoch
+        val ceiling = tmdbRepository.kidsMaxAge() ?: return
+        val profileId =
+            com.kennyb1201.kbstream.data.sync.ProfileManager
+                .activeProfile.value?.id ?: return
+        if (profileId != kidsRetryProfileId || ceiling != kidsRetryCeiling) return
+        val app = getApplication<Application>()
+        val hideUpcoming = AppPreferences.getHomeRailHideUpcoming(app)
+        val landscapeCards = AppPreferences.homeLandscapeActive(app)
+        val hidden =
+            com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                .get(app)
+                .hiddenSet
+        val skipped = mutableListOf<String>()
+        val verdictsBehind =
+            java.util.Collections.synchronizedList(
+                mutableListOf<PinnedVerdictsBehind>()
+            )
+        val built = mutableListOf<Rail>()
+        val outcomes = mutableListOf<KidsRailOutcome>()
+        loadPinnedKidsRails(
+            result = built,
+            hideUpcoming = hideUpcoming,
+            landscapeCards = landscapeCards,
+            hidden = hidden,
+            skipped = skipped,
+            verdictsBehind = verdictsBehind,
+            onRailReady = { rail -> publishKidsRailInPlace(rail, epoch) },
+            onlyKeys = onlyKeys,
+            outcomes = outcomes
+        )
+        if (epoch != railBuildEpoch) return
+        publishKidsTargetedInPlace(built, outcomes, epoch)
+        val scope = HomePinnedSnapshot.scopeOf(profileId, kidsCeiling = true, ceiling = ceiling)
+        val touchedRailKeys = outcomes
+            .mapNotNull { outcome -> kidsRailKeyForBuiltinKey(outcome.key) }
+            .toSet()
+        val previousSnapshot = HomePinnedSnapshot.load(app, scope)
+        val kidsRailKeys = kidsBuiltinSlots().mapTo(HashSet()) { slot -> slot.second }
+        val untouchedOther = previousSnapshot.filter { rail ->
+            val key = railKeyOf(rail)
+            key !in touchedRailKeys && key !in kidsRailKeys
+        }
+        val snapshotFresh =
+            composeKidsPinnedForPublish(built, outcomes, previousSnapshot) + untouchedOther
+        savePinnedSnapshotForLeg(snapshotFresh, outcomes, scope)
+        if (verdictsBehind.isNotEmpty()) {
+            deferPinnedVerdicts(
+                rails = built,
+                owed = verdictsBehind.toList(),
+                hideUpcoming = hideUpcoming,
+                buildEpochAtStart = epoch,
+                snapshotScope = scope,
+                kidsOutcomes = outcomes,
+                snapshotRails = snapshotFresh
+            )
+        }
+        Log.d(
+            "HOME_RAILS",
+            "kids rails self-heal reason=$reason built=" +
+                outcomes.count { it is KidsRailOutcome.Built }
+        )
+        onKidsLegFinished(outcomes, isRetry = true)
+    }
+
+    private fun launchKidsTargetedRefresh(reason: String, keys: Set<String>, epoch: Long) {
+        if (keys.isEmpty() || epoch != railBuildEpoch) return
+        if (kidsRefreshJob?.isActive == true) return
+        val job = viewModelScope.launch {
+            try {
+                if (!homeForegroundForKids) return@launch
+                refreshKidsBuiltinRails(reason, keys)
+            } finally {
+                if (kidsRefreshJob === currentCoroutineContext()[Job]) {
+                    kidsRefreshJob = null
+                }
+            }
+        }
+        kidsRefreshJob = job
+    }
+
+    /** B2/B3/D1: one scheduler for failed retries and the 60s watchdog. */
+    private fun onKidsLegFinished(outcomes: List<KidsRailOutcome>, isRetry: Boolean) {
+        if (outcomes.isEmpty()) return
+        val ceiling = tmdbRepository.kidsMaxAge() ?: return
+        val profileId =
+            com.kennyb1201.kbstream.data.sync.ProfileManager
+                .activeProfile.value?.id ?: return
+        if (profileId != kidsRetryProfileId || ceiling != kidsRetryCeiling) {
+            kidsRetryAttempt = 0
+            kidsLegitEmptyAsked = mutableSetOf()
+            kidsRetryProfileId = profileId
+            kidsRetryCeiling = ceiling
+        }
+        if (!isRetry) {
+            kidsRetryAttempt = 0
+            kidsLegitEmptyAsked = mutableSetOf()
+        }
+        kidsRetryEpoch = railBuildEpoch
+        kidsLegAttempt += 1
+        kidsRetryJob?.cancel()
+        kidsRetryJob = null
+        kidsWatchdogJob?.cancel()
+        kidsWatchdogJob = null
+        val visible = outcomes.count { it !is KidsRailOutcome.Hidden }
+        val failed = outcomes.filterIsInstance<KidsRailOutcome.FetchFailed>()
+        if (!homeForegroundForKids || visible == 0) {
+            kidsRetryNextDelayMs = null
+            kidsRetryReason = null
+            KidsRailDiagStore.record(
+                KidsRailDiagnostics.format(
+                    ceiling = ceiling,
+                    attempt = kidsLegAttempt,
+                    outcomes = outcomes,
+                    nextRetryInMs = null,
+                    reason = null
+                )
+            )
+            return
+        }
+        if (failed.isNotEmpty()) {
+            val failedKeys = failed.map { it.key }.toSet()
+            val parked = tmdbReadParked()
+            val parkMs = tmdbReadParkRemainingMs()
+            val delayMs = KidsRailRetryPolicy.delayMs(kidsRetryAttempt, parked, parkMs)
+            val reason = if (parked) "park" else failed.first().reason
+            kidsRetryReason = reason
+            kidsRetryNextDelayMs = delayMs
+            KidsRailDiagStore.record(
+                KidsRailDiagnostics.format(
+                    ceiling = ceiling,
+                    attempt = kidsLegAttempt,
+                    outcomes = outcomes,
+                    nextRetryInMs = delayMs,
+                    reason = reason
+                )
+            )
+            val epoch = railBuildEpoch
+            val attemptAtSchedule = kidsRetryAttempt
+            kidsRetryJob = viewModelScope.launch {
+                delay(delayMs)
+                if (epoch != railBuildEpoch || !homeForegroundForKids) return@launch
+                val activeId =
+                    com.kennyb1201.kbstream.data.sync.ProfileManager
+                        .activeProfile.value?.id
+                val activeCeiling = tmdbRepository.kidsMaxAge()
+                if (activeId != profileId || activeCeiling != ceiling) return@launch
+                if (attemptAtSchedule == kidsRetryAttempt && !tmdbReadParked()) {
+                    kidsRetryAttempt += 1
+                }
+                launchKidsTargetedRefresh("retry", failedKeys, epoch)
+            }
+            return
+        }
+        val missing = outcomes
+            .filterIsInstance<KidsRailOutcome.LegitEmpty>()
+            .map { it.key }
+            .filter { key -> key !in kidsLegitEmptyAsked }
+        val nextDelay =
+            if (missing.isEmpty()) null else KidsRailRetryPolicy.WATCHDOG_FIRST_MS
+        kidsRetryNextDelayMs = nextDelay
+        kidsRetryReason = null
+        KidsRailDiagStore.record(
+            KidsRailDiagnostics.format(
+                ceiling = ceiling,
+                attempt = kidsLegAttempt,
+                outcomes = outcomes,
+                nextRetryInMs = nextDelay,
+                reason = null
+            )
+        )
+        if (missing.isNotEmpty()) {
+            val epoch = railBuildEpoch
+            kidsWatchdogJob = viewModelScope.launch {
+                delay(nextDelay!!)
+                if (epoch != railBuildEpoch || !homeForegroundForKids) return@launch
+                kidsLegitEmptyAsked.addAll(missing)
+                launchKidsTargetedRefresh("watchdog", missing.toSet(), epoch)
+            }
+        }
+    }
+
+    /** B3: on return to Home, re-check any visible built-in missing from _rails. */
+    private fun maybeReaskMissingKidsRails() {
+        val ceiling = tmdbRepository.kidsMaxAge() ?: return
+        if (railBuildInFlight) return
+        val app = getApplication<Application>()
+        val visible = kidsVisibleRailKeys(app)
+        val present = _rails.value.mapTo(HashSet()) { rail -> railKeyOf(rail) }
+        val missing = visible
+            .filter { (_, railKey) -> railKey !in present }
+            .map { (builtinKey, _) -> builtinKey }
+            .toSet()
+        if (missing.isEmpty()) return
+        val profileId =
+            com.kennyb1201.kbstream.data.sync.ProfileManager
+                .activeProfile.value?.id ?: return
+        if (profileId != kidsRetryProfileId || ceiling != kidsRetryCeiling) {
+            kidsRetryAttempt = 0
+            kidsRetryProfileId = profileId
+            kidsRetryCeiling = ceiling
+        }
+        kidsLegitEmptyAsked = mutableSetOf()
+        kidsRetryJob?.cancel()
+        kidsRetryJob = null
+        kidsWatchdogJob?.cancel()
+        kidsWatchdogJob = null
+        launchKidsTargetedRefresh("resume", missing, railBuildEpoch)
+    }
+
     private fun publishPinnedInPlace(
         pinnedRails: List<Rail>,
         buildEpochAtStart: Long,
@@ -20054,7 +20548,9 @@ private suspend fun calculateEpisodesRemaining(
         // The snapshot key this build resolved (HomePinnedSnapshot.scopeOf) -
         // the same one the paint-first load came from, so the pass writes the
         // file this profile reads.
-        snapshotScope: String
+        snapshotScope: String,
+        kidsOutcomes: List<KidsRailOutcome> = emptyList(),
+        snapshotRails: List<Rail> = rails
     ) {
         if (owed.isEmpty()) return
         viewModelScope.launch {
@@ -20088,17 +20584,21 @@ private suspend fun calculateEpisodesRemaining(
             // A row the pass emptied is dropped here too, so the snapshot cannot
             // hold a rail the screen no longer draws.
             val snapshot =
-                rails.mapNotNull { rail ->
+                snapshotRails.mapNotNull { rail ->
                     val kept = keptById[railKeyOf(rail)] ?: return@mapNotNull rail
                     val items = rail.items.filter { meta -> meta.id in kept }
                     if (items.isEmpty()) null else rail.copy(items = items)
                 }
 
-            HomePinnedSnapshot.save(
-                getApplication<Application>(),
-                snapshotScope,
-                snapshot
-            )
+            if (kidsOutcomes.isNotEmpty()) {
+                savePinnedSnapshotForLeg(snapshot, kidsOutcomes, snapshotScope)
+            } else {
+                HomePinnedSnapshot.save(
+                    getApplication<Application>(),
+                    snapshotScope,
+                    snapshot
+                )
+            }
         }
     }
 
@@ -20125,6 +20625,93 @@ private suspend fun calculateEpisodesRemaining(
      * drop non-English titles), so "fewer than twenty" is not a reliable last-
      * page signal. Continuing costs at most one extra request per rail.
      */
+    private data class DeepenPinnedResult(
+        val items: List<MetaPreview>,
+        val stats: KidsPageStats
+    )
+
+    /** Outcome-aware deepen (spec 2026-12-18, A2/B4/B5). */
+    private suspend fun deepenPinnedRailOutcome(
+        target: Int,
+        fetchPage: suspend (Int) -> KidsPinnedPage,
+        toMeta: (TmdbDiscoverItem) -> MetaPreview,
+        filter: suspend (List<MetaPreview>) -> List<MetaPreview>,
+        maxPage: Int = PINNED_RAIL_MAX_PAGE,
+        concurrentPages: Int = 1,
+        earlyTarget: Int = 0,
+        onPartial: suspend (List<MetaPreview>) -> Unit = {}
+    ): DeepenPinnedResult {
+        val kept = LinkedHashMap<String, MetaPreview>()
+        var stats = KidsPageStats()
+        var page = 1
+        var earlyPublished = false
+        while (page <= maxPage && kept.size < target) {
+            val batchSize = concurrentPages.coerceAtLeast(1)
+            val pages = (page until minOf(page + batchSize, maxPage + 1)).toList()
+            var stop = false
+            coroutineScope {
+                val deferred = pages.map { p ->
+                    async {
+                        try {
+                            fetchPage(p)
+                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                            KidsPinnedPage(
+                                stats = KidsPageStats(
+                                    fetchFailed = true,
+                                    timedOut = true,
+                                    pages = 1
+                                )
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            KidsPinnedPage(
+                                stats = KidsPageStats(fetchFailed = true, pages = 1)
+                            )
+                        }
+                    }
+                }
+                for (job in deferred) {
+                    val answer = job.await()
+                    stats += answer.stats
+                    val answeredEmpty =
+                        answer.stats.raw == 0 &&
+                            !answer.stats.fetchFailed &&
+                            answer.items.isEmpty()
+                    if (answeredEmpty) {
+                        stop = true
+                        break
+                    }
+                    if (answer.items.isNotEmpty()) {
+                        filter(answer.items.map(toMeta)).forEach { meta ->
+                            kept.putIfAbsent(meta.id, meta)
+                        }
+                        if (
+                            earlyTarget > 0 &&
+                            !earlyPublished &&
+                            kept.size >= earlyTarget
+                        ) {
+                            earlyPublished = true
+                            onPartial(kept.values.toList())
+                        }
+                        if (kept.size >= target) {
+                            stop = true
+                            break
+                        }
+                    }
+                }
+                if (stop) deferred.forEach { it.cancel() }
+            }
+            if (stop) break
+            page += pages.size
+        }
+        if (earlyTarget > 0 && !earlyPublished && kept.isNotEmpty()) {
+            onPartial(kept.values.toList())
+        }
+        return DeepenPinnedResult(kept.values.toList(), stats.copy(kept = kept.size))
+    }
+
+    /** Shared outcome-agnostic wrapper for the guest/Top legs. */
     private suspend fun deepenPinnedRail(
         target: Int,
         fetchPage: suspend (Int) -> List<TmdbDiscoverItem>?,
@@ -20140,41 +20727,29 @@ private suspend fun calculateEpisodesRemaining(
         concurrentPages: Int = 1,
         earlyTarget: Int = 0,
         onPartial: suspend (List<MetaPreview>) -> Unit = {}
-    ): List<MetaPreview> {
-        val kept = LinkedHashMap<String, MetaPreview>()
-        var page = 1
-        var earlyPublished = false
-        while (page <= maxPage && kept.size < target) {
-            val batchSize = concurrentPages.coerceAtLeast(1)
-            val pages = (page until minOf(page + batchSize, maxPage + 1)).toList()
-            val fetched = coroutineScope {
-                pages.map { p ->
-                    async {
-                        runCatchingCancellable { fetchPage(p) }.getOrNull().orEmpty()
-                    }
-                }.awaitAll()
-            }
-            var stop = false
-            for (items in fetched) {
-                if (items.isEmpty()) {
-                    stop = true
-                    break
-                }
-                filter(items.map(toMeta)).forEach { meta -> kept.putIfAbsent(meta.id, meta) }
-                if (earlyTarget > 0 && !earlyPublished && kept.size >= earlyTarget) {
-                    earlyPublished = true
-                    onPartial(kept.values.toList())
-                }
-                if (kept.size >= target) break
-            }
-            if (stop) break
-            page += pages.size
-        }
-        if (earlyTarget > 0 && !earlyPublished && kept.isNotEmpty()) {
-            onPartial(kept.values.toList())
-        }
-        return kept.values.toList()
-    }
+    ): List<MetaPreview> =
+        deepenPinnedRailOutcome(
+            target = target,
+            fetchPage = { p ->
+                val items =
+                    runCatchingCancellable { fetchPage(p) }.getOrNull()
+                KidsPinnedPage(
+                    items = items.orEmpty(),
+                    stats = KidsPageStats(
+                        raw = items?.size ?: 0,
+                        kept = items?.size ?: 0,
+                        fetchFailed = items == null,
+                        pages = 1
+                    )
+                )
+            },
+            toMeta = toMeta,
+            filter = filter,
+            maxPage = maxPage,
+            concurrentPages = concurrentPages,
+            earlyTarget = earlyTarget,
+            onPartial = onPartial
+        ).items
 
     /**
      * Kids-profile replacement for the pinned "Top ... Today" rails: six
@@ -20217,7 +20792,11 @@ private suspend fun calculateEpisodesRemaining(
          * Called with each rail as its own deepen loop finishes (F2a), so the
          * screen paints rails one by one instead of waiting for all six.
          */
-        onRailReady: suspend (Rail) -> Unit
+        onRailReady: suspend (Rail) -> Unit,
+        /** B1/B2: targeted retry runs only these built-in keys, when present. */
+        onlyKeys: Set<String>? = null,
+        /** A2/A3: per-query outcomes are appended here for diagnostics/retry. */
+        outcomes: MutableList<KidsRailOutcome>? = null
     ) {
         // The six queries this profile draws where the Top Today rows would
         // be: the two standing popularity rows, then the two recency rows
@@ -20269,149 +20848,178 @@ private suspend fun calculateEpisodesRemaining(
         // A hidden row is skipped before any request, so all six hidden means the
         // leg makes no TMDB discover call at all (spec 2026-11-29). A visible row
         // fetches, deepens and filters exactly as it did.
+        fun keyOfQuery(query: KidsRailQuery): String =
+            com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                .builtinKeyForCatalogId(query.catalogId) ?: query.catalogId
         val visibleQueries =
             queries.filter { query ->
-                val key = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
-                    .builtinKeyForCatalogId(query.catalogId)
-                if (key != null && key in hidden) {
-                    skipped.add(key)
-                    false
-                } else {
-                    true
+                val key = keyOfQuery(query)
+                when {
+                    key in hidden -> {
+                        skipped.add(key)
+                        outcomes?.add(KidsRailOutcome.Hidden(key))
+                        false
+                    }
+                    onlyKeys != null && key !in onlyKeys -> false
+                    else -> true
                 }
             }
         if (visibleQueries.isEmpty()) return
 
-        coroutineScope {
+        val attempts = coroutineScope {
             visibleQueries.map { query ->
                 async {
-                    try {
-                        fun buildRail(items: List<MetaPreview>): Rail {
-                            val built = Rail(
-                                addonName = KIDS_ADDON_NAME,
-                                catalogName = query.catalogName,
-                                type = query.type,
-                                items = items,
-                                catalogId = query.catalogId,
-                                baseUrl = null,
-                                landscapeArt = previousLandscapeArt[
-                                    railKeyOf(
-                                        KIDS_ADDON_NAME,
-                                        query.catalogId,
-                                        query.type
-                                    )
-                                ] ?: emptyMap(),
-                                // "Top Kids Movies" is a standing, and its two new
-                                // siblings are the same kind of app-built row.
-                                ranked = true
-                            )
-                            railInfo[railKeyOf(built)] = RailInfo(
-                                addonName = KIDS_ADDON_NAME,
-                                catalogId = built.catalogId ?: "",
-                                catalogType = built.type,
-                                catalogRawName = built.catalogName,
-                                baseUrl = "",
-                                hideUpcoming = hideUpcoming,
-                                landscapeCards = landscapeCards,
-                                pinned = true
-                            )
-                            exhaustedRails.add(railKeyOf(built))
-                            return built
-                        }
-
-                        // F4.1 (smoothness round 2): pages 1-6 concurrent per
-                        // rail, publish at ~40 items, deepen to 120 behind the
-                        // publish. The ceiling stays inline in discoverKB.
-                        val filtered = deepenPinnedRail(
-                            target = PINNED_RAIL_TARGET_ITEMS,
-                            maxPage = KIDS_RAIL_MAX_PAGE,
-                            concurrentPages = 6,
-                            earlyTarget = 40,
-                            fetchPage = { page ->
-                                tmdbRepository.discoverKB(
-                                    mediaType = query.mediaType,
-                                    page = page,
-                                    sortBy = query.sortBy,
-                                    filters = query.filters,
-                                    // The behind pass owns the digital filter.
-                                    applyDigitalFilter = false
-                                )
-                            },
-                            toMeta = { item ->
-                                MetaPreview(
-                                    id = "tmdb:" + item.id,
+                    val builtinKey = keyOfQuery(query)
+                    val pair: Pair<KidsRailOutcome, Rail?>? =
+                        withTimeoutOrNull(KIDS_LEG_DEADLINE_MS) {
+                        try {
+                            fun buildRail(items: List<MetaPreview>): Rail {
+                                val built = Rail(
+                                    addonName = KIDS_ADDON_NAME,
+                                    catalogName = query.catalogName,
                                     type = query.type,
-                                    name = item.name ?: item.title.orEmpty(),
-                                    poster = item.posterPath
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?.let { TmdbRepository.POSTER_BASE + it },
-                                    background = item.backdropPath
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?.let { TmdbRepository.BACKDROP_BASE + it },
-                                    releaseInfo = (item.firstAirDate ?: item.releaseDate)
-                                        ?.takeIf { it.length >= 4 }
-                                        ?.take(4),
-                                    // The star caption's own score. These rows come
-                                    // straight from TMDB, so the discover item's
-                                    // vote average is all there is - without it
-                                    // every built-in rail drew no stars while an
-                                    // add-on rail beside it did (see tmdbRating).
-                                    tmdbRating = item.voteAverage?.takeIf { it > 0.0 }
+                                    items = items,
+                                    catalogId = query.catalogId,
+                                    baseUrl = null,
+                                    landscapeArt = previousLandscapeArt[
+                                        railKeyOf(
+                                            KIDS_ADDON_NAME,
+                                            query.catalogId,
+                                            query.type
+                                        )
+                                    ] ?: emptyMap(),
+                                    // "Top Kids Movies" is a standing, and its two new
+                                    // siblings are the same kind of app-built row.
+                                    ranked = true
                                 )
-                            },
-                            filter = { metas ->
-                                if (hideUpcoming) filterUpcoming(metas) else metas
-                            },
-                            onPartial = { partial ->
-                                if (partial.isNotEmpty()) {
-                                    onRailReady(buildRail(partial))
-                                }
+                                railInfo[railKeyOf(built)] = RailInfo(
+                                    addonName = KIDS_ADDON_NAME,
+                                    catalogId = built.catalogId ?: "",
+                                    catalogType = built.type,
+                                    catalogRawName = built.catalogName,
+                                    baseUrl = "",
+                                    hideUpcoming = hideUpcoming,
+                                    landscapeCards = landscapeCards,
+                                    pinned = true
+                                )
+                                exhaustedRails.add(railKeyOf(built))
+                                return built
                             }
-                        )
 
-                        if (filtered.isEmpty()) return@async null
-
-                        val rail = buildRail(filtered)
-
-                        // The verdicts this row owes (F2b): its own items, after
-                        // the ceiling (inline in the fetch) and the upcoming
-                        // compare, before the digital-release pass. Owed only
-                        // when that filter is on at all, so the leg records
-                        // nothing - and the paste records nothing for it - when
-                        // there is no pass to run.
-                        if (hideUpcoming) {
-                            verdictsBehind += PinnedVerdictsBehind(
-                                railKeyOf(rail),
-                                filtered
+                            // B4: first page keeps wins the rail; deepen to 120
+                            // behind that paint. B5: PINNED lane + page timeout.
+                            val deepened = deepenPinnedRailOutcome(
+                                target = PINNED_RAIL_TARGET_ITEMS,
+                                maxPage = KIDS_RAIL_MAX_PAGE,
+                                concurrentPages = 6,
+                                earlyTarget = 1,
+                                fetchPage = { page ->
+                                    tmdbRepository.discoverKBPinnedPage(
+                                        mediaType = query.mediaType,
+                                        page = page,
+                                        sortBy = query.sortBy,
+                                        filters = query.filters,
+                                        networkGate = { fetch ->
+                                            tmdbLookupGate.withPermit(TmdbLane.PINNED) {
+                                                fetch()
+                                            }
+                                        },
+                                        pageTimeoutMs = KIDS_PINNED_PAGE_TIMEOUT_MS
+                                    )
+                                },
+                                toMeta = { item ->
+                                    MetaPreview(
+                                        id = "tmdb:" + item.id,
+                                        type = query.type,
+                                        name = item.name ?: item.title.orEmpty(),
+                                        poster = item.posterPath
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { TmdbRepository.POSTER_BASE + it },
+                                        background = item.backdropPath
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { TmdbRepository.BACKDROP_BASE + it },
+                                        releaseInfo = (item.firstAirDate ?: item.releaseDate)
+                                            ?.takeIf { it.length >= 4 }
+                                            ?.take(4),
+                                        // The star caption's own score. These rows come
+                                        // straight from TMDB, so the discover item's
+                                        // vote average is all there is - without it
+                                        // every built-in rail drew no stars while an
+                                        // add-on rail beside it did (see tmdbRating).
+                                        tmdbRating = item.voteAverage?.takeIf { it > 0.0 }
+                                    )
+                                },
+                                filter = { metas ->
+                                    if (hideUpcoming) filterUpcoming(metas) else metas
+                                },
+                                onPartial = { partial ->
+                                    if (partial.isNotEmpty()) {
+                                        onRailReady(buildRail(partial))
+                                    }
+                                }
                             )
+                            val filtered = deepened.items
+                            if (filtered.isEmpty()) {
+                                KidsRailClassifier.classify(
+                                    builtinKey,
+                                    deepened.stats.copy(kept = 0),
+                                    0
+                                ) to null
+                            } else {
+                                val rail = buildRail(filtered)
+                                // The verdicts this row owes (F2b): its own items,
+                                // after the ceiling (inline in the fetch) and the
+                                // upcoming compare, before the digital-release pass.
+                                if (hideUpcoming) {
+                                    verdictsBehind += PinnedVerdictsBehind(
+                                        railKeyOf(rail),
+                                        filtered
+                                    )
+                                }
+                                // Stream it (F2a) as soon as its first page / final
+                                // deepen loop lands.
+                                onRailReady(rail)
+                                KidsRailClassifier.classify(
+                                    builtinKey,
+                                    deepened.stats.copy(kept = filtered.size),
+                                    filtered.size
+                                ) to rail
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            // A profile switch cancels this build (spec 2026-11-29,
+                            // F1): a leg that swallowed that would finish a deepen
+                            // loop the switch exists to stop.
+                            throw e
+                        } catch (e: Exception) {
+                            Log.e(
+                                "HOME_RAILS",
+                                "kids pinned rail load failed ${query.catalogId}: " + e.message,
+                                e
+                            )
+                            KidsRailOutcome.FetchFailed(
+                                builtinKey,
+                                KidsPageStats(fetchFailed = true, pages = 1),
+                                "fetch"
+                            ) to null
                         }
-
-                        // Stream it (F2a): this rail is finished, so it goes on
-                        // screen now rather than when the slowest of the six
-                        // lands. The batch still awaits it below for
-                        // `railsReady`, and the refined publish still replaces
-                        // the whole head block from the same list.
-                        onRailReady(rail)
-
-                        rail
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        // A profile switch cancels this build (spec 2026-11-29,
-                        // F1): a leg that swallowed that would finish a deepen
-                        // loop the switch exists to stop.
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e(
-                            "HOME_RAILS",
-                            "kids pinned rail load failed ${query.catalogId}: " + e.message,
-                            e
-                        )
-                        null
                     }
+                    pair ?: (
+                        KidsRailOutcome.FetchFailed(
+                            builtinKey,
+                            KidsPageStats(
+                                fetchFailed = true,
+                                timedOut = true,
+                                pages = KIDS_RAIL_MAX_PAGE
+                            ),
+                            "deadline"
+                        ) to null
+                        )
                 }
-            }
-                .awaitAll()
-                .filterNotNull()
-                .forEach { rail -> result += rail }
+            }.awaitAll()
+        }
+        attempts.forEach { (outcome, rail) ->
+            outcomes?.add(outcome)
+            if (rail != null) result += rail
         }
     }
 
@@ -21821,6 +22429,10 @@ private suspend fun calculateEpisodesRemaining(
          */
         private const val KIDS_RAIL_MAX_PAGE =
             8
+
+        /** B5: whole-leg deadline after which unfinished kids queries fail. */
+        private const val KIDS_LEG_DEADLINE_MS =
+            90_000L
 
         // Hard ceiling on how many items one rail / grid accumulates. Real
         // addons page far below this; it exists only so a misbehaving addon

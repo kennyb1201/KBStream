@@ -5790,6 +5790,11 @@ fun HomeScreen(
     // a trim taken while Home was away left the hero and the tiles on disk until
     // the viewer moved. The epoch check makes this a no-op on an ordinary
     // resume; the ViewModel does the warming when it has moved.
+    // B3: symmetric Home foreground callbacks for the kids watchdog; the
+    // top-level wrapper covers TV and phone before the form-factor branch.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onHomePaused() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onHomeForeground() }
+
     val homeLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(homeLifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
