@@ -70,13 +70,23 @@ internal object TorBoxManageRules {
         return all.sortedByDescending { it.createdAtMs }
     }
 
-    /** `N items · X in your TorBox cloud` (never a quota claim). */
-    fun header(items: List<TorBoxItem>): String {
-        val count = items.size
-        val word = if (count == 1) "item" else "items"
+    /**
+     * `N items · X` (never a quota claim: bytes are the sum of listed item
+     * sizes, not account usage). When [shown] differs from the total, the count
+     * reads `N of TOTAL items`; bytes always describe all items.
+     */
+    fun header(items: List<TorBoxItem>, shown: Int = items.size): String {
+        val total = items.size
+        val word = if (total == 1) "item" else "items"
+        val totalText = formatCount(total)
+        val shownText = formatCount(shown)
+        val countPart = if (shown != total) "$shownText of $totalText $word" else "$totalText $word"
         val bytes = items.sumOf { it.size }
-        return "$count $word · ${formatDownloadBytes(bytes)} in your TorBox cloud"
+        return "$countPart · ${formatDownloadBytes(bytes)}"
     }
+
+    private fun formatCount(count: Int): String =
+        java.text.NumberFormat.getIntegerInstance().format(count)
 
     fun stateLabel(item: TorBoxItem): String {
         if (item.complete) return "Ready"

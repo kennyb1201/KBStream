@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.settings
 
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
+import com.kennyb1201.kbstream.data.debrid.TorBoxItem
+import com.kennyb1201.kbstream.data.debrid.TorBoxItemKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -14,6 +16,19 @@ import org.junit.Test
  * episode, a name that does not is shown raw with no action.
  */
 class TorBoxCloudListRowsTest {
+
+    @Test
+    fun `account search is trimmed case-insensitive substring on name`() {
+        val items = listOf(
+            TorBoxItem(TorBoxItemKind.TORRENT, 1, "Marvels.Spidey.1080p", true, 1.0, "completed", 1, emptyList()),
+            TorBoxItem(TorBoxItemKind.WEB, 2, "Landman.S01E01", true, 1.0, "completed", 2, emptyList()),
+            TorBoxItem(TorBoxItemKind.TORRENT, 3, "marvels.spidey.s02", true, 1.0, "completed", 3, emptyList())
+        )
+        assertEquals(items, torBoxAccountRows(items, ""))
+        assertEquals(items, torBoxAccountRows(items, "   "))
+        assertEquals(listOf(items[0], items[2]), torBoxAccountRows(items, "  SPIDEY "))
+        assertTrue(torBoxAccountRows(items, "missing").isEmpty())
+    }
 
     @Test
     fun `a parseable file names its title and episode`() {

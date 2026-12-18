@@ -2,8 +2,8 @@ package com.kennyb1201.kbstream.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,8 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +53,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialo
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -109,6 +112,9 @@ fun TorBoxCloudListDialog(
     var deleteDiag by remember { mutableStateOf("-") }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // Hoisted so opening an item and going BACK keeps the account search and
+    // scroll position; reset when the dialog closes with its state.
+    var accountQuery by remember { mutableStateOf("") }
 
     // force = the viewer opened the list to see it as it stands, so TorBox's own
     // short-lived answer is not reused past its point (bypass_cache is on the
@@ -259,6 +265,8 @@ fun TorBoxCloudListDialog(
                 deletingKey = deletingKey,
                 deleteErrors = deleteErrors,
                 restoreRowKey = restoreRowKey,
+                query = accountQuery,
+                onQueryChange = { accountQuery = it },
                 message = message,
                 onRestored = { restoreRowKey = null },
                 onRefresh = { refreshTick++ },
@@ -285,10 +293,11 @@ fun TorBoxCloudListDialog(
                 modifier = Modifier.heightIn(max = 560.dp)
             ) { body() }
         } else {
+            val screenHeight = LocalConfiguration.current.screenHeightDp
             TouchKBDialogPanel(
                 title = "TorBox cloud",
                 subtitle = PANEL_SUBTITLE,
-                modifier = Modifier.heightIn(max = 560.dp)
+                modifier = Modifier.heightIn(max = (screenHeight * 0.85f).dp)
             ) { body() }
         }
     }
@@ -306,9 +315,7 @@ fun TorBoxCloudListDialog(
     }
 }
 
-private const val PANEL_SUBTITLE =
-    "Everything in your TorBox cloud. Tap a finished file and it plays it, " +
-        "or delete what you don't need."
+private const val PANEL_SUBTITLE = "Tap a finished file to play it"
 
 private suspend fun requestFocusWhenReady(requester: FocusRequester) {
     repeat(12) {
@@ -326,6 +333,8 @@ private fun TorBoxAccountBody(
     deletingKey: String?,
     deleteErrors: Map<String, String>,
     restoreRowKey: String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
     message: String?,
     onRestored: () -> Unit,
     onRefresh: () -> Unit,
@@ -334,12 +343,27 @@ private fun TorBoxAccountBody(
     onDismiss: () -> Unit
 ) {
     val focusers = remember { mutableMapOf<String, FocusRequester>() }
-    LaunchedEffect(rows, restoreRowKey) {
-        val targetKey = restoreRowKey?.takeIf { key -> rows.any { it.key == key } }
-            ?: rows.firstOrNull()?.key
-        if (targetKey != null) {
-            val requester = focusers.getOrPut(targetKey) { FocusRequester() }
+    val searchFocuser = remember { FocusRequester() }
+    var focusedRowKey by remember { mutableStateOf<String?>(null) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val trimmedQuery = query.trim()
+    val shown = remember(rows, query) { torBoxAccountRows(rows, query) }
+    LaunchedEffect(rows, shown, restoreRowKey) {
+        val restoreTarget = restoreRowKey?.takeIf { key -> shown.any { it.key == key } }
+        if (restoreTarget != null) {
+            val requester = focusers.getOrPut(restoreTarget) { FocusRequester() }
             requestFocusWhenReady(requester)
+        } else {
+            val focusedShown = focusedRowKey != null && shown.any { it.key == focusedRowKey }
+            if (!focusedShown) {
+                val firstShown = shown.firstOrNull()?.key
+                if (firstShown != null && (trimmedQuery.isBlank() || !searchFocused)) {
+                    val requester = focusers.getOrPut(firstShown) { FocusRequester() }
+                    requestFocusWhenReady(requester)
+                } else if (trimmedQuery.isNotBlank() && !searchFocused) {
+                    requestFocusWhenReady(searchFocuser)
+                }
+            }
         }
         if (restoreRowKey != null) onRestored()
     }
@@ -347,12 +371,43 @@ private fun TorBoxAccountBody(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+        ) {
+            if (touch) {
+                TouchKBTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = "Search your cloud…",
+                    onClear = { onQueryChange("") },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                TvKBTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = "Search your cloud…",
+                    keepFocusOnDone = true,
+                    openKeyboardOnFocus = false,
+                    closeKeyboardOnBlur = true,
+                    focusRequester = searchFocuser,
+                    onFocusChanged = { searchFocused = it },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         ) {
             Text(
-                text = TorBoxManageRules.header(rows),
+                text = TorBoxManageRules.header(rows, shown.size),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (touch) {
@@ -384,14 +439,19 @@ private fun TorBoxAccountBody(
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
+            shown.isEmpty() -> Text(
+                text = "No items match “$trimmedQuery”.",
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
             else -> LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = 400.dp),
+                    .then(if (touch) Modifier else Modifier.heightIn(max = 400.dp)),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(rows, key = { item -> item.key }) { item ->
+                items(shown, key = { item -> item.key }) { item ->
                     val focuser = remember(item.key) { focusers.getOrPut(item.key) { FocusRequester() } }
                     TorBoxItemRow(
                         item = item,
@@ -399,6 +459,13 @@ private fun TorBoxAccountBody(
                         deleting = deletingKey == item.key,
                         error = deleteErrors[item.key],
                         focuser = focuser,
+                        onFocusChange = { focused ->
+                            if (focused) {
+                                focusedRowKey = item.key
+                            } else if (focusedRowKey == item.key) {
+                                focusedRowKey = null
+                            }
+                        },
                         onSelect = { onSelect(item) },
                         onDelete = { onDelete(item) }
                     )
@@ -436,6 +503,7 @@ private fun TorBoxItemRow(
     deleting: Boolean,
     error: String?,
     focuser: FocusRequester,
+    onFocusChange: (Boolean) -> Unit = {},
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -445,19 +513,48 @@ private fun TorBoxItemRow(
         if (item.complete) "" else " · Not playable yet"
     Column {
         if (touch) {
+            val inert = !item.complete || deleting
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TouchKBButton(
-                    label = item.name,
-                    enabled = item.complete && !deleting,
-                    modifier = Modifier.weight(1f),
-                    onClick = onSelect
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(KBShapeRow)
+                        .background(
+                            if (inert) KBSurfaceRaised.copy(alpha = 0.5f) else KBSurfaceRaised,
+                            KBShapeRow
+                        )
+                        .border(
+                            1.dp,
+                            if (inert) KBTextLo.copy(alpha = 0.16f) else KBTextLo.copy(alpha = 0.22f),
+                            KBShapeRow
+                        )
+                        .clickable(enabled = !inert, onClick = onSelect)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = item.name,
+                        color = if (inert) KBTextHi.copy(alpha = 0.55f) else KBTextHi,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${item.kind.chip} · $state · $meta",
+                        color = if (inert) KBTextLo.copy(alpha = 0.55f) else KBTextLo,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
                 TouchKBButton(
                     label = if (deleting) "Deleting…" else "Delete",
+                    danger = true,
                     enabled = !deleting,
                     onClick = onDelete
                 )
@@ -470,7 +567,10 @@ private fun TorBoxItemRow(
             ) {
                 KBCard(
                     onClick = { if (item.complete && !deleting) onSelect() },
-                    modifier = Modifier.weight(1f).focusRequester(focuser)
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focuser)
+                        .onFocusChanged { onFocusChange(it.isFocused) }
                 ) {
                     Column {
                         Text(
@@ -511,14 +611,6 @@ private fun TorBoxItemRow(
                     )
                 }
             }
-        }
-        if (touch) {
-            Text(
-                text = "${item.kind.chip} · $state · $meta",
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(start = 8.dp, top = 2.dp)
-            )
         }
         error?.let { line ->
             Text(
@@ -693,7 +785,7 @@ private fun CloudListBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = 400.dp),
+                    .then(if (touch) Modifier else Modifier.heightIn(max = 400.dp)),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(shown, key = { row ->
@@ -824,6 +916,16 @@ internal enum class CloudFileSort(val label: String) {
 }
 
 /**
+ * Account-level search over fetched rows: trimmed, case-insensitive substring
+ * of the item name. Empty query returns the original order unchanged.
+ */
+internal fun torBoxAccountRows(rows: List<TorBoxItem>, query: String): List<TorBoxItem> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return rows
+    return rows.filter { item -> item.name.lowercase().contains(needle) }
+}
+
+/**
  * The rows the list SHOWS: [rows] narrowed by [query], in [sort] order.
  *
  * Pure, in memory, and over rows the dialog already holds (F2, F3): a search
@@ -944,44 +1046,59 @@ private fun CloudFileTile(
     onClick: () -> Unit
 ) {
     if (!enabled) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised.copy(alpha = 0.5f), KBShapeCard)
-                .border(1.dp, KBTextLo.copy(alpha = 0.16f), KBShapeCard)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .heightIn(min = 48.dp)
+                .clip(KBShapeRow)
+                .background(KBSurfaceRaised.copy(alpha = 0.5f), KBShapeRow)
+                .border(1.dp, KBTextLo.copy(alpha = 0.16f), KBShapeRow)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Column {
-                Text(
-                    text = row.fileName,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = row.subtitle,
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
+            Text(
+                text = row.fileName,
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = row.subtitle,
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
     if (touch) {
-        TouchKBButton(
-            label = row.fileName,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = onClick
-        )
-        Text(
-            text = row.subtitle,
-            color = KBAccent,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp)
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(KBShapeRow)
+                .background(KBSurfaceRaised, KBShapeRow)
+                .border(1.dp, KBTextLo.copy(alpha = 0.22f), KBShapeRow)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = row.fileName,
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = row.subtitle,
+                color = KBAccent,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
         return
     }
     KBCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {

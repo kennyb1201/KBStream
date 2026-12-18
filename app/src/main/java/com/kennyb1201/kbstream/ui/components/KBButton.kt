@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -43,6 +44,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
  * destructive label on a raised, glow-lit focused plate, where the muted red
  * washes out (the review queue's REMOVE - see [KBDangerHi]). Null everywhere
  * else, so the shared look is unchanged.
+ *
+ * Label is a short fixed action word; content names belong on row plates, never
+ * button labels.
  */
 @Composable
 fun KBButton(
@@ -83,7 +87,9 @@ fun KBButton(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBTextLo.copy(alpha = 0.50f)
+                    color = KBTextLo.copy(alpha = 0.50f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -108,7 +114,9 @@ fun KBButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = labelColor ?: if (danger) KBDanger else Color.Unspecified
+                color = labelColor ?: if (danger) KBDanger else Color.Unspecified,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

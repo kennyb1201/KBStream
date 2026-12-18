@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBIconSize
@@ -57,6 +58,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
  * It exists for the one control whose TV twin's secondary action is a hold -
  * the detail page's Play button, which opens the streams picker here (see
  * [touchLongPress]).
+ *
+ * Label is a short fixed action word; content names belong on row plates, never
+ * button labels.
  */
 @Composable
 fun KBButton(
@@ -119,7 +123,9 @@ fun KBButton(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.Unspecified
+                    color = Color.Unspecified,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

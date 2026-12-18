@@ -65,11 +65,33 @@ class TorBoxCloudManageTest {
         )
         val items = TorBoxManageRules.items(listOf(torrent), listOf(web))
         assertEquals(listOf("web:2", "torrent:1"), items.map { it.key })
-        assertEquals("2 items · 3 KB in your TorBox cloud", TorBoxManageRules.header(items))
+        assertEquals("2 items · 3 KB", TorBoxManageRules.header(items))
+        assertEquals("1 of 2 items · 3 KB", TorBoxManageRules.header(items, shown = 1))
         assertEquals("Downloading 42%", TorBoxManageRules.stateLabel(items[0]))
         assertEquals("Ready", TorBoxManageRules.stateLabel(items[1]))
         assertEquals("Web", items[0].kind.chip)
         assertEquals("Torrent", items[1].kind.chip)
+    }
+
+    @Test
+    fun `header groups thousands and keeps singular with a filter`() {
+        val items = (1..1_500).map { index ->
+            TorBoxItem(
+                kind = TorBoxItemKind.TORRENT,
+                id = index.toLong(),
+                name = "Item $index",
+                complete = true,
+                progress = 1.0,
+                state = "completed",
+                size = 1_000_000L,
+                files = emptyList()
+            )
+        }
+        val header = TorBoxManageRules.header(items)
+        assertTrue(header.startsWith("1,500 items · "))
+        assertTrue("filtered header names shown and total", TorBoxManageRules.header(items, 7).startsWith("7 of 1,500 items · "))
+        val one = items.take(1)
+        assertEquals("1 item · 1 MB", TorBoxManageRules.header(one))
     }
 
     @Test

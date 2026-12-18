@@ -398,8 +398,9 @@ class TorBoxCloudPickerContractTest {
             body.contains(".weight(1f, fill = false)")
         )
         assertTrue(
-            "the list's own cap is unchanged and it still scrolls",
-            body.contains(".heightIn(max = 400.dp)") && body.contains("verticalArrangement")
+            "touch drops the 400dp cap; TV keeps it, and the list still scrolls",
+            body.contains(".then(if (touch) Modifier else Modifier.heightIn(max = 400.dp))") &&
+                body.contains("verticalArrangement")
         )
         assertTrue(
             "CLOSE is still the last child, and the weight is the list's alone - the " +
@@ -409,9 +410,9 @@ class TorBoxCloudPickerContractTest {
                 body.contains("TvCloseButton(onClick = onDismiss)")
         )
         assertTrue(
-            "and the panel's max height is untouched: no new dialog sizing, no new " +
-                "scroll container",
+            "TV keeps the 560dp cap; touch uses an 85% screen-height cap; no new scroll container",
             dialog.contains("Modifier.heightIn(max = 560.dp)") &&
+                dialog.contains("Modifier.heightIn(max = (screenHeight * 0.85f).dp)") &&
                 !dialog.contains("verticalScroll")
         )
     }
