@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -35,6 +36,9 @@ class PhoneLongPressSheetTapTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @get:Rule
+    val globalTimeout: Timeout = Timeout.seconds(30)
 
     private fun showMenu(
         actions: List<PosterContextAction>,
