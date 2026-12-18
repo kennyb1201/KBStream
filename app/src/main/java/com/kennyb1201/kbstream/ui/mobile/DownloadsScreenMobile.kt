@@ -31,7 +31,9 @@ import com.kennyb1201.kbstream.data.download.DownloadState
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.download.DownloadsStore
 import com.kennyb1201.kbstream.data.download.formatDownloadBytes
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
@@ -84,8 +86,12 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                 onBack = onBack
             )
 
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .mobileScrollbar(listState),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -192,7 +198,7 @@ private fun DownloadsHeader(totalBytes: Long, count: Int, onBack: () -> Unit) {
                     modifier = Modifier.padding(start = 4.dp)
                 )
             }
-            Text(
+            KBBadgePill(
                 // Completed downloads only: a partial's bytes are on the disk
                 // for now, but counting them would make this figure disagree
                 // with what deleting a row gives back (spec §7).
@@ -200,9 +206,7 @@ private fun DownloadsHeader(totalBytes: Long, count: Int, onBack: () -> Unit) {
                     "Nothing downloaded yet"
                 } else {
                     "$count on this phone · ${formatDownloadBytes(totalBytes)}"
-                },
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall
+                }
             )
         }
     }
@@ -298,15 +302,14 @@ private fun DownloadRow(
             if (record.state.isPartial) {
                 DownloadProgressBar(record.progressFraction())
             }
-            Text(
+            KBBadgePill(
                 text = downloadStatusLine(record),
-                color = downloadStateColor(record),
-                style = MaterialTheme.typography.labelLarge
+                dotColor = downloadStateColor(record)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (record.state) {
                     DownloadState.DOWNLOADED -> {
-                        MobileFilterChip(label = "PLAY", selected = false, onClick = onPlay)
+                        MobileFilterChip(label = "PLAY", selected = true, onClick = onPlay)
                         MobileFilterChip(label = "DELETE", selected = false, onClick = onDelete)
                     }
 

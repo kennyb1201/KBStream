@@ -197,6 +197,10 @@ import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_CALENDAR
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_ERROR
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_INBOX
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_WAITING
 import com.kennyb1201.kbstream.ui.components.formatRuntimeLabel
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
 import com.kennyb1201.kbstream.ui.components.heroSharedElement
@@ -8578,7 +8582,7 @@ fun DetailScreen(
                                         key = "episodesloading"
                                     ) {
                                         EpisodesStatusMessage(
-                                            icon = "⏳",
+                                            icon = KB_STATUS_ICON_WAITING,
                                             message =
                                                 "Loading episodes…"
                                         )
@@ -8590,7 +8594,7 @@ fun DetailScreen(
                                         key = "episodeserror"
                                     ) {
                                         EpisodesStatusMessage(
-                                            icon = "⚠️",
+                                            icon = KB_STATUS_ICON_ERROR,
                                             message =
                                                 "Couldn't load episodes: $episodeError",
                                             // The reload a season change makes: the page
@@ -8619,7 +8623,7 @@ fun DetailScreen(
                                             seasonPremiereDates[effectiveSeason]
                                         if (premiere != null) {
                                             EpisodesStatusMessage(
-                                                icon = "📅",
+                                                icon = KB_STATUS_ICON_CALENDAR,
                                                 message = "Season $effectiveSeason airs soon — premieres " +
                                                     premiere.format(premiereDateFormatter) +
                                                     ". Episodes will appear here once they're released."
@@ -8633,7 +8637,7 @@ fun DetailScreen(
                                         key = "episodesempty"
                                     ) {
                                         EpisodesStatusMessage(
-                                            icon = "📭",
+                                            icon = KB_STATUS_ICON_INBOX,
                                             message =
                                                 "No episodes found for this season."
                                         )
@@ -12141,7 +12145,7 @@ private fun EpisodesStatusMessage(
     // hand-rolled chip row was the last browse-style status outside
     // KBStatusMessage; its "⏳" glyph is now the shared loading flag.
     KBStatusMessage(
-        loading = icon == "⏳",
+        loading = icon == KB_STATUS_ICON_WAITING,
         icon = icon,
         message = message,
         onRetry = onRetry,

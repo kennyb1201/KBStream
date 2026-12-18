@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +27,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
 /**
  * Loading placeholders shaped like the content that is about to arrive.
@@ -85,6 +87,7 @@ private fun KBSkeletonTile(
             // keeps the pulse off the recomposition path.
             .graphicsLayer { this.alpha = alpha.value }
             .background(KBSurfaceRaised, shape)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), shape)
     )
 }
 
@@ -125,7 +128,8 @@ fun KBSkeletonRail(
                 .width(titleWidth)
                 .height(18.dp)
                 .graphicsLayer { this.alpha = alpha.value }
-                .background(KBSurfaceRaised, KBShapeSmall)
+                .background(KBSurfaceRaised, KBShapePill)
+                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -159,7 +159,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.components.GlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.KBChoiceChip
 import com.kennyb1201.kbstream.ui.components.LocalGlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
@@ -8001,29 +8003,7 @@ private fun LanguageChipGrid(
 
 @Composable
 private fun PillChip(label: String, selected: Boolean) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = KBShapePill
-    val focusBorder = if (focused) KBAccent else if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clip(shape)
-            .background(if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface, shape)
-            .border(if (focused) 2.dp else 1.dp, focusBorder, shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            color = KBTextHi,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-        )
-        if (selected) {
-            Spacer(modifier = Modifier.width(5.dp))
-            Box(modifier = Modifier.size(4.dp).background(KBAccent, CircleShape))
-        }
-    }
+    KBChoiceChip(label = label, selected = selected)
 }
 
 // ── The custom accent picker ──────────────────────────────────────
@@ -8271,10 +8251,10 @@ private fun KBColorSlider(
                 style = MaterialTheme.typography.labelSmall
             )
             Spacer(modifier = Modifier.weight(1f))
-            Text(
+            KBBadgePill(
                 text = valueText,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall
+                dotColor = if (focused) KBAccent else null,
+                contentColor = if (focused) KBTextHi else KBTextLo
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -8298,7 +8278,8 @@ private fun KBColorSlider(
             Box(
                 modifier = Modifier
                     .offset(x = (maxWidth - thumb) * fraction.coerceIn(0f, 1f))
-                    .size(thumb)
+                    .size(if (focused) thumb * 1.15f else thumb)
+                    .shadow(4.dp, KBShapePill)
                     .background(KBTextHi, KBShapePill)
                     .border(2.dp, KBVoid, KBShapePill)
             )

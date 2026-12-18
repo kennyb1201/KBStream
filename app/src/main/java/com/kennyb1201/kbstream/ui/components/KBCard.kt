@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -9,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -16,6 +20,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
@@ -42,6 +47,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Minimum hold duration (ms) between KeyDown and KeyUp for Select/Enter to
@@ -155,6 +161,12 @@ fun KBCard(
     // Whether the current press has already fired onLongClick, so the
     // matching KeyUp can be swallowed instead of also firing onClick.
     var longPressTriggered by remember { mutableStateOf(false) }
+    // Draw-phase hold cue: a subtle scale that fills over the same 450ms
+    // window. It never delays or changes the long-press verdict, and reduced
+    // motion leaves it at rest.
+    val holdProgress = remember { Animatable(0f) }
+    val holdScope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
 
     // F4 of the 2026-11-14 scrolling spec: the glow waits for the focus to
     // SETTLE. While a D-pad walk is moving focus from card to card, this flag is
@@ -245,6 +257,11 @@ fun KBCard(
         // onPreviewKeyEvent runs on the way DOWN the tree, before Card's own
         // internal clickable sees the event, so we get first refusal on it.
         modifier = modifier
+            .graphicsLayer {
+                val hold = if (reducedMotion) 0f else holdProgress.value
+                scaleX = 1f + 0.03f * hold
+                scaleY = 1f + 0.03f * hold
+            }
             .then(
                 if (glideRows != null && glideNode != null) {
                     Modifier
@@ -277,6 +294,18 @@ fun KBCard(
                     if (event.nativeKeyEvent.repeatCount == 0) {
                         pressStartTime = System.currentTimeMillis()
                         longPressTriggered = false
+                        if (!reducedMotion) {
+                            holdScope.launch {
+                                holdProgress.snapTo(0f)
+                                holdProgress.animateTo(
+                                    1f,
+                                    tween(
+                                        durationMillis = LONG_PRESS_THRESHOLD_MS.toInt(),
+                                        easing = LinearEasing
+                                    )
+                                )
+                            }
+                        }
                     }
                     // Never consume KeyDown - let focus/ripple behave normally.
                     false
@@ -286,6 +315,7 @@ fun KBCard(
                     if (pressStartTime == 0L) return@onPreviewKeyEvent false
                     val heldMs = System.currentTimeMillis() - pressStartTime
                     pressStartTime = 0L
+                    holdScope.launch { holdProgress.snapTo(0f) }
                     if (heldMs >= LONG_PRESS_THRESHOLD_MS) {
                         longPressTriggered = true
                         onLongClick()

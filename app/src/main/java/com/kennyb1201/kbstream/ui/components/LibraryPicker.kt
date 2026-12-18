@@ -1,7 +1,10 @@
 package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -70,6 +74,7 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -887,7 +892,8 @@ fun LibraryAddToListDialog(
                         createSources.forEach { source ->
                             PickerAction(
                                 label = pickerSourceLabel(source),
-                                enabled = true
+                                enabled = true,
+                                selected = createSource == source
                             ) { createSource = source }
                         }
                     }
@@ -1048,19 +1054,42 @@ private fun PickerRow(
 private fun PickerAction(
     label: String,
     enabled: Boolean = true,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
     if (!FormFactor.isTv) {
         // The same two buttons, as real Material buttons so a tap lands.
-        TouchKBButton(label = label, enabled = enabled, onClick = onClick)
+        TouchKBButton(
+            label = if (selected) "● $label" else label,
+            enabled = enabled,
+            onClick = onClick
+        )
         return
     }
     if (enabled) {
-        KBCard(onClick = onClick) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+        KBCard(onClick = onClick, shape = KBShapePill) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(
+                        if (selected) KBAccent.copy(alpha = 0.18f) else Color.Transparent,
+                        KBShapePill
+                    )
+                    .border(
+                        1.dp,
+                        if (selected) KBAccent.copy(alpha = 0.35f) else Color.Transparent,
+                        KBShapePill
+                    )
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .background(KBAccent, CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
@@ -1078,7 +1107,7 @@ private fun PickerAction(
         // by focus entirely. It also picks up the card shape the enabled
         // branch gets from KBCard, which the clickable default did not match.
         androidx.tv.material3.Surface(
-            shape = KBShapeCard,
+            shape = KBShapePill,
             colors = androidx.tv.material3.SurfaceDefaults.colors(
                 containerColor = KBSurface.copy(alpha = 0.50f),
                 contentColor = KBTextLo.copy(alpha = 0.50f)

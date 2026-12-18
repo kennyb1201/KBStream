@@ -865,15 +865,32 @@ internal fun StatusBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    KBCard(onClick = onDismiss, modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = text,
-            color = if (isError) KBAccent else KBTextHi,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+    KBCard(
+        onClick = onDismiss,
+        shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(
+                        if (isError) com.kennyb1201.kbstream.ui.theme.KBDanger else KBAccent,
+                        com.kennyb1201.kbstream.ui.theme.KBShapePill
+                    )
+            )
+            Text(
+                text = text,
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
     }
 }
 

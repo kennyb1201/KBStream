@@ -67,6 +67,7 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
@@ -447,7 +448,9 @@ fun LibraryScreenMobile(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .mobileScrollbar(gridState)
             ) {
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1251,7 +1254,7 @@ private fun ListRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(KBShapeCard)
-            .background(if (selected) KBAccent.copy(alpha = 0.22f) else KBSurface)
+            .background(if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)

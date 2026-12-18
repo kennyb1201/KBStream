@@ -1250,7 +1250,11 @@ private fun SportsHeader(
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapePill)
+                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             HeaderIconButton(
                 icon = Icons.Filled.Search,
@@ -1362,6 +1366,7 @@ private fun HeaderIconButton(
 ) {
     KBCard(
         onClick = onClick,
+        shape = KBShapePill,
         modifier = modifier.then(
             if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
         ),
@@ -1543,10 +1548,15 @@ private fun LeagueTab(
             text = label.uppercase(),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) KBVoid else KBTextHi,
+            color = if (selected) KBAccent else KBTextHi,
             modifier = Modifier
                 .background(
-                    if (selected) KBAccent else KBSurfaceRaised,
+                    if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised,
+                    KBShapePill
+                )
+                .border(
+                    1.dp,
+                    if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f),
                     KBShapePill
                 )
                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -3643,14 +3653,22 @@ private fun LeagueViewIconChip(
     ) {
         Box(
             modifier = Modifier
-                .background(if (isSelected) KBAccent else KBSurfaceRaised, KBShapePill)
+                .background(
+                    if (isSelected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised,
+                    KBShapePill
+                )
+                .border(
+                    1.dp,
+                    if (isSelected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f),
+                    KBShapePill
+                )
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (isSelected) KBVoid else KBTextHi,
+                tint = if (isSelected) KBAccent else KBTextHi,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -3668,9 +3686,17 @@ private fun LeagueViewChip(label: String, selected: Boolean, onClick: () -> Unit
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) KBVoid else KBTextHi,
+            color = if (selected) KBAccent else KBTextHi,
             modifier = Modifier
-                .background(if (selected) KBAccent else KBSurfaceRaised, KBShapePill)
+                .background(
+                    if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised,
+                    KBShapePill
+                )
+                .border(
+                    1.dp,
+                    if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f),
+                    KBShapePill
+                )
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         )
     }
@@ -5876,13 +5902,8 @@ private fun LeagueToggleRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = KBTextHi
                 )
-                Text(
-                    text = if (checked) "ON" else "OFF",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (checked) KBVoid else KBTextLo,
-                    modifier = Modifier
-                        .background(if (checked) KBAccent else KBSurfaceRaised, KBShapePill)
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                com.kennyb1201.kbstream.ui.components.KBSwitch(
+                    checked = checked
                 )
             }
         }
@@ -5993,13 +6014,8 @@ private fun ReminderToggleRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = if (checked) "ON" else "OFF",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (checked) KBVoid else KBTextLo,
-                modifier = Modifier
-                    .background(if (checked) KBAccent else KBSurfaceRaised, KBShapePill)
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            com.kennyb1201.kbstream.ui.components.KBSwitch(
+                checked = checked
             )
         }
     }
@@ -6057,13 +6073,8 @@ private fun GameReminderRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = if (requested) "ON" else "OFF",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (requested) KBVoid else KBTextLo,
-                modifier = Modifier
-                    .background(if (requested) KBAccent else KBSurfaceRaised, KBShapePill)
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            com.kennyb1201.kbstream.ui.components.KBSwitch(
+                checked = requested
             )
         }
     }

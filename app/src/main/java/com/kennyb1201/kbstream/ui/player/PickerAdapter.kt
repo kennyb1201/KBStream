@@ -316,7 +316,7 @@ class PickerAdapter(
             )
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 10 * density
+                cornerRadius = 11 * density
                 setColor(ContextCompat.getColor(context, R.color.kb_accent))
             }
         }
@@ -337,7 +337,7 @@ class PickerAdapter(
     companion object {
         /**
          * Chip metrics lifted from the Compose StreamBadgeChip/StreamBadgeRow
-         * (16dp art, 22dp chip, 8dp corners = KBShapeSmall, 4dp gap, 11sp Inter
+         * (16dp art, 22dp chip, 11dp pill corners, 4dp gap, 11sp Inter
          * Medium label). The player strip and the streams picker show the same
          * badges one screen apart, so both rows have to measure the same.
          */
@@ -432,7 +432,7 @@ class PickerAdapter(
         private const val BADGE_IMAGE_HEIGHT_DP = 16
         private const val BADGE_CHIP_HEIGHT_DP = 22
         private const val BADGE_CHIP_GAP_DP = 4
-        private const val BADGE_CHIP_CORNER_DP = 8
+        private const val BADGE_CHIP_CORNER_DP = 11
         private const val BADGE_LABEL_SIZE_SP = 11f
 
         /** 1sp of tracking at an 11sp label — TextView tracks in em, Compose in sp. */
@@ -443,7 +443,7 @@ class PickerAdapter(
         private const val RATING_PLATE_SIZE_SP = 11f
         private const val RATING_SCORE_SIZE_SP = 12f
         private const val RATING_PLATE_TRACKING_EM = 0.5f / RATING_PLATE_SIZE_SP
-        private const val RATING_PLATE_CORNER_DP = 10
+        private const val RATING_PLATE_CORNER_DP = 11
 
         /** EpisodeRatingChip's Arrangement.spacedBy(6.dp) between plate and score. */
         private const val RATING_SCORE_GAP_DP = 6

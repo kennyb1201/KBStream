@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -314,12 +315,21 @@ private fun AutoplayAddonRow(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = if (ticked) "\u2713 ON" else "OFF",
-                color = if (ticked) KBAccent else KBTextLo,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (ticked) {
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Filled.Check,
+                    contentDescription = "On",
+                    tint = KBAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Filled.Close,
+                    contentDescription = "Off",
+                    tint = KBTextLo,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
     if (tv) {

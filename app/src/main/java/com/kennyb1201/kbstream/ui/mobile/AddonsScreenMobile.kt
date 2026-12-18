@@ -66,19 +66,25 @@ import com.kennyb1201.kbstream.ui.addons.AddonPresets
 import com.kennyb1201.kbstream.ui.addons.AddonsViewModel
 import com.kennyb1201.kbstream.ui.addons.distinctAddonRows
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetDragHandle
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetShape
+import com.kennyb1201.kbstream.ui.components.touch.kbFloatingSheetInset
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatusTone
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
+import com.kennyb1201.kbstream.ui.components.KBSwitch
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -257,6 +263,7 @@ fun AddonsScreenMobile(
     val rows = remember(addons, filterQuery) {
         mobileAddonRows(addons, filterQuery)
     }
+    val addonListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val selectedAddon = addons.firstOrNull { it.manifestUrl == selectedUrl }
 
     MobileTheme {
@@ -282,15 +289,12 @@ fun AddonsScreenMobile(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Text(
+                KBBadgePill(
                     text = when (addons.size) {
                         0 -> "NONE INSTALLED"
                         1 -> "1 INSTALLED"
                         else -> "${addons.size} INSTALLED"
-                    },
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1
+                    }
                 )
             }
 
@@ -377,11 +381,13 @@ fun AddonsScreenMobile(
                     )
                 } else {
                     LazyColumn(
+                        state = addonListState,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 28.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .mobileScrollbar(addonListState)
                     ) {
                         items(
                             items = rows,
@@ -408,9 +414,12 @@ fun AddonsScreenMobile(
         selectedAddon?.let { addon ->
             ModalBottomSheet(
                 onDismissRequest = { selectedUrl = null },
-                shape = KBShapeCard,
-                containerColor = KBSurfaceRaised,
-                contentColor = KBTextHi
+                modifier = Modifier.kbFloatingSheetInset(),
+                shape = KBSheetShape,
+                containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
+                contentColor = KBTextHi,
+                scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
+                dragHandle = { KBSheetDragHandle() }
             ) {
                 KBSheetContent(
                     modifier = Modifier.verticalScroll(rememberScrollState())
@@ -744,16 +753,7 @@ private fun AddonRowMobile(
 
 @Composable
 private fun AddonPill(text: String, color: androidx.compose.ui.graphics.Color) {
-    Text(
-        text = text,
-        color = color,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        modifier = Modifier
-            .background(color.copy(alpha = 0.16f), KBShapePill)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-    )
+    KBBadgePill(text = text, dotColor = color, contentColor = color)
 }
 
 @Composable
@@ -850,12 +850,29 @@ private fun AddonSheet(
             onClick = configure
         )
     }
-    SheetActionRow(
-        firstLabel = if (addon.enabled) "DISABLE" else "ENABLE",
-        onFirst = { onToggleEnabled(!addon.enabled) },
-        secondLabel = if (refreshing) "REFRESHING…" else "REFRESH",
-        secondEnabled = !refreshing,
-        onSecond = onRefresh
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = "ENABLED",
+            color = KBTextHi,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        KBSwitch(
+            checked = addon.enabled,
+            onCheckedChange = { onToggleEnabled(it) }
+        )
+    }
+    KBSheetRow(
+        label = if (refreshing) "REFRESHING…" else "REFRESH",
+        isEnabled = !refreshing,
+        description = if (refreshing) "Please wait for the current action to finish" else null,
+        showChevron = true,
+        onClick = onRefresh
     )
 
     KBButton(
@@ -874,20 +891,18 @@ private fun SheetActionRow(
     onSecond: () -> Unit,
     secondEnabled: Boolean = true
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        KBButton(
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        KBSheetRow(
             label = firstLabel,
-            onClick = onFirst,
-            modifier = Modifier.weight(1f)
+            showChevron = true,
+            onClick = onFirst
         )
-        KBButton(
+        KBSheetRow(
             label = secondLabel,
-            enabled = secondEnabled,
-            onClick = onSecond,
-            modifier = Modifier.weight(1f)
+            isEnabled = secondEnabled,
+            description = if (!secondEnabled) "Please wait for the current action to finish" else null,
+            showChevron = true,
+            onClick = onSecond
         )
     }
 }

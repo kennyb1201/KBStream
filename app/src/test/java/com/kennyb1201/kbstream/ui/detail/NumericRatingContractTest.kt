@@ -82,7 +82,11 @@ class NumericRatingContractTest {
 
         val menu = source(MENU)
         assertTrue("the menu row is built once for both menus", menu.contains("\"Rate this title\""))
-        assertTrue("with its rated state", menu.contains("\"Rated \$rating/10 ✓\""))
+        assertTrue(
+            "with its rated value trailing pill",
+            menu.contains("trailing = rating?.let { \"\$it/10\" }") &&
+                menu.contains("submenu = true")
+        )
         assertTrue(
             "and it opens the dialog rather than writing",
             menu.contains("onRate: () -> Unit") && menu.contains("{ onRate() }")

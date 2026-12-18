@@ -76,6 +76,7 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -1201,14 +1202,14 @@ private fun BuilderChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = KBShapeSmall),
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) {
-                KBAccent.copy(alpha = 0.26f)
+                KBAccent.copy(alpha = 0.18f)
             } else {
-                KBSurface.copy(alpha = 0.80f)
+                KBSurface.copy(alpha = 0.82f)
             },
-            contentColor = if (selected) KBAccent else KBTextHi,
+            contentColor = KBTextHi,
             // A selected chip must not go ACCENT ON ACCENT while the D-pad is
             // on it: an accent label on the selected accent wash is one color
             // on one color, and the rule set the viewer is reading is exactly
@@ -1217,7 +1218,7 @@ private fun BuilderChip(
             // legible AND visibly selected (see BrowseCategoryTab, which fixes
             // the same thing the same way).
             focusedContainerColor = if (selected) {
-                KBAccent.copy(alpha = 0.32f)
+                KBAccent.copy(alpha = 0.35f)
             } else {
                 KBSurfaceRaised
             },
@@ -1235,16 +1236,16 @@ private fun BuilderChip(
             border = androidx.tv.material3.Border(
                 border = androidx.compose.foundation.BorderStroke(
                     width = 1.dp,
-                    color = if (selected) KBAccent else Color.Transparent
+                    color = if (selected) KBAccent.copy(alpha = 0.35f) else Color.Transparent
                 ),
-                shape = KBShapeSmall
+                shape = KBShapePill
             ),
             // The border used to appear only when SELECTED, so the focused chip
             // and its unselected neighbours were told apart by a surface tint
             // alone.
             focusedBorder = androidx.tv.material3.Border(
                 border = KBFocusBorder,
-                shape = KBShapeSmall
+                shape = KBShapePill
             )
         ),
         glow = ClickableSurfaceDefaults.glow(

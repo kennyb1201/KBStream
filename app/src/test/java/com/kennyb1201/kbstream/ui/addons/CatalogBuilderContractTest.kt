@@ -694,7 +694,7 @@ class CatalogBuilderContractTest {
         assertTrue(
             "and a focused SELECTED chip must deepen its wash, not flatten it",
             squashed.contains(
-                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.32f) } " +
+                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.35f) } " +
                     "else { KBSurfaceRaised }"
             )
         )

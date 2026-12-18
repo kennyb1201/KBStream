@@ -55,6 +55,7 @@ import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.MobileLoading
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
@@ -71,7 +72,6 @@ import com.kennyb1201.kbstream.ui.kb.folderAllHidden
 import com.kennyb1201.kbstream.ui.kb.kbFolderCardKey
 import com.kennyb1201.kbstream.ui.kb.visibleFolderRails
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
-import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 
@@ -546,14 +546,12 @@ private fun FolderHeaderMobile(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
+                KBBadgePill(
                     text = when (count) {
                         0 -> "No titles"
                         1 -> "1 title"
                         else -> "$count titles"
                     },
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }

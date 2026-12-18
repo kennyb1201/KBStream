@@ -306,8 +306,12 @@ internal fun SearchHero(
             // all. Focus is silent now, OK starts the session, Done ends it
             // without dropping focus - the same manual mode the profile editor
             // uses. A phone keeps the old behaviour: there is no D-pad to trap
-            // there, and typing on arrival is what a phone expects.
+            // there, and typing on arrival is what a phone expects. Silent
+            // focus alone was only half the fix: this opt-in is the other half,
+            // signalling the shell on the dead Up/Left that BasicTextField
+            // would otherwise consume before the bubble handler could see it.
             openKeyboardOnFocus = !com.kennyb1201.kbstream.FormFactor.isTv,
+            summonTopBarOnDeadPress = true,
             onDone = { onSubmit() },
             onFocusChanged = { fieldFocused = it },
             onEditingChanged = { fieldEditing = it },

@@ -3,7 +3,10 @@ package com.kennyb1201.kbstream.ui.components
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +27,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +60,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -62,6 +68,15 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 
 private val KBFieldShape = KBShapePill
+
+/**
+ * The shell's dead-press top-bar summon, lent to fields that opt in.
+ *
+ * Null by default and null everywhere off TV or outside the shell's armed gate.
+ * A field reads it only when it is pinned as a screen's first focusable on a
+ * screen that hosts the bar - never inside a dialog, overlay, or form.
+ */
+val LocalTopBarSummon: ProvidableCompositionLocal<(() -> Unit)?> = compositionLocalOf { null }
 
 /**
  * How many lines a multiline [KBTextField] shows before it scrolls inside
@@ -205,7 +220,21 @@ fun KBTextField(
      * chips could not be reached at all. Set by [KBSecretField] only: other
      * fields (a URL being edited, a playlist of lines) keep the caret keys.
      */
-    horizontalFocusExit: Boolean = false
+    horizontalFocusExit: Boolean = false,
+    /**
+     * Whether a dead Up / Left press asks the shell to open the app top bar.
+     *
+     * Opt in only for a screen's first focusable, on a screen that hosts the
+     * bar, and never inside a dialog, overlay, or form. Requires the shell's
+     * [LocalTopBarSummon] to be non-null and the field to be not editing.
+     *
+     * At an opted-in field, Left while not editing no longer moves the caret:
+     * it steps focus or summons the bar. Editing restores caret Left in full.
+     */
+    summonTopBarOnDeadPress: Boolean = false,
+    /** Danger hairline and optional caption under the field. */
+    isError: Boolean = false,
+    errorText: String? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     // Manual mode starts inert: the field only becomes editable (and only then
@@ -213,6 +242,7 @@ fun KBTextField(
     var editing by remember { mutableStateOf(openKeyboardOnFocus) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val topBarSummon = LocalTopBarSummon.current
     // The APP window's focus. False while another window owns it - and on Fire
     // TV the system keyboard is exactly such a window (see the blur rule
     // below). The WindowInfo itself is captured, not its value: the blur
@@ -285,46 +315,71 @@ fun KBTextField(
     // The plate, border, cursor and placeholder are shared by both variants;
     // only what a keypress MEANS differs between them.
     val fieldDecoration: @Composable (@Composable () -> Unit) -> Unit = { innerTextField ->
-        Row(
-            modifier = Modifier
-                .clip(KBFieldShape)
-                .background(KBSurfaceRaised)
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) KBAccent
-                    else KBTextLo.copy(alpha = 0.20f),
-                    shape = KBFieldShape
-                )
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            // A list starts at its first line rather than centred against a box
-            // that has grown to several.
-            verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically
-        ) {
-            if (leading != null) {
-                leading()
-                Spacer(modifier = Modifier.width(10.dp))
-            }
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    // Bounded growth: a long list scrolls INSIDE the field
-                    // (BasicTextField keeps the caret in view) instead of
-                    // pushing a form's actions off the screen.
-                    .then(
-                        if (multiline) Modifier.heightIn(max = KBMultilineFieldMaxHeight)
-                        else Modifier
+                    .fillMaxWidth()
+                    .clip(KBFieldShape)
+                    .background(KBSurfaceRaised)
+                    .border(
+                        width = if (focused) 2.dp else 1.dp,
+                        color = when {
+                            isError -> KBDanger
+                            focused -> KBAccent
+                            else -> KBTextLo.copy(alpha = 0.20f)
+                        },
+                        shape = KBFieldShape
                     )
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                // A list starts at its first line rather than centred against a box
+                // that has grown to several.
+                verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically
             ) {
-                if (value.isBlank()) {
-                    Text(
-                        text = placeholder,
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (multiline) MULTILINE_FIELD_MAX_LINES else 1,
-                        overflow = TextOverflow.Ellipsis
+                if (leading != null) {
+                    leading()
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        // Bounded growth: a long list scrolls INSIDE the field
+                        // (BasicTextField keeps the caret in view) instead of
+                        // pushing a form's actions off the screen.
+                        .then(
+                            if (multiline) Modifier.heightIn(max = KBMultilineFieldMaxHeight)
+                            else Modifier
+                        )
+                ) {
+                    if (value.isBlank()) {
+                        Text(
+                            text = placeholder,
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (multiline) MULTILINE_FIELD_MAX_LINES else 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    innerTextField()
+                }
+                if (focused) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(
+                                if (editing) KBAccent else KBTextLo.copy(alpha = 0.45f),
+                                CircleShape
+                            )
                     )
                 }
-                innerTextField()
+            }
+            errorText?.takeIf { it.isNotBlank() }?.let { caption ->
+                Text(
+                    text = caption,
+                    color = KBDanger,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                )
             }
         }
     }
@@ -362,7 +417,20 @@ fun KBTextField(
             } else {
                 when (event.key) {
                     Key.DirectionLeft, Key.DirectionRight -> {
-                        if (!horizontalFocusExit) {
+                        if (
+                            event.key == Key.DirectionLeft &&
+                            summonTopBarOnDeadPress &&
+                            !editing &&
+                            topBarSummon != null
+                        ) {
+                            val moved = focusManager.moveFocus(FocusDirection.Left)
+                            if (moved) {
+                                keyboardController?.hide()
+                            } else {
+                                topBarSummon()
+                            }
+                            true
+                        } else if (!horizontalFocusExit) {
                             false
                         } else {
                             val moved = focusManager.moveFocus(
@@ -410,8 +478,17 @@ fun KBTextField(
                             if (moved) {
                                 keyboardController?.hide()
                                 editing = editingWhenLeft
+                                true
+                            } else if (
+                                summonTopBarOnDeadPress &&
+                                !editing &&
+                                topBarSummon != null
+                            ) {
+                                topBarSummon()
+                                true
+                            } else {
+                                false
                             }
-                            moved
                         }
                     }
                     // OK on a remote. In manual mode it is what starts

@@ -1,14 +1,17 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,6 +35,7 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
 import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
@@ -130,7 +134,7 @@ fun MobileFilterChip(
             selectedContainerColor = KBSelectedFill,
             selectedLabelColor = KBTextHi
         ),
-        modifier = modifier.height(40.dp)
+        modifier = modifier.height(44.dp)
     )
 }
 
@@ -163,12 +167,15 @@ fun TouchChoiceChip(
         contentColor = if (selected) KBTextHi else KBTextLo,
         border = if (selected) BorderStroke(1.dp, KBSelectedBorder) else null,
         modifier = modifier
-            .height(40.dp)
+            .height(44.dp)
             .clip(KBShapePill)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxHeight()
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -176,6 +183,21 @@ fun TouchChoiceChip(
                 maxLines = 1,
                 softWrap = false
             )
+            androidx.compose.foundation.layout.Spacer(
+                modifier = Modifier.width(6.dp)
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(6.dp)
+            ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .background(KBAccent, KBShapePill)
+                    )
+                }
+            }
         }
     }
 }

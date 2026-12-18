@@ -173,11 +173,11 @@ class UpdateDialogLabelContractTest {
         )
         assertTrue(
             "the phone's touch card gets it: $plate",
-            plate.contains("TouchKBCard(onClick = onClick, modifier = modifier)")
+            plate.contains("TouchKBCard(onClick = onClick, modifier = modifier, shape = KBShapePill)")
         )
         assertTrue(
             "and so does the TV card (F3b): $plate",
-            plate.contains("KBCard(onClick = onClick, modifier = modifier)")
+            plate.contains("KBCard(onClick = onClick, modifier = modifier, shape = KBShapePill)")
         )
     }
 

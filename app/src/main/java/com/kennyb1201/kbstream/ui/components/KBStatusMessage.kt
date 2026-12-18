@@ -1,28 +1,40 @@
 package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import kotlinx.coroutines.android.awaitFrame
@@ -66,7 +78,7 @@ fun KBStatusMessage(
     // case) renders the pill alone, as before.
     title: String? = null,
     loading: Boolean = false,
-    icon: String = "⚠️",
+    icon: String = KB_STATUS_ICON_ERROR,
     onRetry: (() -> Unit)? = null,
     // The action's label, in the app's button casing (ALL CAPS - the same
     // convention the guide's SHOW/HIDE and the feedback toast's UNDO use).
@@ -78,6 +90,8 @@ fun KBStatusMessage(
     modifier: Modifier = Modifier.fillMaxSize()
 ) {
     val retryRequester = remember { FocusRequester() }
+    val isError = !loading && icon == KB_STATUS_ICON_ERROR
+    val plateShape = if (message.length > 32) RoundedCornerShape(22.dp) else KBShapePill
 
     /*
      * The card fades up where it will sit, once, on first composition.
@@ -147,21 +161,38 @@ fun KBStatusMessage(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .background(KBSurface, KBShapeCard)
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
-            ) {
-                if (loading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = KBAccent,
-                        strokeWidth = 2.dp
+                    .shadow(12.dp, plateShape, clip = false)
+                    .background(KBSurfaceRaised.copy(alpha = 0.82f), plateShape)
+                    .border(
+                        1.dp,
+                        if (isError) KBDanger.copy(alpha = 0.55f) else KBTextLo.copy(alpha = 0.18f),
+                        plateShape
                     )
-                } else {
-                    Text(icon, style = MaterialTheme.typography.bodyLarge)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isError) KBDanger.copy(alpha = 0.18f) else KBAccent.copy(alpha = 0.18f)
+                        )
+                ) {
+                    if (loading) {
+                        KBSpinner(size = 18.dp, strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = statusIcon(icon),
+                            contentDescription = null,
+                            tint = if (isError) KBDanger else KBAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 Text(
                     message,
-                    color = KBTextLo,
+                    color = if (isError) KBTextHi else KBTextLo,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(start = 12.dp)
                 )
@@ -170,6 +201,7 @@ fun KBStatusMessage(
             if (onRetry != null) {
                 KBCard(
                     onClick = onRetry,
+                    shape = KBShapePill,
                     modifier = Modifier
                         .padding(top = 14.dp)
                         .focusRequester(retryRequester)
@@ -181,8 +213,19 @@ fun KBStatusMessage(
     }
 }
 
-/** Magnifier: an empty result set, as opposed to a failure (the default icon). */
-const val KB_STATUS_ICON_EMPTY = "🔍"
+/** Semantic status icon keys; drawn as vectors in an accent-wash disc. */
+const val KB_STATUS_ICON_ERROR = "error"
+const val KB_STATUS_ICON_EMPTY = "empty"
+const val KB_STATUS_ICON_WAITING = "waiting"
+const val KB_STATUS_ICON_CALENDAR = "calendar"
+const val KB_STATUS_ICON_INBOX = "inbox"
+
+private fun statusIcon(key: String): ImageVector = when (key) {
+    KB_STATUS_ICON_EMPTY -> Icons.Filled.Search
+    KB_STATUS_ICON_CALENDAR -> Icons.Filled.DateRange
+    KB_STATUS_ICON_WAITING, KB_STATUS_ICON_INBOX -> Icons.Filled.Info
+    else -> Icons.Filled.Warning
+}
 
 /** Shared copy so every screen's spinner reads the same. */
 const val KB_STATUS_LOADING = "Loading…"

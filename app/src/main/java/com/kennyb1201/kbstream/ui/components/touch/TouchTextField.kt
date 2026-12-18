@@ -1,12 +1,15 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -14,7 +17,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -27,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.MULTILINE_FIELD_MAX_LINES
 import com.kennyb1201.kbstream.ui.components.readClipboardText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -87,7 +94,9 @@ fun KBTextField(
      * untouched, and the value still arrives as one String: the separators are
      * the parser's business (see GuideFiles), not this component's.
      */
-    multiline: Boolean = false
+    multiline: Boolean = false,
+    isError: Boolean = false,
+    errorText: String? = null
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -133,7 +142,11 @@ fun KBTextField(
                 onDone?.invoke()
             }
         ),
-        shape = KBShapePill,
+        shape = if (multiline) RoundedCornerShape(20.dp) else KBShapePill,
+        isError = isError,
+        supportingText = errorText?.takeIf { it.isNotBlank() }?.let { caption ->
+            { Text(text = caption, color = KBDanger) }
+        },
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = KBTextHi,
             unfocusedTextColor = KBTextHi,
@@ -141,8 +154,11 @@ fun KBTextField(
             unfocusedContainerColor = KBSurfaceRaised,
             disabledContainerColor = KBSurfaceRaised,
             cursorColor = KBAccent,
-            focusedBorderColor = KBAccent,
-            unfocusedBorderColor = KBTextLo.copy(alpha = 0.20f)
+            focusedBorderColor = if (isError) KBDanger else KBAccent,
+            unfocusedBorderColor = if (isError) KBDanger else KBTextLo.copy(alpha = 0.20f),
+            errorBorderColor = KBDanger,
+            errorContainerColor = KBSurfaceRaised,
+            errorCursorColor = KBDanger
         ),
         modifier = modifier
             .then(
@@ -168,10 +184,21 @@ fun KBPasteChip(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    Box(modifier = modifier.width(88.dp)) {
-        KBButton(
-            label = "PASTE",
-            onClick = { readClipboardText(context)?.let(onPaste) }
-        )
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(KBSurfaceRaised)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(onClick = { readClipboardText(context)?.let(onPaste) }) {
+            Icon(
+                imageVector = Icons.Filled.ContentPaste,
+                contentDescription = "Paste",
+                tint = KBAccent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }

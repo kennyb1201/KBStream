@@ -96,6 +96,7 @@ import com.kennyb1201.kbstream.data.sports.standingsTeam
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
@@ -122,7 +123,6 @@ import com.kennyb1201.kbstream.ui.sports.StandingsSplit
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -1179,7 +1179,9 @@ private fun LeagueBodyMobile(
         state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .mobileScrollbar(listState)
     ) {
         // A short slate says so, quietly, above the cards it is short of - never
         // in place of them (audit findings 7, 2026-12-01).
@@ -1513,9 +1515,9 @@ private fun TeamMarkMobile(team: SportsTeam, size: Dp = 40.dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .clip(KBShapeChip)
+            .clip(KBShapePill)
             .background(clubTintMobile(team.colorHex) ?: KBSurfaceRaised)
-            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeChip),
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill),
         contentAlignment = Alignment.Center
     ) {
         val mark = team.logoUrl
@@ -1571,7 +1573,7 @@ private fun NoteChipMobile(text: String?) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .background(KBAccent.copy(alpha = 0.14f), KBShapeChip)
+            .background(KBAccent.copy(alpha = 0.14f), KBShapePill)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -1595,7 +1597,7 @@ private fun SeriesChipMobile(text: String?) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .background(KBAccent, KBShapeChip)
+            .background(KBAccent, KBShapePill)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -1608,7 +1610,7 @@ private fun BroadcastChipMobile(name: String?) {
         style = MaterialTheme.typography.labelSmall,
         color = KBTextLo,
         modifier = Modifier
-            .background(KBSurfaceRaised, KBShapeChip)
+            .background(KBSurfaceRaised, KBShapePill)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -1794,7 +1796,7 @@ private fun LeaderFlagMobile(leader: Leader) {
     Box(
         modifier = Modifier
             .size(20.dp)
-            .clip(KBShapeChip)
+            .clip(KBShapePill)
             .background(KBSurfaceRaised),
         contentAlignment = Alignment.Center
     ) {
@@ -2135,9 +2137,9 @@ private fun StandingMarkMobile(entry: StandingEntry) {
     Box(
         modifier = Modifier
             .size(26.dp)
-            .clip(KBShapeChip)
+            .clip(KBShapePill)
             .background(KBSurfaceRaised)
-            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeChip),
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill),
         contentAlignment = Alignment.Center
     ) {
         val mark = entry.logoUrl
@@ -2180,7 +2182,7 @@ private fun MobileReminderToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapeChip)
+            .clip(KBShapePill)
             .background(KBSurfaceRaised)
             .clickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2193,13 +2195,8 @@ private fun MobileReminderToggleRow(
             color = KBTextHi,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            text = if (checked) "ON" else "OFF",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (checked) KBVoid else KBTextLo,
-            modifier = Modifier
-                .background(if (checked) KBAccent else KBSurfaceRaised, KBShapePill)
-                .padding(horizontal = 10.dp, vertical = 3.dp)
+        com.kennyb1201.kbstream.ui.components.KBSwitch(
+            checked = checked
         )
     }
 }
@@ -2447,7 +2444,7 @@ private fun StatsSectionMobile(game: SportsGame, summary: EspnGameSummary) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised.copy(alpha = 0.45f), KBShapeChip)
+                    .background(KBSurfaceRaised.copy(alpha = 0.45f), KBShapePill)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2504,7 +2501,7 @@ private fun WinProbabilityBarMobile(game: SportsGame, homePercent: Int) {
             modifier = Modifier
                 .weight(1f)
                 .height(8.dp)
-                .clip(KBShapeChip)
+                .clip(KBShapePill)
                 .background(KBSurfaceRaised)
         ) {
             // Both segments keep a minimum weight, so a 100% bar still shows the
@@ -2693,7 +2690,7 @@ private fun FavoriteTeamsDialogMobile(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeChip)
+                            .background(KBSurfaceRaised, KBShapePill)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -2845,7 +2842,7 @@ private fun TeamScheduleRowMobile(game: SportsGame, onClick: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeChip)
+                .background(KBSurfaceRaised, KBShapePill)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(
@@ -2935,7 +2932,7 @@ private fun LeaguesPanelMobile(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeChip)
+                            .background(KBSurfaceRaised, KBShapePill)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -2947,16 +2944,8 @@ private fun LeaguesPanelMobile(
                             maxLines = 2,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = if (reminders) "ON" else "OFF",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (reminders) KBVoid else KBTextLo,
-                            modifier = Modifier
-                                .background(
-                                    if (reminders) KBAccent else KBSurfaceRaised,
-                                    KBShapePill
-                                )
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        com.kennyb1201.kbstream.ui.components.KBSwitch(
+                            checked = reminders
                         )
                     }
                 }
@@ -2995,7 +2984,7 @@ private fun LeagueToggleRowMobile(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeChip)
+                    .background(KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -3007,16 +2996,8 @@ private fun LeagueToggleRowMobile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = if (checked) "ON" else "OFF",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (checked) KBVoid else KBTextLo,
-                    modifier = Modifier
-                        .background(
-                            if (checked) KBAccent else KBSurfaceRaised,
-                            KBShapePill
-                        )
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                com.kennyb1201.kbstream.ui.components.KBSwitch(
+                    checked = checked
                 )
             }
         }
@@ -3045,7 +3026,7 @@ private fun ClearMemoryRowMobile(onClear: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeChip)
+                .background(KBSurfaceRaised, KBShapePill)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically

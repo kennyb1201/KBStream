@@ -75,7 +75,7 @@ import com.kennyb1201.kbstream.ui.search.successorIndexAfter
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import kotlinx.coroutines.delay
@@ -175,8 +175,8 @@ private fun TabChip(
         Box(
             modifier = Modifier
                 .background(
-                    if (selected) KBAccent.copy(alpha = 0.22f) else KBSurface,
-                    KBShapeCard
+                    if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface,
+                    KBShapePill
                 )
                 .padding(horizontal = 14.dp, vertical = 5.dp)
         ) {

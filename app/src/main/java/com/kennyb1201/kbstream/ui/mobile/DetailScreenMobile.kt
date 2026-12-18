@@ -139,6 +139,7 @@ import com.kennyb1201.kbstream.ui.components.touch.MobileDivider
 import com.kennyb1201.kbstream.ui.components.touch.KBEpisodeRailCardTouch
 import com.kennyb1201.kbstream.ui.components.touch.KBEpisodeRailTouch
 import com.kennyb1201.kbstream.ui.components.touch.MobileSectionHeader
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.episodeRuntimeLabel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
@@ -194,7 +195,6 @@ import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.rememberArtworkTintState
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -2304,7 +2304,8 @@ fun DetailScreenMobile(
                 LazyColumn(
                     modifier = Modifier
                         .width(MobileAdaptiveRules.DETAIL_LEFT_PANE_WIDTH_DP.dp)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .mobileScrollbar(leftPaneState),
                     state = leftPaneState,
                     contentPadding = PaddingValues(bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -2323,6 +2324,7 @@ fun DetailScreenMobile(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .mobileScrollbar(sectionListState)
                 } else {
                     Modifier
                         .fillMaxHeight()
@@ -2334,6 +2336,7 @@ fun DetailScreenMobile(
                             }
                         )
                         .fillMaxWidth()
+                        .mobileScrollbar(sectionListState)
                 },
                 // The page is the longest list on the phone and had no state at
                 // all, so scrolling into its lower half paid every section's
@@ -4507,7 +4510,7 @@ private fun MobileRatingsStrip(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(KBShapeChip)
+                    .clip(KBShapePill)
                     .background(KBSurfaceRaised)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {

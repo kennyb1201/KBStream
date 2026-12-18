@@ -4,8 +4,31 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +85,7 @@ import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
+import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusNone
@@ -71,7 +95,9 @@ import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -219,6 +245,10 @@ data class PosterContextAction(
      * other menu in the app leaves it at the default.
      */
     val isEnabled: Boolean = true,
+    val icon: ImageVector? = null,
+    val trailing: String? = null,
+    val selected: Boolean = false,
+    val submenu: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -452,7 +482,8 @@ internal fun tasteMenuActions(
 
     return listOf(
         PosterContextAction(
-            label = if (current == TasteSignals.LIKE) "Liked ✓" else "Like this title",
+            label = "Like this title",
+            selected = current == TasteSignals.LIKE,
             description = if (current == TasteSignals.LIKE) {
                 "Already liked on this profile"
             } else {
@@ -460,8 +491,8 @@ internal fun tasteMenuActions(
             }
         ) { press(TasteSignals.LIKE) },
         PosterContextAction(
-            label =
-                if (current == TasteSignals.DISLIKE) "Disliked ✓" else "Dislike this title",
+            label = "Dislike this title",
+            selected = current == TasteSignals.DISLIKE,
             description = if (current == TasteSignals.DISLIKE) {
                 "Already disliked on this profile"
             } else {
@@ -474,7 +505,9 @@ internal fun tasteMenuActions(
         // the two menus' own hosting). That is what makes a title rateable from
         // a rail: no trip through Detail.
         PosterContextAction(
-            label = if (rating != null) "Rated $rating/10 ✓" else "Rate this title",
+            label = "Rate this title",
+            trailing = rating?.let { "$it/10" },
+            submenu = true,
             description = if (rating != null) {
                 "Already rated $rating out of 10 on this profile"
             } else {
@@ -828,7 +861,8 @@ fun PosterContextMenu(
         libraryTarget?.let { target ->
             add(
                 PosterContextAction(
-                    label = if (librarySaved) "In Library ✓" else "Add to Library",
+                    label = if (librarySaved) "In Library" else "Add to Library",
+                    selected = librarySaved,
                     description = if (librarySaved) {
                         "Already on this profile's My List"
                     } else {
@@ -851,7 +885,8 @@ fun PosterContextMenu(
             add(
                 PosterContextAction(
                     label = "Add to list…",
-                    description = "Pick a personal list or watchlist"
+                    description = "Pick a personal list or watchlist",
+                    submenu = true
                 ) {
                     libraryPickTarget = target
                 }
@@ -874,7 +909,8 @@ fun PosterContextMenu(
         if (reminderShowId != null && libraryTarget != null) {
             add(
                 PosterContextAction(
-                    label = if (reminderOn) "Reminder on ✓" else "Remind me when it airs",
+                    label = if (reminderOn) "Reminder on" else "Remind me when it airs",
+                    selected = reminderOn,
                     description = if (reminderOn) {
                         "You'll be alerted on the day a new episode airs"
                     } else {
@@ -1257,10 +1293,10 @@ fun PosterContextMenu(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = title,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    text = title.uppercase(),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1283,14 +1319,46 @@ fun PosterContextMenu(
                     modifier = Modifier.height(16.dp)
                 )
 
+                var lastSectionRank = -1
                 rows.forEachIndexed { index, action ->
-                    if (index > 0) {
+                    val rank = contextMenuSectionRank(action)
+                    if (index > 0 && rank != lastSectionRank) {
                         Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(KBHairline)
+                        )
+                        Text(
+                            text = sectionEyebrow(rank),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                        )
+                    } else if (index > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                    } else {
+                        Text(
+                            text = sectionEyebrow(rank),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
                     }
+                    lastSectionRank = rank
 
                     ContextMenuActionRow(
                         label = action.label,
+                        description = action.description,
                         isDestructive = action.isDestructive,
+                        isEnabled = action.isEnabled,
+                        icon = action.icon,
+                        trailing = action.trailing,
+                        selected = action.selected,
+                        submenu = action.submenu,
                         // EVERY row, not only row 0: the key handler addresses a
                         // row by index, so each one owns the requester that
                         // index names (spec 2026-11-19, F1).
@@ -1421,7 +1489,13 @@ fun PosterContextMenu(
 @Composable
 private fun ContextMenuActionRow(
     label: String,
+    description: String? = null,
     isDestructive: Boolean,
+    isEnabled: Boolean = true,
+    icon: ImageVector? = null,
+    trailing: String? = null,
+    selected: Boolean = false,
+    submenu: Boolean = false,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
     onFocused: (() -> Unit)? = null
@@ -1444,8 +1518,12 @@ private fun ContextMenuActionRow(
             } else {
                 KBTextHi
             },
-            focusedContainerColor = KBSelectedFill,
-            focusedContentColor = KBTextHi
+            focusedContainerColor = if (isDestructive) {
+                KBDanger.copy(alpha = 0.18f)
+            } else {
+                KBSelectedFill
+            },
+            focusedContentColor = if (isDestructive) KBDanger else KBTextHi
         ),
         scale = ClickableSurfaceDefaults.scale(
             scale = 1f,
@@ -1457,7 +1535,11 @@ private fun ContextMenuActionRow(
                 shape = rowShape
             ),
             focusedBorder = Border(
-                border = KBFocusBorder,
+                border = if (isDestructive) {
+                    BorderStroke(2.dp, KBDanger)
+                } else {
+                    KBFocusBorder
+                },
                 shape = rowShape
             )
         ),
@@ -1486,20 +1568,122 @@ private fun ContextMenuActionRow(
                     vertical = 12.dp
                 )
         ) {
-            Text(
-                text = label,
-                color = when {
-                    focused -> KBTextHi
-                    isDestructive -> KBDanger
-                    else -> KBTextHi
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val resolvedIcon = icon ?: defaultActionIcon(label)
+                if (resolvedIcon != null) {
+                    androidx.compose.foundation.layout.Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(KBSurfaceRaised.copy(alpha = 0.82f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = resolvedIcon,
+                            contentDescription = null,
+                            tint = when {
+                                !isEnabled -> KBTextLo
+                                isDestructive -> KBDanger
+                                focused -> KBTextHi
+                                else -> KBAccent
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        color = when {
+                            !isEnabled -> KBTextLo
+                            isDestructive -> KBDanger
+                            else -> KBTextHi
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!isEnabled || focused) {
+                        description?.takeIf { it.isNotBlank() }?.let { line ->
+                            Text(
+                                text = line,
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+                }
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = KBAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else if (trailing != null) {
+                    Text(
+                        text = trailing,
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .background(KBAccent.copy(alpha = 0.18f), KBShapePill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                if (submenu) {
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = KBTextLo,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(18.dp)
+                    )
+                }
+            }
         }
     }
+}
+
+private fun defaultActionIcon(label: String): androidx.compose.ui.graphics.vector.ImageVector {
+    val text = label.lowercase()
+    return when {
+        "unwatched" in text -> Icons.Filled.RadioButtonUnchecked
+        "watched" in text -> Icons.Filled.CheckCircle
+        "unhide" in text || "show" in text -> Icons.Filled.Visibility
+        "hide" in text -> Icons.Filled.VisibilityOff
+        "play" in text || "watch" in text || "resume" in text -> Icons.Filled.PlayArrow
+        "trailer" in text -> Icons.Filled.Movie
+        "delete" in text || "remove" in text -> Icons.Filled.Delete
+        "pin" in text -> Icons.Filled.PushPin
+        "share" in text -> Icons.Filled.Share
+        "edit" in text || "rename" in text -> Icons.Filled.Edit
+        "refresh" in text || "sync" in text || "simkl" in text || "trakt" in text ->
+            Icons.Filled.Refresh
+        "add" in text -> Icons.Filled.Add
+        "library" in text || "bookmark" in text || "save" in text -> Icons.Filled.Bookmark
+        "detail" in text || "info" in text -> Icons.Filled.Info
+        else -> Icons.Filled.MoreVert
+    }
+}
+
+private fun sectionEyebrow(rank: Int): String = when (rank) {
+    0 -> "WATCHED"
+    1 -> "OPEN"
+    2 -> "PLAYBACK"
+    3 -> "LIBRARY"
+    4 -> "TASTE"
+    5 -> "REMINDERS"
+    7 -> "REMOVE"
+    else -> "MORE"
 }
 
 /**

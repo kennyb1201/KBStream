@@ -178,6 +178,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.touch.LandscapeCard
 import com.kennyb1201.kbstream.ui.components.touch.MobileSectionHeader
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
 import com.kennyb1201.kbstream.ui.components.touch.PosterCard
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
@@ -231,7 +232,7 @@ import com.kennyb1201.kbstream.ui.theme.KBRust
 import com.kennyb1201.kbstream.ui.theme.KBSteel
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -844,7 +845,8 @@ fun HomeScreenMobile(
                             Modifier
                         }
                     )
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .mobileScrollbar(listState),
                 state = listState,
                 contentPadding = PaddingValues(bottom = MobileNavClearanceDp),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -4673,7 +4675,7 @@ private fun ContinueWatchingCard(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(6.dp)
-                .background(color = badgeColor, shape = KBShapeChip)
+                .background(color = badgeColor, shape = KBShapePill)
                 .padding(horizontal = 6.dp, vertical = 3.dp)
         )
 
@@ -4730,7 +4732,7 @@ private fun ContinueWatchingCard(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 10.dp, bottom = bottomInset)
-                    .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapeChip)
+                    .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapePill)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
         }
@@ -4746,7 +4748,7 @@ private fun ContinueWatchingCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapeChip)
+                    .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapePill)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
         }
@@ -4809,7 +4811,7 @@ private fun UpcomingCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)
-                    .background(color = KBPlum, shape = KBShapeChip)
+                    .background(color = KBPlum, shape = KBShapePill)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
         } else {
@@ -4822,7 +4824,7 @@ private fun UpcomingCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)
-                    .background(color = KBAccent, shape = KBShapeChip)
+                    .background(color = KBAccent, shape = KBShapePill)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
         }

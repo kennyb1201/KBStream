@@ -1589,7 +1589,7 @@ private fun StreamTabChip(
         Box(
             modifier = Modifier
                 .background(
-                    if (selected) KBAccent.copy(alpha = 0.22f) else KBSurface.copy(alpha = 0.82f),
+                    if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface.copy(alpha = 0.82f),
                     KBShapeCard
                 )
                 .padding(horizontal = 14.dp, vertical = 6.dp)

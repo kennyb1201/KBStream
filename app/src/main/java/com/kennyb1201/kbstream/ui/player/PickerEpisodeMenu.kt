@@ -193,7 +193,8 @@ internal class PickerEpisodeMenu(
 
     /** Hands the D-pad to the menu's first row. */
     fun focusFirst() {
-        rowViews.firstOrNull()?.requestFocus()
+        rowViews.firstOrNull { it.isFocusable }?.requestFocus()
+            ?: rowViews.firstOrNull()?.requestFocus()
     }
 
     /** True when [view] is this menu's own overlay or sits inside it. */
@@ -218,9 +219,16 @@ internal class PickerEpisodeMenu(
     ): View {
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            isFocusable = true
-            isClickable = true
-            background = ContextCompat.getDrawable(activity, R.drawable.picker_item_bg)
+            isFocusable = action.isEnabled
+            isClickable = action.isEnabled
+            background = ContextCompat.getDrawable(
+                activity,
+                if (action.isDestructive) {
+                    R.drawable.picker_item_danger_bg
+                } else {
+                    R.drawable.picker_item_bg
+                }
+            )
             setPadding(dp(14), dp(10), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -228,9 +236,11 @@ internal class PickerEpisodeMenu(
             ).apply {
                 topMargin = if (index == 0) dp(10) else dp(4)
             }
-            setOnClickListener {
-                dismiss()
-                action.onClick()
+            if (action.isEnabled) {
+                setOnClickListener {
+                    dismiss()
+                    action.onClick()
+                }
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -247,7 +257,16 @@ internal class PickerEpisodeMenu(
             TextView(activity).apply {
                 text = action.label
                 textSize = 15f
-                setTextColor(ContextCompat.getColor(activity, R.color.kb_text_hi))
+                setTextColor(
+                    ContextCompat.getColor(
+                        activity,
+                        when {
+                            !action.isEnabled -> R.color.kb_text_lo
+                            action.isDestructive -> R.color.kb_danger
+                            else -> R.color.kb_text_hi
+                        }
+                    )
+                )
                 typeface = runCatching {
                     ResourcesCompat.getFont(activity, R.font.inter_medium)
                 }.getOrNull()

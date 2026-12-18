@@ -726,10 +726,10 @@ private fun BrowseChipPlate(
 
     Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = KBShapeChip),
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = when {
-                selected -> KBAccent.copy(alpha = 0.16f)
+                selected -> KBAccent.copy(alpha = 0.18f)
                 focused -> KBSurfaceRaised
                 else -> KBSurface
             },
@@ -747,7 +747,7 @@ private fun BrowseChipPlate(
             // under it still says which submenu is showing, as it does
             // when focus is down in the grid.
             focusedContainerColor = if (selected) {
-                KBAccent.copy(alpha = 0.28f)
+                KBAccent.copy(alpha = 0.35f)
             } else {
                 KBSurfaceRaised
             },

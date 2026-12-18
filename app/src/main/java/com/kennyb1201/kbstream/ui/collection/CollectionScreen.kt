@@ -57,6 +57,7 @@ import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
 import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
 import com.kennyb1201.kbstream.ui.components.ART_TYPE_COLLECTION
 import com.kennyb1201.kbstream.ui.components.RailRow
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
@@ -992,11 +993,9 @@ private fun CollectionHeader(
                 }
 
                 partCount?.let { count ->
-                    Text(
+                    KBBadgePill(
                         text = if (count == 1) "1 movie" else "$count movies",
-                        color = KBAccent,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
+                        dotColor = KBAccent,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }

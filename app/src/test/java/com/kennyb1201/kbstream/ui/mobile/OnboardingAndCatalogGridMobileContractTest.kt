@@ -192,7 +192,8 @@ class OnboardingAndCatalogGridMobileContractTest {
         // THE layout fix: one scrolling column, not the TV's fixed-width panes.
         assertTrue(
             "the phone onboarding must scroll vertically",
-            text.contains("verticalScroll(rememberScrollState())")
+            text.contains("verticalScroll(scrollState)") &&
+                text.contains(".mobileScrollbar(scrollState)")
         )
         assertFalse(
             "the TV pane width must not come across",

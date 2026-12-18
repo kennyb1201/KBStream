@@ -82,11 +82,11 @@ class UpdatePopupMobileInputContractTest {
         )
         assertTrue(
             "the plate is the touch twin on a phone: $plate",
-            plate.contains("if (mobile) { TouchKBCard(onClick = onClick, modifier = modifier)")
+            plate.contains("if (mobile) { TouchKBCard(onClick = onClick, modifier = modifier, shape = KBShapePill)")
         )
         assertTrue(
             "and the TV card everywhere else, unchanged",
-            plate.contains("} else { KBCard(onClick = onClick, modifier = modifier)")
+            plate.contains("} else { KBCard(onClick = onClick, modifier = modifier, shape = KBShapePill)")
         )
     }
 

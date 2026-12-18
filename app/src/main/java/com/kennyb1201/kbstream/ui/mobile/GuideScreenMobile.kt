@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,10 +93,15 @@ import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetDragHandle
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetShape
+import com.kennyb1201.kbstream.ui.components.touch.kbFloatingSheetInset
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
@@ -121,6 +125,7 @@ import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -1047,7 +1052,9 @@ fun GuideScreenMobile(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .mobileScrollbar(listState),
                         contentPadding = PaddingValues(top = 4.dp, bottom = MobileNavClearanceDp)
                     ) {
                         if (query.isNotBlank() && programHits.isNotEmpty()) {
@@ -1411,12 +1418,16 @@ private fun MobileGuideChannelRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(KBSurfaceRaised.copy(alpha = 0.82f))
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
             .combinedClickable(
                 enabled = onClick != null || onLongClick != null,
                 onClick = { onClick?.invoke() },
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1524,15 +1535,16 @@ private fun MobileProgramProgress(program: XmltvProgram, nowMs: Long) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(3.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(KBTextLo.copy(alpha = 0.22f))
+            .height(4.dp)
+            .clip(KBShapePill)
+            .background(KBTextLo.copy(alpha = 0.22f), KBShapePill)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction)
                 .fillMaxHeight()
-                .background(KBAccent)
+                .clip(KBShapePill)
+                .background(KBAccent, KBShapePill)
         )
     }
 }
@@ -1542,7 +1554,7 @@ private fun MobileChannelLogo(logoUrl: String?, name: String) {
     Box(
         modifier = Modifier
             .size(46.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(KBShapePill)
             .background(KBSurface),
         contentAlignment = Alignment.Center
     ) {
@@ -1957,7 +1969,12 @@ private fun MobileGuideSetup(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     sources.forEach { source ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(KBShapePill)
+                                .background(KBSurfaceRaised.copy(alpha = 0.82f))
+                                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -2240,13 +2257,12 @@ private fun MobileChannelActionsSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = KBShapePanel,
-        containerColor = KBSurfaceRaised,
+        modifier = Modifier.kbFloatingSheetInset(),
+        shape = KBSheetShape,
+        containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
         contentColor = KBTextHi,
         scrimColor = Color.Black.copy(alpha = 0.6f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = KBTextLo.copy(alpha = 0.6f))
-        }
+        dragHandle = { KBSheetDragHandle() }
     ) {
         KBSheetContent {
             KBPanelHeading(title = channelName)
@@ -2316,33 +2332,12 @@ private fun GuideSheetRow(
     onClick: () -> Unit,
     isDestructive: Boolean = false
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(KBShapeCard)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (isDestructive) KBDanger else KBTextHi,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        description?.takeIf { it.isNotBlank() }?.let { line ->
-            Text(
-                text = line,
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-    }
+    KBSheetRow(
+        label = label,
+        description = description,
+        isDestructive = isDestructive,
+        onClick = onClick
+    )
 }
 
 /**

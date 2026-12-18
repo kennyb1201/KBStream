@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -124,8 +125,10 @@ import com.kennyb1201.kbstream.ui.components.KBFeedbackHost
 import com.kennyb1201.kbstream.ui.components.KBHeroTransition
 import com.kennyb1201.kbstream.ui.components.LocalKBHeroTransition
 import com.kennyb1201.kbstream.ui.components.LocalKBFeedback
+import com.kennyb1201.kbstream.ui.components.LocalTopBarSummon
 import com.kennyb1201.kbstream.ui.components.PosterTileHost
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedbackState
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBCard
 // The touch twin, for the one dialog a phone draws with buttons: the TV card's
 // clicks are focus/D-pad driven, so a finger cannot press it at all.
@@ -207,6 +210,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -1056,6 +1060,9 @@ class MainActivity : ComponentActivity() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { }
 
+    /** One-time pill rationale shown before the system permission prompt on phone. */
+    private var notificationRationale by mutableStateOf(false)
+
     /**
      * Asks for `POST_NOTIFICATIONS` once, when there is something to ask about.
      *
@@ -1089,10 +1096,14 @@ class MainActivity : ComponentActivity() {
         if (!ask) return
         com.kennyb1201.kbstream.data.settings.AppPreferences
             .setNotificationPermissionAsked(this, true)
-        runCatching {
-            notificationPermissionLauncher.launch(
-                android.Manifest.permission.POST_NOTIFICATIONS
-            )
+        if (com.kennyb1201.kbstream.FormFactor.isTv) {
+            runCatching {
+                notificationPermissionLauncher.launch(
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                )
+            }
+        } else {
+            notificationRationale = true
         }
     }
 
@@ -1383,6 +1394,19 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         KBFeedbackHost(state = kbFeedback)
+                        if (notificationRationale) {
+                            NotificationRationaleDialog(
+                                onAllow = {
+                                    notificationRationale = false
+                                    runCatching {
+                                        notificationPermissionLauncher.launch(
+                                            android.Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    }
+                                },
+                                onDismiss = { notificationRationale = false }
+                            )
+                        }
                     }
                 }
             }
@@ -3431,6 +3455,12 @@ fun AppRoot(
                 visibilityScope = this,
                 durationMs = transitionMs
             )
+        },
+        // The shell's dead-press summon, lent only while the bar is armed.
+        LocalTopBarSummon provides if (appTopBarArmed) {
+            { appTopBarVisible = true }
+        } else {
+            null
         }
     ) {
     // A migrated destination's arm renders nothing: the NavHost below IS that
@@ -6446,6 +6476,11 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
             when (phase) {
                 UpdatePhase.Offer -> available?.let { offer ->
                     UpdateDialogTitle("UPDATE AVAILABLE")
+                    KBBadgePill(
+                        text = "v${offer.versionName} · build ${offer.versionCode}",
+                        dotColor = KBAccent,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                     UpdateDialogBody(
                         "KBStream ${offer.versionName} (build ${offer.versionCode}) " +
                             "is ready to install."
@@ -6672,6 +6707,13 @@ private fun PlayUpdatePrompt() {
                     "UPDATE READY"
                 }
             )
+            if (ready.versionCode > 0) {
+                KBBadgePill(
+                    text = "build ${ready.versionCode}",
+                    dotColor = KBAccent,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
             UpdateDialogBody(
                 "The update is downloaded and ready. Open installs it and restarts " +
                     "KBStream on the new version."
@@ -6751,6 +6793,61 @@ private fun browseShortcutScreen(
     else -> null
 }
 
+/** One-time pill rationale before the phone's system notification prompt. */
+@Composable
+private fun NotificationRationaleDialog(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .kbDialogPlate()
+                .padding(22.dp)
+        ) {
+            KBBadgePill(text = "NOTIFICATIONS", dotColor = KBAccent)
+            Text(
+                text = "New episodes and reminders",
+                color = KBTextHi,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+            Text(
+                text = "KBStream can tell you when a new episode airs or a live " +
+                    "reminder starts. You can change this later in Settings.",
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp)
+            ) {
+                KBCard(
+                    onClick = onDismiss,
+                    shape = KBShapePill,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    UpdateDialogButton("NOT NOW", KBTextHi)
+                }
+                KBCard(
+                    onClick = onAllow,
+                    shape = KBShapePill,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    UpdateDialogButton("ALLOW", KBAccent, bold = true)
+                }
+            }
+        }
+    }
+}
+
 /** Which face the update dialog is showing. */
 private enum class UpdatePhase { Offer, Downloading, Installing, Failed }
 
@@ -6805,7 +6902,12 @@ private fun UpdateDialogNotes(notes: String) {
         // border (audit F9).
         color = KBTextLo,
         style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(top = 12.dp)
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapeRow)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     )
 }
 
@@ -6827,9 +6929,9 @@ private fun DialogPlate(
     content: @Composable () -> Unit
 ) {
     if (mobile) {
-        TouchKBCard(onClick = onClick, modifier = modifier) { content() }
+        TouchKBCard(onClick = onClick, modifier = modifier, shape = KBShapePill) { content() }
     } else {
-        KBCard(onClick = onClick, modifier = modifier) { content() }
+        KBCard(onClick = onClick, modifier = modifier, shape = KBShapePill) { content() }
     }
 }
 

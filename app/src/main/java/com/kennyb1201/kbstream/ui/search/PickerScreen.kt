@@ -60,6 +60,7 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -543,14 +544,18 @@ private fun PickerChip(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(50)
+    val shape = KBShapePill
     Box(
         modifier = modifier
             .onFocusChanged { focused = it.hasFocus }
-            .background(if (selected) KBAccent.copy(alpha = 0.22f) else KBSurface, shape)
+            .background(if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface, shape)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color.White else if (selected) KBAccent else KBSurfaceRaised,
+                color = when {
+                    focused -> KBAccent
+                    selected -> KBAccent.copy(alpha = 0.35f)
+                    else -> KBSurfaceRaised
+                },
                 shape = shape
             )
             .clickable(onClick = onClick)

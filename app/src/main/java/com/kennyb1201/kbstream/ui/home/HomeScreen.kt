@@ -659,13 +659,15 @@ private fun TopProfileItem(
                 modifier = Modifier
                     .size(avatarSize)
                     .clip(CircleShape)
+                    .border(1.dp, KBTextLo.copy(alpha = 0.18f), CircleShape)
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(avatarSize)
                     .clip(CircleShape)
-                    .background(Color(avatarBg)),
+                    .background(Color(avatarBg))
+                    .border(1.dp, KBTextLo.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -5343,7 +5345,7 @@ private fun SectionTitle(
         Surface(
             onClick = onClick,
             shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                shape = KBShapePill
             ),
             colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
                 containerColor = Color.Transparent,
@@ -5359,11 +5361,11 @@ private fun SectionTitle(
                         1.dp,
                         Color.Transparent
                     ),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                    shape = KBShapePill
                 ),
                 focusedBorder = androidx.tv.material3.Border(
                     border = androidx.compose.foundation.BorderStroke(1.dp, KBAccent),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                    shape = KBShapePill
                 )
             ),
             modifier = measured

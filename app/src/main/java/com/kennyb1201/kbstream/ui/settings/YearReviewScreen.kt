@@ -50,6 +50,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -518,9 +519,9 @@ private fun YearChip(year: Int, selected: Boolean, onClick: () -> Unit) {
     }
     Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) KBAccent.copy(alpha = 0.2f) else KBSurface
+            containerColor = if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface
         )
     ) {
         Text(

@@ -341,8 +341,8 @@ class LibraryCalendarParityContractTest {
         )
         assertTrue(
             "the same two labels as the poster row",
-            menu.contains("\"Reminder on ✓\"") &&
-                menu.contains("\"Remind me when it airs\"")
+            menu.contains("label = if (reminderOn) \"Reminder on\" else \"Remind me when it airs\"") &&
+                menu.contains("selected = reminderOn")
         )
         assertTrue(
             "and the same re-arm of the new-episode round: the pref alone " +

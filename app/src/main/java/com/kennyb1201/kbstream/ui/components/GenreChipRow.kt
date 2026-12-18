@@ -2,9 +2,16 @@ package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +34,8 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import androidx.compose.ui.Alignment
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -95,7 +103,7 @@ private fun DiscoverFilterChip(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(focusedInitial) }
-    val shape = KBShapeCard
+    val shape = KBShapePill
     // A chip recomposes on every focus change, and both borders were rebuilt
     // each time. They are remembered on the one input that shapes them; the
     // defaults call taking them is @Composable and stays inline.
@@ -103,7 +111,7 @@ private fun DiscoverFilterChip(
         Border(
             border = BorderStroke(
                 1.dp,
-                if (selected) KBAccent else KBTextLo.copy(alpha = 0.35f)
+                if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f)
             ),
             shape = shape
         )
@@ -123,13 +131,13 @@ private fun DiscoverFilterChip(
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = when {
-                selected -> KBAccent.copy(alpha = 0.28f)
-                focused -> KBSurfaceRaised
+                selected -> KBAccent.copy(alpha = 0.18f)
+                focused -> KBSurfaceRaised.copy(alpha = 0.82f)
                 else -> KBSurface
             },
             contentColor = when {
-                selected -> KBAccent
                 focused -> KBTextHi
+                selected -> KBAccent
                 else -> KBTextLo
             },
             // A selected chip draws an accent wash under an accent label, so a
@@ -142,13 +150,13 @@ private fun DiscoverFilterChip(
             // combination focus used to. The same fix as KBCard's label,
             // BrowseCategoryTab's open tab and the Catalog Builder's chips.
             focusedContainerColor = if (selected) {
-                KBAccent.copy(alpha = 0.34f)
+                KBAccent.copy(alpha = 0.35f)
             } else {
                 KBSurfaceRaised
             },
             focusedContentColor = KBTextHi,
             pressedContainerColor = if (selected) {
-                KBAccent.copy(alpha = 0.34f)
+                KBAccent.copy(alpha = 0.35f)
             } else {
                 KBSurfaceRaised
             },
@@ -182,15 +190,32 @@ private fun DiscoverFilterChip(
         ),
         modifier = Modifier.onFocusChanged { focused = it.isFocused }
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            // A pill is one line by definition — a squeezed chip is what
-            // produced the vertical stack of single letters.
-            maxLines = 1,
-            softWrap = false,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-        )
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                // A pill is one line by definition — a squeezed chip is what
+                // produced the vertical stack of single letters.
+                maxLines = 1,
+                softWrap = false
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(6.dp)
+            ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .background(KBAccent, CircleShape)
+                    )
+                }
+            }
+        }
     }
 }

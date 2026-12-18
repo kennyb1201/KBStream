@@ -22,10 +22,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.badges.StreamBadge
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import androidx.compose.foundation.shape.CircleShape
+import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBSuccess
 
 /** Height of one badge chip row (chips: 20dp image + padding). */
-private val BadgeChipShape = KBShapeChip
+private val BadgeChipShape = KBShapePill
 private const val BADGE_ROW_HEIGHT = 22
 
 private fun String.toBadgeColorOrNull(): Color? {
@@ -106,13 +109,24 @@ fun StreamBadgeChip(
 /** Text-only rendering of a badge (no art or art failed to load). */
 @Composable
 private fun BadgeTextPill(badge: StreamBadge) {
-    androidx.compose.material3.Text(
-        text = badge.name,
-        color = badge.textColor.toBadgeColorOrNull() ?: Color.White,
-        style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-        maxLines = 1,
-        modifier = Modifier.padding(horizontal = 4.dp)
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true)) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .height(5.dp)
+                    .widthIn(min = 5.dp, max = 5.dp)
+                    .background(KBSuccess, CircleShape)
+            )
+        }
+        androidx.compose.material3.Text(
+            text = badge.name,
+            color = badge.textColor.toBadgeColorOrNull() ?: Color.White,
+            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
 }
 
 /** A horizontal row of badge chips; empty when the stream has no badges. */

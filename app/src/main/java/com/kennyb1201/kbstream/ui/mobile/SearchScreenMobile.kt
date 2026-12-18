@@ -78,6 +78,7 @@ import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
@@ -110,7 +111,7 @@ import com.kennyb1201.kbstream.ui.search.titleCountLabel
 import com.kennyb1201.kbstream.ui.search.titlesEmptyLabel
 import com.kennyb1201.kbstream.ui.search.watchedTile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -387,7 +388,8 @@ fun SearchScreenMobile(
                             Modifier
                         }
                     )
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .mobileScrollbar(listState),
                 contentPadding = PaddingValues(bottom = MobileNavClearanceDp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -1483,7 +1485,7 @@ private fun MobileSearchRailTail(
                 color = KBAccent,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
-                    .clip(KBShapeChip)
+                    .clip(KBShapePill)
                     .clickable(onClick = onRetry)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )

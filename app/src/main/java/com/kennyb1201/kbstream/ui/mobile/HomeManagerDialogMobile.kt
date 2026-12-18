@@ -58,7 +58,7 @@ import com.kennyb1201.kbstream.ui.home.billboardCycleLabel
 import com.kennyb1201.kbstream.ui.home.billboardTrailerModeLabel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -658,7 +658,7 @@ private fun ManagerRowMobile(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .padding(start = 6.dp)
-                        .background(KBAccent.copy(alpha = 0.16f), KBShapeChip)
+                        .background(KBAccent.copy(alpha = 0.16f), KBShapePill)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
@@ -791,7 +791,7 @@ private fun ManagerActionMobile(
         onClick = {
             if (enabled) onClick()
         },
-        shape = KBShapeChip,
+        shape = KBShapePill,
         modifier = Modifier.height(48.dp)
     ) {
         Box(
@@ -846,7 +846,7 @@ private fun RailKindChipMobile(
         modifier = Modifier
             .background(
                 if (isCollection) KBAccent.copy(alpha = 0.22f) else KBSurfaceRaised,
-                KBShapeChip
+                KBShapePill
             )
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )

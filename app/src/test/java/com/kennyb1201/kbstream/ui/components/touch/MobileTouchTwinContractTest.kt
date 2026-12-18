@@ -250,6 +250,7 @@ class MobileTouchTwinContractTest {
     @Test
     fun `long press rows are label-only, except a disabled one that says why`() {
         val menu = touch("TouchContextMenu.kt")
+        val row = touch("TouchDialog.kt")
         assertTrue(
             "only the disabled row's reason may reach the row: an enabled row " +
                 "must not draw a description line again",
@@ -257,15 +258,17 @@ class MobileTouchTwinContractTest {
         )
         assertTrue(
             "the row it does reach must draw it, muted, under the label",
-            menu.contains("description?.takeIf { it.isNotBlank() }?.let") &&
-                menu.contains("color = KBTextLo")
+            row.contains("description?.takeIf { it.isNotBlank() }?.let") &&
+                row.contains("color = KBTextLo")
         )
         assertTrue(
             "the row must still be a full-width tap target with its label, and " +
                 "the disabled one must take no press at all",
             menu.contains("private fun SheetActionRow(") &&
-                menu.contains("text = label") &&
-                menu.contains("clickable(enabled = isEnabled, onClick = onClick)")
+                menu.contains("KBSheetRow(") &&
+                row.contains("fun KBSheetRow(") &&
+                row.contains("text = label") &&
+                row.contains("clickable(enabled = isEnabled, onClick = onClick)")
         )
         assertFalse(
             "an unconditional description (the old, always-on line) must stay gone",

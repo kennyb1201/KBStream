@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Destructive picker row: transparent at rest with danger text; focused
+     danger wash, 2dp danger ring, matching the Compose context menu rule. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#B0453C">
+    <item>
+        <selector>
+            <item android:state_focused="true">
+                <shape android:shape="rectangle">
+                    <solid android:color="#2EB0453C" />
+                    <stroke
+                        android:width="2dp"
+                        android:color="#B0453C" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@android:color/transparent" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+</ripple>

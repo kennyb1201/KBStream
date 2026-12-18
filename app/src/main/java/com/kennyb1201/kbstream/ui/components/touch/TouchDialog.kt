@@ -1,21 +1,35 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -24,6 +38,8 @@ import com.kennyb1201.kbstream.ui.components.rememberEntranceProgress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -94,6 +110,131 @@ fun KBDialogPanel(
  * [ColumnScope] and is expected to start with a heading; see
  * [com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading].
  */
+/** The one floating bottom-sheet shape: 28dp all corners, inset 12dp. */
+val KBSheetShape = RoundedCornerShape(28.dp)
+
+fun Modifier.kbFloatingSheetInset(): Modifier =
+    this.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+
+/** The one sheet drag handle: a 48x4dp low pill. */
+@Composable
+fun KBSheetDragHandle() {
+    Box(
+        modifier = Modifier
+            .padding(vertical = 10.dp)
+            .width(48.dp)
+            .height(4.dp)
+            .background(KBTextLo.copy(alpha = 0.35f), KBShapePill)
+    )
+}
+
+/** One shared phone sheet row: icon disc, label, reason and trailing state. */
+@Composable
+fun KBSheetRow(
+    label: String,
+    description: String? = null,
+    isDestructive: Boolean = false,
+    isEnabled: Boolean = true,
+    icon: ImageVector? = null,
+    trailingText: String? = null,
+    selected: Boolean = false,
+    showChevron: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(KBShapeRow)
+            .clickable(enabled = isEnabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        if (icon != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        when {
+                            !isEnabled -> KBTextLo.copy(alpha = 0.12f)
+                            isDestructive -> KBDanger.copy(alpha = 0.18f)
+                            else -> KBAccent.copy(alpha = 0.18f)
+                        },
+                        CircleShape
+                    )
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = when {
+                        !isEnabled -> KBTextLo
+                        isDestructive -> KBDanger
+                        else -> KBAccent
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = if (icon != null) 12.dp else 0.dp)
+        ) {
+            Text(
+                text = label,
+                color = when {
+                    !isEnabled -> KBTextLo
+                    isDestructive -> KBDanger
+                    else -> KBTextHi
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            description?.takeIf { it.isNotBlank() }?.let { line ->
+                Text(
+                    text = line,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = KBAccent,
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .size(20.dp)
+            )
+        } else if (trailingText != null) {
+            Text(
+                text = trailingText,
+                color = if (isDestructive) KBDanger else KBTextLo,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 10.dp)
+            )
+        }
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = KBTextLo,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .size(20.dp)
+            )
+        }
+    }
+}
+
 @Composable
 fun KBSheetContent(
     modifier: Modifier = Modifier,
@@ -102,7 +243,7 @@ fun KBSheetContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         content()

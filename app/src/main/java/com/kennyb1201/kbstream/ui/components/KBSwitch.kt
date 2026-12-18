@@ -1,0 +1,63 @@
+package com.kennyb1201.kbstream.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBVoid
+
+/**
+ * One switch picture: true pill track + circular thumb. On TV the row is the
+ * focus stop (pass onCheckedChange = null); on phone the row toggles and this
+ * carries the Switch semantics.
+ */
+@Composable
+fun KBSwitch(
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onCheckedChange: ((Boolean) -> Unit)? = null
+) {
+    val semantic = if (onCheckedChange != null) {
+        modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            onValueChange = onCheckedChange
+        )
+    } else {
+        modifier
+    }
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = semantic
+            .size(width = 44.dp, height = 26.dp)
+            .background(
+                when {
+                    !enabled -> KBTextLo.copy(alpha = 0.18f)
+                    checked -> KBAccent
+                    else -> KBTextLo.copy(alpha = 0.35f)
+                },
+                KBShapePill
+            )
+            .padding(3.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = if (checked) 18.dp else 0.dp)
+                .size(20.dp)
+                .background(if (checked) KBVoid else KBTextLo.copy(alpha = 0.9f), CircleShape)
+        )
+    }
+}

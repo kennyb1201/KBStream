@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
@@ -356,11 +357,13 @@ fun ProfileEditScreenMobile(
     }
 
     MobileTheme {
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBVoid)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
+                .mobileScrollbar(scrollState)
                 .padding(horizontal = 16.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -667,7 +670,7 @@ fun ProfileEditScreenMobile(
                                 modifier = Modifier
                                     .size(56.dp)
                                     .clip(CircleShape)
-                                    .border(2.dp, KBTextHi, CircleShape)
+                                    .border(2.dp, KBAccent, CircleShape)
                             )
                         } else {
                             Box(
@@ -1150,6 +1153,14 @@ private fun AvatarPlate(
             contentAlignment = Alignment.Center
         ) {
             content()
+        }
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 3.dp)
+                    .size(6.dp)
+                    .background(KBAccent, CircleShape)
+            )
         }
         label?.let {
             Text(

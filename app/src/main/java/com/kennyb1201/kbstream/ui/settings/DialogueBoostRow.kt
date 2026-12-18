@@ -51,8 +51,15 @@ internal fun DialogueBoostRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        KBCard(onClick = { onLevelChange((level - 1).coerceAtLeast(0)) }) {
-            chip("-", false)
+        if (level > 0) {
+            KBCard(
+                onClick = { onLevelChange((level - 1).coerceAtLeast(0)) },
+                shape = com.kennyb1201.kbstream.ui.theme.KBShapePill
+            ) {
+                chip("-", false)
+            }
+        } else {
+            androidx.compose.foundation.layout.Box { chip("-", false) }
         }
         Text(
             text = PlayerAudioTuning.dialogueLevelText(level),
@@ -61,12 +68,17 @@ internal fun DialogueBoostRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.width(96.dp)
         )
-        KBCard(
-            onClick = {
-                onLevelChange((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
+        if (level < PlayerAudioTuning.DIALOGUE_MAX) {
+            KBCard(
+                onClick = {
+                    onLevelChange((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
+                },
+                shape = com.kennyb1201.kbstream.ui.theme.KBShapePill
+            ) {
+                chip("+", false)
             }
-        ) {
-            chip("+", false)
+        } else {
+            androidx.compose.foundation.layout.Box { chip("+", false) }
         }
     }
     Text(

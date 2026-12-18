@@ -25,7 +25,7 @@ internal fun simklStatusActions(
     val mediaType = target.mediaType
     val known = knownStatus?.trim()?.lowercase()
     return SimklStatusRules.statusOptions(mediaType).map { status ->
-        val check = if (known == status) " ✓" else ""
+        val selected = known == status
         val description = when (status) {
             SimklStatusRules.WATCHING -> "Return to Continue Watching on Simkl"
             SimklStatusRules.PLANT_TO_WATCH -> "Save to your Simkl watchlist"
@@ -35,7 +35,8 @@ internal fun simklStatusActions(
             else -> null
         }
         PosterContextAction(
-            label = SimklStatusRules.label(status) + check,
+            label = SimklStatusRules.label(status),
+            selected = selected,
             description = description
         ) {
             onPicked(status)

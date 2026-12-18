@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -25,9 +24,11 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
  * The numeric rating dialog: ten plates, one number, one press.
@@ -124,7 +125,7 @@ internal fun RatingDialogContent(
                         ) {
                             Text(
                                 text = "$number",
-                                color = if (selected) Color.Black else KBTextHi,
+                                color = if (selected) KBVoid else KBTextHi,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -141,7 +142,11 @@ internal fun RatingDialogContent(
         )
 
         if (onRemove != null && hasSignal) {
-            RatingDialogRow(label = "Remove rating", onClick = onRemove)
+            RatingDialogRow(
+                label = "Remove rating",
+                isDestructive = true,
+                onClick = onRemove
+            )
         }
         // "Cancel" says what it does, but not that it leaves the signal alone.
         RatingDialogRow(label = "Cancel", hint = "Cancel, no changes", onClick = onCancel)
@@ -153,7 +158,12 @@ internal fun RatingDialogContent(
  * TalkBack announces when it differs from the visible label.
  */
 @Composable
-private fun RatingDialogRow(label: String, hint: String = label, onClick: () -> Unit) {
+private fun RatingDialogRow(
+    label: String,
+    hint: String = label,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
     Spacer(modifier = Modifier.height(6.dp))
     KBCard(
         onClick = onClick,
@@ -162,7 +172,7 @@ private fun RatingDialogRow(label: String, hint: String = label, onClick: () -> 
     ) {
         Text(
             text = label,
-            color = KBTextHi,
+            color = if (isDestructive) KBDanger else KBTextHi,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier
                 .fillMaxWidth()

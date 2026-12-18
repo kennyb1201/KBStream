@@ -76,7 +76,7 @@ import com.kennyb1201.kbstream.ui.iptv.scoreFor
 import com.kennyb1201.kbstream.ui.iptv.liveFillFraction
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -531,7 +531,7 @@ private fun MobileChannelCell(
             .width(CHANNEL_CELL_WIDTH)
             .fillMaxHeight()
             .padding(end = 4.dp)
-            .clip(KBShapeChip)
+            .clip(KBShapePill)
             .background(KBSurface)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -540,7 +540,7 @@ private fun MobileChannelCell(
         Box(
             modifier = Modifier
                 .size(30.dp)
-                .clip(KBShapeChip)
+                .clip(KBShapePill)
                 .background(KBVoid.copy(alpha = 0.6f)),
             contentAlignment = Alignment.Center
         ) {

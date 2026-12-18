@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LiveTv
@@ -59,7 +60,9 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusButton
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
+import androidx.compose.foundation.shape.CircleShape
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -185,13 +188,30 @@ fun OnboardingScreen(
                 .padding(horizontal = 48.dp, vertical = 24.dp)
         ) {
             Column(modifier = Modifier.width(392.dp)) {
-                Text(
-                    text = "KBSTREAM",
-                    color = KBAccent,
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 6.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(KBAccent.copy(alpha = 0.18f), CircleShape)
+                            .border(1.dp, KBAccent.copy(alpha = 0.35f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = KBAccent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Text(
+                        text = "KBSTREAM",
+                        color = KBAccent,
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 6.sp,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                }
                 Text(
                     text = "Welcome — set up your sources in a couple of minutes",
                     color = KBTextHi,
@@ -282,7 +302,7 @@ fun OnboardingScreen(
 
                 androidx.tv.material3.Surface(
                     onClick = onFinish,
-                    shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
+                    shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = KBAccent,
                         contentColor = KBVoid,
@@ -474,7 +494,13 @@ private fun OnboardingAccountPanel(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(38.dp)
-                        .background(KBAccent.copy(alpha = 0.16f), KBShapeCard)
+                        .background(KBAccent.copy(alpha = 0.18f), CircleShape)
+                        .border(
+                            1.dp,
+                            if (signedIn != null) KBAccent.copy(alpha = 0.35f)
+                            else KBTextLo.copy(alpha = 0.18f),
+                            CircleShape
+                        )
                 ) {
                     Icon(
                         imageVector = if (signedIn != null) {
@@ -691,9 +717,9 @@ private fun OnboardingSourceRow(
 ) {
     androidx.tv.material3.Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = KBShapePanel),
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = KBSurface.copy(alpha = 0.95f),
+            containerColor = KBSurfaceRaised.copy(alpha = 0.82f),
             contentColor = KBTextHi,
             focusedContainerColor = KBSurfaceRaised,
             focusedContentColor = KBAccent,
@@ -709,12 +735,12 @@ private fun OnboardingSourceRow(
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                border = BorderStroke(1.dp, KBAccent.copy(alpha = 0.28f)),
-                shape = KBShapePanel
+                border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.18f)),
+                shape = KBShapePill
             ),
             focusedBorder = Border(
                 border = KBFocusBorder,
-                shape = KBShapePanel
+                shape = KBShapePill
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
@@ -736,8 +762,7 @@ private fun OnboardingSourceRow(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(42.dp)
-                    .background(KBAccent.copy(alpha = 0.16f), KBShapeCard)
-                    .border(1.dp, KBAccent.copy(alpha = 0.4f), KBShapeCard)
+                    .background(KBAccent.copy(alpha = 0.18f), CircleShape)
             ) {
                 Icon(
                     imageVector = icon,

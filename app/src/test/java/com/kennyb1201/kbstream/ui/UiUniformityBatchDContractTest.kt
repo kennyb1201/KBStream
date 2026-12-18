@@ -69,7 +69,7 @@ class UiUniformityBatchDContractTest {
         assertTrue(
             "the stream badge chip is a chip, not the 8dp small shape",
             source("ui/components/StreamBadgeChip.kt")
-                .contains("private val BadgeChipShape = KBShapeChip")
+                .contains("private val BadgeChipShape = KBShapePill")
         )
     }
 

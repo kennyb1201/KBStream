@@ -2059,7 +2059,7 @@ private fun ListsPane(
                     ),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = when {
-                            selected -> KBAccent.copy(alpha = 0.22f)
+                            selected -> KBAccent.copy(alpha = 0.18f)
                             focused -> KBSurfaceRaised
                             else -> KBSurface
                         },

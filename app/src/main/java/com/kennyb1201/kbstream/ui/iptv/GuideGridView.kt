@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -3202,8 +3203,9 @@ private fun GridPreview(
 
     Box(
         modifier = modifier
-            .clip(KBShapeCard)
-            .background(KBVoid),
+            .clip(RoundedCornerShape(18.dp))
+            .background(KBVoid)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), RoundedCornerShape(18.dp)),
         contentAlignment = Alignment.Center
     ) {
         if (!failed && previewPlayer != null) {
@@ -3292,7 +3294,7 @@ private fun GridPreview(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
-                    .clip(KBShapeChip)
+                    .clip(KBShapePill)
                     .background(KBVoid.copy(alpha = 0.72f))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
                     .widthIn(max = 190.dp)

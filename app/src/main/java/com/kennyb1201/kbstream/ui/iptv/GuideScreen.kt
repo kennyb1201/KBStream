@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import android.content.SharedPreferences
 import android.os.Handler
@@ -61,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -116,6 +116,7 @@ import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBProgressBar
+import com.kennyb1201.kbstream.ui.components.KBSpinner
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
@@ -137,8 +138,9 @@ import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -2525,15 +2527,24 @@ Spacer(modifier = Modifier.height(14.dp))
                             .align(Alignment.TopCenter)
                             .padding(top = 24.dp)
                             .width(560.dp)
-                            .background(KBSurfaceRaised, KBShapePanel)
-                            .border(1.dp, KBAccent.copy(alpha = 0.5f), KBShapePanel)
+                            .shadow(12.dp, KBShapeDialog, clip = false)
+                            .background(KBSurfaceRaised.copy(alpha = 0.94f), KBShapeDialog)
+                            .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapeDialog)
                             .padding(16.dp)
                     ) {
-                        Text(
-                            text = "NOW ON: ${hit.channelName}",
-                            color = KBAccent,
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(KBAccent, KBShapePill)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "NOW ON: ${hit.channelName}",
+                                color = KBAccent,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                         Text(
                             text = hit.programTitle,
                             color = KBTextHi,
@@ -2557,7 +2568,8 @@ Spacer(modifier = Modifier.height(14.dp))
                                         latestOnPlayChannel?.invoke(target)
                                     }
                                     reminderBanner = null
-                                }
+                                },
+                                shape = KBShapePill
                             ) {
                                 Text(
                                     "WATCH NOW",
@@ -2567,7 +2579,8 @@ Spacer(modifier = Modifier.height(14.dp))
                                 )
                             }
                             KBCard(
-                                onClick = { reminderBanner = null }
+                                onClick = { reminderBanner = null },
+                                shape = KBShapePill
                             ) {
                                 Text(
                                     "DISMISS",
@@ -2645,14 +2658,14 @@ Spacer(modifier = Modifier.height(14.dp))
                     val digitMiss = digitMatch == null &&
                         !ChannelNumberEntry.couldMatch(digitChnos, digitEntry)
                     Surface(
-                        shape = KBShapeCard,
+                        shape = KBShapePill,
                         colors = SurfaceDefaults.colors(
-                            containerColor = KBSurfaceRaised.copy(alpha = 0.97f),
+                            containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
                             contentColor = KBTextHi
                         ),
                         border = Border(
-                            border = BorderStroke(1.dp, KBAccent.copy(alpha = 0.55f)),
-                            shape = KBShapeCard
+                            border = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f)),
+                            shape = KBShapePill
                         ),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -4383,11 +4396,7 @@ private fun CatchupDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = 12.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = KBAccent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    KBSpinner(size = 20.dp, strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "Loading catch-up programs\u2026",
@@ -5030,14 +5039,36 @@ private fun HiddenItemsTabButton(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    KBCard(onClick = onClick) {
-        Text(
-            text = label,
-            color = if (selected) KBAccent else KBTextHi,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-        )
+    KBCard(onClick = onClick, shape = KBShapePill) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .background(
+                    if (selected) KBAccent.copy(alpha = 0.18f) else Color.Transparent,
+                    KBShapePill
+                )
+                .border(
+                    1.dp,
+                    if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f),
+                    KBShapePill
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = label,
+                color = if (selected) KBAccent else KBTextHi,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
+            if (selected) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .background(KBAccent, KBShapePill)
+                )
+            }
+        }
     }
 }
 
@@ -5171,7 +5202,8 @@ private fun HiddenManagerRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(KBSurfaceRaised, KBShapeCard)
+            .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapeRow)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -5201,7 +5233,7 @@ private fun HiddenManagerRow(
             HiddenMoveButton(label = "▼", enabled = moveDownEnabled, onClick = onMoveDown)
             Spacer(modifier = Modifier.width(10.dp))
         }
-        KBCard(onClick = onAction) {
+        KBCard(onClick = onAction, shape = KBShapePill) {
             Text(
                 text = actionLabel,
                 color = KBTextHi,
@@ -5224,12 +5256,22 @@ private fun HiddenMoveButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    KBCard(onClick = { if (enabled) onClick() }) {
-        Text(
-            text = label,
-            color = if (enabled) KBTextHi else KBTextLo.copy(alpha = 0.45f),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
-        )
+    if (enabled) {
+        KBCard(onClick = onClick, shape = KBShapePill) {
+            Text(
+                text = label,
+                color = KBTextHi,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+            )
+        }
+    } else {
+        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+            Text(
+                text = label,
+                color = KBTextLo.copy(alpha = 0.45f),
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
     }
 }

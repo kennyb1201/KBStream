@@ -63,8 +63,14 @@ internal fun EndPanelPointRow(
     ) {
         AppPreferences.END_PANEL_PERCENT_OPTIONS.forEach { percent ->
             val tenths = percent * 10
-            KBCard(onClick = { if (enabled) onPick(tenths) }) {
-                chip("${percent}%", enabled && selected == tenths)
+            if (enabled) {
+                KBCard(onClick = { onPick(tenths) }) {
+                    chip("${percent}%", selected == tenths)
+                }
+            } else {
+                androidx.compose.foundation.layout.Box {
+                    chip("${percent}%", false)
+                }
             }
         }
     }
@@ -75,10 +81,16 @@ internal fun EndPanelPointRow(
             .padding(top = 8.dp)
             .alpha(dim)
     ) {
-        KBCard(onClick = {
-            if (enabled) onPick(AppPreferences.stepEndPanelPoint(selected, -1))
-        }) {
-            chip("-0.5", false)
+        if (enabled && selected > AppPreferences.MIN_END_PANEL_POINT_TENTHS) {
+            KBCard(onClick = {
+                onPick(AppPreferences.stepEndPanelPoint(selected, -1))
+            }) {
+                chip("-0.5", false)
+            }
+        } else {
+            androidx.compose.foundation.layout.Box {
+                chip("-0.5", false)
+            }
         }
         Text(
             text = AppPreferences.endPanelPointLabel(selected),
@@ -87,10 +99,16 @@ internal fun EndPanelPointRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.width(64.dp)
         )
-        KBCard(onClick = {
-            if (enabled) onPick(AppPreferences.stepEndPanelPoint(selected, 1))
-        }) {
-            chip("+0.5", false)
+        if (enabled && selected < AppPreferences.MAX_END_PANEL_POINT_TENTHS) {
+            KBCard(onClick = {
+                onPick(AppPreferences.stepEndPanelPoint(selected, 1))
+            }) {
+                chip("+0.5", false)
+            }
+        } else {
+            androidx.compose.foundation.layout.Box {
+                chip("+0.5", false)
+            }
         }
     }
     Text(

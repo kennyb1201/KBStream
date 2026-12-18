@@ -52,8 +52,14 @@ internal fun HeroTrailerDelayRow(
         modifier = Modifier.alpha(dim)
     ) {
         AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach { ms ->
-            KBCard(onClick = { if (enabled) onPick(ms) }) {
-                chip(AppPreferences.heroTrailerDelayLabel(ms), enabled && selectedMs == ms)
+            if (enabled) {
+                KBCard(onClick = { onPick(ms) }) {
+                    chip(AppPreferences.heroTrailerDelayLabel(ms), selectedMs == ms)
+                }
+            } else {
+                androidx.compose.foundation.layout.Box {
+                    chip(AppPreferences.heroTrailerDelayLabel(ms), false)
+                }
             }
         }
     }

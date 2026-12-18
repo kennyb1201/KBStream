@@ -21,15 +21,16 @@ internal object TorBoxCachedBadges {
     const val BADGE_NAME = "Cached"
 
     /**
-     * A filled green chip. Colours are the same "AARRGGBB"/"RRGGBB" strings a
-     * badge pack uses, so the picker's chip renderer needs no special case.
+     * Success wash, success hairline and success dot/label. Colours are the
+     * same "AARRGGBB"/"RRGGBB" strings a badge pack uses, so the picker's chip
+     * renderer needs no special case.
      */
     private val CACHED_BADGE = StreamBadge(
         name = BADGE_NAME,
         tagStyle = "filled",
-        tagColor = "#1E7F4F",
-        textColor = "#FFFFFFFF",
-        borderColor = "#1E7F4F"
+        tagColor = "#2E3DBB6A",
+        textColor = "#FF3DBB6A",
+        borderColor = "#593DBB6A"
     )
 
     /**

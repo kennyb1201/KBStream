@@ -73,7 +73,7 @@ import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
-import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -722,8 +722,9 @@ private fun UnifiedManagerRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(KBShapeCard)
-            .background(KBSurface)
+            .clip(KBShapeRow)
+            .background(KBSurfaceRaised.copy(alpha = 0.82f))
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         // Line 1: position + kind + name + pin state + show/hide
@@ -772,6 +773,7 @@ private fun UnifiedManagerRow(
                 // says nothing about it; SHOW says what the press will do.
                 KBCard(
                     onClick = onToggle,
+                    shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
                     modifier = Modifier.focusRequester(rowFocus.toggle)
                 ) {
                     Text(
@@ -919,31 +921,17 @@ private fun RailKindChip(
     isCustomCatalogRow: Boolean = false,
     isLibraryRow: Boolean = false
 ) {
-    Surface(
-        shape = KBShapeSmall,
-        colors = SurfaceDefaults.colors(
-            containerColor = if (isCollection) {
-                KBAccent.copy(alpha = 0.22f)
-            } else {
-                KBSurface.copy(alpha = 0.60f)
-            },
-            contentColor = if (isCollection) KBAccent else KBTextLo
-        )
-    ) {
-        Text(
-            text = when {
-                isLibraryRow -> "LIBRARY"
-                isCustomCatalogRow -> "CUSTOM"
-                isBuiltinRow -> "BUILT-IN"
-                isBrowseRow -> "BROWSE"
-                isCollection -> "COLLECTION"
-                else -> "CATALOG"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
-    }
+    com.kennyb1201.kbstream.ui.components.KBBadgePill(
+        text = when {
+            isLibraryRow -> "LIBRARY"
+            isCustomCatalogRow -> "CUSTOM"
+            isBuiltinRow -> "BUILT-IN"
+            isBrowseRow -> "BROWSE"
+            isCollection -> "COLLECTION"
+            else -> "CATALOG"
+        },
+        dotColor = if (isCollection) KBAccent else null
+    )
 }
 
 @Composable
@@ -1004,7 +992,11 @@ private fun CatalogToggle(
 ) {
     // One D-pad target (the whole capsule) — the state is read from the
     // track color/knob position instead of ON/OFF text.
-    KBCard(onClick = onClick, modifier = modifier) {
+    KBCard(
+        onClick = onClick,
+        shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
+        modifier = modifier
+    ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
@@ -1014,7 +1006,7 @@ private fun CatalogToggle(
                 modifier = Modifier
                     .width(46.dp)
                     .height(26.dp)
-                    .clip(KBShapeCard)
+                    .clip(com.kennyb1201.kbstream.ui.theme.KBShapePill)
                     .background(
                         if (checked) {
                             KBAccent.copy(alpha = 0.30f)

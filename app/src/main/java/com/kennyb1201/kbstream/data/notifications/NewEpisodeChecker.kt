@@ -115,7 +115,9 @@ internal class NewEpisodeChecker(private val context: Context) {
             if (!NewEpisodeRules.shouldNotify(previous, episodeKey, airDateMs, now)) continue
 
             val title = detail.name ?: detail.title ?: showId
-            if (NotificationCenter.newEpisode(appContext, showId, title, episodeKey, last.name)) {
+            val posterUrl = detail.posterPath?.takeIf { it.isNotBlank() }
+                ?.let { "https://image.tmdb.org/t/p/w500$it" }
+            if (NotificationCenter.newEpisode(appContext, showId, title, episodeKey, last.name, posterUrl)) {
                 // Only recorded on a successful post: if the OS swallowed the
                 // alert, the next run should try again rather than assume the
                 // user was told.

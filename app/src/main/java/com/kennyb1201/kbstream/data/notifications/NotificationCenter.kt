@@ -12,6 +12,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.kennyb1201.kbstream.MainActivity
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -39,11 +40,11 @@ internal object NotificationCenter {
      * into one array) would have read it into memory unbounded before decoding.
      */
     private const val MAX_CREST_BYTES = 512L * 1024L
+    private const val NEW_EPISODE_GROUP_ID = 0x4B420001
 
     const val CHANNEL_NEW_EPISODES = "new_episodes"
     const val CHANNEL_LIVE_REMINDERS = "live_reminders"
     const val CHANNEL_GAME_REMINDERS = "game_reminders"
-    const val CHANNEL_UPDATES = "updates"
 
     /**
      * Extras on the guide deep link: which channel a reminder tap should tune
@@ -92,11 +93,6 @@ internal object NotificationCenter {
             "Game reminders",
             "Silent alerts when a team you follow is about to play.",
             importance = NotificationManager.IMPORTANCE_LOW
-        ),
-        ChannelSpec(
-            CHANNEL_UPDATES,
-            "App updates",
-            "Says when a downloaded update has been installed."
         )
     )
 
@@ -183,6 +179,7 @@ internal object NotificationCenter {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_LIVE_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.kb_accent))
             .setContentTitle(channelName.ifBlank { "Live TV" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -251,6 +248,7 @@ internal object NotificationCenter {
         val body = SportsGameReminderRules.reminderBody(game, System.currentTimeMillis())
         val builder = NotificationCompat.Builder(context, CHANNEL_GAME_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.kb_accent))
             .setContentTitle(SportsGameReminderRules.reminderTitle(game))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -331,7 +329,8 @@ internal object NotificationCenter {
         showId: String,
         showTitle: String,
         episodeKey: String,
-        episodeName: String?
+        episodeName: String?,
+        posterUrl: String? = null
     ): Boolean {
         ensureChannels(context)
         if (!canPost(context)) {
@@ -365,23 +364,48 @@ internal object NotificationCenter {
             append(" is ready to watch")
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_NEW_EPISODES)
+        val poster = crestBitmap(posterUrl)
+        val builder = NotificationCompat.Builder(context, CHANNEL_NEW_EPISODES)
             // A plain vector, not a launcher icon: small icons are alpha-masked
             // (adaptive XML icons render as a solid blob), and at ~18dp a
             // bezelled button loses its ring -- ic_notification is the bare
             // play glyph, scaled up to fill the frame.
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.kb_accent))
             .setContentTitle(showTitle)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(detailIntent(context, showId))
+            .addAction(R.drawable.ic_notification, "Watch", detailIntent(context, showId))
+            .setGroup(CHANNEL_NEW_EPISODES)
+        if (poster != null) {
+            builder
+                .setLargeIcon(poster)
+                .setStyle(
+                    NotificationCompat.BigPictureStyle()
+                        .bigPicture(poster)
+                        .bigText(body)
+                        .setSummaryText(body)
+                )
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        }
+        val notification = builder.build()
+        val summary = NotificationCompat.Builder(context, CHANNEL_NEW_EPISODES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.kb_accent))
+            .setContentTitle("New episodes")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setGroup(CHANNEL_NEW_EPISODES)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
             .build()
 
         return runCatching {
-            NotificationManagerCompat.from(context)
-                .notify(NewEpisodeRules.notificationId(showId), notification)
+            val manager = NotificationManagerCompat.from(context)
+            manager.notify(NewEpisodeRules.notificationId(showId), notification)
+            manager.notify(NEW_EPISODE_GROUP_ID, summary)
             true
         }.getOrElse {
             // Most likely a missing POST_NOTIFICATIONS grant on Android 13+;

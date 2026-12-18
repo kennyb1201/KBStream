@@ -2,15 +2,12 @@ package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 
 /**
  * The tail card of a browse rail that is fetching its next page.
@@ -38,10 +35,6 @@ fun KBRailAppendIndicator(
             .height(height),
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(22.dp),
-            color = KBAccent,
-            strokeWidth = 2.dp
-        )
+        KBSpinner(size = 22.dp, strokeWidth = 2.dp)
     }
 }

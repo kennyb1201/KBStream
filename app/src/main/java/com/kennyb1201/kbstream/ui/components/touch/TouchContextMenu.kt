@@ -1,32 +1,18 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -45,9 +31,6 @@ import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.tasteMenuActions
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
-import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.work.NewEpisodeWorker
@@ -256,19 +239,12 @@ fun PosterContextMenu(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = KBPlateSurface,
+        modifier = Modifier.kbFloatingSheetInset(),
+        shape = KBSheetShape,
+        containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
         contentColor = KBTextHi,
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 10.dp)
-                    .width(48.dp)
-                    .height(4.dp)
-                    .background(KBTextLo.copy(alpha = 0.35f), KBShapePill)
-            )
-        }
+        dragHandle = { KBSheetDragHandle() }
     ) {
         KBSheetContent(
             modifier = Modifier.verticalScroll(rememberScrollState())
@@ -283,6 +259,10 @@ fun PosterContextMenu(
                     description = if (action.isEnabled) null else action.description,
                     isDestructive = action.isDestructive,
                     isEnabled = action.isEnabled,
+                    icon = action.icon,
+                    trailingText = action.trailing,
+                    selected = action.selected,
+                    showChevron = action.submenu,
                     onClick = {
                         if (action.label == "Play Manually") {
                             ManualSourceSelection.request()
@@ -397,37 +377,21 @@ private fun SheetActionRow(
     description: String? = null,
     isDestructive: Boolean,
     isEnabled: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    trailingText: String? = null,
+    selected: Boolean = false,
+    showChevron: Boolean = false,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(KBShapeRow)
-            .clickable(enabled = isEnabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = label,
-            color = when {
-                !isEnabled -> KBTextLo
-                isDestructive -> KBDanger
-                else -> KBTextHi
-            },
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        description?.takeIf { it.isNotBlank() }?.let { line ->
-            Text(
-                text = line,
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-    }
+    KBSheetRow(
+        label = label,
+        description = description,
+        isDestructive = isDestructive,
+        isEnabled = isEnabled,
+        icon = icon,
+        trailingText = trailingText,
+        selected = selected,
+        showChevron = showChevron,
+        onClick = onClick
+    )
 }

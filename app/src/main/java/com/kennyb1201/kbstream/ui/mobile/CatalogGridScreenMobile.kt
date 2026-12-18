@@ -42,6 +42,7 @@ import androidx.paging.filter
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LibraryIds
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
@@ -51,7 +52,6 @@ import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.rememberHomeLandscape
-import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
@@ -712,20 +712,14 @@ private fun GridStatus(
     action: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    Column(
+    KBStatusMessage(
+        message = message,
+        loading = message == "Loading…",
+        icon = com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY,
+        onRetry = if (action != null && onAction != null) onAction else null,
+        actionLabel = action ?: "RETRY",
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = message,
-            color = KBTextLo,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        if (action != null && onAction != null) {
-            KBButton(label = action, onClick = onAction)
-        }
-    }
+            .padding(vertical = 18.dp)
+    )
 }

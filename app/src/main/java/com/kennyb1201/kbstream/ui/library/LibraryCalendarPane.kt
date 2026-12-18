@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -54,6 +55,7 @@ import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -555,7 +557,21 @@ private fun CalendarGrid(
 ) {
     val rows = remember(month) { calendarCells(month).chunked(7) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, androidx.compose.foundation.shape.RoundedCornerShape(20.dp), clip = false)
+            .background(
+                KBSurfaceRaised.copy(alpha = 0.82f),
+                androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+            )
+            .border(
+                1.dp,
+                KBTextLo.copy(alpha = 0.18f),
+                androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+            )
+            .padding(8.dp)
+    ) {
         rows.forEachIndexed { rowIndex, week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.forEachIndexed { column, day ->
@@ -638,7 +654,7 @@ private fun CalendarDayCell(
 ) {
     var focused by remember { mutableStateOf(false) }
 
-    val selectedFill = KBAccent.copy(alpha = 0.28f)
+    val selectedFill = KBAccent.copy(alpha = 0.18f)
     val labelColor = if (selected || isToday) KBAccent else KBTextHi
 
     val plate = if (selected) selectedFill else KBSurface
@@ -881,17 +897,13 @@ private fun CalendarDayList(
                 modifier = Modifier.weight(1f)
             )
             if (episodes.isNotEmpty()) {
-                // How many there are, in words: the grid's count is a glyph,
-                // and this is the line that says what it counted.
-                Text(
+                // How many there are, in words, on the shared badge pill.
+                KBBadgePill(
                     text = if (episodes.size == 1) {
                         "1 episode"
                     } else {
                         "${episodes.size} episodes"
-                    },
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1
+                    }
                 )
             }
         }
@@ -1212,16 +1224,7 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
 /** A small all-caps tag: PREMIERE / FINALE. */
 @Composable
 private fun CalendarBadge(label: String) {
-    Text(
-        text = label,
-        color = KBAccent,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        modifier = Modifier
-            .background(KBAccent.copy(alpha = 0.16f), KBShapeCard)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    )
+    KBBadgePill(text = label, dotColor = KBAccent)
 }
 
 /** "Friday, 24 October" - the heading over the day's list. */

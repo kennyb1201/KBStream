@@ -1,26 +1,29 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBSpinner
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -130,7 +133,7 @@ fun MobileLoading(modifier: Modifier = Modifier) {
             .padding(vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator(color = KBAccent)
+        KBSpinner(size = 28.dp)
     }
 }
 
@@ -166,64 +169,40 @@ fun MobileStatus(
     tone: MobileStatusTone = MobileStatusTone.Plain,
     centeredVertically: Boolean = false
 ) {
-    val gap = MobileSpacing.row + 4.dp
-    when (tone) {
-        MobileStatusTone.Plain -> Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = MobileSpacing.edge, vertical = MobileSpacing.panel),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (centeredVertically) {
-                Arrangement.spacedBy(gap, Alignment.CenterVertically)
-            } else {
-                Arrangement.spacedBy(gap)
-            }
-        ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = message,
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            if (actionLabel != null && onAction != null) {
-                KBButton(label = actionLabel, onClick = onAction)
-            }
+    val plateShape = if (message.length > 32) RoundedCornerShape(22.dp) else KBShapePill
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MobileSpacing.edge, vertical = MobileSpacing.panel),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (centeredVertically) {
+            Arrangement.spacedBy(MobileSpacing.gap, Alignment.CenterVertically)
+        } else {
+            Arrangement.spacedBy(MobileSpacing.gap)
         }
-
-        MobileStatusTone.Card -> Column(
-            modifier = modifier
-                .padding(MobileSpacing.edge)
-                .fillMaxWidth()
-                .background(KBSurface, KBShapeCard)
-                .padding(MobileSpacing.panel)
-        ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Box(modifier = Modifier.height(MobileSpacing.row))
-            }
+    ) {
+        if (title != null) {
             Text(
-                text = message,
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                text = title,
+                color = KBTextHi,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            if (actionLabel != null && onAction != null) {
-                Box(modifier = Modifier.height(MobileSpacing.gap + 2.dp))
-                KBButton(label = actionLabel, onClick = onAction)
-            }
+        }
+        Text(
+            text = message,
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .shadow(12.dp, plateShape, clip = false)
+                .background(KBSurfaceRaised.copy(alpha = 0.82f), plateShape)
+                .border(1.dp, KBTextLo.copy(alpha = 0.18f), plateShape)
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        )
+        if (actionLabel != null && onAction != null) {
+            KBButton(label = actionLabel, onClick = onAction)
         }
     }
 }

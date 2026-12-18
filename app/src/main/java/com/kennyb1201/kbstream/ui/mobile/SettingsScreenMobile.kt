@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.mobile
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -113,6 +116,7 @@ import com.kennyb1201.kbstream.ui.settings.rememberTraktAccountName
 import com.kennyb1201.kbstream.data.cast.CastSender
 import com.kennyb1201.kbstream.data.cast.castSenderAllowed
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
@@ -164,7 +168,6 @@ import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -569,10 +572,14 @@ private fun SettingsHomeMobile(
             .take(SETTINGS_SEARCH_MAX_RESULTS)
     }
 
+    val settingsListState = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
+        state = settingsListState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 18.dp, bottom = MobileNavClearanceDp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .mobileScrollbar(settingsListState)
     ) {
         item(key = "header") {
             Column(modifier = Modifier.padding(bottom = 6.dp)) {
@@ -903,6 +910,12 @@ internal fun SettingsToggleMobile(
                 if (isFlashing) KBAccent.copy(alpha = 0.16f) else Color.Transparent,
                 KBShapeCard
             )
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onChange
+            )
             .padding(vertical = 6.dp)
     ) {
         Column(
@@ -924,7 +937,7 @@ internal fun SettingsToggleMobile(
         }
         Switch(
             checked = checked,
-            onCheckedChange = if (enabled) onChange else null,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = KBVoid,
                 checkedTrackColor = KBAccent,
@@ -2537,7 +2550,7 @@ private fun PlaybackPaneMobile() {
                 color = KBTextHi,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
-                    .background(KBSurfaceRaised, KBShapeChip)
+                    .background(KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             )
             SettingsPillMobile(label = "+", selected = false) { nudgeWait(1) }
@@ -4340,12 +4353,7 @@ private fun AccentSliderMobile(
                 maxLines = 1
             )
             Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = valueText,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
-            )
+            KBBadgePill(text = valueText)
         }
         // The belt to the track slot's braces: the slider's own 48dp box cannot
         // reach the label row, whatever a launcher's font scale does to it.

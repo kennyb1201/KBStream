@@ -64,7 +64,7 @@ import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusTile
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -915,7 +915,7 @@ fun ProfileEditScreen(
                                 .clip(CircleShape)
                                 .border(
                                     width = 2.dp,
-                                    color = KBTextHi,
+                                    color = KBAccent,
                                     shape = CircleShape
                                 )
                         )
@@ -963,7 +963,7 @@ fun ProfileEditScreen(
                     border = ClickableSurfaceDefaults.border(
                         focusedBorder = Border(
                             border = androidx.compose.foundation.BorderStroke(
-                                3.dp, if (selected) KBTextHi else KBAccent
+                                3.dp, if (selected) KBAccent else Color.Transparent
                             ),
                             shape = CircleShape
                         )
@@ -981,7 +981,7 @@ fun ProfileEditScreen(
                             // the D-pad was sitting on the tile.
                             .border(
                                 width = if (selected) 3.dp else 0.dp,
-                                color = KBTextHi,
+                                color = if (selected) KBAccent else Color.Transparent,
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
@@ -1409,30 +1409,49 @@ private fun ProfileChip(
         // tv-material3 clickable Surface wants a ClickableSurfaceShape,
         // not a foundation Shape (non-clickable Surfaces do take Shape —
         // hence the disabled-pill usages elsewhere compile fine).
-        shape = ClickableSurfaceDefaults.shape(shape = KBShapePanel),
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         scale = ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusChip,
             pressedScale = KBFocusPressed
         ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
-            contentColor = if (selected) KBTextHi else KBTextLo,
-            focusedContainerColor = KBAccent.copy(alpha = 0.45f),
+            containerColor = if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised,
+            contentColor = KBTextHi,
+            focusedContainerColor = if (selected) KBAccent.copy(alpha = 0.35f) else KBSurfaceRaised,
             focusedContentColor = KBTextHi
         ),
         border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f)
+                ),
+                shape = KBShapePill
+            ),
             focusedBorder = Border(
                 border = KBFocusBorder,
-                shape = KBShapePanel
+                shape = KBShapePill
             )
         )
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-        )
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(5.dp)
+                        .background(KBAccent, CircleShape)
+                )
+            }
+        }
     }
 }
 
