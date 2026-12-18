@@ -357,6 +357,16 @@ internal fun seasonFullyAired(
  */
 internal const val SEASON_NEGATIVE_TTL_MS = 90L * 1000L
 
+/** B4 (spec 2026-12-18): how long an unresolvable external id is remembered. */
+internal const val RESOLUTION_NEGATIVE_TTL_MS = 6L * 60L * 60L * 1000L
+
+/** True while a negative resolution stamped at [stampedAtMs] is still held. */
+internal fun resolutionNegativeStillHeld(
+    stampedAtMs: Long,
+    nowMs: Long,
+    ttlMs: Long = RESOLUTION_NEGATIVE_TTL_MS
+): Boolean = stampedAtMs > 0L && nowMs - stampedAtMs < ttlMs
+
 /** True while a negative entry stamped at [stampedAtMs] is still fresh. */
 internal fun seasonNegativeStillHeld(stampedAtMs: Long, nowMs: Long): Boolean =
     stampedAtMs > 0L && nowMs - stampedAtMs < SEASON_NEGATIVE_TTL_MS
@@ -401,6 +411,9 @@ class TmdbRepository private constructor(context: Context) :
 
     // Caps parallel TMDB availability lookups for the digital-release filter.
     private val availabilitySemaphore = Semaphore(permits = 6)
+
+    /** B3/B5: gate for `/find` resolutions, aligned under the per-host limit. */
+    private val resolutionSemaphore = Semaphore(permits = 6)
 
     /**
      * The same cap for the PINNED leg of that filter, with its own permits.
@@ -538,6 +551,33 @@ class TmdbRepository private constructor(context: Context) :
      */
     private val enrichedFetchInFlight =
         ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>()
+
+    /**
+     * B1 (spec 2026-12-18): one canonical in-flight key space shared by the
+     * enriched, detail-by-imdb and detail-by-tmdb paths. The key carries the
+     * normalized type and the tmdb id once resolved; movie 123 and series 123
+     * are different entries. In-flight only: removed as soon as it settles.
+     */
+    private val canonicalDetailInFlight =
+        ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>()
+
+    /** B3: coalesced `resolveTmdbId` network lookups. */
+    private val resolutionInFlight =
+        ConcurrentHashMap<String, CompletableDeferred<Int?>>()
+
+    /** B3: coalesced `resolveTvdbIdToTmdb` network lookups. */
+    private val tvdbResolutionInFlight =
+        ConcurrentHashMap<String, CompletableDeferred<Int?>>()
+
+    /** B6: cross-rail single-flight for one verdict key. */
+    private val homeAvailabilityInFlight =
+        ConcurrentHashMap<String, CompletableDeferred<Boolean?>>()
+
+    /** B2: slim rows seed a later full fetch; never served as a full detail. */
+    private val slimSeedCache =
+        ConcurrentHashMap<String, Pair<Long, TmdbDetail>>()
+
+    private val detailEvictions = AtomicInteger(0)
     private val detailCacheTtlMs = 12L * 60L * 60L * 1000L
     private val detailCacheDiskTtlMs = 30L * 24L * 60L * 60L * 1000L
 
@@ -929,7 +969,7 @@ class TmdbRepository private constructor(context: Context) :
      * titles. Short, because a mapping that does not exist today may exist
      * later; in memory only, because the resolution table's rows are pairs.
      */
-    private val resolutionMissTtlMs = 10L * 60L * 1000L
+    private val resolutionMissTtlMs = RESOLUTION_NEGATIVE_TTL_MS
 
     private val resolutionMisses = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -952,6 +992,29 @@ class TmdbRepository private constructor(context: Context) :
             // of the map amortizes over hundreds of misses.
             evictOldest(resolutionMisses, { it }, RESOLUTION_MISS_LOW_WATER)
         }
+    }
+
+    /** B4: negative cache read, memory then the shared persisted table. */
+    private suspend fun resolutionNegativeHeld(key: String, now: Long): Boolean {
+        resolutionMisses[key]?.let { missAt ->
+            if (resolutionNegativeStillHeld(missAt, now)) {
+                TmdbLegMeter.recordNegativeHit()
+                return true
+            }
+            resolutionMisses.remove(key, missAt)
+        }
+        val row = readJsonCacheRow("negres:$key") ?: return false
+        val at = row.first.trim().toLongOrNull() ?: return false
+        if (!resolutionNegativeStillHeld(at, now)) return false
+        resolutionMisses[key] = at
+        TmdbLegMeter.recordNegativeHit()
+        return true
+    }
+
+    /** B4: remember a definitive miss in memory and on disk for the short TTL. */
+    private suspend fun recordResolutionMissPersisted(key: String, now: Long) {
+        recordResolutionMiss(key, now)
+        cacheJson("negres:$key", now.toString(), now)
     }
 
     private var movieGenresCache: List<TmdbGenre>? = null
@@ -1213,7 +1276,7 @@ class TmdbRepository private constructor(context: Context) :
         // Every map here keeps its timestamp in Pair.first, which is the stamp
         // evictOldest orders by. The returns are the three in-scope caches'
         // eviction counts, for the diagnostics rate (spec 2026-11-15).
-        pruneCache(detailCache, detailCap, now) { it.first }
+        detailEvictions.addAndGet(pruneCache(detailCache, detailCap, now) { it.first })
         railEvictions.addAndGet(pruneCache(railDetailCache, detailCap, now) { it.first })
         seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, seasonCap, now) { it.first })
         pruneCache(imdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
@@ -1300,8 +1363,9 @@ class TmdbRepository private constructor(context: Context) :
             }
             ReleaseTier.LOW_MEMORY -> {
                 detailCache.clear()
-                railDetailCache.clear()
-                imdbResolutionMemoryCache.clear()
+                                    railDetailCache.clear()
+                    slimSeedCache.clear()
+                    imdbResolutionMemoryCache.clear()
                 tmdbResolutionMemoryCache.clear()
                 tmdbFromTvdbMemoryCache.clear()
                 externalIdsMemoryCache.clear()
@@ -1353,7 +1417,8 @@ class TmdbRepository private constructor(context: Context) :
             // Who asked (spec 2026-12-08, F3): net and hit per leg, so the next
             // season-volume report names the walk that made the calls.
             " seasonLegs=" + seasonLegsLine() +
-            " evicted=rail:${railEvictions.get()} season:${seasonEvictions.get()}"
+            " evicted=detail:${detailEvictions.get()} rail:${railEvictions.get()} season:${seasonEvictions.get()}" +
+            " negHits=${TmdbLegMeter.negativeHitCount()}"
 
     /**
      * One count per leg that asked for a season (spec 2026-12-08, F3).
@@ -1661,6 +1726,39 @@ class TmdbRepository private constructor(context: Context) :
         return diskCached.tmdbId
     }
 
+    /**
+     * B1 canonical identity base: `<type>:tmdb:<id>` once the TMDB id is
+     * known, else the external id normalized under its type. Never resolves
+     * over the network: a cached mapping is used when present, otherwise the
+     * raw external form is the shared key for this in-flight fetch.
+     */
+    private suspend fun canonicalFetchBaseKey(rawId: String, normalizedType: String): String {
+        val trimmed = rawId.trim()
+        val lower = trimmed.lowercase()
+        val tmdbId = when {
+            lower.startsWith("tmdb:") ->
+                trimmed.substringAfter(':').substringBefore(':').trim().toIntOrNull()
+            trimmed.all(Char::isDigit) -> trimmed.toIntOrNull()
+            else -> null
+        }
+        if (tmdbId != null && tmdbId > 0) return "$normalizedType:tmdb:$tmdbId"
+        if (lower.startsWith("tvdb:")) {
+            val tvdb = trimmed.substringAfter(':').substringBefore(':').trim()
+            tmdbFromTvdbMemoryCache["$normalizedType::tvdb:$tvdb"]?.second?.let { known ->
+                return "$normalizedType:tmdb:$known"
+            }
+            return "$normalizedType:tvdb:$tvdb"
+        }
+        val imdb = trimmed.substringBefore(':').trim()
+        if (imdb.startsWith("tt", ignoreCase = true)) {
+            cachedTmdbId(imdb, normalizedType)?.let { known ->
+                return "$normalizedType:tmdb:$known"
+            }
+            return "$normalizedType:imdb:${imdb.lowercase()}"
+        }
+        return "$normalizedType:raw:${lower}"
+    }
+
     private suspend fun findAndFetch(
         externalId: String,
         externalSource: String,
@@ -1674,14 +1772,30 @@ class TmdbRepository private constructor(context: Context) :
         externalSource = externalSource,
         normalizedType = normalizedType,
         fallbackName = fallbackName,
-        full = full
+        full = full,
+        slimSeed = if (full) {
+            slimSeedCache["$normalizedType:$externalId"]?.second
+        } else {
+            null
+        }
     )
 
     private suspend fun fetchDetailByTmdbId(
         tmdbId: Int,
         normalizedType: String,
         full: Boolean = true
-    ): TmdbDetail? = fetchTmdbDetail(api, apiKey, tmdbId, normalizedType, full)
+    ): TmdbDetail? = fetchTmdbDetail(
+        api = api,
+        apiKey = apiKey,
+        tmdbId = tmdbId,
+        normalizedType = normalizedType,
+        full = full,
+        slimSeed = if (full) {
+            slimSeedCache["$normalizedType:tmdb:$tmdbId"]?.second
+        } else {
+            null
+        }
+    )
 
     /**
      * The enriched TMDB detail for one raw id: in-memory cache, then the disk
@@ -1846,6 +1960,14 @@ class TmdbRepository private constructor(context: Context) :
         // different in-flight keys: a full caller must never await a projection
         // that cannot answer it.
         val fetchKey = if (full) "$key|full" else "$key|slim"
+        val canonicalKey =
+            canonicalFetchBaseKey(imdbId, normalizeType(type)) +
+                if (full) "|full" else "|slim"
+        canonicalDetailInFlight[canonicalKey]?.let { pending ->
+            onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("enriched")
+            return pending.await()
+        }
         if (enrichedFetchInFlight[fetchKey] != null) onSource?.invoke("shared")
         enrichedFetchInFlight[fetchKey]?.let { pending -> return pending.await() }
 
@@ -1853,6 +1975,15 @@ class TmdbRepository private constructor(context: Context) :
         enrichedFetchInFlight.putIfAbsent(fetchKey, deferred)?.let { pending ->
             onSource?.invoke("shared")
             return pending.await()
+        }
+        val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
+        canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
+            enrichedFetchInFlight.remove(fetchKey, deferred)
+            val shared = pending.await()
+            deferred.complete(shared)
+            onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("enriched")
+            return shared
         }
         onSource?.invoke("net")
 
@@ -1865,9 +1996,11 @@ class TmdbRepository private constructor(context: Context) :
             }.getOrNull()
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
             enrichedFetchInFlight.remove(fetchKey)
+            canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
             // Unblock anyone sharing this fetch with a miss rather than a
             // cancellation they did not ask for.
             deferred.complete(null)
+            canonicalDeferred.complete(null)
             throw cancellation
         }
         // A MISS is deliberately not cached. A transient TMDB failure (or an
@@ -1908,10 +2041,17 @@ class TmdbRepository private constructor(context: Context) :
                 if (tmdbAlias != null && tmdbAlias != key) {
                     cacheJson(detailDiskKey(tmdbAlias), fullJson, now)
                 }
+                slimSeedCache.remove(key)
+                tmdbAlias?.let { slimSeedCache.remove(it) }
             } else {
+                val projection = result.railProjection()
+                slimSeedCache[key] = now to projection
+                if (result.id > 0) {
+                    slimSeedCache["${normalizeType(type)}:tmdb:${result.id}"] = now to projection
+                }
                 cacheJson(
                     railDetailKey(key),
-                    serializeDetailJson(result.railProjection()),
+                    serializeDetailJson(projection),
                     now
                 )
             }
@@ -1919,7 +2059,9 @@ class TmdbRepository private constructor(context: Context) :
         // Complete before dropping the in-flight marker, so a caller that
         // arrives between the two sees the cache and never double-fetches.
         deferred.complete(result)
+        canonicalDeferred.complete(result)
         enrichedFetchInFlight.remove(fetchKey)
+        canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
         return result
     }
 
@@ -2184,7 +2326,12 @@ class TmdbRepository private constructor(context: Context) :
      * history, the watched-override twins) and still have to name the same
      * title's "tmdb:<n>" flavor.
      */
-    suspend fun resolveTmdbId(imdbId: String, type: String): Int? {
+    suspend fun resolveTmdbId(
+        imdbId: String,
+        type: String,
+        /** B4: manual refresh / Detail open bypasses the negative cache entry. */
+        forceRefresh: Boolean = false
+    ): Int? {
         val trimmedId = imdbId.trim()
         if (apiKey.isBlank() || !trimmedId.startsWith("tt")) return null
 
@@ -2197,9 +2344,7 @@ class TmdbRepository private constructor(context: Context) :
                 return tmdbId
             }
         }
-        resolutionMisses["t:$cacheKey"]?.let { missAt ->
-            if (now - missAt < resolutionMissTtlMs) return null
-        }
+        if (!forceRefresh && resolutionNegativeHeld("t:$cacheKey", now)) return null
 
         val diskCached = runCatchingCancellable { imdbResolutionDao.getByImdbId(trimmedId, normalizedType) }
             .getOrNull()
@@ -2211,19 +2356,41 @@ class TmdbRepository private constructor(context: Context) :
             return diskCached.tmdbId
         }
 
-        val found = runCatchingCancellable {
-            val found = api.find(trimmedId, apiKey, "imdb_id")
-            if (normalizedType == "series") {
-                found.tvResults.firstOrNull()?.id
-            } else {
-                found.movieResults.firstOrNull()?.id
+        val inFlightKey = "t:$cacheKey"
+        resolutionInFlight[inFlightKey]?.let { pending ->
+            TmdbLegMeter.recordJoin("resolveTmdb")
+            return pending.await()
+        }
+        val deferred = CompletableDeferred<Int?>()
+        resolutionInFlight.putIfAbsent(inFlightKey, deferred)?.let { pending ->
+            TmdbLegMeter.recordJoin("resolveTmdb")
+            return pending.await()
+        }
+
+        val found: Result<Int?> = try {
+            resolutionSemaphore.withPermit {
+                runCatchingCancellable {
+                    TmdbLegMeter.recordFindCaller("resolveTmdbId")
+                    val response = api.find(trimmedId, apiKey, "imdb_id")
+                    if (normalizedType == "series") {
+                        response.tvResults.firstOrNull()?.id
+                    } else {
+                        response.movieResults.firstOrNull()?.id
+                    }
+                }
             }
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            resolutionInFlight.remove(inFlightKey, deferred)
+            deferred.complete(null)
+            throw cancellation
         }
         val tmdbId = found.getOrNull()?.takeIf { it > 0 }
         if (tmdbId == null) {
             // Only a definitive answer is remembered - a failure above must not
             // hide the title for the miss TTL.
-            if (found.isSuccess) recordResolutionMiss("t:$cacheKey", now)
+            if (found.isSuccess) recordResolutionMissPersisted("t:$cacheKey", now)
+            deferred.complete(null)
+            resolutionInFlight.remove(inFlightKey, deferred)
             return null
         }
 
@@ -2244,7 +2411,11 @@ class TmdbRepository private constructor(context: Context) :
                 )
             )
         }
-
+        runCatchingCancellable {
+            tmdbJsonCacheDao.deleteByKeys(listOf("negres:t:$cacheKey"))
+        }
+        deferred.complete(tmdbId)
+        resolutionInFlight.remove(inFlightKey, deferred)
         return tmdbId
     }
 
@@ -2264,7 +2435,12 @@ class TmdbRepository private constructor(context: Context) :
      *   bare number, or the lookup did not answer (all fail-closed: the caller
      *   badges nothing rather than guessing).
      */
-    suspend fun resolveTvdbIdToTmdb(tvdbId: String, type: String): Int? {
+    suspend fun resolveTvdbIdToTmdb(
+        tvdbId: String,
+        type: String,
+        /** B4: manual refresh bypasses the negative cache entry. */
+        forceRefresh: Boolean = false
+    ): Int? {
         val trimmedId = tvdbId.trim()
         if (apiKey.isBlank() || trimmedId.isEmpty() || !trimmedId.all { it.isDigit() }) return null
 
@@ -2277,17 +2453,35 @@ class TmdbRepository private constructor(context: Context) :
                 return tmdbId
             }
         }
-        resolutionMisses["tv:$cacheKey"]?.let { missAt ->
-            if (now - missAt < resolutionMissTtlMs) return null
+        if (!forceRefresh && resolutionNegativeHeld("tv:$cacheKey", now)) return null
+
+        val inFlightKey = "tv:$cacheKey"
+        tvdbResolutionInFlight[inFlightKey]?.let { pending ->
+            TmdbLegMeter.recordJoin("resolveTvdb")
+            return pending.await()
+        }
+        val deferred = CompletableDeferred<Int?>()
+        tvdbResolutionInFlight.putIfAbsent(inFlightKey, deferred)?.let { pending ->
+            TmdbLegMeter.recordJoin("resolveTvdb")
+            return pending.await()
         }
 
-        val found = runCatchingCancellable {
-            val found = api.find(trimmedId, apiKey, "tvdb_id")
-            if (normalizedType == "series") {
-                found.tvResults.firstOrNull()?.id
-            } else {
-                found.movieResults.firstOrNull()?.id
+        val found = try {
+            resolutionSemaphore.withPermit {
+                runCatchingCancellable {
+                    TmdbLegMeter.recordFindCaller("resolveTvdbIdToTmdb")
+                    val response = api.find(trimmedId, apiKey, "tvdb_id")
+                    if (normalizedType == "series") {
+                        response.tvResults.firstOrNull()?.id
+                    } else {
+                        response.movieResults.firstOrNull()?.id
+                    }
+                }
             }
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            tvdbResolutionInFlight.remove(inFlightKey, deferred)
+            deferred.complete(null)
+            throw cancellation
         }
         // F3 (spec 2026-12-14): when TMDB's own /find has no twin, ask TVDB's
         // series record for its remote ids and bridge the IMDb id back through
@@ -2297,12 +2491,19 @@ class TmdbRepository private constructor(context: Context) :
                 TvdbIdResolver.resolveTvdbIdToTmdb(appContext, trimmedId, normalizedType)
             }.getOrNull()?.takeIf { it > 0 }
         if (tmdbId == null) {
-            if (found.isSuccess) recordResolutionMiss("tv:$cacheKey", now)
+            if (found.isSuccess) recordResolutionMissPersisted("tv:$cacheKey", now)
+            deferred.complete(null)
+            tvdbResolutionInFlight.remove(inFlightKey, deferred)
             return null
         }
 
         resolutionMisses.remove("tv:$cacheKey")
         tmdbFromTvdbMemoryCache[cacheKey] = now to tmdbId
+        runCatchingCancellable {
+            tmdbJsonCacheDao.deleteByKeys(listOf("negres:tv:$cacheKey"))
+        }
+        deferred.complete(tmdbId)
+        tvdbResolutionInFlight.remove(inFlightKey, deferred)
         return tmdbId
     }
 
@@ -3768,12 +3969,25 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
 
+        // B1: another path (enriched / detail-by-imdb) may already be fetching
+        // this same canonical identity. Join it; the key is type-scoped so a
+        // movie and a series sharing a numeric id never collide.
+        val canonicalKey = "$key|full"
+        canonicalDetailInFlight[canonicalKey]?.let { pending ->
+            onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("detailTmdb")
+            val shared = pending.await()
+            return shared?.let { detail -> TmdbDetailLookup.Found(detail) }
+                ?: TmdbDetailLookup.Transient
+        }
+
         // Another caller is already fetching this key: share its result instead
         // of firing a duplicate request. putIfAbsent closes the window between
         // the check and the registration, so two callers that both missed the
         // cache cannot both start a fetch.
         detailFetchInFlight[key]?.let { pending ->
             onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("detailTmdb")
             return pending.await()
         }
 
@@ -3781,6 +3995,17 @@ class TmdbRepository private constructor(context: Context) :
         detailFetchInFlight.putIfAbsent(key, deferred)?.let { pending ->
             onSource?.invoke("shared")
             return pending.await()
+        }
+        val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
+        canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
+            detailFetchInFlight.remove(key, deferred)
+            val shared = pending.await()
+            val sharedLookup = shared?.let { detail -> TmdbDetailLookup.Found(detail) }
+                ?: TmdbDetailLookup.Transient
+            deferred.complete(sharedLookup)
+            onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("detailTmdb")
+            return sharedLookup
         }
 
         onSource?.invoke("net")
@@ -3811,9 +4036,11 @@ class TmdbRepository private constructor(context: Context) :
                 }
             } catch (cancellation: kotlinx.coroutines.CancellationException) {
                 detailFetchInFlight.remove(key)
+                canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
                 // Unblock anyone sharing this fetch with "no answer" rather than
                 // a cancellation they did not ask for.
                 deferred.complete(TmdbDetailLookup.Transient)
+                canonicalDeferred.complete(null)
                 throw cancellation
             }
 
@@ -3828,12 +4055,15 @@ class TmdbRepository private constructor(context: Context) :
         val detail = (result as? TmdbDetailLookup.Found)?.detail
         if (detail != null) {
             detailCache[key] = now to detail
+            slimSeedCache.remove(key)
             cacheJson(diskKey, serializeDetailJson(detail), now)
         }
         // Complete before dropping the in-flight marker, so a caller that
         // arrives between the two sees the cache and never double-fetches.
         deferred.complete(result)
+        canonicalDeferred.complete(detail)
         detailFetchInFlight.remove(key)
+        canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
         return result
     }
 
@@ -3974,8 +4204,22 @@ class TmdbRepository private constructor(context: Context) :
         // six of nine rows timed out). One fetch now answers every caller of the
         // key, and a shared answer is reported as `shared` - the label the row
         // summary counts as a cache hit.
+        val canonicalBase =
+            canonicalFetchBaseKey(
+                if (externalSource == "tvdb_id") "tvdb:$id" else id,
+                normalizedType
+            )
+        val canonicalKey = "$canonicalBase|full"
+        canonicalDetailInFlight[canonicalKey]?.let { pending ->
+            onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("detailExternal")
+            val shared = pending.await()
+            return shared?.let { detail -> TmdbDetailLookup.Found(detail) }
+                ?: TmdbDetailLookup.Transient
+        }
         detailFetchInFlight[key]?.let { pending ->
             onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("detailExternal")
             return pending.await()
         }
 
@@ -3984,6 +4228,17 @@ class TmdbRepository private constructor(context: Context) :
             onSource?.invoke("shared")
             return pending.await()
         }
+        val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
+        canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
+            detailFetchInFlight.remove(key, deferred)
+            val shared = pending.await()
+            val sharedLookup = shared?.let { detail -> TmdbDetailLookup.Found(detail) }
+                ?: TmdbDetailLookup.Transient
+            deferred.complete(sharedLookup)
+            onSource?.invoke("shared")
+            TmdbLegMeter.recordJoin("detailExternal")
+            return sharedLookup
+        }
 
         onSource?.invoke("net")
         val result =
@@ -3991,9 +4246,11 @@ class TmdbRepository private constructor(context: Context) :
                 fetchDetailByExternalId(id, externalSource, normalizedType)
             } catch (cancellation: kotlinx.coroutines.CancellationException) {
                 detailFetchInFlight.remove(key)
+                canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
                 // Unblock anyone sharing this fetch with "no answer" rather than
                 // a cancellation they did not ask for.
                 deferred.complete(TmdbDetailLookup.Transient)
+                canonicalDeferred.complete(null)
                 throw cancellation
             }
 
@@ -4001,12 +4258,15 @@ class TmdbRepository private constructor(context: Context) :
         if (detail != null) {
             detailCache[key] = now to detail
             railDetailCache[key] = now to detail.railProjection()
+            slimSeedCache.remove(key)
             cacheJson(diskKey, serializeDetailJson(detail), now)
         }
         // Complete before dropping the in-flight marker, so a caller that
         // arrives between the two sees the cache and never double-fetches.
         deferred.complete(result)
+        canonicalDeferred.complete(detail)
         detailFetchInFlight.remove(key)
+        canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
         return result
     }
 
@@ -4022,6 +4282,7 @@ class TmdbRepository private constructor(context: Context) :
         externalSource: String,
         normalizedType: String
     ): TmdbDetailLookup {
+        TmdbLegMeter.recordFindCaller("detailExternal")
         val found =
             try {
                 api.find(id, apiKey, externalSource)
@@ -4495,6 +4756,17 @@ class TmdbRepository private constructor(context: Context) :
 
         val today = LocalDate.now()
 
+        // B6: one batched IN read per chunk populates the memo for every verdict
+        // this rail already has on disk, instead of one Room read per item.
+        preloadHomeAvailabilityVerdicts(
+            items.mapNotNull { item ->
+                val (tmdbId, mediaType) = key(item)
+                val normalized = availabilityType(mediaType) ?: return@mapNotNull null
+                if (tmdbId <= 0) null else normalized to "tmdb:$tmdbId"
+            },
+            today
+        )
+
         return coroutineScope {
 
             items.map { item ->
@@ -4524,6 +4796,28 @@ class TmdbRepository private constructor(context: Context) :
                         return@async if (known) item else null
                     }
 
+                    // B6: two rails asking about the same title share one
+                    // derivation rather than each paying a permit and fetch.
+                    val verdictMemoKey = "$normalized:$verdictId"
+                    homeAvailabilityInFlight[verdictMemoKey]?.let { pending ->
+                        TmdbLegMeter.recordJoin("verdict")
+                        val shared = pending.await()
+                        return@async when (shared) {
+                            false -> null
+                            else -> item
+                        }
+                    }
+                    val verdictDeferred = CompletableDeferred<Boolean?>()
+                    homeAvailabilityInFlight.putIfAbsent(verdictMemoKey, verdictDeferred)
+                        ?.let { pending ->
+                            TmdbLegMeter.recordJoin("verdict")
+                            val shared = pending.await()
+                            return@async when (shared) {
+                                false -> null
+                                else -> item
+                            }
+                        }
+
                     val detail = permits.withPermit {
 
                         runCatchingCancellable {
@@ -4547,6 +4841,8 @@ class TmdbRepository private constructor(context: Context) :
                     if (verdict != null) {
                         rememberHomeAvailabilityVerdict(normalized, verdictId, verdict)
                     }
+                    verdictDeferred.complete(verdict)
+                    homeAvailabilityInFlight.remove(verdictMemoKey, verdictDeferred)
 
                     when (verdict) {
                         false -> null
@@ -4658,6 +4954,27 @@ class TmdbRepository private constructor(context: Context) :
         if (items.isEmpty() || !isDigitalFilterEnabled()) return items
 
         val today = LocalDate.now()
+        val distinctIds = items.mapNotNull { item ->
+            val normalized = availabilityType(type(item)) ?: return@mapNotNull null
+            "$normalized:${id(item).trim()}"
+        }.distinct().size
+
+        // B6: one IN query per chunk for the persisted verdicts this row can
+        // name without resolving anything (tmdb:<n>, bare numeric, or raw).
+        preloadHomeAvailabilityVerdicts(
+            items.mapNotNull { item ->
+                val normalized = availabilityType(type(item)) ?: return@mapNotNull null
+                val raw = id(item).trim()
+                if (raw.isEmpty()) return@mapNotNull null
+                val immediate = when {
+                    raw.startsWith("tmdb:", ignoreCase = true) -> raw
+                    raw.all(Char::isDigit) -> "tmdb:$raw"
+                    else -> raw
+                }
+                normalized to immediate
+            },
+            today
+        )
 
         // The pass's split, counted where the decisions are made (see
         // [AvailabilityPassStats]). Atomics rather than locals because every
@@ -4743,6 +5060,30 @@ class TmdbRepository private constructor(context: Context) :
                         return@async if (known) item else null
                     }
 
+                    // B6: two rails asking about the same title share one
+                    // derivation rather than each paying a permit and fetch.
+                    val verdictMemoKey = "$normalized:$verdictId"
+                    homeAvailabilityInFlight[verdictMemoKey]?.let { pending ->
+                        TmdbLegMeter.recordJoin("verdict")
+                        val shared = pending.await()
+                        return@async when (shared) {
+                            false -> null
+                            else -> item
+                        }
+                    }
+                    val verdictDeferred = CompletableDeferred<Boolean?>()
+                    homeAvailabilityInFlight.putIfAbsent(verdictMemoKey, verdictDeferred)
+                        ?.let { pending ->
+                            TmdbLegMeter.recordJoin("verdict")
+                            val shared = pending.await()
+                            return@async when (shared) {
+                                false -> null
+                                else -> item
+                            }
+                        }
+
+                    var verdict: Boolean? = null
+                    try {
                     // Stand aside for the viewer's own frames.
                     //
                     // This pass is invisible work: its caller already published
@@ -4816,7 +5157,7 @@ class TmdbRepository private constructor(context: Context) :
                     // airing. Asking a show about digital/physical dates would
                     // have no answer to give (and `isAvailableAtHome` reads a
                     // show's status as released).
-                    val verdict = when {
+                    verdict = when {
                         detail == null -> null
                         isMovie -> detail.isAvailableAtHome(today)
                         else -> detail.isSeriesReleased(today)
@@ -4844,6 +5185,10 @@ class TmdbRepository private constructor(context: Context) :
                         }
                         rememberHomeAvailabilityVerdict(normalized, resolvedId, verdict)
                     }
+                    } finally {
+                        verdictDeferred.complete(verdict)
+                        homeAvailabilityInFlight.remove(verdictMemoKey, verdictDeferred)
+                    }
 
                     when (verdict) {
                         false -> null
@@ -4863,7 +5208,9 @@ class TmdbRepository private constructor(context: Context) :
                     fetched = fetched.get(),
                     netFetches = netFetches.get(),
                     fetchTotalMs = fetchTotalMs.sum(),
-                    fetchMaxMs = fetchMaxMs.get()
+                    fetchMaxMs = fetchMaxMs.get(),
+                    items = items.size,
+                    distinct = distinctIds
                 )
             )
 
@@ -4902,7 +5249,11 @@ class TmdbRepository private constructor(context: Context) :
             return numeric.takeIf { it > 0 }?.let { "tmdb:$it" }
         }
         if (id.startsWith("tt", ignoreCase = true)) {
-            return resolveTmdbId(id, type)
+            // B3: check the verdict store before resolving - use only the
+            // cached mapping here, never a network `/find` ahead of a stored
+            // verdict. `fetchEnrichedMetaCached` does the `/find` when a
+            // verdict truly has to be derived.
+            return cachedTmdbId(id, type)
                 ?.takeIf { tmdbId -> tmdbId > 0 }
                 ?.let { tmdbId -> "tmdb:$tmdbId" }
         }
@@ -4970,6 +5321,31 @@ class TmdbRepository private constructor(context: Context) :
             homeAvailabilityVerdicts.clear()
         }
         homeAvailabilityVerdicts[key] = available
+    }
+
+    /** B6: batch persisted verdict reads with one Room IN query per chunk. */
+    private suspend fun preloadHomeAvailabilityVerdicts(
+        candidates: List<Pair<String, String>>,
+        today: LocalDate
+    ) {
+        val wanted = candidates
+            .filter { (type, key) -> homeAvailabilityVerdicts["$type:$key"] == null }
+            .distinct()
+        if (wanted.isEmpty()) return
+        wanted.chunked(VERDICT_READ_CHUNK).forEach { chunk ->
+            val keyByRow = chunk.associate { (type, key) ->
+                HomeAvailabilityVerdict.key(type, key) to (type to key)
+            }
+            val rows = runCatchingCancellable {
+                tmdbJsonCacheDao.getByKeys(keyByRow.keys.toList())
+            }.getOrDefault(emptyList())
+            rows.forEach { row ->
+                val (type, key) = keyByRow[row.key] ?: return@forEach
+                val known = HomeAvailabilityVerdict.decode(row.json, today.toEpochDay())
+                    ?: return@forEach
+                rememberVerdictInMemory("$type:$key", known)
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -6917,6 +7293,7 @@ class TmdbRepository private constructor(context: Context) :
         private const val IN_FLIGHT_GRACE_MS = 30_000L
 
         private const val JSON_CACHE_WRITE_BATCH = 32
+        private const val VERDICT_READ_CHUNK = 64
 
         /** A4: minimum spacing between memory-cache prune sweeps. */
         internal const val PRUNE_MIN_INTERVAL_MS = 5_000L
@@ -6967,15 +7344,17 @@ internal suspend fun findAndFetchDetail(
     externalSource: String,
     normalizedType: String,
     fallbackName: String? = null,
-    full: Boolean = true
+    full: Boolean = true,
+    slimSeed: TmdbDetail? = null
 ): TmdbDetail? {
+    TmdbLegMeter.recordFindCaller("enriched")
     val found =
         runCatchingCancellable { api.find(externalId, apiKey, externalSource) }.getOrNull()
             ?: return null
     val wanted = if (normalizedType == "series") found.tvResults else found.movieResults
     val other = if (normalizedType == "series") found.movieResults else found.tvResults
     wanted.firstOrNull()?.id?.let {
-        return fetchTmdbDetail(api, apiKey, it, normalizedType, full)
+        return fetchTmdbDetail(api, apiKey, it, normalizedType, full, slimSeed)
     }
 
     // Wrong-type signal: the id exists on TMDB, but as the OTHER type - the
@@ -6995,8 +7374,18 @@ internal suspend fun findAndFetchDetail(
         normalizeTitle(it.title ?: it.name) == normalizeTitle(name)
     } ?: return null
     Log.i(TAG, "wrong-type catalog id $externalId recovered by name as tmdb:${match.id}")
-    return fetchTmdbDetail(api, apiKey, match.id, normalizedType, full)
+    return fetchTmdbDetail(api, apiKey, match.id, normalizedType, full, slimSeed)
 }
+
+/**
+ * B2: merge the slim pieces a seeded full pass did not re-ask for. The seeded
+ * record was never a full detail; only the missing-art fields come from it.
+ */
+internal fun TmdbDetail.mergeSlimSeed(seed: TmdbDetail): TmdbDetail = copy(
+    images = images ?: seed.images,
+    releaseDates = releaseDates ?: seed.releaseDates,
+    contentRatings = contentRatings ?: seed.contentRatings
+)
 
 /**
  * The detail for one TMDB id.
@@ -7010,32 +7399,38 @@ internal suspend fun fetchTmdbDetail(
     apiKey: String,
     tmdbId: Int,
     normalizedType: String,
-    full: Boolean = true
+    full: Boolean = true,
+    slimSeed: TmdbDetail? = null
 ): TmdbDetail? {
     val tvAppend = if (full) TmdbAppend.TV_FULL else TmdbAppend.TV_SLIM
     val movieAppend = if (full) TmdbAppend.MOVIE_FULL else TmdbAppend.MOVIE_SLIM
+    val tvAppendActual =
+        if (full && slimSeed != null) TmdbAppend.TV_FULL_MINUS_SLIM else tvAppend
+    val movieAppendActual =
+        if (full && slimSeed != null) TmdbAppend.MOVIE_FULL_MINUS_SLIM else movieAppend
     val detail = if (normalizedType == "series") {
         runCatchingCancellable {
-            api.getTv(tmdbId, apiKey, tvAppend)
+            api.getTv(tmdbId, apiKey, tvAppendActual)
         }.getOrNull()
     } else if (normalizedType == "movie") {
         runCatchingCancellable {
-            api.getMovie(tmdbId, apiKey, movieAppend)
+            api.getMovie(tmdbId, apiKey, movieAppendActual)
         }.getOrNull()
     } else {
         runCatchingCancellable {
-            api.getTv(tmdbId, apiKey, tvAppend)
+            api.getTv(tmdbId, apiKey, tvAppendActual)
         }.getOrNull()
             ?: runCatchingCancellable {
-                api.getMovie(tmdbId, apiKey, movieAppend)
+                api.getMovie(tmdbId, apiKey, movieAppendActual)
             }.getOrNull()
     }
+    val merged = if (full && slimSeed != null) detail?.mergeSlimSeed(slimSeed) else detail
     // Detail's `images` append already answers the hero's `/images` question.
     // Filing it here means a Home hero focused after Detail opens needs no
     // second request; the hero repository still owns the artwork pick and its
     // disk cache.
-    detail?.let { TmdbHeroArtworkRepository.seedFromDetail(normalizedType, tmdbId, it.images) }
-    return detail
+    merged?.let { TmdbHeroArtworkRepository.seedFromDetail(normalizedType, tmdbId, it.images) }
+    return merged
 }
 
 /**

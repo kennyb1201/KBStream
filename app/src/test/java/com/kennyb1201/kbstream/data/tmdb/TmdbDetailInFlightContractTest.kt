@@ -189,8 +189,8 @@ class TmdbDetailInFlightContractTest {
         )
         assertTrue(
             "the slimmer append set reaches the wire",
-            repository.contains("api.getTv(tmdbId, apiKey, tvAppend)") &&
-                repository.contains("api.getMovie(tmdbId, apiKey, movieAppend)") &&
+            repository.contains("api.getTv(tmdbId, apiKey, tvAppendActual)") &&
+                repository.contains("api.getMovie(tmdbId, apiKey, movieAppendActual)") &&
                 repository.contains("if (full) TmdbAppend.TV_FULL else TmdbAppend.TV_SLIM") &&
                 repository.contains("if (full) TmdbAppend.MOVIE_FULL else TmdbAppend.MOVIE_SLIM")
         )

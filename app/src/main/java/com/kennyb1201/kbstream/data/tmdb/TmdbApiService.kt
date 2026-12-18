@@ -20,6 +20,12 @@ internal object TmdbAppend {
     const val TV_FULL =
         "content_ratings,credits,videos,recommendations,reviews,keywords,images,awards,external_ids"
     const val TV_SLIM = "content_ratings,images"
+
+    /** B2: the appends a slim seed does not carry, requested on the full pass. */
+    const val MOVIE_FULL_MINUS_SLIM =
+        "credits,videos,recommendations,reviews,keywords,awards,external_ids"
+    const val TV_FULL_MINUS_SLIM =
+        "credits,videos,recommendations,reviews,keywords,awards,external_ids"
 }
 
 interface TmdbApiService {

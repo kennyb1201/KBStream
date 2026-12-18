@@ -51,7 +51,11 @@ data class AvailabilityPassStats(
     /** Summed permit-held time of the [fetched] reads, queue wait included. */
     val fetchTotalMs: Long = 0L,
     /** The slowest single read, for comparison with the paste's p95. */
-    val fetchMaxMs: Long = 0L
+    val fetchMaxMs: Long = 0L,
+    /** B6: rows handed to the pass before cross-rail title dedupe. */
+    val items: Int = 0,
+    /** B6: distinct title identities among [items]. */
+    val distinct: Int = 0
 ) {
 
     val fetchAvgMs: Long get() = if (fetched == 0) 0L else fetchTotalMs / fetched
@@ -75,7 +79,9 @@ data class AvailabilityPassStats(
         fetched = fetched + other.fetched,
         netFetches = netFetches + other.netFetches,
         fetchTotalMs = fetchTotalMs + other.fetchTotalMs,
-        fetchMaxMs = maxOf(fetchMaxMs, other.fetchMaxMs)
+        fetchMaxMs = maxOf(fetchMaxMs, other.fetchMaxMs),
+        items = items + other.items,
+        distinct = distinct + other.distinct
     )
 
     companion object {

@@ -26,6 +26,10 @@ interface TmdbJsonCacheDao {
     @Query("SELECT * FROM tmdb_json_cache WHERE key = :key LIMIT 1")
     suspend fun getByKey(key: String): TmdbJsonCacheEntity?
 
+    /** B6: batched verdict/cache reads, one IN query per chunk. */
+    @Query("SELECT * FROM tmdb_json_cache WHERE key IN (:keys)")
+    suspend fun getByKeys(keys: List<String>): List<TmdbJsonCacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: TmdbJsonCacheEntity)
 

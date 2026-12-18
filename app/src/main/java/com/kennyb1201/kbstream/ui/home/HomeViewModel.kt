@@ -1792,7 +1792,11 @@ class HomeViewModel @Inject constructor(
     ): Int? {
         val id = parentId.trim()
         if (id.isEmpty()) return null
-        if (id.startsWith("tt")) return repo.resolveTmdbId(id, mediaType)
+        if (id.startsWith("tt")) {
+            return tmdbLookupGate.withPermit(TmdbLane.TRACKER_TAIL) {
+                repo.resolveTmdbId(id, mediaType)
+            }
+        }
         return id.removePrefix("tmdb:").toIntOrNull()?.takeIf { it > 0 }
     }
 
@@ -6173,7 +6177,9 @@ Log.d(
                         // Cancellable, not bare runCatching: this is a suspend
                         // call and a profile switch must not be held up by it.
                         runCatchingCancellable {
-                            tmdbRepository.resolveTmdbId(identifier, type)
+                            tmdbLookupGate.withPermit(TmdbLane.BACKGROUND) {
+                                tmdbRepository.resolveTmdbId(identifier, type)
+                            }
                         }
                             .getOrNull()
                             ?.takeIf { it > 0 }
@@ -17825,6 +17831,8 @@ private suspend fun calculateEpisodesRemaining(
         }
 
         listOf("$label.all" to totals, label to stats).forEach { (prefix, legs) ->
+            PerfTrace.recordCount("$prefix.items", legs.items.toLong())
+            PerfTrace.recordCount("$prefix.distinct", legs.distinct.toLong())
             PerfTrace.recordCount("$prefix.movies", legs.movies.toLong())
             // Series are examined by the same pass since 2026-12-07, and they are
             // a separate counter so `movies` keeps meaning films.

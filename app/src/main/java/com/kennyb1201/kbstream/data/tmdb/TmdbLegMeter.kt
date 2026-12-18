@@ -63,10 +63,31 @@ internal object TmdbLegMeter {
     )
 
     private val counts = ConcurrentHashMap<String, AtomicInteger>()
+    private val joins = ConcurrentHashMap<String, AtomicInteger>()
+    private val findsByCaller = ConcurrentHashMap<String, AtomicInteger>()
+    private val negativeHits = AtomicInteger()
 
     fun record(leg: String) {
         counts.getOrPut(leg) { AtomicInteger() }.incrementAndGet()
     }
+
+    /** B8: one duplicate in-flight join by caller kind. */
+    fun recordJoin(kind: String) {
+        joins.getOrPut(kind) { AtomicInteger() }.incrementAndGet()
+    }
+
+    /** B8: one `/find` call by caller leg. */
+    fun recordFindCaller(caller: String) {
+        findsByCaller.getOrPut(caller) { AtomicInteger() }.incrementAndGet()
+    }
+
+    /** B8: one resolution negative-cache hit. */
+    fun recordNegativeHit() {
+        negativeHits.incrementAndGet()
+    }
+
+    internal fun joinCountForTest() = joins.values.sumOf { it.get() }
+    fun negativeHitCount(): Int = negativeHits.get()
 
     /** Records the leg one request belongs to, from its URL path. */
     fun recordRequest(path: String) {
@@ -80,11 +101,17 @@ internal object TmdbLegMeter {
      * included, so a paste diffs against the baseline column for column.
      */
     fun line(): String =
-        "calls-tmdb-legs: " + LEGS.joinToString(" ") { leg -> "$leg=${countOf(leg)}" }
+        "calls-tmdb-legs: " + LEGS.joinToString(" ") { leg -> "$leg=${countOf(leg)}" } +
+            " joins=" + (joins.entries.sortedBy { it.key }.joinToString(",") { (k, v) -> "$k:${v.get()}" }.ifEmpty { "0" }) +
+            " findByCaller=" + (findsByCaller.entries.sortedBy { it.key }.joinToString(",") { (k, v) -> "$k:${v.get()}" }.ifEmpty { "0" }) +
+            " negHits=${negativeHits.get()}"
 
     /** Tests only: a fresh process. */
     fun resetForTest() {
         counts.clear()
+        joins.clear()
+        findsByCaller.clear()
+        negativeHits.set(0)
     }
 
     /**
