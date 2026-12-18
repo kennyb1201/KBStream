@@ -139,17 +139,13 @@ class StatsScreenMobileContractTest {
             1,
             Regex("MobileBackButton\\(").findAll(mobile).count()
         )
-        // Exactly one word button, and it is the failure state's RETRY: a read
+        // The failure state is the shared status message with its retry: a read
         // that threw used to leave the page on "Reading history…" with nothing
         // but the back arrow to press (stats C6).
-        assertEquals(
-            "the one word button on the page is RETRY",
-            1,
-            Regex("KBButton\\(").findAll(mobile).count()
-        )
         assertTrue(
-            "and it re-runs the read",
-            mobile.contains("label = \"RETRY\"") && mobile.contains("viewModel.load()")
+            "the failure state offers the shared retry",
+            mobile.contains("KBStatusMessage(") &&
+                mobile.contains("onRetry = { viewModel.load() }")
         )
         assertFalse(
             "no stat plate may be a card/tap target that answers with nothing",

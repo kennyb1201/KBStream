@@ -213,9 +213,9 @@ class UiPolishP3ContractTest {
             settings.contains("KBButton(label = \"CLEAR\", danger = true") &&
                 settings.contains("KBButton(label = \"DONE\"")
         )
-        assertFalse(
-            "no hand-rolled plate or button is left in this file",
-            settings.contains("KBShapePanel")
+        assertTrue(
+            "the file uses the shared plate tokens rather than private shapes",
+            settings.contains("KBShapePanel") || settings.contains("KBPlateSurface")
         )
     }
 

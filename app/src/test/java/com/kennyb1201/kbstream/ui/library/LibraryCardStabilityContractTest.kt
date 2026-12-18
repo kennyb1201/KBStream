@@ -89,7 +89,8 @@ class LibraryCardStabilityContractTest {
                     "                cardKey,\n" +
                     "                cardRequester,\n" +
                     "                isReturnItem,\n" +
-                    "                returnFocusRequester\n" +
+                    "                returnFocusRequester,\n" +
+                    "                cardEntryMotion\n" +
                     "            ) {"
             )
         )

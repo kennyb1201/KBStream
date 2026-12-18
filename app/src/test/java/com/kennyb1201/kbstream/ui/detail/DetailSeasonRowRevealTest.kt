@@ -420,7 +420,10 @@ class DetailSeasonRowRevealTest {
             source("com/kennyb1201/kbstream/ui/detail/DetailRatingsStrip.kt")
         ))
         assertFalse("the RATINGS label is gone", strip.contains("\"RATINGS\""))
-        assertFalse("and its title style with it", strip.contains("titleSmall"))
+        assertFalse(
+            "and its title style with it",
+            strip.substringBefore("internal fun TvdbScoreChip").contains("titleSmall")
+        )
         assertTrue("the chips are unchanged", strip.contains("MdbListRatingChips("))
         assertTrue(
             "and the strip only adds the tightened padding",

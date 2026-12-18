@@ -59,8 +59,8 @@ class DetailOneFocusRingContractTest {
 
     /** `DetailTabPill`'s rest border, the `remember` block itself. */
     private val pillBorder: String by lazy {
-        screen.substringAfter("val pillBorder = remember(selected, stripFocused) {")
-            .substringBefore("val pillFocusedBorder = remember {")
+        screen.substringAfter("val pillBorder = remember(selected, stripFocused, KBAccent) {")
+            .substringBefore("val pillFocusedBorder = remember(KBAccent) {")
     }
 
     /** The phone's season item, from its shared draw to the surface label. */
@@ -168,7 +168,7 @@ class DetailOneFocusRingContractTest {
     fun `the selected pill wears the accent border only while the strip has the focus`() {
         assertTrue(
             "the border is remembered on the selection AND the strip's focus: $pillBorder",
-            screen.contains("val pillBorder = remember(selected, stripFocused) {")
+            screen.contains("val pillBorder = remember(selected, stripFocused, KBAccent) {")
         )
         assertTrue(
             "accent only when selected and the strip is where the viewer is",

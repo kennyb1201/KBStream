@@ -288,7 +288,7 @@ class MobileBillboardContractTest {
         // own background shows round the hero and the sweep, the scrim and the
         // trailer are all cut by the same radius.
         assertTrue(home.contains("// The frame (spec 2.7): 16dp off the screen's edge"))
-        assertTrue(home.contains(".clip(RoundedCornerShape(20.dp))"))
+        assertTrue(home.contains(".clip(com.kennyb1201.kbstream.ui.theme.KBShapeSoftPill)"))
 
         // The pills are DRAWN, not plated: a solid accent fill for Play, a
         // translucent glass fill with a hairline for the secondaries. No KBCard

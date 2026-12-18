@@ -169,7 +169,7 @@ class HeroLogoTraceContractTest {
         assertTrue(
             "the pre-built request is still pre-built",
             logoDrawer.contains("ImageRequest.Builder(context)") &&
-                logoDrawer.contains(".crossfade(true)")
+                logoDrawer.contains(".crossfade(heroLogoFadeMs)")
         )
         assertTrue(
             "and still opts out of RGB_565 - the slab is not this spec's to fix, " +

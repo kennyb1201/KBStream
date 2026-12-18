@@ -145,9 +145,11 @@ class CardClickStabilityContractTest {
         // is built once per card instead of per pass (see
         // [com.kennyb1201.kbstream.ui.components.HeroSourceElementStabilityContractTest]).
         assertTrue(
-            "the cell's chain is remembered on its index, its requester and the " +
-                "head-left hook",
-            home.contains("val cardModifier = remember(index, requester, headLeftHook) {")
+            "the cell's chain is remembered on its index, its requester, the " +
+                "head-left hook and its entry motion",
+            home.contains(
+                "val cardModifier = remember(index, requester, headLeftHook, cardEntryMotion) {"
+            )
         )
         assertTrue(
             "and the card is handed that instance",

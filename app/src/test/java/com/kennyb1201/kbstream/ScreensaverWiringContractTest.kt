@@ -745,10 +745,19 @@ class ScreensaverWiringContractTest {
                 "a press must feed the idle clock",
                 src.contains("screensaver.onActivity()")
             )
-            assertTrue(
-                "and only a KeyDown counts, without consuming the press",
-                src.contains("if (event.type == KeyEventType.KeyDown) { screensaver.onActivity() } false")
-            )
+            if (path.endsWith("ui/library/LibraryScreen.kt")) {
+                assertTrue(
+                    "C4: Library feeds the idle clock on KeyDown and marks directional presses without consuming them",
+                    src.contains("if (event.type == KeyEventType.KeyDown) { screensaver.onActivity()") &&
+                        src.contains("viewerNavigatedDuringEntry = true") &&
+                        src.contains("} false")
+                )
+            } else {
+                assertTrue(
+                    "and only a KeyDown counts, without consuming the press",
+                    src.contains("if (event.type == KeyEventType.KeyDown) { screensaver.onActivity() } false")
+                )
+            }
             assertTrue(
                 "Back exits the overlay instead of leaving the page",
                 src.contains("BackHandler(enabled = screensaver.visible)") &&

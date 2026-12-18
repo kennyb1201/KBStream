@@ -234,8 +234,8 @@ class UiUniformityBatchCContractTest {
             source("ui/profiles/ProfileEditScreen.kt").contains("private fun ProfileActionButton(")
         )
         assertEquals(
-            "the guide's channel-options rows are buttons, not hand-rolled cards",
-            6,
+            "the guide's channel-options and source rows are buttons, not hand-rolled cards",
+            8,
             count(source("ui/iptv/GuideScreen.kt"), "KBButton(")
         )
     }

@@ -250,14 +250,15 @@ class StatsDeepDiveContractTest {
         assertTrue(
             "the TV page must name the failure and offer the retry",
             tv.contains("state.error?.let { message ->") &&
-                tv.contains("KBButton(label = \"RETRY\", onClick = { viewModel.load() })")
+                tv.contains("KBStatusMessage(") &&
+                tv.contains("onRetry = { viewModel.load() }")
         )
         val mobile = mobileStats()
         assertTrue(
             "and so must the phone page",
             mobile.contains("val error = state.error") &&
-                mobile.contains("label = \"RETRY\"") &&
-                mobile.contains("viewModel.load()")
+                mobile.contains("KBStatusMessage(") &&
+                mobile.contains("onRetry = { viewModel.load() }")
         )
     }
 }

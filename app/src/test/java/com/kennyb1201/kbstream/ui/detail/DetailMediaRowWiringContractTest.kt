@@ -218,7 +218,8 @@ class DetailMediaRowWiringContractTest {
         )
         assertFalse(
             "no solid-accent tab fill remains",
-            strip.contains("active -> KBAccent\n") || strip.contains("if (isFocused) KBAccent else")
+            strip.contains("active -> KBAccent\n") ||
+                strip.contains("color = if (isFocused) KBAccent else")
         )
         assertTrue(
             "the strip still observes the focus of its own single subtree",

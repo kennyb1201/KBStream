@@ -165,7 +165,7 @@ class UiUniformityBatchAContractTest {
         assertTrue(
             "selection still reads from the wash and the focus border, which stay",
             pane.contains(
-                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.35f) } " +
+                "focusedContainerColor = if (selected) { KBSelectedFill } " +
                     "else { KBSurfaceRaised }"
             )
         )

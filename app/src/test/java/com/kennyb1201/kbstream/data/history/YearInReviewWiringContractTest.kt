@@ -100,7 +100,10 @@ class YearInReviewWiringContractTest {
         // The control branches to the phone's touch twin on a phone and stays
         // the TV button on television (spec 2026-11-16); the retry itself is the
         // same call either way.
-        assertTrue(screen.contains("ReviewAction(label = \"RETRY\", onClick = { viewModel.load(state.year) })"))
+        assertTrue(
+            screen.contains("KBStatusMessage(") &&
+                screen.contains("onRetry = { viewModel.load(state.year) }")
+        )
     }
 
     // ── The entries ──────────────────────────────────────────────────────

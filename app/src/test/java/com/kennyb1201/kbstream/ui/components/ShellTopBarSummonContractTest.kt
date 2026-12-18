@@ -103,9 +103,10 @@ class ShellTopBarSummonContractTest {
         val activity = activity()
         assertTrue(
             "armed is television, unlocked, and a screen that hosts the bar",
-            activity.contains(
-                "FormFactor.isTv && !timeLocked.locked && screen.hostsAppTopBar()"
-            )
+            activity.contains("FormFactor.isTv") &&
+                activity.contains("!timeLocked.locked") &&
+                activity.contains("!PosterMenuModal.isOpen") &&
+                activity.contains("screen.hostsAppTopBar()")
         )
     }
 

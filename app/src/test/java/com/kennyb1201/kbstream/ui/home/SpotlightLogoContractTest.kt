@@ -174,7 +174,7 @@ class SpotlightLogoContractTest {
             "still 8888: the request stays a crossfading one (ImagePipelineContractTest), " +
                 "so `.size` must sit BEFORE the crossfade line",
             drawer.indexOf(".size(decodeWidthPx, decodeHeightPx)") in 0 until
-                drawer.indexOf(".crossfade(true)")
+                drawer.indexOf(".crossfade(heroLogoFadeMs)")
         )
         assertTrue(
             "the hero hands over its own box - the Collection manifest's larger one included",

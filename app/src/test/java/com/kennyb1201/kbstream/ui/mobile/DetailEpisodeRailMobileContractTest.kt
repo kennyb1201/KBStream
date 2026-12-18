@@ -227,8 +227,8 @@ class DetailEpisodeRailMobileContractTest {
                         "(MAL on anime, then TMDB, then the fallback - 2026-12-06)",
                     source.contains("EpisodeScorePlate(")
                 )
-                assertTrue(
-                    "$name must show the runtime as the TV card does",
+                assertFalse(
+                    "$name must not bring back the removed clock glyph",
                     source.contains("🕒")
                 )
             }

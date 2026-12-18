@@ -44,8 +44,9 @@ class YearReviewTouchControlsContractTest {
         val action = screen.substringAfter("private fun ReviewAction(")
             .substringBefore("\n}")
         assertTrue(
-            "RETRY and SHARE THIS YEAR both go through it",
-            screen.contains("ReviewAction(label = \"RETRY\"") &&
+            "the error retry and SHARE THIS YEAR both use the touch-aware paths",
+            screen.contains("KBStatusMessage(") &&
+                screen.contains("onRetry = { viewModel.load(state.year) }") &&
                 screen.contains("ReviewAction(label = \"SHARE THIS YEAR\"")
         )
         assertTrue("the phone branch is the Material 3 button", action.contains("TouchKBButton("))

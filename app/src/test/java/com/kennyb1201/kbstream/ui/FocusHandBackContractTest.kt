@@ -59,7 +59,10 @@ class FocusHandBackContractTest {
             browse.contains("inFlight = scope.launch {") &&
                 browse.contains("landed = verdict.accepted(") &&
                 browse.contains("attempts < BROWSE_RETURN_FOCUS_STEPS") &&
-                browse.contains("internal suspend fun landFocusOn(requester: FocusRequester?)")
+                browse.contains(
+                    "internal suspend fun landFocusOn( requester: FocusRequester?, " +
+                        "cancelled: () -> Boolean = { false } ) : Boolean {"
+                )
         )
         assertTrue(
             "and a newer hand-back cancels the landing still waiting on a frame, " +

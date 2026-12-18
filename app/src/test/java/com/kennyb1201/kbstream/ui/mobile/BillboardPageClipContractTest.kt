@@ -79,7 +79,7 @@ class BillboardPageClipContractTest {
         assertTrue(
             "the pager's frame keeps its rounded clip as well - the page clip is " +
                 "rectangular and sits inside it",
-            mobile.contains(".clip(RoundedCornerShape(20.dp))")
+            mobile.contains(".clip(com.kennyb1201.kbstream.ui.theme.KBShapeSoftPill)")
         )
         assertTrue(
             "the neighbour is still composed, so the strip's absence is the clip " +

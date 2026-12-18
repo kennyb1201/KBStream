@@ -69,12 +69,12 @@ class EpgNegativeMatchCacheContractTest {
     @Test
     fun `both lineup reads consult the negative cache`() {
         assertTrue(
-            "the guide lineup and the program window both build the same key",
-            repository.split("val negativeKey = GuideMatchKey.negative(").size - 1 == 2
+            "the guide lineup, the program window and the entry prewarm all build the same key",
+            repository.split("val negativeKey = GuideMatchKey.negative(").size - 1 == 3
         )
         assertTrue(
-            "both pass the loaded negative map into the resolver",
-            repository.split("cachedNegative = cachedNegative").size - 1 == 2
+            "all three pass the loaded negative map into the resolver",
+            repository.split("cachedNegative = cachedNegative").size - 1 == 3
         )
     }
 

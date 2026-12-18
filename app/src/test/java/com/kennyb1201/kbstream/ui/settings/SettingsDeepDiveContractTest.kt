@@ -470,7 +470,7 @@ class SettingsDeepDiveContractTest {
         listOf(
             "changelogHeadFocused = it.isFocused",
             "changelogTailFocused = it.isFocused",
-            "color = KBAccent.copy(alpha = if (changelogFocused) 1f else 0f)"
+            "color = if (changelogFocused) KBAccent else KBHairline"
         ).forEach { shape ->
             assertTrue("the changelog plate must show where focus is: $shape", changelog.contains(shape))
         }

@@ -29,7 +29,7 @@ class HomeTopBarHandOffContractTest {
 
     /** The hand-off effect's body, without the effect that follows it. */
     private val handOff: String =
-        home.substringAfter("LaunchedEffect(showTopBar, topBarSummons) {")
+        home.substringAfter("LaunchedEffect(showTopBar, topBarSummons, PosterMenuModal.isOpen) {")
             .substringBefore("LaunchedEffect(")
 
     @Test
@@ -93,7 +93,7 @@ class HomeTopBarHandOffContractTest {
         assertTrue(
             "the effect keys on the summon counter as well as the Boolean, so a " +
                 "press on an already-visible bar re-drives it",
-            home.contains("LaunchedEffect(showTopBar, topBarSummons) {") &&
+            home.contains("LaunchedEffect(showTopBar, topBarSummons, PosterMenuModal.isOpen) {") &&
                 home.contains("var topBarSummons by remember { mutableStateOf(0) }")
         )
         assertEquals(
@@ -105,8 +105,11 @@ class HomeTopBarHandOffContractTest {
         assertTrue(
             "and the short press still captures the card it was pressed on, so " +
                 "the dismiss can put focus back there",
-            home.contains("fun openTopBar( requester: FocusRequester ) " +
-                "{ lastPosterFocusRequester = requester showTopBar = true topBarSummons++ }")
+            home.contains(
+                "fun openTopBar( requester: FocusRequester ) " +
+                    "{ if (PosterMenuModal.isOpen) return lastPosterFocusRequester = requester " +
+                    "showTopBar = true topBarSummons++ }"
+            )
         )
     }
 

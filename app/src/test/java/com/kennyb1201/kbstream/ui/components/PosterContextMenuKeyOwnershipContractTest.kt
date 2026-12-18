@@ -204,7 +204,7 @@ class PosterContextMenuKeyOwnershipContractTest {
             "the menu opens/closes the shared modal counter",
             menu.contains("PosterMenuModal.opened()") && menu.contains("PosterMenuModal.closed()")
         )
-        val shell = readSource("../../MainActivity.kt")
+        val shell = readSource("MainActivity.kt")
         assertTrue(
             "shell top-bar summon is disarmed while a poster menu is open",
             shell.contains("!PosterMenuModal.isOpen") && shell.contains("appTopBarArmed")
