@@ -5040,6 +5040,33 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     /**
+     * Batch B (spec 2026-12-18): resolve a title's genre names into clickable
+     * TMDB genre chips. Uses the cached union when present; when TMDB reads are
+     * parked and the union is not cached it returns unresolved honest chips
+     * with zero network spend.
+     */
+    suspend fun resolveDetailGenres(
+        detailGenres: List<TmdbGenre>,
+        metaGenres: List<String>
+    ): DetailGenreResolution {
+        DetailGenreResolver.positiveTags(detailGenres)?.let { tags ->
+            return DetailGenreResolution(tags, "tmdb")
+        }
+        val input = DetailGenreResolver.inputs(detailGenres, metaGenres)
+        if (input.names.isEmpty()) return DetailGenreResolution(emptyList(), "none")
+        val vocabulary = browseGenreCache
+            ?: if (tmdbReadParked()) {
+                emptyList()
+            } else {
+                runCatchingCancellable { getBrowseGenres() }.getOrNull().orEmpty()
+            }
+        return DetailGenreResolution(
+            DetailGenreResolver.resolveNames(input.names, vocabulary),
+            input.source
+        )
+    }
+
+    /**
      * One page of one rail where a genre is ANDed onto the screen's base
      * dimension. Rail title parses exactly like the per-dimension rail
      * pages ("MOVIES · POPULAR", ...). A network base is TV-only; movie

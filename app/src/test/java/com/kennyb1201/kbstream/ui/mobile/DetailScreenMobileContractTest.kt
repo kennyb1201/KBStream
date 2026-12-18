@@ -484,9 +484,9 @@ class DetailScreenMobileContractTest {
 
         assertTrue(
             "the title's genres are a chip rail, not a line of text",
-            mobile.contains("val tmdbGenres = tmdbDetail?.genres.orEmpty()") &&
-                mobile.contains("tmdbGenres,") &&
-                mobile.contains("key = { \"genre:\" + it.id }")
+            mobile.contains("val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()") &&
+                mobile.contains("genreChips,") &&
+                mobile.contains("key = { it.key }")
         )
         assertTrue(
             "a genre chip opens that genre's page with the TV's arguments",

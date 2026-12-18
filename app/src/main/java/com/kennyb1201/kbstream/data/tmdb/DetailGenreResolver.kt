@@ -1,0 +1,107 @@
+package com.kennyb1201.kbstream.data.tmdb
+
+import java.util.Locale
+
+/**
+ * One genre chip Detail paints. A positive [id] is a real TMDB genre and can
+ * open its Tag page; id <= 0 is an honest unresolved label (dimmer, not a
+ * navigation target) - never a bogus negative TVDB id.
+ */
+data class DetailGenreTag(
+    val id: Int,
+    val name: String
+) {
+    val navigable: Boolean get() = id > 0
+
+    /** Stable key: positive id when known, normalized name otherwise. */
+    val key: String
+        get() = if (id > 0) {
+            "genre:$id"
+        } else {
+            "genre:unresolved:${DetailGenreResolver.normalizeName(name)}"
+        }
+}
+
+data class DetailGenreInputs(
+    val names: List<String>,
+    val source: String
+)
+
+data class DetailGenreResolution(
+    val tags: List<DetailGenreTag>,
+    val source: String
+)
+
+/**
+ * Resolves genre display names to the cached TMDB genre union (spec
+ * 2026-12-18, Detail tags Batch B). Exact normalized match only; no fuzzy
+ * matching, so a wrong id can never open a different genre's Tag page.
+ */
+object DetailGenreResolver {
+
+    fun normalizeName(name: String): String =
+        name.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+
+    /** Positive TMDB genres are already real ids; keep their order. */
+    fun positiveTags(detailGenres: List<TmdbGenre>): List<DetailGenreTag>? {
+        val positive = detailGenres
+            .filter { it.id > 0 && it.name.isNotBlank() }
+            .distinctBy { it.id }
+        return positive.takeIf { it.isNotEmpty() }
+            ?.map { DetailGenreTag(it.id, it.name.trim()) }
+    }
+
+    /**
+     * Which names need resolving and where they came from:
+     * TMDB (non-positive placeholders), TVDB gap-fill or the merged meta.
+     */
+    fun inputs(
+        detailGenres: List<TmdbGenre>,
+        metaGenres: List<String>
+    ): DetailGenreInputs {
+        val raw = detailGenres.filter { it.name.isNotBlank() }
+        if (raw.isNotEmpty()) {
+            val source = if (raw.any { it.id < 0 }) "tvdb" else "meta"
+            return DetailGenreInputs(raw.map { it.name }, source)
+        }
+        val meta = metaGenres.filter { it.isNotBlank() }
+        return DetailGenreInputs(meta, if (meta.isNotEmpty()) "meta" else "none")
+    }
+
+    /** Resolve names against [vocabulary], deduping case-insensitively. */
+    fun resolveNames(
+        names: List<String>,
+        vocabulary: List<TmdbGenre>
+    ): List<DetailGenreTag> {
+        val byName = HashMap<String, Int>()
+        vocabulary.forEach { genre ->
+            if (genre.id > 0 && genre.name.isNotBlank()) {
+                byName.putIfAbsent(normalizeName(genre.name), genre.id)
+            }
+        }
+        val seen = HashSet<String>()
+        val tags = ArrayList<DetailGenreTag>()
+        names.forEach { raw ->
+            val display = raw.trim().replace(Regex("\\s+"), " ")
+            if (display.isEmpty()) return@forEach
+            val normalized = normalizeName(display)
+            if (!seen.add(normalized)) return@forEach
+            tags += DetailGenreTag(byName[normalized] ?: 0, display)
+        }
+        return tags
+    }
+
+    /** Pure end-to-end resolver used by tests and the repository. */
+    fun resolve(
+        detailGenres: List<TmdbGenre>,
+        metaGenres: List<String>,
+        vocabulary: List<TmdbGenre>
+    ): DetailGenreResolution {
+        positiveTags(detailGenres)?.let { tags ->
+            return DetailGenreResolution(tags, "tmdb")
+        }
+        val input = inputs(detailGenres, metaGenres)
+        if (input.names.isEmpty()) return DetailGenreResolution(emptyList(), "none")
+        return DetailGenreResolution(resolveNames(input.names, vocabulary), input.source)
+    }
+}

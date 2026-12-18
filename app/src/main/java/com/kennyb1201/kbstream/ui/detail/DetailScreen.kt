@@ -2344,6 +2344,7 @@ fun DetailScreen(
     val awards by viewModel.awards.collectAsStateWithLifecycle()
     val allReviews by viewModel.allReviews.collectAsStateWithLifecycle()
     val tmdbDetail by viewModel.tmdbDetail.collectAsStateWithLifecycle()
+    val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()
     // TVDB artwork (F4/F16) is read before the clearlogo ladder below.
     val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
     // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
@@ -5662,7 +5663,6 @@ fun DetailScreen(
             // row; both are read here - with the same expression that renders
             // them - so their presence in the chain means "on screen", exactly
             // like every other row's.
-            val tmdbGenres = tmdbDetail?.genres.orEmpty()
             val reviews = remember(allReviews, tmdbDetail?.reviews) {
                 allReviews
                     .ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
@@ -5754,7 +5754,7 @@ fun DetailScreen(
                 }
             }
             val pageRowPresence = DetailRowPresence(
-                hasGenreRow = tmdbGenres.isNotEmpty(),
+                hasGenreRow = genreChips.any { it.navigable },
                 // The overview's toggle is the first row inside Details:
                 // whether it EXISTS is the overflow measurement the block
                 // publishes, and DetailTabChain.rowPresence exposes it only
@@ -7693,7 +7693,7 @@ fun DetailScreen(
                             )
                         }
 
-                        if (tmdbGenres.isNotEmpty()) {
+                        if (genreChips.isNotEmpty()) {
                             RailRow(
                                 state = genreRowState,
                                 // Start/end insets live INSIDE the row's clip
@@ -7731,82 +7731,76 @@ fun DetailScreen(
                                     )
                             ) {
                                 itemsIndexed(
-                                    tmdbGenres,
-                                    key = { _, genre -> genre.id }
+                                    genreChips,
+                                    key = { _, genre -> genre.key }
                                 ) { genreIndex, genre ->
-                                    val chipKey = "genre:${genre.id}"
+                                    val chipKey = genre.key
                                     val chipFocusRequester =
-                                        remember(genre.id) {
+                                        remember(chipKey) {
                                             FocusRequester()
                                         }
-                                    RegisterRailRequester(
-                                        railFocusRequesters,
-                                        chipKey,
-                                        chipFocusRequester
-                                    )
-                                    // Filed by column like every rail inside the
-                                    // list, so a press INTO this header rail from
-                                    // the tag rail below is aimed at the chip in
-                                    // the column it came from (see focusRow).
-                                    registerChipColumn(
-                                        GENRE_ROW_KEY,
-                                        genreIndex,
-                                        chipFocusRequester
-                                    )
+                                    if (genre.navigable) {
+                                        RegisterRailRequester(
+                                            railFocusRequesters,
+                                            chipKey,
+                                            chipFocusRequester
+                                        )
+                                        // Filed by column like every rail inside the
+                                        // list, so a press INTO this header rail from
+                                        // the tag rail below is aimed at the chip in
+                                        // the column it came from (see focusRow).
+                                        registerChipColumn(
+                                            GENRE_ROW_KEY,
+                                            genreIndex,
+                                            chipFocusRequester
+                                        )
 
-                                    GenreChip(
-                                        name = genre.name,
-                                        onClick = {
-                                            rememberReturnTarget(
-                                                GENRE_ROW_KEY,
-                                                chipKey,
-                                                genreIndex
-                                            )
-                                            onNavigateTag(
-                                                genre.id,
-                                                genre.name,
-                                                false
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .focusRequester(
-                                                chipFocusRequester
-                                            )
-                                            // The page's one vertical handoff,
-                                            // answered by the chip because this
-                                            // rail sits in the fixed header: UP
-                                            // is the PLAY row above it and DOWN is
-                                            // the tag rail below (or the episode
-                                            // section on a series with no tags),
-                                            // both decided by the chain (see
-                                            // DetailFocusChain).
-                                            .onPreviewKeyEvent(
-                                                detailRowVerticalFocus(
-                                                    DetailRow.GENRE,
-                                                    genreIndex,
-                                                    detailRowPresence
+                                        GenreChip(
+                                            name = genre.name,
+                                            onClick = {
+                                                rememberReturnTarget(
+                                                    GENRE_ROW_KEY,
+                                                    chipKey,
+                                                    genreIndex
                                                 )
-                                            )
-                                            .padding(
-                                                end = 8.dp
-                                            )
-                                    )
+                                                if (genre.id > 0) {
+                                                    onNavigateTag(
+                                                        genre.id,
+                                                        genre.name,
+                                                        false
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .focusRequester(
+                                                    chipFocusRequester
+                                                )
+                                                // The page's one vertical handoff,
+                                                // answered by the chip because this
+                                                // rail sits in the fixed header: UP
+                                                // is the PLAY row above it and DOWN is
+                                                // the tag rail below (or the episode
+                                                // section on a series with no tags),
+                                                // both decided by the chain (see
+                                                // DetailFocusChain).
+                                                .onPreviewKeyEvent(
+                                                    detailRowVerticalFocus(
+                                                        DetailRow.GENRE,
+                                                        genreIndex,
+                                                        detailRowPresence
+                                                    )
+                                                )
+                                                .padding(
+                                                    end = 8.dp
+                                                )
+                                        )
+                                    } else {
+                                        GenreChipUnresolved(
+                                            name = genre.name
+                                        )
+                                    }
                                 }
                             }
-                        } else {
-                            m.genres
-                                ?.takeIf { it.isNotEmpty() }
-                                ?.let {
-                                    Text(
-                                        it.joinToString(", "),
-                                        color = KBTextLo,
-                                        maxLines = 1,
-                                        overflow =
-                                            TextOverflow.Ellipsis,
-                                        modifier =
-                                            Modifier.padding(top = 2.dp)
-                                    )
-                                }
                         }
                         }
                         heroMetaAndGenres()
@@ -8388,11 +8382,13 @@ fun DetailScreen(
                                                     chipKey,
                                                     keywordIndex
                                                 )
-                                                onNavigateTag(
-                                                    kw.id,
-                                                    kw.name,
-                                                    true
-                                                )
+                                                if (kw.id > 0) {
+                                                    onNavigateTag(
+                                                        kw.id,
+                                                        kw.name,
+                                                        true
+                                                    )
+                                                }
                                             },
                                             modifier = Modifier
                                                 .focusRequester(
@@ -12033,7 +12029,7 @@ private fun GenreChip(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics { contentDescription = "Browse genre $name" },
         shape = ClickableSurfaceDefaults.shape(
             shape = KBShapePill
         ),
@@ -12082,6 +12078,33 @@ private fun GenreChip(
 }
 
 @Composable
+private fun GenreChipUnresolved(
+    name: String
+) {
+    Surface(
+        shape = KBShapePill,
+        color = KBSurface.copy(alpha = 0.55f),
+        contentColor = KBTextLo,
+        border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .padding(end = 8.dp)
+            .semantics { contentDescription = "Genre $name" }
+    ) {
+        Text(
+            name,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(
+                horizontal = 14.dp,
+                vertical = 6.dp
+            )
+        )
+    }
+}
+
+@Composable
 private fun KeywordChip(
     name: String,
     onClick: () -> Unit,
@@ -12089,7 +12112,7 @@ private fun KeywordChip(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics { contentDescription = "Browse keyword $name" },
         shape = ClickableSurfaceDefaults.shape(
             shape = KBShapePill
         ),

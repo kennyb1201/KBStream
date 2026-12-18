@@ -403,8 +403,8 @@ class DetailFocusChainWiringContractTest {
         assertTrue(
             "the genre rail exists exactly when it renders - it is the header's " +
                 "own chips, and the chain must not name it on a title with none",
-            detail.contains("hasGenreRow = tmdbGenres.isNotEmpty()") &&
-                detail.contains("if (tmdbGenres.isNotEmpty()) {")
+            detail.contains("hasGenreRow = genreChips.any { it.navigable }") &&
+                detail.contains("if (genreChips.isNotEmpty()) {")
         )
         // The reviews section is the one row whose presence is no longer a
         // count: the "Write a review" tile lives in it (spec 2026-11-29, E2/F5),

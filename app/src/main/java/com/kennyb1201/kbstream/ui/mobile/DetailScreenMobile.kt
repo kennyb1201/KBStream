@@ -358,6 +358,7 @@ fun DetailScreenMobile(
 
         val meta by viewModel.meta.collectAsStateWithLifecycle()
         val tmdbDetail by viewModel.tmdbDetail.collectAsStateWithLifecycle()
+        val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()
         // TVDB gap-fill / artwork state (spec 2026-12-14, F2/F4). Declared at
         // the top because poster/backdrop/seasons above read them.
         val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
@@ -731,7 +732,6 @@ fun DetailScreenMobile(
         // `onNavigateTag`. No media type travels with it: the tag page lists
         // both media types, so it has none to be opened as (audit 2026-11-30,
         // B4).
-        val tmdbGenres = tmdbDetail?.genres.orEmpty()
         // Keywords are dropped on a kids profile (spec 2026-11-18, F2), the same
         // rule as the TV page: a keyword is a content descriptor whose name can
         // itself be adult, and this title passed the ceiling - so it is one of
@@ -2362,24 +2362,35 @@ fun DetailScreenMobile(
                 // the meta line's genre list used to sit: a genre or a keyword
                 // is a control here, not a caption, and each one opens its Tag
                 // page exactly as the TV chip does.
-                if (tmdbGenres.isNotEmpty() || keywords.isNotEmpty()) {
+                if (genreChips.isNotEmpty() || keywords.isNotEmpty()) {
                     item(key = "tags") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (tmdbGenres.isNotEmpty()) {
+                            if (genreChips.isNotEmpty()) {
                                 LazyRow(
                                     state = rememberIdleLazyListState(),
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     items(
-                                        tmdbGenres,
-                                        key = { "genre:" + it.id },
+                                        genreChips,
+                                        key = { it.key },
                                         contentType = { "genre" }
                                     ) { genre ->
                                         TouchLinkChip(
                                             label = genre.name,
-                                            onClick = {
-                                                onNavigateTag(genre.id, genre.name, false)
+                                            semanticsLabel = if (genre.navigable) {
+                                                "Browse genre ${genre.name}"
+                                            } else {
+                                                "Genre ${genre.name}"
+                                            },
+                                            onClick = if (genre.navigable) {
+                                                {
+                                                    if (genre.id > 0) {
+                                                        onNavigateTag(genre.id, genre.name, false)
+                                                    }
+                                                }
+                                            } else {
+                                                null
                                             }
                                         )
                                     }
@@ -2401,12 +2412,11 @@ fun DetailScreenMobile(
                                             // keyword is a tag, not a genre.
                                             label = "#" + keyword.name,
                                             emphasized = false,
+                                            semanticsLabel = "Browse keyword ${keyword.name}",
                                             onClick = {
-                                                onNavigateTag(
-                                                    keyword.id,
-                                                    keyword.name,
-                                                    true
-                                                )
+                                                if (keyword.id > 0) {
+                                                    onNavigateTag(keyword.id, keyword.name, true)
+                                                }
                                             }
                                         )
                                     }

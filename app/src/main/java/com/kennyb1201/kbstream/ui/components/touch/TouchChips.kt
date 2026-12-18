@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -228,34 +229,63 @@ fun TouchChoiceChip(
 @Composable
 fun TouchLinkChip(
     label: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    emphasized: Boolean = true
+    emphasized: Boolean = true,
+    semanticsLabel: String? = null
 ) {
-    Surface(
-        onClick = onClick,
-        shape = KBShapePill,
-        color = if (emphasized) KBSurface else Color.Transparent,
-        contentColor = if (emphasized) KBTextHi else KBTextLo,
-        border = if (emphasized) {
-            null
-        } else {
-            BorderStroke(1.dp, KBTextLo.copy(alpha = 0.35f))
-        },
-        modifier = modifier
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+    val labelModifier = if (semanticsLabel != null) {
+        Modifier.semantics { contentDescription = semanticsLabel }
+    } else {
+        Modifier
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = KBShapePill,
+            color = if (emphasized) KBSurface else Color.Transparent,
+            contentColor = if (emphasized) KBTextHi else KBTextLo,
+            border = if (emphasized) {
+                null
+            } else {
+                BorderStroke(1.dp, KBTextLo.copy(alpha = 0.35f))
+            },
+            modifier = modifier.then(labelModifier)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                // A chip is one line by definition (see GenreChipRow).
-                maxLines = 1,
-                softWrap = false
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    // A chip is one line by definition (see GenreChipRow).
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    } else {
+        Surface(
+            shape = KBShapePill,
+            color = KBSurface.copy(alpha = 0.55f),
+            contentColor = KBTextLo,
+            border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f)),
+            modifier = modifier.then(labelModifier)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }

@@ -86,7 +86,7 @@ class DetailChipReturnFocusContractTest {
 
     @Test
     fun `every rail a chip belongs to is given the state its restore scrolls`() {
-        railIsGivenItsState("if (tmdbGenres.isNotEmpty()) {", "genreRowState")
+        railIsGivenItsState("if (genreChips.isNotEmpty()) {", "genreRowState")
         railIsGivenItsState(
             // The tag rail's item key is a constant now (the poster row's reveal
             // names its neighbours by key) - the same string as before.

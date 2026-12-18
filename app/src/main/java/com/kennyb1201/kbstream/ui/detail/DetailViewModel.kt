@@ -396,6 +396,16 @@ class DetailViewModel @Inject constructor(
 
     private val _tmdbDetail = MutableStateFlow<TmdbDetail?>(null)
 
+    /** Batch B (spec 2026-12-18): clickable genre chips resolved in the VM. */
+    private val _genreTags =
+        MutableStateFlow<List<com.kennyb1201.kbstream.data.tmdb.DetailGenreTag>>(emptyList())
+    val genreTags: StateFlow<List<com.kennyb1201.kbstream.data.tmdb.DetailGenreTag>> =
+        _genreTags.asStateFlow()
+    private val _genreSource = MutableStateFlow("none")
+    val genreSource: StateFlow<String> = _genreSource.asStateFlow()
+    private var genreResolveGeneration = 0L
+    private var genreResolveJob: Job? = null
+
     /**
      * "More Like This", on its own flow (perf spec 2026-11-22, item 7a).
      *
@@ -2419,6 +2429,10 @@ class DetailViewModel @Inject constructor(
         val ceilingAtLoad = tmdbRepository.kidsMaxAge()
         _meta.value = initialMeta.takeIf { ceilingAtLoad == null }
         _tmdbDetail.value = null
+        genreResolveGeneration += 1
+        genreResolveJob?.cancel()
+        _genreTags.value = emptyList()
+        _genreSource.value = "none"
         // The rail belongs to the title being left, like the detail itself.
         _recommendations.value = null
         _screensaverSimilar.value = emptyList()
@@ -2763,6 +2777,7 @@ class DetailViewModel @Inject constructor(
                             initialMeta = initialMeta
                         )
                     }
+                    refreshGenreTags(earlyTmdbDetail, _meta.value)
                     // F2 (spec 2026-12-14): a deep-link auto-play open paints
                     // here too. It used to be excluded on the reasoning that
                     // its loading splash covered this page and the player
@@ -3164,6 +3179,8 @@ for ((metaAddon, response, error) in probeResults) {
         }
     }
 
+    refreshGenreTags(_tmdbDetail.value, _meta.value)
+
     // TVDB / anime fallback: when TMDB has no record for this id (find
     // returned nothing) but the addon meta carries the Stremio-standard
     // Meta.videos episode list, synthesize a minimal TmdbDetail stand-in
@@ -3214,6 +3231,7 @@ for ((metaAddon, response, error) in probeResults) {
                     if (_isSyntheticDetail.value) {
                         // A synthetic addon-videos detail is already in place
                         // (TMDB had no match); never clobber it with a null.
+                        refreshGenreTags(_tmdbDetail.value, _meta.value)
                         return@onSuccess
                     }
 
@@ -3250,6 +3268,7 @@ for ((metaAddon, response, error) in probeResults) {
                     // seasons, keywords and the meta line are not invalidated by
                     // a change to one rail.
                     _tmdbDetail.value = detail
+                    refreshGenreTags(detail, _meta.value)
                     _recommendations.value = shownRecommendations
                     // Watch providers ride their own lazy per-title request
                     // after the page paints. Add-on-only/synthetic details have
@@ -3872,6 +3891,32 @@ for ((metaAddon, response, error) in probeResults) {
      * F7-F21: fetches the extended TVDB record and gap-fills the Detail title
      * model in place (copy), keeping every existing TMDB value.
      */
+    /**
+     * Batch B: resolve genre names to real TMDB ids off the paint path. The
+     * generation guard drops an answer for a title the viewer already left.
+     */
+    private fun refreshGenreTags(detail: TmdbDetail?, meta: Meta?) {
+        val detailGenres = detail?.genres.orEmpty()
+        val metaGenres = meta?.genres.orEmpty()
+        if (detailGenres.isEmpty() && metaGenres.isEmpty()) {
+            genreResolveGeneration += 1
+            genreResolveJob?.cancel()
+            _genreTags.value = emptyList()
+            _genreSource.value = "none"
+            return
+        }
+        val generation = ++genreResolveGeneration
+        genreResolveJob?.cancel()
+        genreResolveJob = viewModelScope.launch {
+            val resolved = runCatchingCancellable {
+                tmdbRepository.resolveDetailGenres(detailGenres, metaGenres)
+            }.getOrNull() ?: return@launch
+            if (generation != genreResolveGeneration) return@launch
+            _genreTags.value = resolved.tags
+            _genreSource.value = resolved.source
+        }
+    }
+
     private fun loadTvdbExtras(detail: TmdbDetail, mediaType: String) {
         val tmdbId = detail.id.takeIf { it > 0 } ?: return
         viewModelScope.launch {
@@ -3907,6 +3952,7 @@ for ((metaAddon, response, error) in probeResults) {
                 isMovie = mediaType == "movie"
             )
             if (filled != current) _tmdbDetail.value = filled
+            if (filled != current) refreshGenreTags(filled, _meta.value)
             if (filled != current || tvdbDetailScore(extras) != null || extras.seasonImages.isNotEmpty()) {
                 _tvdbAttribution.value = true
             }
