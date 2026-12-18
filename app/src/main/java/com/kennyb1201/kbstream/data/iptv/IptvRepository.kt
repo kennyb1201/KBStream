@@ -229,6 +229,22 @@ class IptvRepository(
     @Volatile
     private var lastWarmNote = "none"
 
+    // Batch G (spec 2026-12-18): measure-only counters. Decision gate: do not
+    // tune cache size, warm timing or query shape from these until field
+    // pastes answer hit rate, warm cost, overlap and rows kept vs returned.
+    @Volatile
+    private var warmHits = 0
+    @Volatile
+    private var warmMisses = 0
+    @Volatile
+    private var warmOverlaps = 0
+    @Volatile
+    private var snapshotTrimDrops = 0
+    @Volatile
+    private var gridRowsReturned = 0
+    @Volatile
+    private var gridRowsKept = 0
+
     /**
      * The last tier that released the guide caches, for the `iptv:` line
      * (spec 2026-12-16, F2): `critical:windows`, `lowmem:all` or `none`.
@@ -312,6 +328,7 @@ class IptvRepository(
                 guideQueryCache.clear()
                 guideGridWindowCache.clear()
                 snapshotDroppedByLowMemory = true
+                snapshotTrimDrops++
                 lastReleaseNote = "lowmem:all"
             }
         }
@@ -350,6 +367,10 @@ class IptvRepository(
             " guideQueries=${guideQueryCache.size}/$MAX_CACHED_GUIDE_QUERIES" +
             " guideWindows=${guideGridWindowCache.size}/$MAX_CACHED_GUIDE_GRID_WINDOWS" +
             " warm=$lastWarmNote" +
+            " warmHits=$warmHits warmMisses=$warmMisses warmOverlap=$warmOverlaps" +
+            " snapTrimDrop=$snapshotTrimDrops" +
+            " snapHeapKb=${snapshotHeapEstimateKb()}" +
+            " gridRowsRet=$gridRowsReturned gridRowsKept=$gridRowsKept" +
             " guideRelease=$lastReleaseNote"
 
     /**
@@ -907,7 +928,20 @@ class IptvRepository(
      */
     suspend fun guideQueryPlanLine(): String? = withContext(Dispatchers.IO) {
         if (GuideFiles.guideUrls(appContext).isEmpty()) return@withContext null
-        runCatching { EpgQueryPlans.line(db.openHelper.readableDatabase) }.getOrNull()
+        runCatching {
+            val sqlite = db.openHelper.readableDatabase
+            EpgQueryPlans.line(sqlite) + " | " + EpgDbStat.line(sqlite)
+        }.getOrNull()
+    }
+
+    /** Approximate heap held by the guide channel snapshots, for diagnostics only. */
+    private fun snapshotHeapEstimateKb(): Int {
+        var channels = 0
+        guideSnapshots.values.forEach { cached ->
+            channels += cached.snapshot.guideChannels.size
+        }
+        // ~180 bytes per channel object/map entry is a rough field ratio.
+        return channels * 180 / 1024
     }
 
     /**
@@ -1534,6 +1568,8 @@ class IptvRepository(
                 out[playlistChannelId]?.add(row)
             }
         }
+        gridRowsReturned = rows.size
+        gridRowsKept = out.values.sumOf { it.size }
 
         val answers = out.mapValues { (_, channelRows) ->
             channelRows.sortedBy { it.startUtcMillis }
@@ -1589,9 +1625,13 @@ class IptvRepository(
         }
 
         val revision = GuideRevision.of(normalizedGuideUrl)
-        guideSnapshots[normalizedGuideUrl]
+        val cachedNow = guideSnapshots[normalizedGuideUrl]
             ?.takeIf { it.revision == revision }
-            ?.let { return it.snapshot }
+        if (traceChunk != "warm") {
+            if (cachedNow != null) warmHits++ else warmMisses++
+            if (lastWarmNote == "running") warmOverlaps++
+        }
+        cachedNow?.let { return it.snapshot }
 
         val lockWaitStart = SystemClock.elapsedRealtime()
         return guideSnapshotMutex.withLock {
