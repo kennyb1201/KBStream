@@ -79,6 +79,7 @@ import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
+import com.kennyb1201.kbstream.ui.components.touch.PhonePullRefresh
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
@@ -368,7 +369,18 @@ fun SearchScreenMobile(
         val showBrowser =
             query.isBlank() || (!isLoading && totalCount == 0 && searchError == null)
 
-        Box(
+        var pullRefreshing by remember { mutableStateOf(false) }
+        LaunchedEffect(isLoading) {
+            if (!isLoading) pullRefreshing = false
+        }
+        PhonePullRefresh(
+            isRefreshing = pullRefreshing,
+            onRefresh = {
+                if (!pullRefreshing && !isLoading && query.isNotBlank()) {
+                    pullRefreshing = true
+                    viewModel.search(query)
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBVoid)

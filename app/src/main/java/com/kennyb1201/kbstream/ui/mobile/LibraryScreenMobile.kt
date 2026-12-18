@@ -68,6 +68,7 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.PhonePullRefresh
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
@@ -401,7 +402,18 @@ fun LibraryScreenMobile(
             preferredTileWidth = tileWidth,
             landscape = landscape
         )
-        Box(
+        var pullRefreshing by remember { mutableStateOf(false) }
+        LaunchedEffect(state.loading) {
+            if (!state.loading) pullRefreshing = false
+        }
+        PhonePullRefresh(
+            isRefreshing = pullRefreshing,
+            onRefresh = {
+                if (!pullRefreshing && !state.loading) {
+                    pullRefreshing = true
+                    viewModel.refresh()
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBVoid)

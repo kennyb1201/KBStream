@@ -161,6 +161,7 @@ fun TouchChoiceChip(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null
 ) {
+    val tick = rememberKBHapticTick()
     Surface(
         shape = KBShapePill,
         color = if (selected) KBSelectedFill else KBSurface,
@@ -169,7 +170,13 @@ fun TouchChoiceChip(
         modifier = modifier
             .height(44.dp)
             .clip(KBShapePill)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = {
+                    tick()
+                    onClick()
+                },
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 14.dp)
     ) {
         androidx.compose.foundation.layout.Row(

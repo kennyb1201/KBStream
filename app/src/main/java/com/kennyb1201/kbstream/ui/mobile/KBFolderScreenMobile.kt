@@ -57,6 +57,7 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.MobileLoading
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
@@ -324,6 +325,7 @@ fun KBFolderScreenMobile(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .mobileScrollbar(gridState)
                     ) {
                         itemsIndexed(
                             items = items,

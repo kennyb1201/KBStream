@@ -71,8 +71,12 @@ fun KBButton(
     // how every button in the app is written (`KBButton(label = "SAVE") { … }`).
     onClick: () -> Unit
 ) {
+    val tick = rememberKBHapticTick()
     Button(
-        onClick = onClick,
+        onClick = {
+            tick()
+            onClick()
+        },
         modifier = modifier
             .heightIn(min = 48.dp)
             // A disabled button takes no press at all, so it must not take a

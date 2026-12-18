@@ -57,6 +57,8 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.PrefetchLandscapeAhead
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
+import com.kennyb1201.kbstream.ui.components.touch.PhonePullRefresh
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
@@ -320,7 +322,11 @@ fun CatalogGridScreenMobile(
         val refreshState = lazyItems.loadState.refresh
         val appendState = lazyItems.loadState.append
 
-        Box(
+        PhonePullRefresh(
+            isRefreshing = refreshState is LoadState.Loading && lazyItems.itemCount > 0,
+            onRefresh = {
+                if (refreshState !is LoadState.Loading) lazyItems.refresh()
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBVoid)
@@ -380,7 +386,9 @@ fun CatalogGridScreenMobile(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .mobileScrollbar(gridState)
             ) {
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                     Row(

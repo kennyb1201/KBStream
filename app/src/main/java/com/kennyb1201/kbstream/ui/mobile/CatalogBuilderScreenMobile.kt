@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +81,7 @@ import com.kennyb1201.kbstream.ui.addons.parseCustomIds
 import com.kennyb1201.kbstream.ui.addons.parseVoteCountInput
 import com.kennyb1201.kbstream.ui.addons.voteCountOptionsWithCustom
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
@@ -301,6 +303,7 @@ private fun CatalogListMobile(
     onMove: (String, Int) -> Unit,
     onDelete: (CustomCatalog) -> Unit
 ) {
+    val listState = rememberLazyListState()
     if (catalogs.isEmpty()) {
         Column(
             modifier = Modifier
@@ -330,7 +333,9 @@ private fun CatalogListMobile(
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .mobileScrollbar(listState)
     ) {
         // The same note the TV list carries: these arrows order THIS list. A
         // rail's place on Home belongs to the home arrangement, which stops

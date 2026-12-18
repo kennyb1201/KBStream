@@ -31,6 +31,7 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListRules
 import com.kennyb1201.kbstream.data.publiclists.PublicListTitle
 import com.kennyb1201.kbstream.data.publiclists.PublicListVendor
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.publiclists.PublicListGate
@@ -99,6 +100,7 @@ fun PublicListsScreenMobile(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .mobileScrollbar(listState)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

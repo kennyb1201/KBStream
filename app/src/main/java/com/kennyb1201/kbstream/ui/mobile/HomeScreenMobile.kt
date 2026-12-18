@@ -176,6 +176,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.touch.LandscapeCard
 import com.kennyb1201.kbstream.ui.components.touch.MobileSectionHeader
+import com.kennyb1201.kbstream.ui.components.touch.PhonePullRefresh
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
 import com.kennyb1201.kbstream.ui.components.touch.PosterCard
@@ -823,7 +824,21 @@ fun HomeScreenMobile(
         )
         val contentMaxWidthDp = MobileAdaptiveRules.homeContentMaxWidthDp(widthClass)
 
-        Box(
+        var pullRefreshing by remember { mutableStateOf(false) }
+        LaunchedEffect(isLoading) {
+            if (!isLoading) pullRefreshing = false
+        }
+        PhonePullRefresh(
+            isRefreshing = pullRefreshing,
+            onRefresh = {
+                if (!pullRefreshing && !isLoading) {
+                    pullRefreshing = true
+                    viewModel.onHomeResumed()
+                    viewModel.refreshWatchedStatusForCurrentRails()
+                    viewModel.refreshUpNext()
+                    kbViewModel.load()
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBVoid)
