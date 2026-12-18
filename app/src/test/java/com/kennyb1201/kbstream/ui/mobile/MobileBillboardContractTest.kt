@@ -296,13 +296,21 @@ class MobileBillboardContractTest {
         // on a backdrop is no plate at all (the pre-refresh screenshot's bare
         // Play/Details text).
         assertTrue(action.contains("val contentColor = if (accent) KBVoid else KBTextHi"))
-        assertTrue(action.contains("if (accent) KBAccent else KBTextHi.copy(alpha = 0.16f)"))
+        assertTrue(
+            "the secondary pill fill comes from the shared pill surface",
+            action.contains(
+                "if (accent) KBAccent else com.kennyb1201.kbstream.ui.theme.KBPillSurface"
+            )
+        )
         assertTrue(
             "the secondaries keep their hairline, and the ring is what makes " +
                 "focus visible on them",
-            action.contains("accent -> Color.Transparent") &&
-                action.contains("else -> KBTextHi.copy(alpha = 0.30f)") &&
-                action.contains("focused -> KBAccent")
+            action.contains("focused && accent -> KBTextHi") &&
+                action.contains("focused -> KBAccent") &&
+                action.contains("accent -> Color.Transparent") &&
+                action.contains("else -> com.kennyb1201.kbstream.ui.theme.KBHairline") &&
+                action.contains("com.kennyb1201.kbstream.ui.theme.KBFocusBorder.width") &&
+                action.contains("shape = com.kennyb1201.kbstream.ui.theme.KBShapePill")
         )
         assertTrue(action.contains(".clip(CircleShape)"))
         assertTrue(action.contains(".height(42.dp)"))

@@ -548,7 +548,7 @@ class DetailScreenMobileContractTest {
         // One line, not two: the strip under a paragraph of synopsis used to
         // wrap its last chips onto a second row that read as more body text.
         val strip = mobile.substringAfter("private fun MobileRatingsStrip(")
-            .substringBefore("/** One season chip's long-press subject. */")
+            .substringBefore("private fun DetailFactRow(")
         assertTrue(
             "the phone takes the best-known brands through the shared rule",
             strip.contains("mobileRatingSources(sources)")

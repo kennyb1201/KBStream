@@ -61,7 +61,7 @@ class FocusHandBackContractTest {
                 browse.contains("attempts < BROWSE_RETURN_FOCUS_STEPS") &&
                 browse.contains(
                     "internal suspend fun landFocusOn( requester: FocusRequester?, " +
-                        "cancelled: () -> Boolean = { false } ) : Boolean {"
+                        "cancelled: () -> Boolean = { false } ): Boolean {"
                 )
         )
         assertTrue(
