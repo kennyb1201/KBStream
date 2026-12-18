@@ -29,8 +29,11 @@ package com.kennyb1201.kbstream.data.tmdb
  */
 sealed interface TmdbDetailLookup {
 
-    /** TMDB answered with the title. */
-    data class Found(val detail: TmdbDetail) : TmdbDetailLookup
+    /** TMDB answered with the title. Default FULL keeps old constructors intact. */
+    data class Found(
+        val detail: TmdbDetail,
+        val completeness: DetailCompleteness = DetailCompleteness.FULL
+    ) : TmdbDetailLookup
 
     /** TMDB answered 404: this id names no title of this type. */
     data object NotFound : TmdbDetailLookup

@@ -77,7 +77,7 @@ class BatchBFourthRoundContractTest {
         assertTrue(flat.contains("mergeSlimSeed(slimSeed)"))
         assertTrue(
             "slim still never enters the full cache",
-            tmdb.contains("if (full) detailCache[key] = now to result")
+            tmdb.contains("detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)")
         )
     }
 

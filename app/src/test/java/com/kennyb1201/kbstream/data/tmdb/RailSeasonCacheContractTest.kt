@@ -103,8 +103,8 @@ class RailSeasonCacheContractTest {
         assertTrue(
             "the rail projection and the full detail entry already do this (the " +
                 "detail spec's F3, landed in 2664934c)",
-            repository.contains("railDetailCache[key] = now to railCached.second") &&
-                repository.contains("detailCache[key] = now to cached.second")
+            repository.contains("CachedDetail(now, cached.second, cached.completeness)") &&
+                repository.contains("railCached.second,\n                        railCached.completeness")
         )
         assertTrue(
             "and the re-stamp stays out of the cached-failure branch: a list that " +

@@ -516,7 +516,7 @@ class TmdbRepository private constructor(context: Context) :
 
     // ConcurrentHashMap: continue-watching lookups run several rows in
     // parallel, so these caches are written from multiple coroutines.
-    private val detailCache = ConcurrentHashMap<String, Pair<Long, TmdbDetail?>>()
+    private val detailCache = ConcurrentHashMap<String, CachedDetail>()
 
     // In-flight detail fetches, keyed like [detailCache]. Home's enrichment
     // pass and a focus-driven hero resolve routinely ask for the SAME title at
@@ -578,7 +578,7 @@ class TmdbRepository private constructor(context: Context) :
 
     /** B2: slim rows seed a later full fetch; never served as a full detail. */
     private val slimSeedCache =
-        ConcurrentHashMap<String, Pair<Long, TmdbDetail>>()
+        ConcurrentHashMap<String, CachedDetail>()
 
     private val detailEvictions = AtomicInteger(0)
     private val detailCacheTtlMs = 12L * 60L * 60L * 1000L
@@ -595,7 +595,7 @@ class TmdbRepository private constructor(context: Context) :
      * empty. Keeping the slim path with nowhere to write that is what makes the
      * split safe without every call site having to know which one it wants.
      */
-    private val railDetailCache = ConcurrentHashMap<String, Pair<Long, TmdbDetail?>>()
+    private val railDetailCache = ConcurrentHashMap<String, CachedDetail>()
 
     /**
      * Hero row-lag fix (spec 2026-12-18, Batch A): bounded hero-projection
@@ -603,7 +603,7 @@ class TmdbRepository private constructor(context: Context) :
      * is never written into [detailCache] or the disk detail rows.
      */
     private val heroProjectionCache =
-        ConcurrentHashMap<String, Pair<Long, TmdbDetail>>()
+        ConcurrentHashMap<String, CachedDetail>()
 
     /**
      * Disk key for a cached detail response.
@@ -1893,7 +1893,9 @@ class TmdbRepository private constructor(context: Context) :
          * (classified certFailed) without cancelling the owner fetch; null
          * keeps every existing caller unchanged.
          */
-        awaitTimeoutMs: Long? = null
+        awaitTimeoutMs: Long? = null,
+        /** Batch A (spec 2026-12-18): the completeness of the answer returned. */
+        onCompleteness: ((DetailCompleteness) -> Unit)? = null
     ): TmdbDetail? {
         val key = "${normalizeType(type)}:$imdbId"
         val now = System.currentTimeMillis()
@@ -1910,7 +1912,10 @@ class TmdbRepository private constructor(context: Context) :
         // own rail card with no extra work.
         if (!forceRefresh || parked) {
             val cached = detailCache[key]
-            if (cached != null && (parked || now - cached.first < detailCacheTtlMs)) {
+            if (cached != null &&
+                (parked || now - cached.first < detailCacheTtlMs) &&
+                cachedDetailUsableFor(full, cached.completeness, parked)
+            ) {
                 // F3 (spec 2026-11-15): a HIT re-stamps the entry, so the cache
                 // orders by when a title was last READ and not only by when it
                 // was first fetched. [evictOldest] drops the lowest stamp, and
@@ -1919,19 +1924,26 @@ class TmdbRepository private constructor(context: Context) :
                 // viewer is most likely to reopen - while a title fetched once
                 // during a browse and never looked at again stayed. Nothing
                 // about the cap changes: the map holds the same number of
-                // entries, they are just chosen by use.
-                detailCache[key] = now to cached.second
+                // entries, they are just chosen by use. Restamping carries the
+                // completeness tag unchanged.
+                detailCache[key] = CachedDetail(now, cached.second, cached.completeness)
                 detailMemoryHits.incrementAndGet()
                 onSource?.invoke("mem")
+                onCompleteness?.invoke(cached.completeness)
                 return cached.second
             }
             if (!full) {
                 val railCached = railDetailCache[key]
                 if (railCached != null && (parked || now - railCached.first < detailCacheTtlMs)) {
-                    railDetailCache[key] = now to railCached.second
+                    railDetailCache[key] = CachedDetail(
+                        now,
+                        railCached.second,
+                        railCached.completeness
+                    )
                     detailMemoryHits.incrementAndGet()
                     railMemoryHits.incrementAndGet()
                     onSource?.invoke("mem")
+                    onCompleteness?.invoke(railCached.completeness)
                     return railCached.second
                 }
             }
@@ -1952,10 +1964,17 @@ class TmdbRepository private constructor(context: Context) :
         if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
-                detailCache[key] = now to parsed
-                railDetailCache[key] = now to parsed
+                detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
+                // File only the projection in the rail map (Batch A5): the
+                // full object is not what a rail card reads.
+                railDetailCache[key] = CachedDetail(
+                    now,
+                    parsed.railProjection(),
+                    DetailCompleteness.RAIL
+                )
                 detailDiskHits.incrementAndGet()
                 onSource?.invoke("disk")
+                onCompleteness?.invoke(DetailCompleteness.FULL)
                 return parsed
             }
         }
@@ -1969,13 +1988,64 @@ class TmdbRepository private constructor(context: Context) :
                 if (parsed != null) {
                     // Only the rail map: this object has no cast, trailer or
                     // recommendations, and must never answer a `full` caller.
-                    railDetailCache[key] = now to parsed
+                    railDetailCache[key] = CachedDetail(
+                        now,
+                        parsed,
+                        DetailCompleteness.RAIL
+                    )
                     detailDiskHits.incrementAndGet()
                     railDiskHits.incrementAndGet()
                     onSource?.invoke("disk")
+                    onCompleteness?.invoke(DetailCompleteness.RAIL)
                     return parsed
                 }
             }
+        }
+        // A parked full caller never spends network to upgrade, but it may
+        // still paint a cached projection it has - labelled RAIL/HERO, never
+        // silently as full (Batch A4). No write to detailCache.
+        if (full && parked) {
+            val fallback =
+                detailCache[key]
+                    ?.takeIf {
+                        it.second != null &&
+                            (parked || now - it.first < detailCacheTtlMs)
+                    }
+                    ?.let { entry ->
+                        entry.second!! to entry.completeness
+                    }
+                    ?: railDetailCache[key]
+                        ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                        ?.second
+                        ?.let { it to DetailCompleteness.RAIL }
+                    ?: heroProjectionCache[key]
+                        ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                        ?.second
+                        ?.let { it to DetailCompleteness.HERO }
+            if (fallback != null) {
+                onSource?.invoke("mem")
+                onCompleteness?.invoke(fallback.second)
+                return fallback.first
+            }
+            val railRow = runCatchingCancellable {
+                tmdbJsonCacheDao.getByKey(railDetailKey(key))
+            }.getOrNull()
+            if (railRow != null && (parked || now - railRow.updatedAt < detailCacheDiskTtlMs)) {
+                val parsed = parseDetailJson(railRow.json)
+                if (parsed != null) {
+                    railDetailCache[key] = CachedDetail(
+                        now,
+                        parsed,
+                        DetailCompleteness.RAIL
+                    )
+                    detailDiskHits.incrementAndGet()
+                    railDiskHits.incrementAndGet()
+                    onSource?.invoke("disk")
+                    onCompleteness?.invoke(DetailCompleteness.RAIL)
+                    return parsed
+                }
+            }
+            return null
         }
 
         // Another caller is already fetching this key: share its result instead
@@ -2001,14 +2071,19 @@ class TmdbRepository private constructor(context: Context) :
         canonicalDetailInFlight[canonicalKey]?.let { pending ->
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("enriched")
+            onCompleteness?.invoke(if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL)
             return awaitShared(pending)
         }
         if (enrichedFetchInFlight[fetchKey] != null) onSource?.invoke("shared")
-        enrichedFetchInFlight[fetchKey]?.let { pending -> return awaitShared(pending) }
+        enrichedFetchInFlight[fetchKey]?.let { pending ->
+            onCompleteness?.invoke(if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL)
+            return awaitShared(pending)
+        }
 
         val deferred = CompletableDeferred<TmdbDetail?>()
         enrichedFetchInFlight.putIfAbsent(fetchKey, deferred)?.let { pending ->
             onSource?.invoke("shared")
+            onCompleteness?.invoke(if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL)
             return awaitShared(pending)
         }
         val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
@@ -2022,6 +2097,7 @@ class TmdbRepository private constructor(context: Context) :
             }
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("enriched")
+            onCompleteness?.invoke(if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL)
             return shared
         }
         onSource?.invoke("net")
@@ -2052,12 +2128,18 @@ class TmdbRepository private constructor(context: Context) :
             // Only a FULL response may enter the full map. A slim response is
             // already the projection; putting it in detailCache would let the
             // next Detail (or hero) caller reuse it as if it had the bulk.
-            if (full) detailCache[key] = now to result
+            if (full) {
+                detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)
+            }
             // The slim memory entry holds the PROJECTION, not the response:
             // rails never read the bulk, and keeping a full copy in both maps
             // would double this class's retained heap for no gain. (The disk
             // row is already the projection in the slim case.)
-            railDetailCache[key] = now to result.railProjection()
+            railDetailCache[key] = CachedDetail(
+                now,
+                result.railProjection(),
+                DetailCompleteness.RAIL
+            )
             // A full answer fetched by IMDb id is also filed under its TMDB
             // key. The two id spaces used to miss each other, so the same title
             // fetched by an add-on row and then by a TMDB rail paid /find +
@@ -2072,7 +2154,7 @@ class TmdbRepository private constructor(context: Context) :
                 null
             }
             if (tmdbAlias != null && tmdbAlias != key) {
-                detailCache[tmdbAlias] = now to result
+                detailCache[tmdbAlias] = CachedDetail(now, result, DetailCompleteness.FULL)
             }
             if (full) {
                 val fullJson = serializeDetailJson(result)
@@ -2084,9 +2166,14 @@ class TmdbRepository private constructor(context: Context) :
                 tmdbAlias?.let { slimSeedCache.remove(it) }
             } else {
                 val projection = result.railProjection()
-                slimSeedCache[key] = now to projection
+                slimSeedCache[key] = CachedDetail(
+                    now,
+                    projection,
+                    DetailCompleteness.RAIL
+                )
                 if (result.id > 0) {
-                    slimSeedCache["${normalizeType(type)}:tmdb:${result.id}"] = now to projection
+                    slimSeedCache["${normalizeType(type)}:tmdb:${result.id}"] =
+                        CachedDetail(now, projection, DetailCompleteness.RAIL)
                 }
                 cacheJson(
                     railDetailKey(key),
@@ -2094,6 +2181,9 @@ class TmdbRepository private constructor(context: Context) :
                     now
                 )
             }
+            onCompleteness?.invoke(
+                if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL
+            )
         }
         // Complete before dropping the in-flight marker, so a caller that
         // arrives between the two sees the cache and never double-fetches.
@@ -4128,7 +4218,10 @@ class TmdbRepository private constructor(context: Context) :
         val answer = resolveHeroProjection(
             fullMemory = {
                 detailCache[key]
-                    ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                    ?.takeIf {
+                        it.completeness == DetailCompleteness.FULL &&
+                            (parked || now - it.first < detailCacheTtlMs)
+                    }
                     ?.second
             },
             slimSeed = {
@@ -4188,7 +4281,11 @@ class TmdbRepository private constructor(context: Context) :
                 answer.source == HERO_PROJECTION_SOURCE_PROJECTION
             ) {
                 val projection = detail.heroProjection()
-                heroProjectionCache[key] = now to projection
+                heroProjectionCache[key] = CachedDetail(
+                    now,
+                    projection,
+                    DetailCompleteness.HERO
+                )
                 pruneMemoryCaches()
                 if (answer.source == HERO_PROJECTION_SOURCE_NETWORK) {
                     cacheJson(
@@ -4261,13 +4358,18 @@ class TmdbRepository private constructor(context: Context) :
         // however old they are, and a FORCED read answers from them too.
         val parked = tmdbReadParked(now)
 
-        // In-memory TTL cache (fast path for the current session).
+        // In-memory TTL cache (fast path for the current session). A full
+        // lookup bypasses a non-FULL entry unless TMDB is parked; a parked
+        // answer keeps the entry's tag so it is never mistaken for FULL.
         if (!forceRefresh || parked) {
             val cached = detailCache[key]
-            if (cached != null && (parked || now - cached.first < detailCacheTtlMs)) {
+            if (cached != null &&
+                (parked || now - cached.first < detailCacheTtlMs) &&
+                cachedDetailUsableFor(full = true, completeness = cached.completeness, parked = parked)
+            ) {
                 cached.second?.let { detail ->
                     onSource?.invoke("mem")
-                    return TmdbDetailLookup.Found(detail)
+                    return TmdbDetailLookup.Found(detail, cached.completeness)
                 }
             }
         }
@@ -4285,10 +4387,48 @@ class TmdbRepository private constructor(context: Context) :
         if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
-                detailCache[key] = now to parsed
+                detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 onSource?.invoke("disk")
-                return TmdbDetailLookup.Found(parsed)
+                return TmdbDetailLookup.Found(parsed, DetailCompleteness.FULL)
             }
+        }
+        // A parked full lookup may still paint a cached projection, labelled
+        // RAIL/HERO, without spending network to upgrade it (Batch A4).
+        if (parked) {
+            val legacyMemory = detailCache[key]
+                ?.takeIf {
+                    it.second != null && (parked || now - it.first < detailCacheTtlMs)
+                }
+                ?.let { it.second!! to it.completeness }
+            val railFallback = railDetailCache[key]
+                ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                ?.second
+                ?.let { it to DetailCompleteness.RAIL }
+            val heroFallback = heroProjectionCache[key]
+                ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                ?.second
+                ?.let { it to DetailCompleteness.HERO }
+            val fallback = legacyMemory ?: railFallback ?: heroFallback
+            if (fallback != null) {
+                onSource?.invoke("mem")
+                return TmdbDetailLookup.Found(fallback.first, fallback.second)
+            }
+            val railRow = runCatchingCancellable {
+                tmdbJsonCacheDao.getByKey(railDetailKey(key))
+            }.getOrNull()
+            if (railRow != null && (parked || now - railRow.updatedAt < detailCacheDiskTtlMs)) {
+                val parsed = parseDetailJson(railRow.json)
+                if (parsed != null) {
+                    railDetailCache[key] = CachedDetail(
+                        now,
+                        parsed,
+                        DetailCompleteness.RAIL
+                    )
+                    onSource?.invoke("disk")
+                    return TmdbDetailLookup.Found(parsed, DetailCompleteness.RAIL)
+                }
+            }
+            return TmdbDetailLookup.Transient
         }
 
         // B1: another path (enriched / detail-by-imdb) may already be fetching
@@ -4376,7 +4516,7 @@ class TmdbRepository private constructor(context: Context) :
         // id was fixed, so only a record is stored.
         val detail = (result as? TmdbDetailLookup.Found)?.detail
         if (detail != null) {
-            detailCache[key] = now to detail
+            detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)
             TmdbHeroArtworkRepository.seedFromDetail(normalizeType(type), tmdbId, detail.images)
             slimSeedCache.remove(key)
             cacheJson(diskKey, serializeDetailJson(detail), now)
@@ -4466,16 +4606,18 @@ class TmdbRepository private constructor(context: Context) :
         val parked = tmdbReadParked(now)
 
         if (!forceRefresh || parked) {
-            detailCache[key]?.let { (cachedAt, detail) ->
-                if (detail != null && (parked || now - cachedAt < detailCacheTtlMs)) {
+            detailCache[key]?.let { entry ->
+                val detail = entry.second
+                if (detail != null && (parked || now - entry.first < detailCacheTtlMs)) {
                     onSource?.invoke("mem")
-                    return TmdbDetailLookup.Found(detail)
+                    return TmdbDetailLookup.Found(detail, entry.completeness)
                 }
             }
-            railDetailCache[key]?.let { (cachedAt, detail) ->
-                if (detail != null && (parked || now - cachedAt < detailCacheTtlMs)) {
+            railDetailCache[key]?.let { entry ->
+                val detail = entry.second
+                if (detail != null && (parked || now - entry.first < detailCacheTtlMs)) {
                     onSource?.invoke("mem")
-                    return TmdbDetailLookup.Found(detail)
+                    return TmdbDetailLookup.Found(detail, entry.completeness)
                 }
             }
         }
@@ -4493,9 +4635,9 @@ class TmdbRepository private constructor(context: Context) :
         if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
-                detailCache[key] = now to parsed
+                detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 onSource?.invoke("disk")
-                return TmdbDetailLookup.Found(parsed)
+                return TmdbDetailLookup.Found(parsed, DetailCompleteness.FULL)
             }
         }
         val railKey = railDetailKey(key)
@@ -4509,10 +4651,12 @@ class TmdbRepository private constructor(context: Context) :
         if (railDiskCached != null && (parked || now - railDiskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(railDiskCached.json)
             if (parsed != null) {
-                detailCache[key] = now to parsed
-                railDetailCache[key] = now to parsed
+                // Batch A3: a rail disk row files into the rail cache only.
+                // It must never enter detailCache, or a full caller would be
+                // answered by a projection without keywords/cast/videos.
+                railDetailCache[key] = CachedDetail(now, parsed, DetailCompleteness.RAIL)
                 onSource?.invoke("disk")
-                return TmdbDetailLookup.Found(parsed)
+                return TmdbDetailLookup.Found(parsed, DetailCompleteness.RAIL)
             }
         }
 
@@ -4579,8 +4723,12 @@ class TmdbRepository private constructor(context: Context) :
 
         val detail = (result as? TmdbDetailLookup.Found)?.detail
         if (detail != null) {
-            detailCache[key] = now to detail
-            railDetailCache[key] = now to detail.railProjection()
+            detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)
+            railDetailCache[key] = CachedDetail(
+                now,
+                detail.railProjection(),
+                DetailCompleteness.RAIL
+            )
             slimSeedCache.remove(key)
             cacheJson(diskKey, serializeDetailJson(detail), now)
         }
@@ -4765,7 +4913,10 @@ class TmdbRepository private constructor(context: Context) :
         pruneMemoryCaches()
 
         val cached = detailCache[key]
-        if (cached != null && now - cached.first < detailCacheTtlMs) {
+        if (cached != null &&
+            cached.completeness == DetailCompleteness.FULL &&
+            now - cached.first < detailCacheTtlMs
+        ) {
             return cached.second
         }
 
@@ -4775,7 +4926,7 @@ class TmdbRepository private constructor(context: Context) :
         if (diskCached != null && now - diskCached.updatedAt < detailCacheDiskTtlMs) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
-                detailCache[key] = now to parsed
+                detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 return parsed
             }
         }

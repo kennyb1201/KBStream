@@ -223,12 +223,15 @@ class StaleDetailRefetchTest {
             repo.contains(
                 "        if (!forceRefresh || parked) {\n" +
                     "            val cached = detailCache[key]\n" +
-                    "            if (cached != null && (parked || now - cached.first < detailCacheTtlMs)) {\n" +
+                    "            if (cached != null &&\n" +
+                    "                (parked || now - cached.first < detailCacheTtlMs) &&\n" +
+                    "                cachedDetailUsableFor(full = true, completeness = cached.completeness, parked = parked)\n" +
+                    "            ) {\n" +
                     // F5b (2026-11-26) reports the hit's source before it
                     // returns; the skip is still the guard this pins.
                     "                cached.second?.let { detail ->\n" +
                     "                    onSource?.invoke(\"mem\")\n" +
-                    "                    return TmdbDetailLookup.Found(detail)"
+                    "                    return TmdbDetailLookup.Found(detail, cached.completeness)"
             ) &&
                 repo.windowed("val diskCached = if (forceRefresh && !parked) {".length)
                     .count { it == "val diskCached = if (forceRefresh && !parked) {" } >= 2

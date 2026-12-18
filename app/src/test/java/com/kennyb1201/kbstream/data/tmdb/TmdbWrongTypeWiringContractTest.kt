@@ -111,7 +111,7 @@ class TmdbWrongTypeWiringContractTest {
         )
         assertTrue(
             "and the write must use that same key",
-            cached.contains("detailCache[key] = now to result")
+            cached.contains("detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)")
         )
         assertTrue(
             "only a real answer may be cached - a miss must stay retryable",

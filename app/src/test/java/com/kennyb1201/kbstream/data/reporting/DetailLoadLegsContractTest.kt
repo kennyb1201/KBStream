@@ -138,11 +138,11 @@ class DetailLoadLegsContractTest {
                 "it dropped the titles the session opened early and came back " +
                 "to - the ones a viewer reopens - while a title fetched once " +
                 "during a browse and never looked at again stayed",
-            hit.contains("detailCache[key] = now to cached.second")
+            hit.contains("CachedDetail(now, cached.second, cached.completeness)")
         )
         assertTrue(
             "the same for the slim rails' copy, which has its own cap",
-            repository.contains("railDetailCache[key] = now to railCached.second")
+            repository.contains("railCached.second,\n                        railCached.completeness")
         )
         assertTrue(
             "and the cap itself is untouched: this is a better choice of which " +

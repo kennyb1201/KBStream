@@ -63,7 +63,7 @@ class TmdbDetailInFlightContractTest {
             "only a FULL answer may take the TMDB key - a rail projection " +
                 "cannot answer a full caller",
             src.contains("val tmdbAlias = if (full && result.id > 0) {") &&
-                src.contains("detailCache[tmdbAlias] = now to result")
+                src.contains("detailCache[tmdbAlias] = CachedDetail(now, result, DetailCompleteness.FULL)")
         )
         assertTrue(
             "and the disk alias survives the memory entry being evicted",
@@ -185,7 +185,7 @@ class TmdbDetailInFlightContractTest {
         val body = enrichedBody()
         assertTrue(
             "only a full response may answer a later full caller",
-            body.contains("if (full) detailCache[key] = now to result")
+            body.contains("if (full) {\n                detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)\n            }")
         )
         assertTrue(
             "the slimmer append set reaches the wire",
@@ -206,7 +206,7 @@ class TmdbDetailInFlightContractTest {
         // guarded all along; only the memory pin was not.
         val body = detailBody()
         val guard = body.indexOf("if (detail != null) {")
-        val pin = body.indexOf("detailCache[key] = now to detail")
+        val pin = body.indexOf("detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)")
         assertTrue("the body must guard its result", guard >= 0)
         assertTrue("the memory pin must exist", pin >= 0)
         assertTrue(
