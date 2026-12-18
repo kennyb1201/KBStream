@@ -29,8 +29,11 @@ import org.robolectric.annotation.Config
  * (`performTouchInput`) - never semantics `performClick`, which bypasses the
  * sheet drag/scroll/tap competition the field failure came from.
  */
+// Height/density only: a width qualifier above Robolectric's 320dp default makes
+// a Compose Dialog's measure/layout pass loop forever (Robolectric #8460), and
+// ModalBottomSheet hosts its content in a Dialog window. 320dp is still a phone.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], qualifiers = "h891dp-xhdpi")
 class PhoneLongPressSheetTapTest {
 
     @get:Rule
