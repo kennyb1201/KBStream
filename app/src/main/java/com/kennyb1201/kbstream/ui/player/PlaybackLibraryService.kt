@@ -7,7 +7,10 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.collect.ImmutableList
 import com.kennyb1201.kbstream.MainActivity
 import com.kennyb1201.kbstream.data.widget.CwWidgetStore
@@ -24,7 +27,7 @@ import com.kennyb1201.kbstream.data.widget.CwWidgetStore
 class PlaybackLibraryService : MediaLibraryService() {
 
     private var player: ExoPlayer? = null
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -39,13 +42,52 @@ class PlaybackLibraryService : MediaLibraryService() {
             activityIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        session = MediaSession.Builder(this, exo)
-            .setId("kbstream-playback")
+        session = MediaLibrarySession.Builder(
+            this,
+            exo,
+            object : MediaLibrarySession.Callback {
+                override fun onGetLibraryRoot(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    params: MediaLibraryService.LibraryParams?
+                ): ListenableFuture<LibraryResult<MediaItem>> =
+                    Futures.immediateFuture(LibraryResult.ofItem(rootItem(), params))
+
+                override fun onGetChildren(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    parentId: String,
+                    params: MediaLibraryService.LibraryParams?
+                ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                    Futures.immediateFuture(
+                        LibraryResult.ofItemList(ImmutableList.copyOf(children()), params)
+                    )
+
+                override fun onGetItem(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    mediaId: String
+                ): ListenableFuture<LibraryResult<MediaItem>> {
+                    val found = if (mediaId == ROOT_ID) {
+                        rootItem()
+                    } else {
+                        children().firstOrNull { it.mediaId == mediaId }
+                    }
+                    return Futures.immediateFuture(
+                        if (found != null) {
+                            LibraryResult.ofItem(found, null)
+                        } else {
+                            LibraryResult.ofError(ERROR_NOT_FOUND)
+                        }
+                    )
+                }
+            }
+        )
             .setSessionActivity(pending)
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val exo = player
@@ -63,32 +105,6 @@ class PlaybackLibraryService : MediaLibraryService() {
         player?.release()
         player = null
         super.onDestroy()
-    }
-
-    override fun onGetLibraryRoot(
-        session: MediaSession,
-        params: MediaLibraryService.LibraryParams?
-    ): LibraryResult<MediaItem> = LibraryResult.ofItem(rootItem(), params)
-
-    override fun onGetChildren(
-        session: MediaSession,
-        parentId: String,
-        params: MediaLibraryService.LibraryParams?
-    ): LibraryResult<ImmutableList<MediaItem>> {
-        return LibraryResult.ofItemList(ImmutableList.copyOf(children()), params)
-    }
-
-    override fun onGetItem(
-        session: MediaSession,
-        mediaId: String
-    ): LibraryResult<MediaItem> {
-        if (mediaId == ROOT_ID) return LibraryResult.ofItem(rootItem(), null)
-        val found = children().firstOrNull { it.mediaId == mediaId }
-        return if (found != null) {
-            LibraryResult.ofItem(found, null)
-        } else {
-            LibraryResult.ofError(ERROR_NOT_FOUND)
-        }
     }
 
     private fun children(): List<MediaItem> {

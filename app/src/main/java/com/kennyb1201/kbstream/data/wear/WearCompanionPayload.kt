@@ -22,7 +22,7 @@ data class WearCompanionRow(
     val positionMs: Long
 )
 
-object WearCompanionRules {
+internal object WearCompanionRules {
     fun fromRows(profileId: String?, activeProfileId: String?, rows: List<CwWidgetRow>): WearCompanionState {
         // Isolation fence: a snapshot for another profile produces an empty tile.
         if (profileId != null && activeProfileId != null && profileId != activeProfileId) {

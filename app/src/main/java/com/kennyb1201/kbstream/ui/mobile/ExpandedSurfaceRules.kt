@@ -20,7 +20,7 @@ enum class MobileSurface(val capWidthDp: Int, val twoPane: Boolean) {
     Profile(720, false)
 }
 
-object ExpandedSurfaceRules {
+internal object ExpandedSurfaceRules {
     fun spec(surface: MobileSurface, widthClass: MobileWidthClass): Pair<Int, Boolean> =
         if (widthClass == MobileWidthClass.Expanded) {
             surface.capWidthDp to surface.twoPane
