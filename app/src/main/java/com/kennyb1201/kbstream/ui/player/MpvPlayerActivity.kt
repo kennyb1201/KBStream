@@ -9475,6 +9475,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         if (event.action == KeyEvent.ACTION_DOWN && errorContainer?.visibility != View.VISIBLE) {
             when (event.keyCode) {
+                KeyEvent.KEYCODE_CAPTIONS -> {
+                    showPicker(PickerMode.SUBTITLE)
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                    showPicker(PickerMode.AUDIO)
+                    return true
+                }
+
                 KeyEvent.KEYCODE_MEDIA_REWIND -> {
                     seekStepBy(-SEEK_STEP_MS)
                     return true

@@ -6531,6 +6531,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
         when (keyCode) {
+            KeyEvent.KEYCODE_CAPTIONS -> {
+                if ((event?.repeatCount ?: 0) == 0) onChromeOpenSubtitlePicker()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                if ((event?.repeatCount ?: 0) == 0) showPicker(PickerMode.AUDIO)
+                return true
+            }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
                 // Same guard as togglePlayPause(): a stray PLAY after the end
                 // must not restart the episode from the top.
