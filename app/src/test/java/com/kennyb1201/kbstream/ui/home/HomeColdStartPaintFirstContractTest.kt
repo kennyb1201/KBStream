@@ -345,7 +345,11 @@ class HomeColdStartPaintFirstContractTest {
         )
         assertTrue(
             "the warm must be a nested launch, never a step in the chain",
-            app.contains("startupScope.launch {\n                runCatchingCancellable {\n                    PerfTrace.timedSuspend(\"startup.pinnedWarm\")")
+            app.contains("startupScope.launch {\n") &&
+                app.contains(
+                    "ProcessStartTrace.noteWarm(\"pinned\")\n                runCatchingCancellable {\n" +
+                        "                    PerfTrace.timedSuspend(\"startup.pinnedWarm\")"
+                )
         )
         assertTrue(
             "the catalog warm must still be there",

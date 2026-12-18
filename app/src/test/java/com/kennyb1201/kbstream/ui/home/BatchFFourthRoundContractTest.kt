@@ -41,10 +41,12 @@ class BatchFFourthRoundContractTest {
     fun `startup bookkeeping leaves the launch path`() {
         val app = read("com/kennyb1201/kbstream/MainApplication.kt")
         assertTrue(
-            app.contains(
-                "startupScope.launch {\n" +
-                    "            runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this@MainApplication) }"
-            )
+            app.contains("startupScope.launch {") &&
+                app.contains(
+                    "ProcessStartTrace.awaitFirstForeground()\n" +
+                        "            ProcessStartTrace.noteRealtime()\n" +
+                        "            runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this@MainApplication) }"
+                )
         )
     }
 

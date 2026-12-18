@@ -406,7 +406,12 @@ class RemoteControlWiringContractTest {
         )
         assertTrue(
             "off the launch path",
-            application.contains("startupScope.launch {\n                    com.kennyb1201.kbstream.data.remote.RemoteControlRuntime")
+            application.contains("startupScope.launch {") &&
+                application.contains(
+                    "ProcessStartTrace.awaitFirstForeground()\n" +
+                        "                    ProcessStartTrace.noteRemote()\n" +
+                        "                    com.kennyb1201.kbstream.data.remote.RemoteControlRuntime"
+                )
         )
         assertTrue(
             "and the TV is the only side that advertises",
