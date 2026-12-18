@@ -66,7 +66,7 @@ fun KBBadgePill(
 /** Semantic badge tones for count/time/live/upcoming states. */
 object KBBadgeTone {
     val Neutral = KBTextLo
-    val Accent = KBAccent
+    val Accent: Color get() = KBAccent
     val Success = KBSuccess
     val Danger = KBDanger
 }

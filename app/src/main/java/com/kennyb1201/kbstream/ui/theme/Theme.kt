@@ -482,8 +482,8 @@ val KBFocusGlowSmall = 8.dp
 // The one focus ring and the one selected-wash ring. Every surface reads these
 // instead of spelling out its own 2dp accent border, so the ring stays pixel-
 // identical across rows, grids, chips and menus (Batch A, 2026-12-17).
-val KBFocusBorder = BorderStroke(2.dp, KBAccent)
-val KBFocusBorderSelected = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))
+val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccent)
+val KBFocusBorderSelected: BorderStroke get() = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))
 
 // The modernize language (2026-12-17): one translucent pill fill, one dialog
 // plate fill, one selected wash, and the neutral hairline every plate carries.

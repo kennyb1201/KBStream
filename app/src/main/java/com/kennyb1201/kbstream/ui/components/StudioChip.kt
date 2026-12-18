@@ -71,7 +71,7 @@ fun StudioChip(
             shape = cardShape
         )
     }
-    val chipFocusedBorder = remember(cardShape) {
+    val chipFocusedBorder = remember(cardShape, KBAccent) {
         Border(
             border = BorderStroke(
                 3.dp,
@@ -80,7 +80,7 @@ fun StudioChip(
             shape = cardShape
         )
     }
-    val chipGlow = remember {
+    val chipGlow = remember(KBAccent) {
         ClickableSurfaceDefaults.glow(
             focusedGlow = Glow(
                 elevationColor = KBAccent,

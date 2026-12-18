@@ -215,7 +215,7 @@ fun KBCard(
     // @Composable defaults call and cannot be remembered. It is built from
     // constants, so its result compares equal either way.
     val cardShape = remember(shape) { CardDefaults.shape(shape = shape) }
-    val cardFocusBorder = remember(shape) {
+    val cardFocusBorder = remember(shape, KBAccent) {
         Border(border = KBFocusBorder, shape = shape)
     }
     val cardScale = remember(gliding, focusedScale) {
@@ -225,7 +225,7 @@ fun KBCard(
             pressedScale = KBFocusPressed
         )
     }
-    val cardGlow = remember(glowArmed, gliding) {
+    val cardGlow = remember(glowArmed, gliding, KBAccent) {
         CardDefaults.glow(
             focusedGlow = Glow(
                 elevationColor = KBAccent,

@@ -107,7 +107,7 @@ private fun DiscoverFilterChip(
     // A chip recomposes on every focus change, and both borders were rebuilt
     // each time. They are remembered on the one input that shapes them; the
     // defaults call taking them is @Composable and stays inline.
-    val restingBorder = remember(selected, shape) {
+    val restingBorder = remember(selected, shape, KBAccent) {
         Border(
             border = BorderStroke(
                 1.dp,
@@ -116,7 +116,7 @@ private fun DiscoverFilterChip(
             shape = shape
         )
     }
-    val focusedBorder = remember(selected, shape) {
+    val focusedBorder = remember(selected, shape, KBAccent) {
         Border(
             border = BorderStroke(
                 2.dp,

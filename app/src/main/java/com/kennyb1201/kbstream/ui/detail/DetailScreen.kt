@@ -13065,7 +13065,7 @@ private fun DetailTabPill(
             pressedScale = KBFocusPressed
         )
     }
-    val pillBorder = remember(selected, stripFocused) {
+    val pillBorder = remember(selected, stripFocused, KBAccent) {
         Border(
             border = BorderStroke(
                 1.dp,
@@ -13075,13 +13075,13 @@ private fun DetailTabPill(
             shape = KBShapePill
         )
     }
-    val pillFocusedBorder = remember {
+    val pillFocusedBorder = remember(KBAccent) {
         Border(
             border = KBFocusBorder,
             shape = KBShapePill
         )
     }
-    val pillGlow = remember {
+    val pillGlow = remember(KBAccent) {
         ClickableSurfaceDefaults.glow(
             focusedGlow = Glow(
                 elevationColor = KBAccent,

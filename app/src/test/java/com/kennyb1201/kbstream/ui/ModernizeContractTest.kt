@@ -34,7 +34,70 @@ class ModernizeContractTest {
         }.map { it.first }
         assertTrue("spelled-out 2dp accent rings: $offenders", offenders.isEmpty())
         val theme = source("com/kennyb1201/kbstream/ui/theme/Theme.kt")
-        assertTrue(theme.contains("val KBFocusBorder = BorderStroke(2.dp, KBAccent)"))
+        assertTrue(
+            "B1: the focus ring token must stay a getter so it reads the live accent",
+            theme.contains("val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccent)") &&
+                theme.contains(
+                    "val KBFocusBorderSelected: BorderStroke get() = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))"
+                )
+        )
+        val badge = source("com/kennyb1201/kbstream/ui/components/KBBadgePill.kt")
+        assertTrue(
+            "B2: KBBadgeTone.Accent must be a getter, not a class-load capture",
+            badge.contains("val Accent: Color get() = KBAccent")
+        )
+    }
+
+    @Test
+    fun `no top-level or object val captures the live accent at class load`() {
+        fun stripped(text: String): String = text
+            .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("//[^\\n]*"), "")
+
+        val valWithAccent = Regex("\\bval\\s+\\w+[^=]*=\\s*[^\\n]*\\bKBAccent\\b")
+        val topLevel = Regex("^(?:public |internal |private |const )?val\\s+\\w+[^=]*=\\s*[^\\n]*\\bKBAccent\\b")
+        val objectHeader = Regex("\\bobject\\s+\\w+\\s*\\{")
+        val offenders = mutableListOf<String>()
+        sources().forEach { (path, raw) ->
+            val clean = stripped(raw)
+            clean.lines().forEach { line ->
+                if (
+                    !line.startsWith(" ") &&
+                    !line.startsWith("\t") &&
+                    !line.contains("get() =") &&
+                    topLevel.containsMatchIn(line)
+                ) {
+                    offenders += "$path (top-level)"
+                }
+            }
+            objectHeader.findAll(clean).forEach { match ->
+                var depth = 0
+                var end = clean.length
+                for (i in match.range.last until clean.length) {
+                    when (clean[i]) {
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) {
+                                end = i
+                                break
+                            }
+                        }
+                    }
+                }
+                val block = clean.substring(match.range.last, end)
+                val captures = block.lines().any { line ->
+                    !line.contains("get() =") && valWithAccent.containsMatchIn(line)
+                }
+                if (captures) {
+                    offenders += "$path (${match.value})"
+                }
+            }
+        }
+        assertTrue(
+            "B4: live accent captured by a val initializer (use get() =): $offenders",
+            offenders.isEmpty()
+        )
     }
 
     @Test

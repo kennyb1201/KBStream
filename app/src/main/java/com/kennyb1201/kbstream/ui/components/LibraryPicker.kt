@@ -961,13 +961,13 @@ private fun PickerRow(
             shape = shape
         )
     }
-    val rowFocusedBorder = remember(shape) {
+    val rowFocusedBorder = remember(shape, KBAccent) {
         Border(
             border = KBFocusBorder,
             shape = shape
         )
     }
-    val rowGlow = remember {
+    val rowGlow = remember(KBAccent) {
         androidx.tv.material3.ClickableSurfaceDefaults.glow(
             focusedGlow = Glow(
                 elevationColor = KBAccent,

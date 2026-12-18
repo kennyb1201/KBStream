@@ -179,13 +179,13 @@ internal fun VoiceSearchChip(
             shape = KBShapeChip
         )
     }
-    val chipFocusedBorder = remember {
+    val chipFocusedBorder = remember(KBAccent) {
         Border(
             border = KBFocusBorder,
             shape = KBShapeChip
         )
     }
-    val chipGlow = remember {
+    val chipGlow = remember(KBAccent) {
         ClickableSurfaceDefaults.glow(
             focusedGlow = Glow(
                 elevationColor = KBAccent,
