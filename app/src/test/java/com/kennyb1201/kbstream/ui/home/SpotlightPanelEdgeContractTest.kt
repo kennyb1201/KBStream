@@ -64,11 +64,12 @@ class SpotlightPanelEdgeContractTest {
         assertTrue(
             "the container is clipped before it paints",
             container.contains(".clip(panelShape)") &&
-                container.contains(".background(KBVoid)")
+                container.contains(".background(KBPlateSurface)") &&
+                container.contains(".border(1.dp, KBHairline, panelShape)")
         )
         assertTrue(
             "the clip comes before the background, so the void cannot square the corners back",
-            container.indexOf(".clip(panelShape)") < container.indexOf(".background(KBVoid)")
+            container.indexOf(".clip(panelShape)") < container.indexOf(".background(KBPlateSurface)")
         )
         assertTrue(
             "the panel's children are not clipped individually: exactly ONE clip in " +

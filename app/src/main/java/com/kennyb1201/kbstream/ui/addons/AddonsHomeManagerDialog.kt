@@ -13,6 +13,7 @@ package com.kennyb1201.kbstream.ui.addons
  * private crosses the boundary.
  */
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,6 +74,9 @@ import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -604,7 +608,7 @@ internal fun CatalogManagerDialog(
                         // which matters here because a move also restores focus
                         // onto the row - a jump cut made it look like the press
                         // had done nothing.
-                        modifier = Modifier.animateItem()
+                        modifier = Modifier.kbAnimateItem()
                     )
                 }
 
@@ -641,7 +645,7 @@ internal fun CatalogManagerDialog(
                             // A SHOW/HIDE press moves the row between the two
                             // lists; animating both ends makes the rail
                             // visibly leave one and arrive in the other.
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.kbAnimateItem()
                         )
                     }
                 }
@@ -732,12 +736,20 @@ private fun UnifiedManagerRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = if (position >= 0) (position + 1).toString() else "—",
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.width(24.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.width(30.dp)
+            ) {
+                Text(
+                    text = if (position >= 0) (position + 1).toString() else "—",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .background(KBPillSurface, KBShapePill)
+                        .border(1.dp, KBHairline, KBShapePill)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
             RailKindChip(
                 isCollection = row.isCollection,
                 isBrowseRow = row.isBrowseRail,
@@ -944,7 +956,11 @@ private fun CatalogIconButton(
     modifier: Modifier = Modifier
 ) {
     if (enabled) {
-        KBCard(onClick = onClick, modifier = modifier) {
+        KBCard(
+            onClick = onClick,
+            shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
+            modifier = modifier
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize()
@@ -962,7 +978,7 @@ private fun CatalogIconButton(
         }
     } else {
         Surface(
-            shape = KBShapeCard,
+            shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
             colors = SurfaceDefaults.colors(
                 containerColor = KBSurface.copy(alpha = 0.50f),
                 contentColor = KBTextLo.copy(alpha = 0.50f)

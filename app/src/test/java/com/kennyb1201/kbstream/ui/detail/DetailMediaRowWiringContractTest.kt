@@ -200,33 +200,30 @@ class DetailMediaRowWiringContractTest {
     }
 
     @Test
-    fun `the strip's focus language is a filled bar, not a card ring`() {
+    fun `the strip is one restyled focus node on the pill vocabulary`() {
         val strip = screen
             .substringAfter("private fun MediaTabStrip(")
             .substringBefore("private fun MediaThumbCard(")
         assertTrue(
-            "the whole strip is tinted while the D-pad is on it - a FILLED " +
-                "BAR, which is a selector",
-            strip.contains("val barTint =") &&
-                strip.contains("if (isFocused) KBAccent.copy(alpha = 0.22f) else Color.Transparent") &&
-                strip.contains(".clip(KBShapePill) .background(barTint)")
+            "W2: pill-surface bar with a hairline, wash while focused",
+            strip.contains(".background(if (isFocused) KBSelectedFill else KBPillSurface)") &&
+                strip.contains(".border(1.dp, KBHairline, KBShapePill)") &&
+                strip.contains(".border(2.dp, if (isFocused) KBAccent else Color.Transparent, KBShapePill)")
         )
         assertTrue(
-            "and the selected page goes solid accent inside it, so the " +
-                "selection stays unmistakable on that wash",
-            strip.contains("active && isFocused -> KBAccent") &&
-                strip.contains("active && isFocused -> KBVoid")
+            "the selected tab uses the wash + border, never a solid accent fill",
+            strip.contains("active -> KBSelectedFill") &&
+                strip.contains("if (active) KBSelectedBorder else Color.Transparent") &&
+                strip.contains("if (active) KBAccent else KBTextLo")
         )
         assertFalse(
-            "the ring the CARDS wear is what the strip must not look like: at " +
-                "TV distance, one press apart, an outlined pill and an outlined " +
-                "card read as the same kind of thing",
-            strip.contains("Modifier.border(2.dp, KBAccent, KBShapePill)")
+            "no solid-accent tab fill remains",
+            strip.contains("active -> KBAccent\n") || strip.contains("if (isFocused) KBAccent else")
         )
         assertTrue(
-            "the strip observes the focus of its own subtree, the reading the " +
-                "app's poster tiles use for a tile plus its caption",
-            strip.contains("onFocusChanged { isFocused = it.hasFocus }")
+            "the strip still observes the focus of its own single subtree",
+            strip.contains("onFocusChanged { isFocused = it.hasFocus }") &&
+                strip.contains("focusRequester(focusRequester)")
         )
     }
 

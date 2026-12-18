@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -135,52 +134,51 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = TV_PAIRING_TITLE, color = KBTextHi) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(text = TV_PAIRING_BODY, color = KBTextLo)
-                val pairingCode = code
-                if (pairingCode != null && error == null) {
-                    KBQrCode(
-                        url = SyncAuthRules.pairingUri(pairingCode),
-                        size = 170.dp,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                    Text(
-                        text = pairingCode,
-                        color = KBTextHi,
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                    val seconds = (
-                        SyncAuthRules.pairingRemainingMs(startedAt, now) + 999L
-                        ) / 1000L
-                    Text(
-                        text = if (ready) {
-                            "Waiting for your phone… expires in ${seconds}s"
-                        } else {
-                            "Starting…"
-                        },
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-                error?.let { line ->
-                    Text(
-                        text = line,
-                        color = KBDanger,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
+    SyncDialog(
+        title = TV_PAIRING_TITLE,
+        onDismissRequest = onDismiss
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(text = TV_PAIRING_BODY, color = KBTextLo)
+            val pairingCode = code
+            if (pairingCode != null && error == null) {
+                KBQrCode(
+                    url = SyncAuthRules.pairingUri(pairingCode),
+                    size = 170.dp,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                Text(
+                    text = pairingCode,
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                val seconds = (
+                    SyncAuthRules.pairingRemainingMs(startedAt, now) + 999L
+                    ) / 1000L
+                Text(
+                    text = if (ready) {
+                        "Waiting for your phone… expires in ${seconds}s"
+                    } else {
+                        "Starting…"
+                    },
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
-        },
-        confirmButton = {
-            KBButton(label = "CLOSE", onClick = onDismiss)
+            error?.let { line ->
+                Text(
+                    text = line,
+                    color = KBDanger,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            Row(modifier = Modifier.padding(top = 10.dp)) {
+                KBButton(label = "CLOSE", onClick = onDismiss)
+            }
         }
-    )
+    }
 }
 
 /** Phone approval landing for a scanned `kbstream://pair?code=...` QR. */
@@ -202,58 +200,52 @@ fun TvPairingApprovalHost() {
         if (inspected.isSuccess) deviceLabel = inspected.getOrNull()
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) TvPairingApproval.dismiss() },
-        title = {
-            Text(
-                text = if (signedIn == null) {
-                    "Sign in on your phone first"
-                } else {
-                    "$TV_PAIRING_APPROVE_TITLE_PREFIX${signedIn.email}?"
-                },
-                color = KBTextHi,
-                style = MaterialTheme.typography.headlineSmall
-            )
+    SyncDialog(
+        title = if (signedIn == null) {
+            "Sign in on your phone first"
+        } else {
+            "$TV_PAIRING_APPROVE_TITLE_PREFIX${signedIn.email}?"
         },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (signedIn == null) {
+        onDismissRequest = { if (!busy) TvPairingApproval.dismiss() }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (signedIn == null) {
+                Text(
+                    text = "Open KBStream on your phone and sign in, then scan the TV's " +
+                        "code again or enter it in Settings → Sync.",
+                    color = KBTextLo
+                )
+            } else {
+                Text(
+                    text = "Only approve a TV you are setting up. The TV will then ask " +
+                        "for your sync password.",
+                    color = KBTextLo
+                )
+                deviceLabel?.let { label ->
                     Text(
-                        text = "Open KBStream on your phone and sign in, then scan the TV's " +
-                            "code again or enter it in Settings → Sync.",
-                        color = KBTextLo
-                    )
-                } else {
-                    Text(
-                        text = "Only approve a TV you are setting up. The TV will then ask " +
-                            "for your sync password.",
-                        color = KBTextLo
-                    )
-                    deviceLabel?.let { label ->
-                        Text(
-                            text = "TV: $label",
-                            color = KBTextHi,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
-                }
-                error?.let { line ->
-                    Text(
-                        text = line,
-                        color = KBDanger,
-                        modifier = Modifier.padding(top = 8.dp)
+                        text = "TV: $label",
+                        color = KBTextHi,
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
             }
-        },
-        confirmButton = {
-            if (signedIn == null) {
-                KBButton(
-                    label = "CLOSE",
-                    onClick = { TvPairingApproval.dismiss() }
+            error?.let { line ->
+                Text(
+                    text = line,
+                    color = KBDanger,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 10.dp)
+            ) {
+                if (signedIn == null) {
+                    KBButton(
+                        label = "CLOSE",
+                        onClick = { TvPairingApproval.dismiss() }
+                    )
+                } else {
                     KBButton(
                         label = if (busy) "APPROVING…" else "APPROVE",
                         enabled = !busy,
@@ -293,7 +285,7 @@ fun TvPairingApprovalHost() {
                 }
             }
         }
-    )
+    }
 }
 
 /** Phone Settings → Sync manual code entry for a TV that cannot be scanned. */

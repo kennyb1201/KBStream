@@ -37,14 +37,15 @@ import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.history.TopShow
 import com.kennyb1201.kbstream.data.history.ViewingStats
 import com.kennyb1201.kbstream.data.sync.ProfileManager
-import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.settings.StatsViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -128,11 +129,10 @@ fun StatsScreenMobile(
             val error = state.error
             if (state.loading) {
                 item(key = "loading") {
-                    Text(
-                        text = "Reading history…",
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 8.dp)
+                    KBStatusMessage(
+                        message = "Reading history…",
+                        loading = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     )
                 }
             } else if (error != null) {
@@ -140,20 +140,11 @@ fun StatsScreenMobile(
                 // history…" forever with nothing but the back arrow to press
                 // (stats C6).
                 item(key = "error") {
-                    Text(
-                        text = error,
-                        color = KBDanger,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 8.dp)
+                    KBStatusMessage(
+                        message = error,
+                        onRetry = { viewModel.load() },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     )
-                }
-                item(key = "retry") {
-                    KBButton(
-                        label = "RETRY",
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        viewModel.load()
-                    }
                 }
             } else {
                 // ── Headline numbers ─────────────────────────────────────
@@ -218,11 +209,11 @@ fun StatsScreenMobile(
 
                 if (state.topShows.isEmpty()) {
                     item(key = "top_shows_empty") {
-                        Text(
-                            text = "Nothing finished yet — the titles you complete " +
+                        KBStatusMessage(
+                            message = "Nothing finished yet — the titles you complete " +
                                 "will rank here.",
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.bodyMedium
+                            icon = KB_STATUS_ICON_EMPTY,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                         )
                     }
                 } else {
@@ -244,8 +235,7 @@ private fun StatTileMobile(
 ) {
     Column(
         modifier = modifier
-            .clip(KBShapeCard)
-            .background(KBSurface)
+            .kbPillPanel(KBShapePanel)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
@@ -296,8 +286,7 @@ private fun TopShowRowMobile(show: TopShow) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapeCard)
-            .background(KBSurface)
+            .kbPillPanel(KBShapePanel)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Column(

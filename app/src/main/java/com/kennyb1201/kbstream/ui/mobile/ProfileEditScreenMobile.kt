@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -67,7 +69,9 @@ import com.kennyb1201.kbstream.ui.profiles.rememberParentPinSession
 import com.kennyb1201.kbstream.ui.profiles.submitParentPin
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -423,17 +427,17 @@ fun ProfileEditScreenMobile(
                 modifier = Modifier.padding(top = 16.dp)
             )
 
-            KBTextField(
-                value = name,
-                onValueChange = { name = it },
-                placeholder = "Profile name",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 18.dp)
-            )
+            EditSectionMobile("Name", modifier = Modifier.padding(top = 16.dp)) {
+                KBTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = "Profile name",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             // ── Parental PIN ─────────────────────────────────────────
-            SectionTitle("Parental lock", top = 24.dp)
+            EditSectionMobile("Parental lock", modifier = Modifier.padding(top = 16.dp)) {
             Hint(
                 if (editing?.pinHash != null) {
                     "A PIN is set. Enter the current PIN to change or remove it."
@@ -472,8 +476,10 @@ fun ProfileEditScreenMobile(
                 )
             }
 
+            }
+
             // ── Guest profile ────────────────────────────────────────
-            SectionTitle("Guest profile", top = 24.dp)
+            EditSectionMobile("Guest profile", modifier = Modifier.padding(top = 16.dp)) {
             Hint(
                 if (guestProfile) {
                     "Home leads with a fixed set of built-in rails - the two Top 10 " +
@@ -490,8 +496,10 @@ fun ProfileEditScreenMobile(
                 onSelect = { guestProfile = it }
             )
 
+            }
+
             // ── Kids Mode ────────────────────────────────────────────
-            SectionTitle("Kids Mode", top = 24.dp)
+            EditSectionMobile("Kids Mode", modifier = Modifier.padding(top = 16.dp)) {
             Hint(
                 if (kidsModeOn) {
                     "Search, discover and home rails only show titles rated at or " +
@@ -646,7 +654,10 @@ fun ProfileEditScreenMobile(
                 }
             }
 
+            }
+
             // ── Avatars ──────────────────────────────────────────────
+            EditSectionMobile("Avatar", modifier = Modifier.padding(top = 16.dp)) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
@@ -760,7 +771,10 @@ fun ProfileEditScreenMobile(
                 )
             }
 
+            }
+
             // ── Actions ──────────────────────────────────────────────
+            EditSectionMobile("Save / Delete", modifier = Modifier.padding(top = 16.dp)) {
             KBButton(
                 label = "SAVE",
                 enabled = name.isNotBlank(),
@@ -869,6 +883,7 @@ fun ProfileEditScreenMobile(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 16.dp)
                 )
+            }
             }
         }
 
@@ -1169,5 +1184,29 @@ private fun AvatarPlate(
                 style = MaterialTheme.typography.labelSmall
             )
         }
+    }
+}
+
+@Composable
+private fun EditSectionMobile(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .kbPillPanel(KBShapePanel)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title.uppercase(),
+            color = KBAccent,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.5.sp
+        )
+        content()
     }
 }

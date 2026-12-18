@@ -1,7 +1,9 @@
 package com.kennyb1201.kbstream.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -41,6 +44,8 @@ import com.kennyb1201.kbstream.data.history.YearReview
 import com.kennyb1201.kbstream.data.history.YearTitle
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
@@ -48,8 +53,9 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.mobile.MobileBackButton
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
-import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -186,30 +192,28 @@ private fun YearReviewContent(
 
         when {
             state.loading -> {
-                Text(
-                    text = "Reading history…",
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodyMedium
+                KBStatusMessage(
+                    message = "Reading history…",
+                    loading = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
                 )
             }
 
             state.error != null -> {
-                Text(
-                    text = state.error.orEmpty(),
-                    color = KBDanger,
-                    style = MaterialTheme.typography.bodyMedium
+                KBStatusMessage(
+                    message = state.error.orEmpty(),
+                    onRetry = { viewModel.load(state.year) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                ReviewAction(label = "RETRY", onClick = { viewModel.load(state.year) })
             }
 
             review == null -> {
                 // Nothing to draw and nothing failed: only possible between a
                 // profile switch and its read landing.
-                Text(
-                    text = "Reading history…",
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodyMedium
+                KBStatusMessage(
+                    message = "Reading history…",
+                    loading = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
                 )
             }
 
@@ -250,8 +254,9 @@ private fun ReviewBody(
     ) {
         item(key = "hours") {
             Surface(
-                shape = KBShapeCard,
-                colors = SurfaceDefaults.colors(containerColor = KBSurface)
+                shape = KBShapePanel,
+                colors = SurfaceDefaults.colors(containerColor = KBPlateSurface),
+                border = Border(BorderStroke(1.dp, KBHairline), KBShapePanel)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
@@ -360,19 +365,13 @@ private fun ReviewBody(
 private fun EmptyYearReview(year: Int) {
     // An honest empty state: a year with nothing in it is not an error, and it
     // must not be dressed up with the current year's numbers.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Nothing watched in $year.",
-            color = KBTextHi,
-            style = MaterialTheme.typography.headlineSmall
-        )
-        Text(
-            text = "Finish something and it will appear here - the review is built from " +
-                "this profile's own history.",
-            color = KBTextLo,
-            style = MaterialTheme.typography.bodyMedium
-        )
-    }
+    KBStatusMessage(
+        title = "Nothing watched in $year.",
+        message = "Finish something and it will appear here - the review is built from " +
+            "this profile's own history.",
+        icon = KB_STATUS_ICON_EMPTY,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+    )
 }
 
 @Composable
@@ -388,8 +387,9 @@ private fun SectionHeader(text: String) {
 @Composable
 private fun ReviewTile(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = KBShapeCard,
-        colors = SurfaceDefaults.colors(containerColor = KBSurface),
+        shape = KBShapePanel,
+        colors = SurfaceDefaults.colors(containerColor = KBPlateSurface),
+        border = Border(BorderStroke(1.dp, KBHairline), KBShapePanel),
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -417,7 +417,12 @@ private fun TitleRow(show: YearTitle, suffix: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(KBShapePanel)
+            .background(KBPlateSurface, KBShapePanel)
+            .border(1.dp, KBHairline, KBShapePanel)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Box(
             modifier = Modifier

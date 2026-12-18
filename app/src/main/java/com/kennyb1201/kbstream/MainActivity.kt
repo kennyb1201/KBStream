@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream
 
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.os.Build
@@ -6255,7 +6256,12 @@ private fun KidsTimeLockOverlay() {
             ) { }
     ) {
         Column(
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .kbPillPanel(
+                    com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+                )
+                .padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(

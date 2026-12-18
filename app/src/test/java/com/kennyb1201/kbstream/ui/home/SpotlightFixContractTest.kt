@@ -132,7 +132,7 @@ class SpotlightFixContractTest {
         )
         assertTrue(
             "focused, the pill grows - the scale language the rail cards speak",
-            mobile.contains("focused -> 1.04f")
+            mobile.contains("focused -> com.kennyb1201.kbstream.ui.theme.KBFocusButton")
         )
         assertTrue(
             "and wears the accent ring, so the viewer can SEE which pill has it",

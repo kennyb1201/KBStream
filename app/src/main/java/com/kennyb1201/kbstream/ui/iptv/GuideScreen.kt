@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.iptv
 
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.view.KeyEvent
 import androidx.tv.material3.Border
 import androidx.tv.material3.Surface
@@ -2237,7 +2239,7 @@ Spacer(modifier = Modifier.height(14.dp))
     // vanishing and reappearing in one frame. Focus handling below is
     // untouched, and the focus requesters sit inside the modifier, so the
     // node a hand-back asks for is still the same node.
-    .animateItem()
+    .kbAnimateItem()
     .onPreviewKeyEvent { event ->
     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
@@ -3219,14 +3221,10 @@ private fun FreeLineupSetupBlock(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                KBCard(onClick = onRemove) {
-                    Text(
-                        text = "REMOVE",
-                        color = KBTextHi,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                    )
-                }
+                com.kennyb1201.kbstream.ui.components.KBButton(
+                    label = "REMOVE",
+                    onClick = onRemove
+                )
             }
             if (failed && noPlaylist) {
                 Text(
@@ -3315,7 +3313,10 @@ private fun PlaylistSourceRows(
         sources.forEach { source ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .kbPillPanel()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -3332,14 +3333,10 @@ private fun PlaylistSourceRows(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                KBCard(onClick = { onRemove(source) }) {
-                    Text(
-                        text = "REMOVE",
-                        color = KBTextHi,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
+                com.kennyb1201.kbstream.ui.components.KBButton(
+                    label = "REMOVE",
+                    onClick = { onRemove(source) }
+                )
             }
         }
     }
@@ -3684,13 +3681,11 @@ private fun CompactSetupDiagnostics(
     diagnosticsText: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = KBShapeCard,
-        colors = SurfaceDefaults.colors(
-            containerColor = KBVoid.copy(alpha = 0.30f),
-            contentColor = KBTextLo
-        )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .kbPillPanel(com.kennyb1201.kbstream.ui.theme.KBShapePanel)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
             text = diagnosticsText,

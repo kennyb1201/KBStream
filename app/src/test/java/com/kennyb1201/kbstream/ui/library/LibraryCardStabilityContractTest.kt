@@ -102,7 +102,7 @@ class LibraryCardStabilityContractTest {
         )
         assertTrue(
             "and the removal animation still rides the cell",
-            grid.contains(".animateItem()")
+            grid.contains(".kbAnimateItem()")
         )
     }
 

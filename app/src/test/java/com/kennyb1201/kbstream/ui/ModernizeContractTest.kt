@@ -44,6 +44,17 @@ class ModernizeContractTest {
         assertTrue("hand-rolled dialog plates remain: ${plates.map { it.first }}", plates.isEmpty())
         val stock = all.filter { it.second.contains("AlertDialog.Builder") }
         assertTrue("stock AlertDialog.Builder remains: ${stock.map { it.first }}", stock.isEmpty())
+        // S2: the Compose AlertDialog slipped the Builder-only ban; launch and
+        // sync dialogs must use the Dialog + shared plate instead.
+        val composeAlert = all.filter { (path, text) ->
+            path != "com/kennyb1201/kbstream/ui/theme/Theme.kt" &&
+                Regex("\\bAlertDialog\\s*\\(")
+                    .containsMatchIn(
+                        text.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+                            .replace(Regex("//[^\\n]*"), "")
+                    )
+        }.map { it.first }
+        assertTrue("Compose AlertDialog remains: $composeAlert", composeAlert.isEmpty())
         val panel = source("com/kennyb1201/kbstream/ui/components/KBDialogPanel.kt")
         assertTrue(panel.contains(".kbDialogPlate()"))
         val theme = source("com/kennyb1201/kbstream/ui/theme/Theme.kt")

@@ -167,9 +167,10 @@ import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -5162,6 +5163,14 @@ private fun SyncPaneMobile() {
         }
 
         SettingsSectionMobile("Sync health")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(KBShapePanel)
+                .background(KBPlateSurface, KBShapePanel)
+                .border(1.dp, KBHairline, KBShapePanel)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
         SyncStatRowMobile("ACCOUNT", account)
         SyncStatRowMobile(
             "PROFILE",
@@ -5203,6 +5212,7 @@ private fun SyncPaneMobile() {
                         "in for this session and need reconnecting after the app restarts."
                 }
             )
+        }
         }
 
         SettingsSectionMobile("Actions")
@@ -5329,10 +5339,11 @@ private fun SyncPaneMobile() {
 /** One sync readout: the label keeps its width, the value takes the rest. */
 @Composable
 private fun SyncStatRowMobile(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 5.dp),
+            .padding(horizontal = 4.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -5345,10 +5356,17 @@ private fun SyncStatRowMobile(label: String, value: String) {
         Text(
             text = value,
             color = KBTextHi,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.End
         )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(KBHairline)
+    )
     }
 }
 
@@ -5394,7 +5412,9 @@ private fun AboutPaneMobile() {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurface, KBShapeCard)
+                .clip(KBShapePanel)
+                .background(KBPlateSurface, KBShapePanel)
+                .border(1.dp, KBHairline, KBShapePanel)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             SettingsCaptionMobile("VERSION")

@@ -19,7 +19,7 @@ class SpotlightMetaLinePartsTest {
     fun `a series line carries the counts in the length slot`() {
         assertEquals(
             "S1: year, then the counts, then the runtime, rating and genre",
-            "2014 \u00b7 8 Seasons \u00b7 164 Episodes \u00b7 1h 12min \u00b7 \u2605 8.3 \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2014 \u00b7 8 Seasons \u00b7 164 Episodes \u00b7 1h 12min \u00b7 Drama",
             spotlightMetaLineParts(
                 year = "2014",
                 length = "8 Seasons \u00b7 164 Episodes",
@@ -34,7 +34,7 @@ class SpotlightMetaLinePartsTest {
     fun `a movie line is exactly today's line`() {
         assertEquals(
             "S2: no counts, nothing reordered, no empty slot",
-            "2014 \u00b7 2h 10min \u00b7 \u2605 8.3 \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2014 \u00b7 2h 10min \u00b7 Drama",
             spotlightMetaLineParts(
                 year = "2014",
                 length = null,
@@ -103,7 +103,7 @@ class SpotlightMetaLinePartsTest {
     @Test
     fun `status sits between year and length and an absent status leaves no gap`() {
         assertEquals(
-            "2024\u2013 \u00b7 Ongoing \u00b7 8 Seasons \u00b7 164 Episodes \u00b7 1h 12min \u00b7 \u2605 8.3 \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing \u00b7 8 Seasons \u00b7 164 Episodes \u00b7 1h 12min \u00b7 Drama",
             spotlightMetaLineParts(
                 year = "2024\u2013",
                 status = "Ongoing",
@@ -114,7 +114,7 @@ class SpotlightMetaLinePartsTest {
             )
         )
         assertEquals(
-            "2014 \u00b7 2h 10min \u00b7 \u2605 8.3 \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2014 \u00b7 2h 10min \u00b7 Drama",
             spotlightMetaLineParts(
                 year = "2014",
                 status = "   ",

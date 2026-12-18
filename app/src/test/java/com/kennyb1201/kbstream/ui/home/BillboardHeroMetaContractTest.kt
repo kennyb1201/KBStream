@@ -15,7 +15,7 @@ class BillboardHeroMetaContractTest {
     @Test
     fun `hero meta line order is year range, status, rating, type`() {
         assertEquals(
-            "2024\u2013  \u00b7  Ongoing  \u00b7  \u2605 8.3  \u00b7  Series",
+            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing \u00b7 Series",
             heroMetaLineParts(
                 year = "2024\u2013",
                 status = "Ongoing",
@@ -33,14 +33,14 @@ class BillboardHeroMetaContractTest {
             rating = "8.3",
             type = "movie"
         )
-        assertEquals("2024  \u00b7  \u2605 8.3  \u00b7  Movie", line)
+        assertEquals("\u2605 8.3 \u00b7 2024 \u00b7 Movie", line)
         assertFalse(line.contains("\u00b7  \u00b7"))
     }
 
     @Test
     fun `a blank status and blank other parts leave no gaps`() {
         assertEquals(
-            "2024\u2013  \u00b7  \u2605 8.3  \u00b7  Series",
+            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Series",
             heroMetaLineParts(
                 year = "2024\u2013",
                 status = "   ",
@@ -89,7 +89,7 @@ class BillboardHeroMetaContractTest {
             genres = listOf("Drama")
         )
         assertEquals(
-            "2024\u2013 \u00b7 Ongoing \u00b7 45min \u00b7 \u2605 8.3 \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing \u00b7 45min \u00b7 Drama",
             spotlightMetaLine(
                 meta = meta,
                 seasonEpisodeCount = null,
@@ -98,7 +98,7 @@ class BillboardHeroMetaContractTest {
             )
         )
         assertEquals(
-            "2024 \u00b7 45min \u00b7 \u2605 8.3 \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2024 \u00b7 45min \u00b7 Drama",
             spotlightMetaLine(
                 meta = meta,
                 seasonEpisodeCount = null,

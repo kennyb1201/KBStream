@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.sports
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -49,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Refresh
@@ -2323,10 +2325,10 @@ private fun LazyGridScope.gameItems(
                     // card's own scale animation is still pinned for LIVE
                     // games, and this must not restart it (see the poll-stable
                     // note on the card's focusedScale).
-                    .animateItem()
+                    .kbAnimateItem()
                     .focusRequester(focusRequester)
             } else {
-                Modifier.fillMaxWidth().animateItem()
+                Modifier.fillMaxWidth().kbAnimateItem()
             }
         )
     }
@@ -3287,7 +3289,12 @@ private fun ChannelLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(text = "▶", style = MaterialTheme.typography.labelSmall, color = KBAccent)
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = KBAccent,
+            modifier = Modifier.size(com.kennyb1201.kbstream.ui.theme.KBIconSize.sm)
+        )
         Text(
             text = channel.displayName.ifBlank { channel.name }.uppercase(),
             style = MaterialTheme.typography.labelSmall,

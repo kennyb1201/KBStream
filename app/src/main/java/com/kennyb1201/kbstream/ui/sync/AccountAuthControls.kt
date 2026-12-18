@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.sync.GoogleSignIn
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.SyncAuthRules
-import com.kennyb1201.kbstream.ui.components.KBButton
-import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import kotlinx.coroutines.delay
@@ -179,7 +179,6 @@ fun EmailOtpControl(
                 },
                 placeholder = "6-digit code",
                 keyboardType = KeyboardType.Number,
-                keepFocusOnDone = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)

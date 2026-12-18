@@ -342,7 +342,7 @@ fun PosterCard(
                     Text(
                         text = contentDescription ?: "No Image",
                         color = KBTextLo,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         maxLines = 3
                     )
                 }

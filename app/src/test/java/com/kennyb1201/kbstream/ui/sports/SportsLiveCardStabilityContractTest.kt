@@ -197,8 +197,8 @@ class SportsLiveCardStabilityContractTest {
         // this contract quietly describing a mechanism that no longer exists.
         val theme = File(findSourceRoot(), THEME).readText().replace(Regex("\\s+"), " ")
         assertTrue(
-            "headlineLarge is font/size only",
-            theme.contains("headlineLarge = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = 0.sp )")
+            "headlineLarge carries the shared type role's line height",
+            theme.contains("headlineLarge = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = 0.sp, lineHeight = 34.sp )")
         )
         assertTrue(
             "while bodySmall does set one, which is why its row could be reserved either way",

@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.addons
 
+import com.kennyb1201.kbstream.ui.components.KBButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +60,6 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
-import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.ui.components.KBCard
@@ -73,7 +73,6 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -549,6 +548,7 @@ internal fun DetailLine(
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun ActionButton(
     label: String,
@@ -560,72 +560,17 @@ internal fun ActionButton(
     verticalPadding: androidx.compose.ui.unit.Dp = 6.dp,
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelLarge
 ) {
-    if (enabled) {
-        KBCard(
-            onClick = onClick,
-            modifier = modifier
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(
-                    horizontal = horizontalPadding,
-                    vertical = verticalPadding
-                )
-            ) {
-                icon?.let {
-                    Icon(
-                        imageVector = it,
-                        contentDescription = null,
-                        // Icons render in the app text color, not the dark
-                        // default - same treatment as CatalogIconButton in
-                        // the home manager.
-                        tint = KBTextHi,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                }
-                Text(
-                    text = label,
-                    style = textStyle,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    } else {
-        Surface(
-            shape = KBShapeCard,
-            colors = SurfaceDefaults.colors(
-                containerColor = KBSurface.copy(alpha = 0.50f),
-                contentColor = KBTextLo.copy(alpha = 0.50f)
-            ),
-            modifier = modifier
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(
-                    horizontal = horizontalPadding,
-                    vertical = verticalPadding
-                )
-            ) {
-                icon?.let {
-                    Icon(
-                        imageVector = it,
-                        contentDescription = null,
-                        tint = KBTextLo.copy(alpha = 0.55f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                }
-                Text(
-                    text = label,
-                    style = textStyle,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
+    // Retired onto the one button: same pill shape, focus ring and glow.
+    KBButton(
+        label = label,
+        modifier = modifier,
+        enabled = enabled,
+        leadingIcon = icon,
+        onClick = onClick
+    )
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun SmallAction(
     label: String,
@@ -634,60 +579,13 @@ internal fun SmallAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (enabled) {
-        KBCard(onClick = onClick, modifier = modifier) {
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = KBTextHi,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 5.dp)
-                )
-            }
-        }
-    } else {
-        Surface(
-            shape = KBShapeCard,
-            colors = SurfaceDefaults.colors(
-                containerColor = KBSurface.copy(alpha = 0.50f),
-                contentColor = KBTextLo.copy(alpha = 0.50f)
-            ),
-            modifier = modifier
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = KBTextLo.copy(alpha = 0.55f),
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 5.dp)
-                )
-            }
-        }
-    }
+    KBButton(
+        label = label,
+        modifier = modifier,
+        enabled = enabled,
+        leadingIcon = icon,
+        onClick = onClick
+    )
 }
 
 internal val AddonPresets = listOf(

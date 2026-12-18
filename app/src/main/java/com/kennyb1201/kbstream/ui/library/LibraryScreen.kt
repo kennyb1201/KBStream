@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.library
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -144,11 +145,13 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -1883,7 +1886,7 @@ private fun ItemGrid(
                     // gap by placement. The focus requester stays OUTSIDE this
                     // - the hand-back asks a node by key, and an item that is
                     // mid-placement is still the same node.
-                    .animateItem()
+                    .kbAnimateItem()
                     .focusRequester(cardRequester)
                     // The walk's trigger: the key of the poster the D-pad just
                     // landed on (see [TrackFocusSteps]). Read inside a
@@ -2055,13 +2058,13 @@ private fun ListsPane(
                 Surface(
                     onClick = { onListSelect(list) },
                     shape = ClickableSurfaceDefaults.shape(
-                        shape = KBShapeCard
+                        shape = KBShapeRow
                     ),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = when {
-                            selected -> KBAccent.copy(alpha = 0.18f)
+                            selected -> KBSelectedFill
                             focused -> KBSurfaceRaised
-                            else -> KBSurface
+                            else -> KBPlateSurface
                         },
                         contentColor = KBTextHi,
                         // Stated, not inherited: the tv-material3 default for a
@@ -2073,7 +2076,7 @@ private fun ListsPane(
                         // place; every other row carries focus with the accent
                         // border and glow over a raised fill.
                         focusedContainerColor = if (selected) {
-                            KBAccent.copy(alpha = 0.35f)
+                            KBSelectedFill
                         } else {
                             KBSurfaceRaised
                         },
@@ -2089,9 +2092,16 @@ private fun ListsPane(
                         pressedScale = KBFocusPressed
                     ),
                     border = ClickableSurfaceDefaults.border(
+                        border = Border(
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) KBSelectedBorder else KBHairline
+                            ),
+                            shape = KBShapeRow
+                        ),
                         focusedBorder = Border(
                             border = KBFocusBorder,
-                            shape = KBShapeCard
+                            shape = KBShapeRow
                         )
                     ),
                     glow = ClickableSurfaceDefaults.glow(
@@ -2419,12 +2429,10 @@ private fun LibraryPosterCard(
             focused = focused,
             modifier = Modifier.padding(top = 6.dp)
         )
-        Text(
+        com.kennyb1201.kbstream.ui.components.KBBadgePill(
             text = sourceLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = KBTextLo,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            contentColor = KBTextLo,
+            modifier = Modifier.padding(top = 2.dp)
         )
     }
 }

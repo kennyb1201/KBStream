@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,9 +56,9 @@ import com.kennyb1201.kbstream.ui.home.BILLBOARD_DEFAULT_FEED_LABEL
 import com.kennyb1201.kbstream.ui.home.billboardCycleLabel
 import com.kennyb1201.kbstream.ui.home.billboardTrailerModeLabel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -413,8 +412,7 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapeCard)
-            .background(KBSurface)
+            .kbPillPanel(KBShapeRow)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -632,17 +630,24 @@ private fun ManagerRowMobile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapeCard)
-            .background(KBSurface)
+            .kbPillPanel(KBShapeRow)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (position >= 0) (position + 1).toString() else "—",
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.width(22.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.width(30.dp)
+            ) {
+                Text(
+                    text = if (position >= 0) (position + 1).toString() else "—",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .background(com.kennyb1201.kbstream.ui.theme.KBPillSurface, KBShapePill)
+                        .border(1.dp, com.kennyb1201.kbstream.ui.theme.KBHairline, KBShapePill)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
             RailKindChipMobile(
                 isCollection = row.isCollection,
                 isBrowseRow = row.isBrowseRail,

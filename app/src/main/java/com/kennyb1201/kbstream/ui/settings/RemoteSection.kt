@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -26,7 +25,7 @@ import com.kennyb1201.kbstream.data.remote.RemoteControlRuntime
 import com.kennyb1201.kbstream.data.remote.RemotePairings
 import com.kennyb1201.kbstream.data.remote.RemotePhone
 import com.kennyb1201.kbstream.data.remote.RemoteRules
-import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -94,11 +93,11 @@ internal fun RemoteSection() {
                     style = MaterialTheme.typography.labelSmall
                 )
             }
-            Text(
+            KBReadoutPill(
                 text = pin ?: "----",
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
+                modifier = Modifier.padding(start = 10.dp)
             )
         }
 
@@ -140,14 +139,10 @@ internal fun RemoteSection() {
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
-                    KBCard(onClick = { RemotePairings.forget(context, phone.id) }) {
-                        Text(
-                            text = "FORGET",
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
+                    com.kennyb1201.kbstream.ui.components.KBButton(
+                        label = "FORGET",
+                        onClick = { RemotePairings.forget(context, phone.id) }
+                    )
                 }
             }
         }

@@ -34,14 +34,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedCounts
 import com.kennyb1201.kbstream.ui.components.KBQrCode
+import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBRust
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -247,7 +247,7 @@ fun TraktConnectScreenMobile(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(KBSurfaceRaised, KBShapeCard)
+                                        .kbPillPanel()
                                         .padding(horizontal = 18.dp, vertical = 20.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
@@ -257,11 +257,10 @@ fun TraktConnectScreenMobile(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    Text(
+                                    KBReadoutPill(
                                         text = code,
                                         color = KBTextHi,
                                         style = MaterialTheme.typography.displaySmall,
-                                        fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(top = 6.dp)
                                     )
@@ -428,7 +427,7 @@ private fun TraktStatusPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(KBSurfaceRaised, KBShapeCard)
+            .kbPillPanel()
             .padding(16.dp)
     ) {
         Text(
@@ -475,7 +474,7 @@ private fun TraktWatchedCountTile(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .background(KBSurfaceRaised, KBShapeCard)
+            .kbPillPanel()
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
         Text(

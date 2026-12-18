@@ -1,10 +1,9 @@
 package com.kennyb1201.kbstream.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,16 +12,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBTextField
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.components.KBButton as TvKBButton
+import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
+import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -35,110 +36,109 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
  * asks for the passphrase only when the file is encrypted, and asks about a
  * different profile only when the file names one.
  *
- * Plain Compose Dialog + theme tokens rather than the TV or the touch panel
- * wrapper: the same dialogs are reachable from Settings on the TV and on a
- * phone, and each screen already supplies its own modal host.
+ * The dialogs draw on the app's one dialog plate: the TV panel on a TV and the
+ * touch twin on a phone. The plate, the button and the field all split by
+ * [phone] the same way AnimeDialogPanel does, so the phone path never draws a
+ * TV focus card or D-pad field and the TV path keeps its focusers untouched.
+ * Passphrase flow, copy and button order are unchanged.
  */
 @Composable
 fun BackupExportDialog(
     onDismiss: () -> Unit,
     onEncrypted: (passphrase: String) -> Unit,
-    onPlaintext: () -> Unit
+    onPlaintext: () -> Unit,
+    phone: Boolean = !FormFactor.isTv
 ) {
     var passphrase by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var warnPlaintext by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(440.dp)
-                .padding(20.dp)
-        ) {
-            BackingPanel {
-                if (warnPlaintext) {
-                    Text(
-                        text = "Export without a passphrase?",
-                        color = KBTextHi,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        // 2026-12-12: the file carries the profiles (with their
-                        // PIN hashes) and the API keys now, so the warning names
-                        // them as well as the add-on URLs.
-                        text = "This file contains your profiles, your API keys and " +
-                            "your add-on URLs, which may include passwords. Anyone " +
-                            "with this file has your setup. Treat it like a password.",
-                        color = KBDanger,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(top = 14.dp)
-                    ) {
-                        KBButton(label = "EXPORT UNENCRYPTED", danger = true) {
-                            onPlaintext()
-                        }
-                        KBButton(label = "BACK") { warnPlaintext = false }
-                    }
-                } else {
-                    Text(
-                        text = "Encrypt the backup",
-                        color = KBTextHi,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Choose a passphrase. You will need it to import this " +
-                            "file on another device.",
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                    KBTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it },
-                        placeholder = "Passphrase (8+ characters)",
-                        keyboardType = KeyboardType.Password,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                    KBTextField(
-                        value = confirm,
-                        onValueChange = { confirm = it },
-                        placeholder = "Passphrase again",
-                        keyboardType = KeyboardType.Password,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    val valid = passphrase.length >= 8 && passphrase == confirm
-                    if (passphrase.isNotEmpty() && confirm.isNotEmpty() && !valid) {
-                        Text(
-                            text = "Use at least 8 characters, and the same passphrase " +
-                                "twice.",
-                            color = KBDanger,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(top = 14.dp)
-                    ) {
-                        KBButton(
-                            label = "SAVE ENCRYPTED",
-                            enabled = valid,
-                            onClick = { onEncrypted(passphrase) }
-                        )
-                        KBButton(label = "CANCEL", onClick = onDismiss)
-                    }
-                    KBButton(
-                        label = "EXPORT UNENCRYPTED…",
-                        modifier = Modifier.padding(top = 10.dp),
-                        onClick = { warnPlaintext = true }
-                    )
-                }
+    BackupDialogPlate(
+        phone = phone,
+        title = if (warnPlaintext) "Export without a passphrase?" else "Encrypt the backup",
+        width = 440.dp,
+        onDismiss = onDismiss
+    ) {
+        if (warnPlaintext) {
+            Text(
+                // 2026-12-12: the file carries the profiles (with their
+                // PIN hashes) and the API keys now, so the warning names
+                // them as well as the add-on URLs.
+                text = "This file contains your profiles, your API keys and " +
+                    "your add-on URLs, which may include passwords. Anyone " +
+                    "with this file has your setup. Treat it like a password.",
+                color = KBDanger,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 14.dp)
+            ) {
+                BackupDialogButton(
+                    phone = phone,
+                    label = "EXPORT UNENCRYPTED",
+                    danger = true,
+                    onClick = onPlaintext
+                )
+                BackupDialogButton(
+                    phone = phone,
+                    label = "BACK",
+                    onClick = { warnPlaintext = false }
+                )
             }
+        } else {
+            Text(
+                text = "Choose a passphrase. You will need it to import this " +
+                    "file on another device.",
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall
+            )
+            BackupDialogField(
+                phone = phone,
+                value = passphrase,
+                onValueChange = { passphrase = it },
+                placeholder = "Passphrase (8+ characters)",
+                modifier = Modifier.padding(top = 10.dp)
+            )
+            BackupDialogField(
+                phone = phone,
+                value = confirm,
+                onValueChange = { confirm = it },
+                placeholder = "Passphrase again",
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            val valid = passphrase.length >= 8 && passphrase == confirm
+            if (passphrase.isNotEmpty() && confirm.isNotEmpty() && !valid) {
+                Text(
+                    text = "Use at least 8 characters, and the same passphrase " +
+                        "twice.",
+                    color = KBDanger,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 14.dp)
+            ) {
+                BackupDialogButton(
+                    phone = phone,
+                    label = "SAVE ENCRYPTED",
+                    enabled = valid,
+                    onClick = { onEncrypted(passphrase) }
+                )
+                BackupDialogButton(
+                    phone = phone,
+                    label = "CANCEL",
+                    onClick = onDismiss
+                )
+            }
+            BackupDialogButton(
+                phone = phone,
+                label = "EXPORT UNENCRYPTED…",
+                modifier = Modifier.padding(top = 10.dp),
+                onClick = { warnPlaintext = true }
+            )
         }
     }
 }
@@ -148,56 +148,52 @@ fun BackupExportDialog(
 fun BackupImportPassphraseDialog(
     wrong: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (passphrase: String) -> Unit
+    onSubmit: (passphrase: String) -> Unit,
+    phone: Boolean = !FormFactor.isTv
 ) {
     var passphrase by remember { mutableStateOf("") }
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(420.dp)
-                .padding(20.dp)
+    BackupDialogPlate(
+        phone = phone,
+        title = "This backup is encrypted",
+        width = 420.dp,
+        onDismiss = onDismiss
+    ) {
+        Text(
+            text = "Enter the passphrase you chose when it was exported.",
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (wrong) {
+            Text(
+                text = "That passphrase did not open this backup. Nothing was " +
+                    "changed.",
+                color = KBDanger,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+        BackupDialogField(
+            phone = phone,
+            value = passphrase,
+            onValueChange = { passphrase = it },
+            placeholder = "Passphrase",
+            modifier = Modifier.padding(top = 10.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 14.dp)
         ) {
-            BackingPanel {
-                Text(
-                    text = "This backup is encrypted",
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "Enter the passphrase you chose when it was exported.",
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-                if (wrong) {
-                    Text(
-                        text = "That passphrase did not open this backup. Nothing was " +
-                            "changed.",
-                        color = KBDanger,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-                KBTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    placeholder = "Passphrase",
-                    keyboardType = KeyboardType.Password,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 14.dp)
-                ) {
-                    KBButton(
-                        label = "IMPORT",
-                        enabled = passphrase.isNotEmpty(),
-                        onClick = { onSubmit(passphrase) }
-                    )
-                    KBButton(label = "CANCEL", onClick = onDismiss)
-                }
-            }
+            BackupDialogButton(
+                phone = phone,
+                label = "IMPORT",
+                enabled = passphrase.isNotEmpty(),
+                onClick = { onSubmit(passphrase) }
+            )
+            BackupDialogButton(
+                phone = phone,
+                label = "CANCEL",
+                onClick = onDismiss
+            )
         }
     }
 }
@@ -210,51 +206,118 @@ fun BackupImportPassphraseDialog(
 fun BackupProfileConflictDialog(
     message: String,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    phone: Boolean = !FormFactor.isTv
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .width(440.dp)
-                .padding(20.dp)
+    BackupDialogPlate(
+        phone = phone,
+        title = "This backup is for a different profile",
+        width = 440.dp,
+        onDismiss = onDismiss
+    ) {
+        Text(
+            text = message,
+            color = KBTextHi,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            text = "Importing replaces this profile's setup. Choose No to keep " +
+                "this device exactly as it is.",
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 14.dp)
         ) {
-            BackingPanel {
-                Text(
-                    text = "This backup is for a different profile",
-                    color = KBAccent,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = message,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-                Text(
-                    text = "Importing replaces this profile's setup. Choose No to keep " +
-                        "this device exactly as it is.",
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 14.dp)
-                ) {
-                    KBButton(label = "NO", onClick = onDismiss)
-                    KBButton(label = "IMPORT ANYWAY", danger = true, onClick = onConfirm)
-                }
-            }
+            BackupDialogButton(
+                phone = phone,
+                label = "NO",
+                onClick = onDismiss
+            )
+            BackupDialogButton(
+                phone = phone,
+                label = "IMPORT ANYWAY",
+                danger = true,
+                onClick = onConfirm
+            )
         }
     }
 }
 
 @Composable
-private fun BackingPanel(content: @Composable () -> Unit) {
-    androidx.compose.material3.Surface(
-        shape = KBShapeCard,
-        color = KBSurface
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) { content() }
+private fun BackupDialogPlate(
+    phone: Boolean,
+    title: String,
+    width: androidx.compose.ui.unit.Dp,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        if (phone) {
+            TouchKBDialogPanel(title = title, content = content)
+        } else {
+            KBDialogPanel(title = title, width = width, content = content)
+        }
+    }
+}
+
+@Composable
+private fun BackupDialogButton(
+    phone: Boolean,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    if (phone) {
+        TouchKBButton(
+            label = label,
+            modifier = modifier,
+            enabled = enabled,
+            danger = danger,
+            onClick = onClick
+        )
+    } else {
+        TvKBButton(
+            label = label,
+            modifier = modifier,
+            enabled = enabled,
+            danger = danger,
+            onClick = onClick
+        )
+    }
+}
+
+@Composable
+private fun BackupDialogField(
+    phone: Boolean,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    visualTransformation: VisualTransformation = VisualTransformation.None
+) {
+    if (phone) {
+        TouchKBTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            modifier = modifier,
+            keyboardType = keyboardType,
+            visualTransformation = visualTransformation
+        )
+    } else {
+        KBTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            modifier = modifier,
+            keyboardType = keyboardType,
+            visualTransformation = visualTransformation
+        )
     }
 }

@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,6 +12,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.KBType
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
 /**
@@ -62,10 +62,10 @@ fun PosterCaptions(
     // role is the one thing that tells two credits of one title apart.
     val roleLine = role?.takeIf { it.isNotBlank() }
     val ratingLine = rating
-        ?.takeIf { showRating && it > 0.0 }
-        // Locale.US (audit B3): a comma-decimal locale rendered "7,5" on tiles
-        // while the detail page and TMDB's own chips showed "7.5".
-        ?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }
+        ?.takeIf { showRating }
+        // Shared formatting, Locale.US: a comma-decimal locale can never
+        // diverge from the detail page or the phone twin.
+        ?.let { formatMetaRating(it) }
 
     if (titleLine == null && yearLine == null && roleLine == null && ratingLine == null) {
         return
@@ -75,7 +75,7 @@ fun PosterCaptions(
         titleLine?.let {
             Text(
                 text = it,
-                style = MaterialTheme.typography.bodySmall,
+                style = KBType.cardTitle,
                 color = KBTextHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -88,8 +88,8 @@ fun PosterCaptions(
         if (yearLine != null || roleLine != null || ratingLine != null) {
             val parts = listOfNotNull(yearLine, roleLine, ratingLine)
             Text(
-                text = parts.joinToString("  ·  "),
-                style = MaterialTheme.typography.bodySmall,
+                text = parts.joinToString(" · "),
+                style = KBType.cardMeta,
                 color = KBTextLo,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -123,8 +123,10 @@ class BillboardChevronsContractTest {
             chevron.contains(".size(48.dp)")
         )
         assertTrue(
-            "and the ring is drawn only while focused",
-            chevron.contains("if (focused) {") && chevron.contains("Modifier.border(1.5.dp, KBAccent, CircleShape)")
+            "and the ring is the shared focus-border token while focused",
+            chevron.contains("if (focused) {") &&
+                chevron.contains("com.kennyb1201.kbstream.ui.theme.KBFocusBorder.width") &&
+                chevron.contains("KBAccent")
         )
         assertFalse(
             "no border, no plate at rest",

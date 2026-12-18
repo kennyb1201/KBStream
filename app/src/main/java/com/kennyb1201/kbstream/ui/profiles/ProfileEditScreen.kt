@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -64,11 +66,13 @@ import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusTile
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 
 // ── Bedtime chip domain ─────────────────────────────────────────────────
 //
@@ -550,34 +554,29 @@ fun ProfileEditScreen(
         // The screen's name, through the shared page title (Batch F item 38).
         KBPageTitle(text = if (editing == null) "New profile" else "Edit profile")
 
-        KBTextField(
-            value = name,
-            onValueChange = { name = it },
-            placeholder = "Profile name",
-            // Fire TV's keyboard is a full-screen overlay that takes the D-pad,
-            // so a field that opens it on focus makes everything below it
-            // unreachable. On this screen focus stays silent and OK opens it.
-            openKeyboardOnFocus = false,
-            focusRequester = nameRequester,
-            modifier = Modifier
-                .fillMaxWidth(0.6f)
-                .padding(top = 24.dp)
-        )
+        EditSection("Name", modifier = Modifier.padding(top = 24.dp)) {
+            KBTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "Profile name",
+                // Fire TV's keyboard is a full-screen overlay that takes the D-pad,
+                // so a field that opens it on focus makes everything below it
+                // unreachable. On this screen focus stays silent and OK opens it.
+                openKeyboardOnFocus = false,
+                focusRequester = nameRequester,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        Text(
-            text = "Press OK on a field to type in it.",
-            color = KBTextLo,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(top = 6.dp)
-        )
+            Text(
+                text = "Press OK on a field to type in it.",
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
 
         // ── Parental PIN ─────────────────────────────────────────────
-        Text(
-            text = "Parental lock",
-            style = MaterialTheme.typography.titleMedium,
-            color = KBTextHi,
-            modifier = Modifier.padding(top = 24.dp)
-        )
+        EditSection("Parental lock", modifier = Modifier.padding(top = 16.dp)) {
         Text(
             text = if (editing?.pinHash != null)
                 "A PIN is set. Enter the current PIN to change or remove it."
@@ -596,7 +595,7 @@ fun ProfileEditScreen(
                 keyboardType = KeyboardType.NumberPassword,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier
-                    .fillMaxWidth(0.6f)
+                    .fillMaxWidth()
                     .padding(top = 8.dp)
             )
         }
@@ -604,7 +603,7 @@ fun ProfileEditScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .padding(top = 8.dp)
-                .fillMaxWidth(0.6f)
+                .fillMaxWidth()
         ) {
             KBTextField(
                 value = newPinInput,
@@ -626,14 +625,10 @@ fun ProfileEditScreen(
                 modifier = Modifier.weight(1f)
             )
         }
+        }
 
         // ── Guest profile ──────────────────────────────────────────
-        Text(
-            text = "Guest profile",
-            style = MaterialTheme.typography.titleMedium,
-            color = KBTextHi,
-            modifier = Modifier.padding(top = 24.dp)
-        )
+        EditSection("Guest profile", modifier = Modifier.padding(top = 16.dp)) {
         Text(
             text = if (guestProfile)
                 "Home leads with a fixed set of built-in rails - the two Top 10 " +
@@ -663,14 +658,10 @@ fun ProfileEditScreen(
                 onClick = { guestProfile = true }
             )
         }
+        }
 
         // ── Kids Mode ──────────────────────────────────────────────
-        Text(
-            text = "Kids Mode",
-            style = MaterialTheme.typography.titleMedium,
-            color = KBTextHi,
-            modifier = Modifier.padding(top = 24.dp)
-        )
+        EditSection("Kids Mode", modifier = Modifier.padding(top = 16.dp)) {
         Text(
             text = if (kidsModeOn)
                 "Search, discover and home rails only show titles rated at or " +
@@ -869,8 +860,10 @@ fun ProfileEditScreen(
                 }
             }
         }
+        }
 
         // Avatar row: custom upload tile first, then the 8 generic colors
+        EditSection("Avatar", modifier = Modifier.padding(top = 16.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
@@ -1002,7 +995,7 @@ fun ProfileEditScreen(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .fillMaxWidth(0.6f)
+                .fillMaxWidth()
                 .padding(top = 16.dp)
         ) {
             KBTextField(
@@ -1040,10 +1033,12 @@ fun ProfileEditScreen(
                 }
             )
         }
+        }
 
+        EditSection("Save / Delete", modifier = Modifier.padding(top = 16.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(top = 32.dp)
+            modifier = Modifier.padding(top = 8.dp)
         ) {
             KBButton(
                 label = "SAVE",
@@ -1154,6 +1149,7 @@ fun ProfileEditScreen(
                     deleteTarget = editing
                 }
             }
+        }
         }
 
         if (editing == null && profiles.isEmpty()) {
@@ -1455,3 +1451,27 @@ private fun ProfileChip(
     }
 }
 
+
+@Composable
+private fun EditSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth(0.66f)
+            .kbPillPanel(KBShapePanel)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title.uppercase(),
+            color = KBAccent,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.5.sp
+        )
+        content()
+    }
+}

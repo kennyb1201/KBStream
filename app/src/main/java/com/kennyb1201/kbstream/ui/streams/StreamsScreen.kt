@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.streams
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -1010,7 +1011,7 @@ fun StreamsScreen(
                                 // instead of the list teleporting under the
                                 // D-pad hand-back.
                                 modifier = Modifier
-                                    .animateItem()
+                                    .kbAnimateItem()
                                     .then(
                                         // The way back up belongs to the row,
                                         // not the column: UP from anywhere else

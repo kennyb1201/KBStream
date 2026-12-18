@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,8 +25,9 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 
 /**
  * One rating source: the value MDBList returned, its brand mark and color.
@@ -145,37 +147,56 @@ internal fun mobileRatingSources(
 @Composable
 internal fun MdbListRatingChips(
     sources: List<RatingChipSource>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** TVDB renders as a peer chip inside the same FlowRow (W3). */
+    tvdbScore: Double? = null,
+    /** Phone keeps its smaller footprint; TV keeps the full chip. */
+    compact: Boolean = false
 ) {
-    if (sources.isEmpty()) return
+    val hasTvdb = tvdbScore != null && tvdbScore > 0.0 && tvdbScore <= 10.0
+    if (sources.isEmpty() && !hasTvdb) return
 
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         modifier = modifier
     ) {
         sources.forEach { source ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(KBShapeChip)
-                    .background(KBSurfaceRaised)
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                    .clip(KBShapePill)
+                    .background(KBPillSurface)
+                    .border(1.dp, KBHairline, KBShapePill)
+                    .padding(
+                        horizontal = if (compact) 10.dp else 12.dp,
+                        vertical = if (compact) 6.dp else 9.dp
+                    )
             ) {
                 Icon(
                     painter = painterResource(id = source.icon),
                     contentDescription = "${source.name} rating",
                     tint = source.tint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(if (compact) 16.dp else 20.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(if (compact) 6.dp else 8.dp))
                 Text(
                     text = source.value,
                     color = KBAccent,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (compact) {
+                        MaterialTheme.typography.titleSmall
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+        if (hasTvdb) {
+            com.kennyb1201.kbstream.ui.detail.TvdbScoreChip(
+                score = tvdbScore,
+                compact = compact
+            )
         }
     }
 }

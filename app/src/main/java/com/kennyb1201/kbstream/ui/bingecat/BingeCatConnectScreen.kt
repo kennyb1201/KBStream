@@ -34,11 +34,14 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.bingecat.BingeCatConfig
 import com.kennyb1201.kbstream.data.bingecat.bingecatActivationUrlForQr
+import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBQrCode
+import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -364,11 +367,10 @@ private fun BingeCatLinkingPanel(uiState: BingeCatUiState) {
         KBQrCode(url = qrUrl, size = 140.dp)
         Spacer(modifier = Modifier.width(18.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            KBReadoutPill(
                 text = code,
                 color = KBTextHi,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineMedium
             )
             Text(
                 text = "Waiting for approval · ${
@@ -419,12 +421,7 @@ private fun BingeCatProfilePicker(
                 ) { onPick(profile) }
                 if (profile.id == state.mappedProfileId) {
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "MAPPED",
-                        color = KBAccent,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    KBBadgePill(text = "MAPPED", contentColor = KBAccent)
                 }
             }
         }
@@ -433,7 +430,12 @@ private fun BingeCatProfilePicker(
 
 @Composable
 private fun BingeCatPanel(title: String, message: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kbPillPanel()
+            .padding(16.dp)
+    ) {
         Text(
             text = title,
             color = KBTextHi,

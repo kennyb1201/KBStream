@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
+import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -352,20 +353,22 @@ internal fun ArtworkTintGradient(
     // has no usable colour, that is the answer, and the strip must let the
     // previous card's colour go rather than wear it for the life of the visit.
     val shown = tint ?: if (resolved) null else held
+    val crossfadeMs = rememberMotionMs(TINT_CROSSFADE_MS)
+    val fadeMs = rememberMotionMs(TINT_FADE_MS)
 
     val base by animateColorAsState(
         targetValue = shown?.base ?: Color.Transparent,
-        animationSpec = tween(TINT_CROSSFADE_MS),
+        animationSpec = tween(crossfadeMs),
         label = "artworkTintBase"
     )
     val glow by animateColorAsState(
         targetValue = shown?.glow ?: Color.Transparent,
-        animationSpec = tween(TINT_CROSSFADE_MS),
+        animationSpec = tween(crossfadeMs),
         label = "artworkTintGlow"
     )
     val alpha by animateFloatAsState(
         targetValue = if (visible && shown != null) maxAlpha else 0f,
-        animationSpec = tween(TINT_FADE_MS),
+        animationSpec = tween(fadeMs),
         label = "artworkTintAlpha"
     )
 

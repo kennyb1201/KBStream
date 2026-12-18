@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -43,7 +44,7 @@ import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -86,7 +87,7 @@ fun KBEpisodeRailTouch(
         // where their slot is instead of the row cutting to a new set of
         // stills; the card itself is unchanged, this is only its cell.
         items(episodes, key = key) { episode ->
-            Box(modifier = Modifier.animateItem()) {
+            Box(modifier = Modifier.kbAnimateItem()) {
                 card(episode)
             }
         }
@@ -230,7 +231,7 @@ fun KBEpisodeRailCardTouch(
             ) {
                 runtime?.let { text ->
                     Text(
-                        text = "🕒 $text",
+                        text = text,
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -271,7 +272,7 @@ fun KBEpisodeRailCardTouch(
 
         if (unavailable) {
             Surface(
-                shape = KBShapeChip,
+                shape = KBShapePill,
                 color = KBTextLo.copy(alpha = 0.35f),
                 contentColor = KBTextHi,
                 modifier = Modifier
@@ -353,7 +354,7 @@ fun EpisodeRatingChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = KBShapeChip,
+            shape = KBShapePill,
             color = tint
         ) {
             Text(
@@ -413,7 +414,7 @@ private fun EpisodeNumberBadge(
 ) {
     Box(
         modifier = modifier
-            .background(KBVoid.copy(alpha = 0.75f), KBShapeChip)
+            .background(KBVoid.copy(alpha = 0.75f), KBShapePill)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(

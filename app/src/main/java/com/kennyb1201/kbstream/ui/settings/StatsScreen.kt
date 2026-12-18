@@ -45,12 +45,15 @@ import com.kennyb1201.kbstream.data.history.TopShow
 import com.kennyb1201.kbstream.data.history.ViewingStats
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -122,10 +125,10 @@ fun StatsScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         if (state.loading) {
-            Text(
-                text = "Reading history…",
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+            KBStatusMessage(
+                message = "Reading history…",
+                loading = true,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             )
             return@Column
         }
@@ -135,13 +138,11 @@ fun StatsScreen(
         // still set (stats C6). Name the failure and offer the one press that
         // can clear it.
         state.error?.let { message ->
-            Text(
-                text = message,
-                color = KBDanger,
-                style = MaterialTheme.typography.bodyMedium
+            KBStatusMessage(
+                message = message,
+                onRetry = { viewModel.load() },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            KBButton(label = "RETRY", onClick = { viewModel.load() })
             return@Column
         }
 
@@ -201,10 +202,10 @@ fun StatsScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         if (state.topShows.isEmpty()) {
-            Text(
-                text = "Nothing finished yet — the titles you complete will rank here.",
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+            KBStatusMessage(
+                message = "Nothing finished yet — the titles you complete will rank here.",
+                icon = KB_STATUS_ICON_EMPTY,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             )
         } else {
             // The list takes the space that is LEFT under the headline and
@@ -237,10 +238,14 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
     // full D-pad stop that answered OK with nothing - the same dead stop as the
     // VERSION row in Settings.
     Surface(
-        shape = KBShapeCard,
+        shape = KBShapePanel,
         colors = SurfaceDefaults.colors(
-            containerColor = KBSurface,
+            containerColor = KBPlateSurface,
             contentColor = KBTextHi
+        ),
+        border = Border(
+            border = BorderStroke(1.dp, KBHairline),
+            shape = KBShapePanel
         ),
         modifier = modifier
     ) {
@@ -305,20 +310,19 @@ private fun TopShowRow(show: TopShow) {
     // film under "1 episode finished" (stats C2).
     val isMovie = show.type.equals("movie", ignoreCase = true)
     Surface(
-        shape = KBShapeCard,
+        shape = KBShapePanel,
         colors = SurfaceDefaults.colors(
-            containerColor = if (focused) KBSurfaceRaised else KBSurface,
+            containerColor = if (focused) KBSurfaceRaised else KBPlateSurface,
             contentColor = KBTextHi
         ),
-        // Always 2dp wide, transparent until focused: swapping the border in and
-        // out with focus would resize every row as the D-pad moved down the
-        // list.
+        // Always 2dp wide: the hairline at rest and the focus ring on focus, so
+        // swapping them never resizes every row as the D-pad moves down the list.
         border = Border(
             border = BorderStroke(
                 width = 2.dp,
-                color = KBAccent.copy(alpha = if (focused) 1f else 0f)
+                color = if (focused) KBAccent else KBHairline
             ),
-            shape = KBShapeCard
+            shape = KBShapePanel
         ),
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused }

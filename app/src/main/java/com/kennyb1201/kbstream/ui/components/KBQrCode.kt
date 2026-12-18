@@ -20,10 +20,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.addons.qrcodeBitmap
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 
 /**
  * The verification address as a scannable code, for a viewer on a couch.
@@ -60,7 +60,7 @@ fun KBQrCode(
 
     Column(
         modifier = modifier
-            .background(KBSurfaceRaised, KBShapeCard)
+            .kbDialogPlate(KBShapeDialog)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

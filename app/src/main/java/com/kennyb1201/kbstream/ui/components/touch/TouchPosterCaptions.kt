@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.ui.components.touch
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,8 +11,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.components.formatMetaRating
 import com.kennyb1201.kbstream.ui.components.posterTileRevision
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.KBType
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
 /**
@@ -69,8 +70,8 @@ fun TouchPosterCaptions(
     // role is the one thing that tells two credits of one title apart.
     val roleLine = role?.takeIf { it.isNotBlank() }
     val ratingLine = rating
-        ?.takeIf { showRating && it > 0.0 }
-        ?.let { "★ %.1f".format(it) }
+        ?.takeIf { showRating }
+        ?.let { formatMetaRating(it) }
 
     if (titleLine == null && yearLine == null && roleLine == null && ratingLine == null) {
         return
@@ -81,7 +82,7 @@ fun TouchPosterCaptions(
             Text(
                 text = it,
                 color = KBTextHi,
-                style = MaterialTheme.typography.labelMedium,
+                style = KBType.cardTitle,
                 maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis
             )
@@ -91,7 +92,7 @@ fun TouchPosterCaptions(
             Text(
                 text = listOfNotNull(yearLine, roleLine, ratingLine).joinToString(" · "),
                 color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
+                style = KBType.cardMeta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = if (titleLine != null) 2.dp else 0.dp)

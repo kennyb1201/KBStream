@@ -1,12 +1,14 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import androidx.compose.foundation.border
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.util.Log
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -28,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -196,6 +196,8 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.rememberArtworkTintState
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -2433,17 +2435,10 @@ fun DetailScreenMobile(
                 if (ratingSources.isNotEmpty() || tvdbScore != null) {
                     item(key = "ratings") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            if (ratingSources.isNotEmpty()) {
-                                MobileRatingsStrip(sources = ratingSources)
-                            }
-                            // F14: TVDB's score is an additional Detail-only
-                            // chip; existing sources keep their order.
-                            tvdbScore?.let { score ->
-                                com.kennyb1201.kbstream.ui.detail.TvdbScoreChip(
-                                    score = score,
-                                    modifier = Modifier.padding(top = 6.dp)
-                                )
-                            }
+                            MobileRatingsStrip(
+                                sources = ratingSources,
+                                tvdbScore = tvdbScore
+                            )
                         }
                     }
                 }
@@ -2741,7 +2736,7 @@ fun DetailScreenMobile(
                             // A season switch replaces the list; the survivor
                             // rows fade in and step where they belong instead
                             // of the page cutting.
-                            val listRowModifier = remember { Modifier.animateItem() }
+                            val listRowModifier = kbAnimateItem()
                             EpisodeRow(
                                 episode = episode,
                                 listedSeason = currentSeason,
@@ -2975,7 +2970,7 @@ fun DetailScreenMobile(
                                     contentType = { "recommendation" }
                                 ) { item ->
                                     RecommendationTile(
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.kbAnimateItem(),
                                         item = item,
                                         mediaType = normalizedType,
                                         isWatched = isPosterWatched(item.id, normalizedType),
@@ -3925,8 +3920,11 @@ private fun EpisodeRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(KBShapeCard)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            // Inset row plate + hairline: the phone row used to clip a shape
+            // and draw no fill or border at all, so its ripple landed on an
+            // invisible rect (W1).
+            .kbPillPanel(KBShapeRow)
             // Same gate as the rail card and the TV episode card: an unaired
             // episode draws an UNAVAILABLE mark, and pressing it must not open
             // source resolution (which fails with a source error) nor the
@@ -3935,7 +3933,7 @@ private fun EpisodeRow(
                 onClick = { if (!unavailable) onClick() },
                 onLongClick = if (unavailable) null else onLongClick
             )
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -4047,7 +4045,7 @@ private fun EpisodeRow(
             ) {
                 episodeRuntimeLabel(episode.runtimeMinutes, progress)?.let { label ->
                     Text(
-                        text = "🕒 $label",
+                        text = label,
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -4057,7 +4055,10 @@ private fun EpisodeRow(
                         text = "UNAVAILABLE",
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .kbPillPanel(KBShapePill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 } else {
                     // No score on an unaired episode, exactly as the TV card:
@@ -4107,22 +4108,44 @@ private fun CastTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        AsyncImage(
-            model = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
-                ?: member.tvdbImageUrl,
-            contentDescription = member.name,
-            contentScale = ContentScale.Crop,
+        val avatarUrl = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
+            ?: member.tvdbImageUrl
+        val initials = remember(member.name) {
+            member.name.split(" ")
+                .mapNotNull { it.trim().firstOrNull()?.uppercaseChar() }
+                .take(2)
+                .joinToString("")
+        }
+        Box(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
                 .background(KBSurface)
-        )
+                .border(1.dp, KBHairline, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatarUrl != null) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = member.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.titleSmall
+                )
+            }
+        }
         Text(
             text = member.name,
             color = KBTextHi,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
         // Who they play, under the name: the TV cast card's own line, in the
         // same slot and type. A blank character is TMDB answering with an
@@ -4352,18 +4375,30 @@ private fun ImageViewerDialog(
                     .fillMaxWidth()
                     .padding(8.dp)
             )
-            IconButton(
-                onClick = onDismiss,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
+                    .padding(8.dp)
+                    .kbPillPanel(KBShapePill)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close",
-                    tint = KBTextHi
-                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = KBTextHi
+                    )
+                }
             }
+            Text(
+                text = "Tap to close",
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .kbPillPanel(KBShapePill)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
         }
     }
 }
@@ -4464,8 +4499,8 @@ private fun MediaThumb(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .background(KBVoid.copy(alpha = 0.78f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .kbPillPanel(KBShapePill)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
     }
@@ -4498,38 +4533,15 @@ private fun MobileSectionTitle(text: String) {
 @Composable
 private fun MobileRatingsStrip(
     sources: List<RatingChipSource>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tvdbScore: Double? = null
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        mobileRatingSources(sources).forEach { source ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(KBShapePill)
-                    .background(KBSurfaceRaised)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = source.icon),
-                    contentDescription = "${source.name} rating",
-                    colorFilter = ColorFilter.tint(source.tint),
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = source.value,
-                    color = KBAccent,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
+    com.kennyb1201.kbstream.ui.components.MdbListRatingChips(
+        sources = mobileRatingSources(sources),
+        tvdbScore = tvdbScore,
+        compact = true,
+        modifier = modifier.fillMaxWidth()
+    )
 }
 
 /**

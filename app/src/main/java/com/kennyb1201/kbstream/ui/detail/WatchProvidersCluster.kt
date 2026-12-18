@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +42,9 @@ import com.kennyb1201.kbstream.data.tmdb.mergedLogoEntries
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
 import com.kennyb1201.kbstream.data.tmdb.watchProviderClusterGroup
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -101,12 +107,14 @@ internal fun WatchProvidersCluster(
             if (group.more > 0) {
                 Text(
                     text = "+${group.more}",
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        shadow = WatchProviderTextShadow
-                    ),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(start = 2.dp)
+                    modifier = Modifier
+                        .clip(KBShapePill)
+                        .background(KBPillSurface)
+                        .border(1.dp, KBHairline, KBShapePill)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }
         }
@@ -150,16 +158,17 @@ private fun WatchProviderLogo(
         Box(
             modifier = Modifier
                 .size(logoSize)
+                .clip(CircleShape)
+                .background(KBPillSurface)
+                .border(1.dp, KBHairline, CircleShape)
                 .semantics { contentDescription = name },
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = name.take(1).uppercase(),
                 color = KBTextHi,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    shadow = WatchProviderTextShadow,
-                    fontWeight = FontWeight.SemiBold
-                )
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }

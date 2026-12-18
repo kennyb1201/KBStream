@@ -66,18 +66,18 @@ class InterTypefaceContractTest {
             Triple("displayLarge", "Bold", "fontSize = 40.sp, letterSpacing = (-0.5).sp"),
             Triple("displayMedium", "Bold", "fontSize = 34.sp, letterSpacing = (-0.5).sp"),
             Triple("displaySmall", "Bold", "fontSize = 30.sp, letterSpacing = 0.sp"),
-            Triple("headlineLarge", "SemiBold", "fontSize = 28.sp, letterSpacing = 0.sp"),
-            Triple("headlineMedium", "SemiBold", "fontSize = 26.sp, letterSpacing = 0.sp"),
-            Triple("headlineSmall", "SemiBold", "fontSize = 22.sp, letterSpacing = 0.sp"),
-            Triple("titleLarge", "SemiBold", "fontSize = 20.sp, letterSpacing = 0.sp"),
-            Triple("titleMedium", "SemiBold", "fontSize = 16.sp, letterSpacing = 0.sp"),
-            Triple("titleSmall", "SemiBold", "fontSize = 14.sp, letterSpacing = 0.sp"),
+            Triple("headlineLarge", "SemiBold", "fontSize = 28.sp, letterSpacing = 0.sp, lineHeight = 34.sp"),
+            Triple("headlineMedium", "SemiBold", "fontSize = 26.sp, letterSpacing = 0.sp, lineHeight = 32.sp"),
+            Triple("headlineSmall", "SemiBold", "fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp"),
+            Triple("titleLarge", "SemiBold", "fontSize = 20.sp, letterSpacing = 0.sp, lineHeight = 26.sp"),
+            Triple("titleMedium", "SemiBold", "fontSize = 16.sp, letterSpacing = 0.sp, lineHeight = 22.sp"),
+            Triple("titleSmall", "SemiBold", "fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 20.sp"),
             Triple("bodyLarge", "Normal", "fontSize = 16.sp, letterSpacing = 0.15.sp, lineHeight = 24.sp"),
             Triple("bodyMedium", "Normal", "fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 20.sp"),
             Triple("bodySmall", "Normal", "fontSize = 12.sp, letterSpacing = 0.15.sp, lineHeight = 16.sp"),
-            Triple("labelLarge", "Medium", "fontSize = 14.sp, letterSpacing = 0.5.sp"),
-            Triple("labelMedium", "Medium", "fontSize = 12.sp, letterSpacing = 0.5.sp"),
-            Triple("labelSmall", "Medium", "fontSize = 11.sp, letterSpacing = 0.5.sp")
+            Triple("labelLarge", "Medium", "fontSize = 14.sp, letterSpacing = 0.5.sp, lineHeight = 20.sp"),
+            Triple("labelMedium", "Medium", "fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp"),
+            Triple("labelSmall", "Medium", "fontSize = 11.sp, letterSpacing = 0.sp, lineHeight = 14.sp")
         )
 
         expected.forEach { (slot, weight, rest) ->

@@ -33,11 +33,13 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
+import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
-import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
  * The per-show `Episode order` control (spec 2026-11-13, F2), for both screens.
@@ -158,46 +160,32 @@ private fun OrderChip(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    // Focus styling is deliberately STATIC (no scale animation), so reduced
-    // motion needs no separate branch: ring + fill + glow are sufficient on
-    // their own. Four distinct states (spec 2026-12-17, F3.1):
-    //   unfocused/unselected - raised surface + faint 1dp border
-    //   unfocused/selected   - 0.18 accent fill + accent text + 1dp accent
-    //   focused/unselected   - raised fill + KBTextHi + 2dp ring + glow
-    //   focused/selected     - solid accent fill + KBVoid text + 2dp ring + glow
+    // Shape/fill only (W5): pill, selected wash + border, 2dp focus ring and
+    // glow. The solid-accent fill is gone; the focus node and Down path are
+    // untouched.
     val showFocus = focused && focusCues
-    val fillColor = when {
-        showFocus && selected -> KBAccent
-        showFocus -> KBSurfaceRaised
-        selected -> KBAccent.copy(alpha = 0.18f)
-        else -> KBSurfaceRaised.copy(alpha = 0.92f)
-    }
-    val textColor = when {
-        showFocus && selected -> KBVoid
-        selected -> KBAccent
-        else -> KBTextHi
-    }
-    val borderColor = if (selected || showFocus) KBAccent else KBTextLo.copy(alpha = 0.35f)
+    val fillColor = if (selected) KBSelectedFill else KBPillSurface
+    val textColor = if (selected) KBAccent else KBTextHi
+    val borderColor = if (selected) KBSelectedBorder else KBHairline
     Box(
         modifier = modifier
-            // Glow uses the shared small-chip radius, like GenreChip's focus
-            // glow; the shadow colour is the accent instead of black. Static
-            // elevation keeps reduced-motion users on the same cue.
             .graphicsLayer {
                 shadowElevation = if (showFocus) KBFocusGlowSmall.toPx() else 0f
-                shape = KBShapeCard
+                shape = KBShapePill
                 clip = false
                 spotShadowColor = KBAccent
                 ambientShadowColor = KBAccent
             }
-            .background(fillColor, KBShapeCard)
-            // The base border is ALWAYS 1dp, so the chip's size never changes
-            // with focus state. Focus draws a 2dp ring as a same-size overlay
-            // inside the Box (F3.2), keeping layout stable.
-            .border(1.dp, borderColor, KBShapeCard)
+            .background(fillColor, KBShapePill)
+            .border(1.dp, borderColor, KBShapePill)
+            .then(
+                if (showFocus) {
+                    Modifier.border(2.dp, KBAccent, KBShapePill)
+                } else {
+                    Modifier
+                }
+            )
             .onFocusChanged { focused = it.isFocused }
-            // Always clickable so the chip keeps its focus node while busy; the
-            // selection itself is ignored until the in-flight pick settles.
             .clickable(onClick = { if (enabled) onClick() })
     ) {
         Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -206,13 +194,6 @@ private fun OrderChip(
                 color = textColor,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
-            )
-        }
-        if (showFocus) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .border(2.dp, KBAccent, KBShapeCard)
             )
         }
     }

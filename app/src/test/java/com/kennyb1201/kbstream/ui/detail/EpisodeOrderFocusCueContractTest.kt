@@ -31,48 +31,34 @@ class EpisodeOrderFocusCueContractTest {
     }
 
     @Test
-    fun `the four chip states are visibly distinct`() {
+    fun `the chip is a pill with wash, border and a focus ring`() {
         assertTrue(
             "focus is gated behind the TV form-factor cue",
             chip.contains("val showFocus = focused && focusCues")
         )
         assertTrue(
-            "focused-selected uses the solid accent fill + KBVoid text (tab-pill treatment)",
-            chip.contains("showFocus && selected -> KBAccent") &&
+            "selected uses the shared wash + border and accent text",
+            chip.contains("if (selected) KBSelectedFill else KBPillSurface") &&
+                chip.contains("if (selected) KBSelectedBorder else KBHairline") &&
+                chip.contains("if (selected) KBAccent else KBTextHi")
+        )
+        assertFalse(
+            "the old solid-accent selector is gone",
+            chip.contains("showFocus && selected -> KBAccent") ||
                 chip.contains("showFocus && selected -> KBVoid")
-        )
-        assertTrue(
-            "focused-unselected uses raised fill + KBTextHi, distinct from selected",
-            chip.contains("showFocus -> KBSurfaceRaised") &&
-                chip.contains("else -> KBTextHi")
-        )
-        assertTrue(
-            "unfocused-selected keeps the 0.18 accent fill + accent text",
-            chip.contains("selected -> KBAccent.copy(alpha = 0.18f)") &&
-                chip.contains("selected -> KBAccent")
-        )
-        assertTrue(
-            "unfocused-unselected keeps the faint border + translucent raised surface",
-            chip.contains("KBTextLo.copy(alpha = 0.35f)") &&
-                chip.contains("else -> KBSurfaceRaised.copy(alpha = 0.92f)")
         )
     }
 
     @Test
-    fun `focus adds a 2dp ring and small glow without changing layout`() {
+    fun `focus adds a 2dp pill ring and small glow without changing layout`() {
         assertTrue(
-            "the base border is always 1dp, so no state change resizes the chip",
-            chip.contains(".border(1.dp, borderColor, KBShapeCard)")
-        )
-        assertFalse(
-            "no width change on focus remains (the old 1dp-to-2dp shift)",
-            chip.contains("if (focused) 2.dp else 1.dp")
+            "the base border is always 1dp on the pill, so no state changes size",
+            chip.contains(".border(1.dp, borderColor, KBShapePill)") &&
+                chip.contains("KBShapePill")
         )
         assertTrue(
-            "focused draws a same-size 2dp accent overlay inside the chip bounds",
-            chip.contains("if (showFocus)") &&
-                chip.contains(".matchParentSize()") &&
-                chip.contains(".border(2.dp, KBAccent, KBShapeCard)")
+            "focused adds the shared 2dp accent ring",
+            chip.contains("Modifier.border(2.dp, KBAccent, KBShapePill)")
         )
         assertTrue(
             "glow uses the shared small-chip radius in the accent colour",

@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,8 +19,9 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.ui.components.MdbListRatingChips
 import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 
 /**
  * MDBList's critic/audience ratings for one title (IMDb, Rotten Tomatoes,
@@ -67,18 +69,12 @@ internal fun MdbListRatingsStrip(
     Column(
         modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 4.dp)
     ) {
-        if (sources.isNotEmpty()) {
-            MdbListRatingChips(
-                sources = sources,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        tvdbScore?.let { score ->
-            TvdbScoreChip(
-                score = score,
-                modifier = Modifier.padding(top = if (sources.isEmpty()) 0.dp else 6.dp)
-            )
-        }
+        // TVDB is a peer chip in the same FlowRow (W3), not an orphan below.
+        MdbListRatingChips(
+            sources = sources,
+            tvdbScore = tvdbScore,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -90,16 +86,21 @@ internal fun MdbListRatingsStrip(
 @Composable
 internal fun TvdbScoreChip(
     score: Double,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     if (score <= 0.0 || score > 10.0) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
         modifier = modifier
-            .clip(KBShapeChip)
-            .background(KBSurfaceRaised)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clip(KBShapePill)
+            .background(KBPillSurface)
+            .border(1.dp, KBHairline, KBShapePill)
+            .padding(
+                horizontal = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 6.dp else 9.dp
+            )
     ) {
         Text(
             text = "TVDB",
@@ -108,9 +109,13 @@ internal fun TvdbScoreChip(
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "%.1f".format(score),
+            text = String.format(java.util.Locale.US, "%.1f", score),
             color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.labelLarge,
+            style = if (compact) {
+                MaterialTheme.typography.titleSmall
+            } else {
+                MaterialTheme.typography.titleMedium
+            },
             fontWeight = FontWeight.SemiBold
         )
     }

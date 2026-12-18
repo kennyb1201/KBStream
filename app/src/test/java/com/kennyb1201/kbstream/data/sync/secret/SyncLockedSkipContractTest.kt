@@ -77,7 +77,7 @@ class SyncLockedSkipContractTest {
             "one dialog per state, not a stack of them: the password prompt and the " +
                 "reconnect notice",
             2,
-            countOf(prompt, "AlertDialog(")
+            countOf(prompt, "SyncDialog(")
         )
     }
 

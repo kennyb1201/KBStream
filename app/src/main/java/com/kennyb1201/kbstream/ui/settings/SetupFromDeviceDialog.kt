@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.backup.setup.SetupTransfer
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBQrCode
+import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -127,7 +128,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 10.dp)
                         )
-                        Text(
+                        KBReadoutPill(
                             text = confirm.fingerprint,
                             color = KBAccent,
                             style = MaterialTheme.typography.headlineSmall,
@@ -199,7 +200,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         url = SetupPairingRules.uriFor(current.code, current.deviceId),
                         size = 220.dp
                     )
-                    Text(
+                    KBReadoutPill(
                         text = current.code,
                         color = KBAccent,
                         style = MaterialTheme.typography.headlineSmall,
@@ -324,7 +325,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 10.dp)
                     )
-                    Text(
+                    KBReadoutPill(
                         text = current.fingerprint,
                         color = KBAccent,
                         style = MaterialTheme.typography.headlineSmall,

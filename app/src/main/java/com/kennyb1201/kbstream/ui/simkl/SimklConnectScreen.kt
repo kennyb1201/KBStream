@@ -46,14 +46,15 @@ import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBQrCode
+import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.mobile.SimklConnectScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBRust
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -319,7 +320,7 @@ fun SimklConnectScreen(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .background(KBSurfaceRaised, KBShapeCard)
+                                        .kbPillPanel()
                                         .padding(horizontal = 18.dp, vertical = 20.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
@@ -329,11 +330,10 @@ fun SimklConnectScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    Text(
+                                    KBReadoutPill(
                                         text = code,
                                         color = KBTextHi,
                                         style = MaterialTheme.typography.displaySmall,
-                                        fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(top = 6.dp)
                                     )
@@ -625,7 +625,7 @@ private fun SimklWatchedCountTile(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .background(KBSurfaceRaised, KBShapeCard)
+            .kbPillPanel()
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
         Text(
@@ -654,7 +654,7 @@ private fun SimklStatusPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(KBSurfaceRaised, KBShapeCard)
+            .kbPillPanel()
             .padding(16.dp)
     ) {
         Text(

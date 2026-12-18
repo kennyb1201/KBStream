@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Refresh
@@ -1217,7 +1219,7 @@ private fun LeagueBodyMobile(
                 key = { it.id },
                 contentType = { "tournament-card" }
             ) { event ->
-                Box(modifier = Modifier.animateItem()) {
+                Box(modifier = Modifier.kbAnimateItem()) {
                     TournamentCardMobile(
                         event = event,
                         channels = matches[event.id].orEmpty(),
@@ -1309,7 +1311,7 @@ private fun LazyListScope.gameItemsMobile(
         // The card keeps its identity, so it now leaves one section and
         // arrives in another as motion instead of the list re-flowing under
         // the thumb.
-        Box(modifier = Modifier.animateItem()) {
+        Box(modifier = Modifier.kbAnimateItem()) {
             GameCardMobile(
                 game = game,
                 channel = matches[game.id]?.firstOrNull(),
@@ -1661,7 +1663,12 @@ private fun ChannelLineMobile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(text = "▶", style = MaterialTheme.typography.labelSmall, color = KBAccent)
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = KBAccent,
+            modifier = Modifier.size(com.kennyb1201.kbstream.ui.theme.KBIconSize.sm)
+        )
         Text(
             text = channel.displayName.ifBlank { channel.name }.uppercase(),
             style = MaterialTheme.typography.labelSmall,
@@ -1922,7 +1929,7 @@ private fun StandingsBodyMobile(
                         ) { _, entry ->
                             val team = standingsTeam(league.path, entry)
                             val followed = team.favoriteKey in favoriteKeys
-                            Box(modifier = Modifier.animateItem()) {
+                            Box(modifier = Modifier.kbAnimateItem()) {
                                 StandingRowMobile(
                                     entry = entry,
                                     points = league.pointsTable,

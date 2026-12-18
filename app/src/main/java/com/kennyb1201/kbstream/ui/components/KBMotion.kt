@@ -8,6 +8,7 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -38,6 +39,9 @@ const val KB_ALPHA_FADE_MS = 140
 /** Panel/dialog entrance. Exit is shorter: a dismissal should not linger. */
 const val KB_PANEL_ENTER_MS = 180
 const val KB_PANEL_EXIT_MS = 120
+
+/** One clock for the hero's copy, art and logo handover. */
+const val KB_HERO_FADE_MS = 260
 
 /** Player chrome (a View-world overlay) show/hide. */
 const val KB_CHROME_FADE_MS = 160
@@ -175,3 +179,17 @@ fun Modifier.kbFocusMarquee(focused: Boolean, settled: Boolean): Modifier {
  * rather than have its call sites pass a guess.
  */
 val LocalMarqueeSettled = compositionLocalOf { true }
+
+/**
+ * The app's one list reorder motion, collapsed to a cut under reduced motion.
+ * Replaces bare `Modifier.animateItem()` so every rail follows the same clock.
+ */
+@Composable
+fun LazyItemScope.kbAnimateItem(): Modifier {
+    if (rememberReducedMotion()) return Modifier
+    return Modifier.animateItem(
+        fadeInSpec = tween(durationMillis = KB_ALPHA_FADE_MS, easing = KB_EASE),
+        fadeOutSpec = tween(durationMillis = KB_ALPHA_FADE_MS, easing = KB_EASE),
+        placementSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
+    )
+}

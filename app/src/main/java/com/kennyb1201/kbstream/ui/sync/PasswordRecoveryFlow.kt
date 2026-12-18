@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +23,6 @@ import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,53 +92,46 @@ fun PasswordRecoveryHost() {
     var done by remember(current) { mutableStateOf(false) }
     val expired = current.accessToken == null || current.error != null
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) PasswordRecovery.clear() },
-        title = {
-            Text(
-                text = if (expired) "Reset link expired" else "Set a new password",
-                color = KBTextHi
-            )
-        },
-        text = {
-            Column {
-                if (expired) {
-                    Text(
-                        text = "This reset link is expired or already used. Request a new one.",
-                        color = KBTextLo
-                    )
-                } else if (!done) {
-                    Text(
-                        text = "Enter your new password twice. Your synced keys survive when " +
-                            "this device holds them; other devices unlock with the new password.",
-                        color = KBTextLo
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    KBSecretField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = "New password (6+)",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    KBSecretField(
-                        value = confirm,
-                        onValueChange = { confirm = it },
-                        placeholder = "Confirm new password",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                message?.let { line ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = line,
-                        color = if (failed) KBDanger else KBTextLo,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+    SyncDialog(
+        title = if (expired) "Reset link expired" else "Set a new password",
+        onDismissRequest = { if (!busy) PasswordRecovery.clear() }
+    ) {
+        Column {
+            if (expired) {
+                Text(
+                    text = "This reset link is expired or already used. Request a new one.",
+                    color = KBTextLo
+                )
+            } else if (!done) {
+                Text(
+                    text = "Enter your new password twice. Your synced keys survive when " +
+                        "this device holds them; other devices unlock with the new password.",
+                    color = KBTextLo
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                KBSecretField(
+                    value = password,
+                    onValueChange = { password = it },
+                    placeholder = "New password (6+)",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                KBSecretField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    placeholder = "Confirm new password",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        },
-        confirmButton = {
+            message?.let { line ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = line,
+                    color = if (failed) KBDanger else KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             if (!done) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (expired) {
@@ -196,7 +187,7 @@ fun PasswordRecoveryHost() {
                 KBButton(label = "OK", onClick = { PasswordRecovery.clear() })
             }
         }
-    )
+    }
 }
 
 /** Forgot-password row used on TV Settings, phone Settings and onboarding. */

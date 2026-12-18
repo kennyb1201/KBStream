@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -210,6 +211,7 @@ import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_EASE
+import com.kennyb1201.kbstream.ui.components.KB_HERO_FADE_MS
 import com.kennyb1201.kbstream.ui.components.TopBarDestination
 import com.kennyb1201.kbstream.ui.components.TopBarIndicatorBounds
 import com.kennyb1201.kbstream.ui.components.TvTopBarScrim
@@ -1683,6 +1685,7 @@ internal fun HeroClearLogo(
     // reset the painter's state each time (a memory hit, but churn on the
     // surface that also drives the crossfade).
     val context = LocalContext.current
+    val heroLogoFadeMs = rememberMotionMs(KB_HERO_FADE_MS)
     // Has the art actually PAINTED? A logo URL that exists is not a logo on
     // screen: the fetch takes a moment, and it is a fetch again whenever Coil's
     // decoded-bitmap cache has been dropped (which is this device's normal
@@ -1720,7 +1723,7 @@ internal fun HeroClearLogo(
                     // decoded at the tightest frame of the panel's life is the
                     // 99x35 bitmap the field paste caught (2026-12-05).
                     .size(decodeWidthPx, decodeHeightPx)
-                    .crossfade(true)
+                    .crossfade(heroLogoFadeMs)
                     .allowRgb565(false)
                     .build()
             },
@@ -2500,28 +2503,20 @@ private fun HomeHero(
             tmdbDetail?.seriesStatusLabel()
         }
 
-    val imdb =
+    val imdbRatingRaw =
         if (continueWatchingItem != null) {
             continueWatchingItem.imdbRating
-                ?.let {
-                    "IMDb %.1f".format(it)
-                }
+                ?.let { String.format(java.util.Locale.US, "%.1f", it) }
                 ?: meta?.imdbRating
                     ?.trim()
                     ?.takeIf {
                         it.isNotBlank()
-                    }
-                    ?.let {
-                        "IMDb $it"
                     }
         } else {
             meta?.imdbRating
                 ?.trim()
                 ?.takeIf {
                     it.isNotBlank()
-                }
-                ?.let {
-                    "IMDb $it"
                 }
         }
 
@@ -2553,7 +2548,7 @@ private fun HomeHero(
     // chip strip. Runtime sits here beside the year and rating.
     val heroInfoParts =
         listOfNotNull(
-            imdb,
+            imdbRatingRaw,
             year,
             rating,
             runtime,
@@ -2561,7 +2556,14 @@ private fun HomeHero(
         )
 
     val heroInfo =
-        heroInfoParts.joinToString(" • ")
+        com.kennyb1201.kbstream.ui.components.buildMetaLine(
+            rating = imdbRatingRaw,
+            year = year,
+            status = rating,
+            runtime = runtime,
+            genre = genre,
+            maxChars = 64
+        )
 
     // Regular hero description.
     // Prefer TMDB's overview, then addon metadata, then preview metadata.
@@ -2668,6 +2670,10 @@ private fun HomeHero(
             
                 Crossfade(
                     targetState = resolvedTrailer,
+                    animationSpec = tween(
+                        durationMillis = rememberMotionMs(KB_HERO_FADE_MS),
+                        easing = KB_EASE
+                    ),
                     label = "hero_backdrop_crossfade"
                 ) { trailerPlayback ->
                     if (trailerPlayback != null) {
@@ -2898,6 +2904,10 @@ private fun HomeHero(
                             )
                             Crossfade(
                                 targetState = firstFrameRendered,
+                                animationSpec = tween(
+                                    durationMillis = rememberMotionMs(KB_HERO_FADE_MS),
+                                    easing = KB_EASE
+                                ),
                                 label = "hero_first_frame_reveal",
                                 modifier = Modifier.fillMaxSize()
                             ) { rendered ->
@@ -3124,10 +3134,11 @@ private fun HomeHero(
                 Text(
                     text = heroInfo,
                     color = KBTextHi.copy(alpha = 0.94f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = com.kennyb1201.kbstream.ui.theme.KBType.heroMeta,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    // Never ellipsis-cut: the builder already dropped optional
+                    // parts to fit, so clipping is only a last-resort guard.
+                    overflow = TextOverflow.Clip,
                     modifier = Modifier.padding(top = 14.dp)
                 )
             }
@@ -3152,15 +3163,9 @@ private fun HomeHero(
                     heroSecondaryParts.forEachIndexed { index, part ->
                         if (index > 0) {
                             Text(
-                                // One separator spelling app-wide: Detail's
-                                // meta line and this hero line used to split
-                                // the same run of facts with different
-                                // spacing - two spaces around the bullet here,
-                                // one there.
-                                text = " • ",
+                                text = " \u00b7 ",
                                 color = KBTextHi.copy(alpha = 0.94f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                                style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary
                             )
                         }
 
@@ -3173,20 +3178,18 @@ private fun HomeHero(
                             Text(
                                 text = part,
                                 color = KBAccent,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
+                                style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Clip
                             )
                         } else {
                             Text(
                                 text = part,
                                 color = KBTextHi.copy(alpha = 0.94f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Clip
                             )
                         }
                     }
@@ -3611,8 +3614,7 @@ private fun UpcomingEpisodeCard(
                     } else {
                         KBTextLo
                     },
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = com.kennyb1201.kbstream.ui.theme.KBType.cardMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
@@ -5022,7 +5024,7 @@ private fun BuiltinContinueWatchingRail(
                             // A card that leaves this rail (marked watched, or
                             // removed) fades where it was and the rest close the
                             // gap instead of the rail teleporting under the D-pad.
-                            .animateItem()
+                            .kbAnimateItem()
                             // Left from the rail's first card is nowhere, not a
                             // step down to the Upcoming header below it (see
                             // [homeRailHeadLeftEdgeStop]).
@@ -5268,7 +5270,7 @@ private fun BuiltinUpcomingRail(
                             // watched flags land; a card that moves now takes
                             // its neighbours with it instead of the row
                             // jumping.
-                            .animateItem()
+                            .kbAnimateItem()
                             .width(224.dp)
                             .height(146.dp + PosterFocusHeadroom)
                             .padding(end = HomeRailGap),
@@ -5586,8 +5588,7 @@ private fun CompactUpNextCard(
                         } else {
                             KBTextLo
                         },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = com.kennyb1201.kbstream.ui.theme.KBType.cardMeta,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp)

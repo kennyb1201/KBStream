@@ -191,6 +191,8 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
@@ -6375,17 +6377,20 @@ private fun AboutSection(
         // stats tiles were. (The changelog, credits and footer ARE stops, but
         // as scroll drivers: see the changelog plate.)
         Surface(
-            shape = KBShapeCard,
+            shape = KBShapePanel,
             colors = SurfaceDefaults.colors(
-                containerColor = KBSurface,
+                containerColor = KBPlateSurface,
                 contentColor = KBTextHi
+            ),
+            border = Border(
+                border = BorderStroke(1.dp, KBHairline),
+                shape = KBShapePanel
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6443,27 +6448,26 @@ private fun AboutSection(
             var changelogTailFocused by remember { mutableStateOf(false) }
             val changelogFocused = changelogHeadFocused || changelogTailFocused
             Surface(
-                shape = KBShapeCard,
+                shape = KBShapePanel,
                 colors = SurfaceDefaults.colors(
-                    containerColor = if (changelogFocused) KBSurfaceRaised else KBSurface,
+                    containerColor = if (changelogFocused) KBSurfaceRaised else KBPlateSurface,
                     contentColor = KBTextHi
                 ),
-                // Always 2dp wide, transparent until focused: swapping the
-                // border in and out with focus would resize the plate as the
-                // D-pad moved through it (see TopShowRow in StatsScreen).
+                // Always 2dp wide: the hairline at rest and the focus ring on
+                // focus, so swapping them never resizes the plate as the D-pad
+                // moved through it (see TopShowRow in StatsScreen).
                 border = Border(
                     border = BorderStroke(
                         width = 2.dp,
-                        color = KBAccent.copy(alpha = if (changelogFocused) 1f else 0f)
+                        color = if (changelogFocused) KBAccent else KBHairline
                     ),
-                    shape = KBShapeCard
+                    shape = KBShapePanel
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeSmall)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     // The head stop, at the top of the plate's content so the
@@ -6738,6 +6742,14 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(bottom = 4.dp)
         )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(KBShapePanel)
+                .background(KBPlateSurface, KBShapePanel)
+                .border(1.dp, KBHairline, KBShapePanel)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
         SyncStatRow("ACCOUNT", account)
         SyncStatRow(
             "PROFILE",
@@ -6786,6 +6798,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
+        }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -6994,10 +7007,11 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
 
 @Composable
 private fun SyncStatRow(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 5.dp),
+            .padding(horizontal = 4.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // The LABEL keeps its intrinsic width on a single line and the VALUE
@@ -7019,10 +7033,17 @@ private fun SyncStatRow(label: String, value: String) {
         Text(
             text = value,
             color = KBTextHi,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.End
         )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(KBHairline)
+    )
     }
 }
 
@@ -8326,11 +8347,16 @@ private fun AccentSwatch(name: String, color: Color, selected: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .clip(KBShapePill)
             .onFocusChanged { focused = it.isFocused }
             .then(
                 when {
-                    selected -> Modifier.border(2.dp, KBAccent, KBShapeSmall)
-                    focused -> Modifier.border(2.dp, KBAccent.copy(alpha = 0.5f), KBShapeSmall)
+                    selected -> Modifier.border(2.dp, KBAccent, KBShapePill)
+                    focused -> Modifier.border(
+                        com.kennyb1201.kbstream.ui.theme.KBFocusBorder.width,
+                        KBAccent.copy(alpha = 0.5f),
+                        KBShapePill
+                    )
                     else -> Modifier
                 }
             )

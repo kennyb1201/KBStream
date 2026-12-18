@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,8 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
@@ -395,7 +398,8 @@ fun CollectionScreenMobile(
                             // The parts land together but not in one frame -
                             // watched marks resolve against history, so a cell
                             // can arrive late. It fades in where it belongs.
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.kbAnimateItem(),
+                            sequence = index + 1,
                             part = part,
                             isWatched = isWatched(part),
                             isPartiallyWatched = isPartiallyWatched(part),
@@ -623,7 +627,8 @@ private fun CollectionPartTile(
     isPartiallyWatched: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sequence: Int? = null
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -631,17 +636,31 @@ private fun CollectionPartTile(
     ) {
         // A collection PART is a real title (always a movie), so it follows the
         // global landscape switch like every other title tile.
-        TouchGlobalPosterTile(
-            posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
-            contentDescription = part.title ?: part.name ?: "Collection movie",
-            isWatched = isWatched,
-            isPartiallyWatched = isPartiallyWatched,
-            onClick = onClick,
-            onLongClick = onLongClick,
-            artId = part.id.toString(),
-            artType = "movie",
-            modifier = Modifier.fillMaxWidth()
-        )
+        Box {
+            TouchGlobalPosterTile(
+                posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
+                contentDescription = part.title ?: part.name ?: "Collection movie",
+                isWatched = isWatched,
+                isPartiallyWatched = isPartiallyWatched,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                artId = part.id.toString(),
+                artType = "movie",
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (sequence != null) {
+                Text(
+                    text = "#$sequence",
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .kbPillPanel(KBShapePill)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
         // Shared caption block: a collection's parts are titles, so the
         // poster-caption toggles apply to them like to any other tile.
         TouchPosterCaptions(

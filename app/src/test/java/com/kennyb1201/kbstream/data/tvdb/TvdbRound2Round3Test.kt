@@ -453,7 +453,8 @@ class TvdbRound2Round3Test {
                 phoneScreen.contains("tvdbFallback = tvdbSeasonPosters[seasonNumber]") &&
                 ratingsStrip.contains("internal fun TvdbScoreChip(") &&
                 detailScreen.contains("tvdbScore = tvdbScore") &&
-                phoneScreen.contains("TvdbScoreChip(")
+                phoneScreen.contains("tvdbScore = tvdbScore") &&
+                    phoneScreen.contains("MdbListRatingChips(")
         )
         assertTrue(
             "the finale marker is shown on both episode cards",

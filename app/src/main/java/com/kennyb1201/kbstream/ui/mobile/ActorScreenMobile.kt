@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -379,7 +380,7 @@ fun ActorScreenMobile(
                                     // The two credit sections fill in as the
                                     // person loads; each cell fades into its
                                     // slot rather than the grid appearing.
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.kbAnimateItem(),
                                     credit = credit,
                                     isWatched = creditWatched(credit, "movie"),
                                     isPartiallyWatched =
@@ -430,7 +431,7 @@ fun ActorScreenMobile(
                                     }
                                 }
                                 CreditTile(
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.kbAnimateItem(),
                                     credit = credit,
                                     isWatched = creditWatched(credit, "series"),
                                     isPartiallyWatched =
@@ -486,7 +487,7 @@ fun ActorScreenMobile(
                                     }
                                 }
                                 CreditTile(
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.kbAnimateItem(),
                                     credit = credit,
                                     isWatched = creditWatched(credit, creditType),
                                     isPartiallyWatched =

@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -103,8 +104,9 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -819,7 +821,7 @@ fun LibraryScreenMobile(
                                 // teleporting the grid: a tile fading out and
                                 // its neighbours closing the gap is the phone's
                                 // whole point here.
-                                .animateItem()
+                                .kbAnimateItem()
                                 // The phone's poster -> Detail flight: a press
                                 // is the source signal (a touch has no focus),
                                 // the same hand-off Home's cards make.
@@ -1253,15 +1255,16 @@ private fun ListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapeCard)
-            .background(if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface)
+            .clip(KBShapeRow)
+            .background(if (selected) KBSelectedFill else KBPillSurface, KBShapeRow)
+            .border(1.dp, if (selected) KBSelectedBorder else KBHairline, KBShapeRow)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = list.name,
-            color = if (selected) KBAccent else KBTextHi,
+            color = KBTextHi,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
@@ -1327,12 +1330,10 @@ private fun LibraryTile(
         if (isDownloaded) {
             DownloadedBadge()
         }
-        Text(
+        com.kennyb1201.kbstream.ui.components.KBBadgePill(
             text = item.source.label,
-            color = KBTextLo,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            contentColor = KBTextLo,
+            modifier = Modifier.padding(top = 2.dp)
         )
     }
 }

@@ -33,7 +33,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -93,7 +92,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1278,7 +1276,11 @@ fun HomeScreenMobile(
                                         type = rail.type,
                                         showType = showRailType,
                                         showAddon = showRailAddon
-                                    )
+                                    ),
+                                    // Discoverable door to the grid (Z1): the
+                                    // long-press menu's "Open in Grid" was the
+                                    // only way to reach the full catalog.
+                                    onSeeAll = { onOpenCatalogGrid(rail) }
                                 ) {
                                     // The row's own scroll state, so the
                                     // sentinel below can watch it.
@@ -2664,9 +2666,9 @@ private fun MobileHero(
                     // gone this line is the only copy left on the art, so it carries
                     // the hero's identity instead of annotating it.
                     color = KBTextHi.copy(alpha = 0.90f),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Clip
                 )
             }
             // The two-line description is GONE (spec 2.7): Details is one tap
@@ -3889,7 +3891,7 @@ internal fun MobileBillboard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(com.kennyb1201.kbstream.ui.theme.KBShapeSoftPill)
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -4150,8 +4152,8 @@ private fun BillboardAction(
     val pressScale by animateFloatAsState(
         targetValue = when {
             reducedMotion -> 1f
-            pressed -> 0.98f
-            focused -> 1.04f
+            pressed -> com.kennyb1201.kbstream.ui.theme.KBFocusPressed
+            focused -> com.kennyb1201.kbstream.ui.theme.KBFocusButton
             else -> 1f
         },
         animationSpec = if (reducedMotion) {
@@ -4168,19 +4170,23 @@ private fun BillboardAction(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(CircleShape)
-            .background(if (accent) KBAccent else KBTextHi.copy(alpha = 0.16f))
+            .clip(com.kennyb1201.kbstream.ui.theme.KBShapePill)
+            .background(
+                if (accent) KBAccent else com.kennyb1201.kbstream.ui.theme.KBPillSurface
+            )
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) {
+                    com.kennyb1201.kbstream.ui.theme.KBFocusBorder.width
+                } else {
+                    1.dp
+                },
                 color = when {
-                    // The accent fill is already the focus colour on Play; on the
-                    // secondaries the ring is what makes focus visible.
                     focused && accent -> KBTextHi
                     focused -> KBAccent
                     accent -> Color.Transparent
-                    else -> KBTextHi.copy(alpha = 0.30f)
+                    else -> com.kennyb1201.kbstream.ui.theme.KBHairline
                 },
-                shape = CircleShape
+                shape = com.kennyb1201.kbstream.ui.theme.KBShapePill
             )
             .then(
                 if (focusRequester != null) {
@@ -4276,14 +4282,27 @@ private fun BillboardPageChevron(
         animationSpec = tween(durationMillis = BILLBOARD_CHEVRON_FADE_MS),
         label = "billboardChevronAlpha"
     )
+    val chevronScale by animateFloatAsState(
+        targetValue = if (focused) com.kennyb1201.kbstream.ui.theme.KBFocusChip else 1f,
+        animationSpec = tween(durationMillis = BILLBOARD_CHEVRON_FADE_MS),
+        label = "billboardChevronScale"
+    )
     Box(
         modifier = modifier
             // The hit area, not the drawing: 48dp is the thumb's target.
             .size(48.dp)
+            .graphicsLayer {
+                scaleX = chevronScale
+                scaleY = chevronScale
+            }
             .clip(CircleShape)
             .then(
                 if (focused) {
-                    Modifier.border(1.5.dp, KBAccent, CircleShape)
+                    Modifier.border(
+                        com.kennyb1201.kbstream.ui.theme.KBFocusBorder.width,
+                        KBAccent,
+                        CircleShape
+                    )
                 } else {
                     Modifier
                 }
@@ -4374,11 +4393,54 @@ private fun MobileSection(
      * Every other section keeps a plain heading.
      */
     onClick: (() -> Unit)? = null,
+    /** Trailing pill door to the full grid; phone-first (Z1, no TV focus change). */
+    onSeeAll: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MobileSpacing.gap)) {
-        if (onClick == null) {
+        if (onClick == null && onSeeAll == null) {
             MobileSectionHeader(title)
+        } else if (onClick == null && onSeeAll != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MobileSpacing.edge)
+            ) {
+                MobileSectionHeader(
+                    title = title,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .clip(KBShapePill)
+                        .background(com.kennyb1201.kbstream.ui.theme.KBPillSurface)
+                        .border(
+                            1.dp,
+                            com.kennyb1201.kbstream.ui.theme.KBHairline,
+                            KBShapePill
+                        )
+                        .clickable(onClick = onSeeAll)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "SEE ALL",
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = KBTextHi,
+                        modifier = Modifier.size(
+                            com.kennyb1201.kbstream.ui.theme.KBIconSize.sm
+                        )
+                    )
+                }
+            }
         } else {
             // The word itself is the target - no chip or pill around it. The
             // heading's own edge padding is restated here (the default one is
@@ -4696,8 +4758,7 @@ private fun ContinueWatchingCard(
                 Text(
                     text = label,
                     color = KBTextHi.copy(alpha = 0.78f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = com.kennyb1201.kbstream.ui.theme.KBType.cardMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
@@ -4860,8 +4921,7 @@ private fun UpcomingCard(
                 // always names a real pair, so the rule cannot answer null.
                 text = tvUpNextEpisodeLabel(episode.season, episode.episode).orEmpty(),
                 color = KBTextHi.copy(alpha = 0.78f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = com.kennyb1201.kbstream.ui.theme.KBType.cardMeta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp)
@@ -4929,7 +4989,10 @@ internal fun heroMetaLine(
     year = yearRange?.takeIf { it.isNotBlank() } ?: sanitizedYear(meta.releaseInfo),
     status = statusLabel,
     rating = meta.imdbRating,
-    type = meta.type
+    type = meta.type,
+    runtime = meta.runtime,
+    genre = meta.genres?.firstOrNull(),
+    maxChars = 52
 )
 
 /**

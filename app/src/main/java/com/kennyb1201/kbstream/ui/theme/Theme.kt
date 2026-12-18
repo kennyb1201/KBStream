@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -505,6 +506,17 @@ fun Modifier.kbDialogPlate(shape: Shape = KBShapeDialog): Modifier = this
     .background(KBPlateSurface, shape)
     .border(1.dp, KBHairline, shape)
 
+/**
+ * The inner pill-surface panel: 16dp radius, 0.82 raised wash and the neutral
+ * hairline. Used for panels nested inside a modern outer plate (tracker connect
+ * inners, IPTV diagnostics) so an inner block reads as part of the same
+ * surface family instead of a flat opaque slab.
+ */
+fun Modifier.kbPillPanel(shape: Shape = KBShapeRow): Modifier = this
+    .clip(shape)
+    .background(KBPillSurface, shape)
+    .border(1.dp, KBHairline, shape)
+
 // Side room a horizontal CHIP row must leave inside its own scroll bounds.
 //
 // A LazyRow clips its content to its own bounds, so a chip that grows by
@@ -608,22 +620,22 @@ private val KBStreamTypography = Typography(
         fontFamily = InterFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = 0.sp
     ),
     headlineLarge = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = 0.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = 0.sp, lineHeight = 34.sp
     ),
     headlineMedium = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 0.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 0.sp, lineHeight = 32.sp
     ),
     headlineSmall = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, letterSpacing = 0.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp
     ),
     titleLarge = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, letterSpacing = 0.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, letterSpacing = 0.sp, lineHeight = 26.sp
     ),
     titleMedium = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = 0.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = 0.sp, lineHeight = 22.sp
     ),
     titleSmall = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 20.sp
     ),
     bodyLarge = androidx.compose.ui.text.TextStyle(
         fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, letterSpacing = 0.15.sp, lineHeight = 24.sp
@@ -635,15 +647,57 @@ private val KBStreamTypography = Typography(
         fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, letterSpacing = 0.15.sp, lineHeight = 16.sp
     ),
     labelLarge = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 0.5.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 0.5.sp, lineHeight = 20.sp
     ),
     labelMedium = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.5.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp
     ),
     labelSmall = androidx.compose.ui.text.TextStyle(
-        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.5.sp
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.sp, lineHeight = 14.sp
     )
 )
+
+/**
+ * Semantic type roles (modernize third sweep, U3).
+ *
+ * Surfaces pick a role instead of overriding `fontWeight=` on a shared slot.
+ * Every role carries its own line height; numeric meta carries tabular numerals
+ * so codes, counts and runtimes do not shift width.
+ */
+/** Icon sizes: small (inline marks), medium (buttons), large (standalone). */
+object KBIconSize {
+    val sm = 16.dp
+    val md = 18.dp
+    val lg = 20.dp
+}
+
+object KBType {
+    val heroMeta = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 20.sp
+    )
+    val heroMetaSecondary = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp
+    )
+    val railTitle = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 18.sp
+    )
+    val cardTitle = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp
+    )
+    val cardMeta = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium,
+        fontSize = 11.sp, letterSpacing = 0.sp, lineHeight = 14.sp,
+        fontFeatureSettings = "tnum"
+    )
+    val eyebrow = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp, letterSpacing = 0.5.sp, lineHeight = 14.sp
+    )
+}
 
 @Composable
 fun KBStreamTheme(content: @Composable () -> Unit) {

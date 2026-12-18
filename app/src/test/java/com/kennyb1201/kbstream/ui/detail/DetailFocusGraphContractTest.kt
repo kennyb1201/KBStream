@@ -197,7 +197,7 @@ class DetailFocusGraphContractTest {
             orderSection.contains("onFocusChanged { focused = it.isFocused }") &&
                 orderSection.contains("showFocus = focused && focusCues") &&
                 orderSection.contains("shadowElevation = if (showFocus) KBFocusGlowSmall.toPx() else 0f") &&
-                orderSection.contains("border(2.dp, KBAccent, KBShapeCard)") &&
+                orderSection.contains("border(2.dp, KBAccent, KBShapePill)") &&
                 orderSection.contains("clickable(onClick = { if (enabled) onClick() })")
         )
         assertTrue(

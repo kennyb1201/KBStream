@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -42,13 +43,16 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.reporting.SpotlightDiagTrace
 import com.kennyb1201.kbstream.data.settings.BillboardTrailerMode
+import com.kennyb1201.kbstream.ui.components.KB_SCREEN_TRANSITION_MS
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
-import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
  * One focused rail card, as the Spotlight preview needs it.
@@ -328,12 +332,12 @@ internal fun SpotlightPreviewPanel(
     )
     val width = animateDpAsState(
         targetValue = with(density) { box.width.toDp() },
-        animationSpec = tween(EXPAND_MS),
+        animationSpec = tween(rememberMotionMs(KB_SCREEN_TRANSITION_MS)),
         label = "spotlightWidth"
     )
     val height = animateDpAsState(
         targetValue = with(density) { box.height.toDp() },
-        animationSpec = tween(EXPAND_MS),
+        animationSpec = tween(rememberMotionMs(KB_SCREEN_TRANSITION_MS)),
         label = "spotlightHeight"
     )
 
@@ -382,7 +386,8 @@ internal fun SpotlightPreviewPanel(
             .width(width.value)
             .height(height.value)
             .clip(panelShape)
-            .background(KBVoid)
+            .background(KBPlateSurface)
+            .border(1.dp, KBHairline, panelShape)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -443,7 +448,7 @@ internal fun SpotlightPreviewPanel(
                 stillUrl = stillNow,
                 // F2: the decode size is the SETTLED picture box, not whatever
                 // the layout is reporting while the panel grows out of the
-                // card's bounds over EXPAND_MS. A w1280 backdrop decoded at card
+                // card's bounds over the screen-transition clock. A w1280 backdrop decoded at card
                 // size and then stretched to panel size is soft for exactly the
                 // reason the small still was, so the request states the size it
                 // will be drawn at.
@@ -500,7 +505,7 @@ internal fun SpotlightPreviewPanel(
                 // Transparent, not absent: the text still occupies its space, so
                 // nothing about this box changes when the logo lands.
                 color = if (logoPainted) Color.Transparent else KBTextHi,
-                style = androidx.tv.material3.MaterialTheme.typography.titleSmall,
+                style = androidx.tv.material3.MaterialTheme.typography.headlineSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart)
@@ -534,14 +539,13 @@ internal fun SpotlightPreviewPanel(
                 metaLoading -> "LOADING DETAILS…"
                 else -> spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)
             },
-            color = KBTextLo,
-            style = androidx.tv.material3.MaterialTheme.typography.labelSmall,
-            // Year, the seasons/episodes counts, runtime, rating and genre at the
-            // panel's width: two lines is the whole meta line, not an ellipsis'd
-            // start of it. The counts LENGTHEN the line rather than replacing a
-            // slot, so they wrap onto the second line (spec 2026-11-15, F2).
+            // Meta ranks above the synopsis: its own role, not the synopsis
+            // labelSmall it used to share (U1).
+            color = KBTextHi.copy(alpha = 0.94f),
+            style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
+            // Two lines is the whole meta line, not an ellipsis'd start of it.
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Clip
         )
         val overview = meta?.description?.trim().orEmpty()
         val overviewLine = when {
@@ -607,7 +611,6 @@ internal fun spotlightMetaLine(
 private const val PANEL_GROWTH = 1.9f
 
 /** The expansion's own animation, matching the focus scale's feel. */
-private const val EXPAND_MS = 220
 
 /** The panel never touches the screen edge (or the rail's own landing inset). */
 internal val SPOTLIGHT_PANEL_MARGIN = 16.dp

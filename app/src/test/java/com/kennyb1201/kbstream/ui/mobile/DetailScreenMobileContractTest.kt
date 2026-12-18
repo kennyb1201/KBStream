@@ -539,8 +539,10 @@ class DetailScreenMobileContractTest {
                 mobile.contains("MobileRatingsStrip(")
         )
         assertTrue(
-            "and each brand mark keeps its own colour",
-            mobile.contains("colorFilter = ColorFilter.tint(source.tint)")
+            "and each brand mark keeps its own colour in the shared chips",
+            mobile.contains("MdbListRatingChips(") &&
+                source("com/kennyb1201/kbstream/ui/components/MdbListRatingChips.kt")
+                    .contains("tint = source.tint")
         )
 
         // One line, not two: the strip under a paragraph of synopsis used to
@@ -552,13 +554,14 @@ class DetailScreenMobileContractTest {
             strip.contains("mobileRatingSources(sources)")
         )
         assertTrue(
-            "a single row that scrolls sideways rather than wrapping",
-            strip.contains("Row(") &&
-                strip.contains("horizontalScroll(rememberScrollState())")
+            "W3: the phone reuses the shared compact chip composable with TVDB as a peer",
+            strip.contains("MdbListRatingChips(") &&
+                strip.contains("compact = true") &&
+                strip.contains("tvdbScore = tvdbScore")
         )
         assertFalse(
-            "no wrapping layout may creep back in",
-            strip.contains("FlowRow(") || strip.contains("verticalArrangement")
+            "the phone no longer carries a second chip implementation",
+            strip.contains("Row(") || strip.contains("FlowRow(")
         )
     }
 

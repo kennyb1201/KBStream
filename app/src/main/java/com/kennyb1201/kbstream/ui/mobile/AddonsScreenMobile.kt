@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -398,7 +399,7 @@ fun AddonsScreenMobile(
                             // re-forms this list; a row now leaves and the rest
                             // close the gap instead of re-rendering in one
                             // frame.
-                            Box(modifier = Modifier.animateItem()) {
+                            Box(modifier = Modifier.kbAnimateItem()) {
                                 AddonRowMobile(
                                     addon = addon,
                                     health = health[addon.id],

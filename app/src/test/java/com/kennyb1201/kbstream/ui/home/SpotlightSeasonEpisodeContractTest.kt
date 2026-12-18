@@ -83,20 +83,25 @@ class SpotlightSeasonEpisodeContractTest {
     @Test
     fun `the counts sit in the length slot, after the year and before the runtime`() {
         val line = source(LINE)
-        val year = line.indexOf("year?.trim()")
-        val length = line.indexOf("length?.trim()")
-        val runtime = line.indexOf("runtime?.trim()")
-        val rating = line.indexOf("rating?.trim()")
-        val genre = line.indexOf("genre?.trim()")
-        assertTrue("the year comes first", year > 0)
-        assertTrue("then the length slot", length > year)
+        // U1: one shared builder; the order lives in KBMetaLine.
+        assertTrue("the line delegates to the shared builder", line.contains("buildMetaLine("))
+        val rating = line.indexOf("rating = rating")
+        val year = line.indexOf("year = year")
+        val status = line.indexOf("status = status")
+        val length = line.indexOf("length = length")
+        val runtime = line.indexOf("runtime = runtime")
+        val genre = line.indexOf("genre = genre")
+        assertTrue("rating comes first", rating > 0)
+        assertTrue("then the year", year > rating)
+        assertTrue("then status", status > year)
+        assertTrue("then the length slot", length > status)
         assertTrue("then the runtime", runtime > length)
-        assertTrue("then the rating", rating > runtime)
-        assertTrue("then the genre", genre > rating)
+        assertTrue("then the genre", genre > runtime)
+        val builder = source("com/kennyb1201/kbstream/ui/components/KBMetaLine.kt")
         assertTrue(
             "a blank part is skipped rather than joined, so an absent count " +
                 "leaves no gap",
-            line.contains("takeIf { it.isNotEmpty() }")
+            builder.contains("takeIf { it.isNotEmpty() }")
         )
     }
 

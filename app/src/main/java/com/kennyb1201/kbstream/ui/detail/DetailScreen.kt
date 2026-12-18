@@ -1,5 +1,13 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBType
+import com.kennyb1201.kbstream.ui.theme.kbPillPanel
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -104,8 +112,6 @@ import com.kennyb1201.kbstream.ui.home.glideLandingIndex
 import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import kotlinx.coroutines.android.awaitFrame
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
@@ -11547,20 +11553,24 @@ private fun CastCard(
 private fun PeopleSeparatorCard() {
     Box(
         modifier = Modifier
-            .width(24.dp)
+            .width(36.dp)
             .height(88.dp)
             .padding(end = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .width(6.dp)
-                .height(6.dp)
-                .background(
-                    KBTextLo.copy(alpha = 0.7f),
-                    CircleShape
-                )
-        )
+                .kbPillPanel(KBShapePill)
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "CREW",
+                color = KBTextLo,
+                style = com.kennyb1201.kbstream.ui.theme.KBType.eyebrow,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -11685,7 +11695,7 @@ private fun EpisodeCard(
                         .background(KBVoid.copy(alpha = 0.94f))
                 )
                 Surface(
-                    shape = KBShapeChip,
+                    shape = KBShapePill,
                     colors = SurfaceDefaults.colors(
                         containerColor = KBVoid.copy(alpha = 0.85f)
                     ),
@@ -11725,7 +11735,7 @@ private fun EpisodeCard(
             if (isUnavailable) {
                 Surface(
                     shape =
-                        KBShapeChip,
+                        KBShapePill,
                     colors =
                         SurfaceDefaults.colors(
                             containerColor =
@@ -11773,7 +11783,7 @@ private fun EpisodeCard(
                     ) {
                         Surface(
                             shape =
-                                KBShapeChip,
+                                KBShapePill,
                             colors =
                                 SurfaceDefaults.colors(
                                     containerColor =
@@ -11874,7 +11884,7 @@ private fun EpisodeCard(
                                 formatRuntimeMinutes(runtime)
                             }
                         Text(
-                            text = "🕒 $runtimeLabel",
+                            text = runtimeLabel,
                             color = KBTextLo,
                             style =
                                 MaterialTheme.typography.bodySmall,
@@ -11933,7 +11943,7 @@ private fun EpisodeCard(
                         ) {
                             Surface(
                                 shape =
-                                    KBShapeChip,
+                                    KBShapePill,
                                 // The plate names the source the number actually
                                 // came from (spec audit 2026-11-18, Detail H1:
                                 // a TMDB number must never wear IMDb's yellow).
@@ -12437,13 +12447,7 @@ private fun ReviewOverlay(
                 }
             }
     ) {
-        Card(
-            onClick = {},
-            colors = CardDefaults.colors(
-                containerColor =
-                    KBSurfaceRaised,
-                contentColor = KBTextHi
-            ),
+        Box(
             modifier = Modifier
                 .padding(
                     horizontal = 64.dp,
@@ -12451,6 +12455,7 @@ private fun ReviewOverlay(
                 )
                 .fillMaxWidth()
                 .fillMaxHeight()
+                .kbDialogPlate(KBShapeDialog)
         ) {
             Column(
                 modifier = Modifier
@@ -12477,17 +12482,13 @@ private fun ReviewOverlay(
                         review.authorDetails?.rating?.let {
                             rating ->
                             Text(
-                                text =
-                                    "%.1f".format(
-                                        rating
-                                    ),
+                                text = com.kennyb1201.kbstream.ui.components.formatMetaRating(rating.toDouble()) ?: "%.1f".format(rating),
                                 color = KBAccent,
-                                style =
-                                    MaterialTheme.typography.bodyMedium,
-                                modifier =
-                                    Modifier.padding(
-                                        top = 4.dp
-                                    )
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .kbPillPanel(KBShapePill)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
 
@@ -12710,18 +12711,18 @@ private fun MediaTabStrip(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
-    // Read with hasFocus rather than isFocused: the strip's focusable node is
-    // the end of this chain, so what has to be observed is the subtree - the
-    // same reading the app's poster tiles use for a tile plus its caption.
-    val barTint = if (isFocused) KBAccent.copy(alpha = 0.22f) else Color.Transparent
-
+    // One focus node, restyled to the app's pill vocabulary (W2): pill-surface
+    // bar with a hairline, selected wash + border, and a 2dp focus ring drawn
+    // as an overlay so layout never changes.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .clip(KBShapePill)
-            .background(barTint)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .background(if (isFocused) KBSelectedFill else KBPillSurface)
+            .border(1.dp, KBHairline, KBShapePill)
+            .border(2.dp, if (isFocused) KBAccent else Color.Transparent, KBShapePill)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
             .focusRequester(focusRequester)
             .onFocusChanged { isFocused = it.hasFocus }
             .onPreviewKeyEvent(onKey)
@@ -12734,29 +12735,20 @@ private fun MediaTabStrip(
                     .clip(KBShapePill)
                     .background(
                         when {
-                            // The selected page goes SOLID while the bar has
-                            // focus, so the selection is still unmistakable on
-                            // top of the wash.
-                            active && isFocused -> KBAccent
-                            active -> KBAccent.copy(alpha = 0.22f)
-                            // An unselected pill lets the bar's wash through,
-                            // so the strip reads as one focused control rather
-                            // than as three separate plates.
-                            isFocused -> Color.Transparent
-                            else -> KBSurface
+                            active -> KBSelectedFill
+                            else -> Color.Transparent
                         }
+                    )
+                    .border(
+                        1.dp,
+                        if (active) KBSelectedBorder else Color.Transparent,
+                        KBShapePill
                     )
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = tab.label.uppercase(Locale.US),
-                    // KBVoid on the solid accent: the app's background color is
-                    // the readable end of pairing with an accent fill.
-                    color = when {
-                        active && isFocused -> KBVoid
-                        active -> KBTextHi
-                        else -> KBTextLo
-                    },
+                    color = if (active) KBAccent else KBTextLo,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
@@ -12864,7 +12856,7 @@ private fun MediaThumbCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
-                        .clip(KBShapeSmall)
+                        .clip(KBShapePill)
                         .background(KBVoid.copy(alpha = 0.78f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
@@ -12925,9 +12917,9 @@ private fun MediaThumbCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(KBShapeSmall)
+                        .clip(KBShapePill)
                         .background(KBDanger.copy(alpha = 0.22f))
-                        .border(1.dp, KBDanger.copy(alpha = 0.65f), KBShapeSmall)
+                        .border(1.dp, KBDanger.copy(alpha = 0.65f), KBShapePill)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(

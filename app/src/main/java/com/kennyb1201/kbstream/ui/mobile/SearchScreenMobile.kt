@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -767,7 +768,7 @@ fun SearchScreenMobile(
                                             // Filtering as you type removes
                                             // rows; the survivors step up
                                             // instead of jumping.
-                                            .animateItem()
+                                            .kbAnimateItem()
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -815,7 +816,7 @@ fun SearchScreenMobile(
                             // loading -> results a crossfade rather than two
                             // structural changes in consecutive frames (the TV
                             // screen's rule; typing is live here too).
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.kbAnimateItem()
                         )
                     }
                 }
@@ -827,7 +828,7 @@ fun SearchScreenMobile(
                             message = error,
                             actionLabel = "TRY AGAIN",
                             onAction = { viewModel.search(query) },
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.kbAnimateItem()
                         )
                     }
                 }
@@ -836,7 +837,7 @@ fun SearchScreenMobile(
                     item(key = "no_results") {
                         MobileStatus(
                             message = "No matches found.",
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.kbAnimateItem()
                         )
                     }
                 }
@@ -968,7 +969,7 @@ fun SearchScreenMobile(
                                         // tile that arrives or leaves fades
                                         // where it was and the rail closes the
                                         // gap.
-                                        .animateItem()
+                                        .kbAnimateItem()
                                         // The phone's poster -> Detail flight:
                                         // a press IS the source signal here (a
                                         // touch has no D-pad focus), the same
@@ -1063,7 +1064,7 @@ fun SearchScreenMobile(
                                     contentType = { "addon-title" }
                                 ) { result ->
                                     SearchTile(
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.kbAnimateItem(),
                                         result = result,
                                         watched = watchedTile(
                                             result = result,
@@ -1113,7 +1114,7 @@ fun SearchScreenMobile(
                                 contentType = { "collection" }
                             ) { collection ->
                                 CollectionTile(
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.kbAnimateItem(),
                                     collection = collection,
                                     onClick = {
                                         viewModel.onCollectionOpened(collection)
@@ -1136,7 +1137,7 @@ fun SearchScreenMobile(
                                 contentType = { "keyword" }
                             ) { keyword ->
                                 KeywordTile(
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.kbAnimateItem(),
                                     keyword = keyword,
                                     onClick = { viewModel.onKeywordOpened(keyword) }
                                 )
@@ -1167,7 +1168,7 @@ fun SearchScreenMobile(
                                         currentOnPersonClick.value?.invoke(person)
                                     }
                                 }
-                                val tileModifier = remember { Modifier.animateItem() }
+                                val tileModifier = kbAnimateItem()
                                 PersonTile(
                                     modifier = tileModifier,
                                     person = person,
@@ -1197,7 +1198,7 @@ fun SearchScreenMobile(
                                         currentOnStudioClick.value?.invoke(studio)
                                     }
                                 }
-                                val tileModifier = remember { Modifier.animateItem() }
+                                val tileModifier = kbAnimateItem()
                                 StudioTile(
                                     modifier = tileModifier,
                                     studio = studio,
