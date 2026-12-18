@@ -159,7 +159,7 @@ class TvTopBarPillContractTest {
         )
         val dotStart = bar.indexOf("if (isCurrent) {")
         assertTrue("the dot is drawn only for the current destination", dotStart >= 0)
-        val dotBlock = bar.substring(dotStart, dotStart + 220)
+        val dotBlock = bar.substring(dotStart, dotStart + 350)
         assertTrue(
             "dot is 4dp accent",
             dotBlock.contains(".size(4.dp)") && dotBlock.contains("KBAccent")

@@ -96,7 +96,11 @@ class GuideGridWindowRetryContractTest {
         assertTrue(
             "F1/F2: the next request still asks which keys are unread, so the failed " +
                 "window is found again and read",
-            read.contains("gridWindowKey(channel.id, windowStart, windowEnd) !in gridWindowReads") &&
+            read.contains("val key = gridWindowKey(channel.id, windowStart, windowEnd)") &&
+                read.contains("key !in gridWindowReads") &&
+                read.contains(
+                    "key !in gridWindowReads && synchronized(gridWindowInFlight) { key !in gridWindowInFlight }"
+                ) &&
                 read.contains("if (missing.isEmpty()) return")
         )
         assertTrue(
@@ -104,10 +108,16 @@ class GuideGridWindowRetryContractTest {
                 "path writes",
             read.indexOf("!in gridWindowReads") < read.indexOf("viewModelScope.launch {")
         )
-        assertFalse(
-            "no fence added: two overlapping requests may both see the key missing - the " +
-                "merge is idempotent, so the duplicate read is accepted",
-            read.contains("synchronized(")
+        assertTrue(
+            "overlapping requests also dedupe on in-flight keys: marked under the lock " +
+                "before the launch and released in finally so a failed read can retry",
+            read.contains("synchronized(gridWindowInFlight) { gridWindowInFlight.addAll(missingKeys) }") &&
+                read.indexOf("gridWindowInFlight.addAll(missingKeys)") <
+                read.indexOf("viewModelScope.launch {") &&
+                read.contains("} finally {") &&
+                read.contains(
+                    "synchronized(gridWindowInFlight) { gridWindowInFlight.removeAll(missingKeys) }"
+                )
         )
     }
 

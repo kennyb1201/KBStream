@@ -380,8 +380,13 @@ internal class ContinueWatchingArrivals(
             )
         // Positive evidence (locally-finished) applies to held advance cards too:
         // a card Kenny just finished must never resurrect while a partial leg
-        // carries it (spec 2026-12-17, Batch C).
-        val advanceCards = locallyFinished(localAdvance)
+        // carries it (spec 2026-12-17, Batch C). An empty advance slot skips
+        // the call so a publish without advance cards runs the filter once.
+        val advanceCards = if (localAdvance.isEmpty()) {
+            emptyList()
+        } else {
+            locallyFinished(localAdvance)
+        }
 
         // The advance slot sits INSIDE the local half, after the resume slices
         // and before the tracker cards - exactly where the walk's fresh cards sit

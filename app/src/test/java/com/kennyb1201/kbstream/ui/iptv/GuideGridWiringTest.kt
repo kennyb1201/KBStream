@@ -96,7 +96,10 @@ class GuideGridWiringTest {
         )
         assertTrue(
             "and the ViewModel remembers (channel, window) pairs instead of re-reading",
-            viewModel.contains("gridWindowKey(channel.id, windowStart, windowEnd) !in gridWindowReads")
+            viewModel.contains("val key = gridWindowKey(channel.id, windowStart, windowEnd)") &&
+                viewModel.contains(
+                    "key !in gridWindowReads && synchronized(gridWindowInFlight) { key !in gridWindowInFlight }"
+                )
         )
     }
 

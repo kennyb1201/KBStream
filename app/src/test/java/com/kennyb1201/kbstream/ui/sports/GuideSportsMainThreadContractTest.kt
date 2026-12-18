@@ -124,8 +124,11 @@ class GuideSportsMainThreadContractTest {
     fun `F3 - the dedup and the missing filter still decide what is read`() {
         val request = block(iptv, "fun requestGuideGridWindow(")
         assertTrue(
-            "the already-read set still gates the request",
-            request.contains("gridWindowKey(channel.id, windowStart, windowEnd) !in gridWindowReads")
+            "the already-read set and the in-flight set still gate the request",
+            request.contains("val key = gridWindowKey(channel.id, windowStart, windowEnd)") &&
+                request.contains(
+                    "key !in gridWindowReads && synchronized(gridWindowInFlight) { key !in gridWindowInFlight }"
+                )
         )
         assertTrue(
             "hidden channels are still dropped AFTER resolution, not by the map",
