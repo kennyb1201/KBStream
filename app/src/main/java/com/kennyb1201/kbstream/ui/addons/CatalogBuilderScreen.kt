@@ -1408,12 +1408,14 @@ private fun PreviewCard(meta: MetaPreview, context: android.content.Context) {
         ) {
             if (meta.poster != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(meta.poster)
-                        .crossfade(true)
-                        // Hero-class: stays 8888 (see newImageLoader).
-                        .allowRgb565(false)
-                        .build(),
+                    model = remember(meta.poster) {
+                        ImageRequest.Builder(context)
+                            .data(meta.poster)
+                            .crossfade(false)
+                            // Batch E: small tile, dropped 8888+crossfade.
+                            .allowRgb565(true)
+                            .build()
+                    },
                     contentDescription = meta.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

@@ -298,12 +298,14 @@ private fun TopShowRowMobile(show: TopShow) {
             val poster = show.poster
             if (!poster.isNullOrBlank()) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(poster)
-                        .crossfade(true)
-                        // Hero-class: stays 8888 (see newImageLoader).
-                        .allowRgb565(false)
-                        .build(),
+                    model = remember(poster) {
+                        ImageRequest.Builder(context)
+                            .data(poster)
+                            .crossfade(false)
+                            // Batch E: small tile, dropped 8888+crossfade.
+                            .allowRgb565(true)
+                            .build()
+                    },
                     contentDescription = show.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
