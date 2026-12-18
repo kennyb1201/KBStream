@@ -1274,5 +1274,6 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 tasks.withType<Test>().configureEach {
     testLogging {
         events("started", "passed", "failed")
+        showStandardStreams = true
     }
 }

@@ -43,6 +43,27 @@ class PhoneLongPressSheetTapTest {
         actions: List<PosterContextAction>,
         onDismiss: () -> Unit = {}
     ) {
+        if (watchdogStarted.compareAndSet(false, true)) {
+            Thread {
+                try {
+                    Thread.sleep(15_000)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                System.err.println("PHONE_HANG_STACK_BEGIN")
+                Thread.getAllStackTraces().forEach { (thread, frames) ->
+                    System.err.println("THREAD ${thread.name} ${thread.state}")
+                    frames.take(30).forEach { System.err.println("  at $it") }
+                }
+                System.err.println("PHONE_HANG_STACK_END")
+                System.err.flush()
+            }.apply {
+                isDaemon = true
+                name = "phone-hang-watchdog"
+                start()
+            }
+        }
+        System.err.println("PHONE_STEP setContent")
         compose.setContent {
             KBStreamTheme {
                 PosterContextMenu(
@@ -52,7 +73,13 @@ class PhoneLongPressSheetTapTest {
                 )
             }
         }
+        System.err.println("PHONE_STEP waitForIdle")
         compose.waitForIdle()
+        System.err.println("PHONE_STEP shown")
+    }
+
+    private companion object {
+        val watchdogStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
     @Test
