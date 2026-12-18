@@ -2,7 +2,10 @@ package com.kennyb1201.kbstream.data.format
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
@@ -38,8 +41,22 @@ object DateFormats {
     /** `Sep 30, 2026` - a birth/death day, or a release date. */
     val MONTH_DAY_YEAR: DateTimeFormatter = us("MMM d, yyyy")
 
-    /** `09/30/2026` - the short numeric date used inside detail rows. */
-    val DISPLAY_DATE: DateTimeFormatter = us("MM/dd/yyyy")
+    /**
+     * Locale-aware short numeric date used inside detail rows (Batch O).
+     * Internal/storage formats above stay fixed; this is display-only.
+     */
+    val DISPLAY_DATE: DateTimeFormatter
+        get() = displayDate()
+
+    fun displayDate(locale: Locale = Locale.getDefault()): DateTimeFormatter {
+        val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
+            FormatStyle.SHORT,
+            null,
+            IsoChronology.INSTANCE,
+            locale
+        )
+        return DateTimeFormatter.ofPattern(pattern, locale)
+    }
 
     /** `20260930` - the day key the kids-time guard counts against. */
     val COMPACT_DAY: DateTimeFormatter = us("yyyyMMdd")
