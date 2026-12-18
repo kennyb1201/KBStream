@@ -85,7 +85,7 @@ class UiUniformityBatchDContractTest {
         assertTrue(
             "and so are the guide's group chips",
             source("ui/iptv/GuideScreen.kt")
-                .contains("focusedScale = KBFocusChip, shape = KBShapeChip,")
+                .contains("focusedScale = KBFocusChip, shape = KBShapePill,")
         )
     }
 

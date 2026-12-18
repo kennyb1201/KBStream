@@ -187,7 +187,7 @@ class LibraryTypeFilterContractTest {
         val tv = flat(code(source(TV_SCREEN)))
         assertTrue(
             "TV: one chip per type filter, keyed, wired to the setter",
-            tv.contains("items(TitleTypeFilter.entries, key = { \"type_\${it.name.lowercase()}\" })") &&
+            tv.contains("items( TitleTypeFilter.entries, key = { \"type_\${it.name.lowercase()}\" } )") &&
                 tv.contains("label = libraryTypeFilterLabel(type)") &&
                 tv.contains("selected = state.typeFilter == type") &&
                 tv.contains("onClick = { viewModel.setTypeFilter(type) }")
@@ -214,11 +214,10 @@ class LibraryTypeFilterContractTest {
     fun `the chips sit after UNWATCHED and before the sort group`() {
         val strip = flat(code(source(TV_SCREEN)))
             .let { it.substringAfter("item(key = \"unwatched\")") }
-            .let { it.substringBefore("items(LibrarySort.entries") }
         assertTrue(
             "the two narrowing controls sit together, ahead of the sort group",
             strip.contains("TitleTypeFilter.entries") &&
-                strip.indexOf("TitleTypeFilter.entries") < strip.indexOf("LibrarySort.entries")
+                strip.indexOf("TitleTypeFilter.entries") in 0 until strip.indexOf("LibrarySort.entries")
         )
     }
 

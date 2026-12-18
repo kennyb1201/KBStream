@@ -1121,6 +1121,7 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
         listOf(
             PosterContextAction(
                 label = if (reminderOn) "Reminder on ✓" else "Remind me when it airs",
+                selected = reminderOn,
                 description = if (reminderOn) {
                     "You'll be alerted on the day a new episode airs"
                 } else {

@@ -154,7 +154,10 @@ class AutoSubtitleFetchGateContractTest {
         val attach = nativeManualAttachAt
         val reject = nativeManual.substring(check, attach)
         assertTrue("the rejected body must leave the coroutine", reject.contains("return@launch"))
-        assertTrue("the viewer must be told", reject.contains("Toast.LENGTH_LONG"))
+        assertTrue(
+            "the viewer must be told",
+            reject.contains("showPillToast(") && reject.contains("long = true")
+        )
 
         // mpv: the gate must sit ahead of both the attach and the
         // "Subtitle loaded" line, so neither runs for a bad body.

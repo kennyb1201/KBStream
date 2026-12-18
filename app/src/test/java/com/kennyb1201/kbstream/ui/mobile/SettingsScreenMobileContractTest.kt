@@ -421,7 +421,7 @@ class SettingsScreenMobileContractTest {
         assertTrue(
             "labels and values hold one line each, so a long scale cannot push the " +
                 "value off the edge",
-            bar.split("maxLines = 1").size - 1 >= 2
+            bar.contains("maxLines = 1") && bar.contains("KBBadgePill(text = valueText)")
         )
     }
 

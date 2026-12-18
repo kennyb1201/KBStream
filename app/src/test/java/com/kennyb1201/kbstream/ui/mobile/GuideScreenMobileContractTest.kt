@@ -291,11 +291,11 @@ class GuideScreenMobileContractTest {
             .substringAfter("private fun MobileGuideTopBar(")
             .substringBefore("private fun MobileGuideChannelRow(")
         val toggle = header
-            .substringAfter("IconButton(onClick = onToggleView)")
+            .substringAfter("GuideIconPlate(onClick = onToggleView)")
             .substringBefore("if (onOpenSports != null)")
         assertTrue(
-            "the toggle must be an IconButton holding an Icon",
-            header.contains("IconButton(onClick = onToggleView)") &&
+            "the toggle must be a GuideIconPlate holding an Icon",
+            header.contains("GuideIconPlate(onClick = onToggleView)") &&
                 toggle.contains("tint = KBAccent")
         )
         assertTrue(

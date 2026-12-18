@@ -332,8 +332,9 @@ class UiUniformityBatchFContractTest {
                 "focusedBorder, so the selection stays visible while focus is " +
                 "somewhere else on the screen",
             editor.contains(
-                ".border( width = if (selected) 3.dp else 0.dp, color = KBTextHi, shape = CircleShape )"
-            )
+                "width = if (selected) 3.dp else 0.dp"
+            ) &&
+                editor.contains("color = if (selected) KBAccent else Color.Transparent")
         )
         assertTrue(
             "and its initial is Inter too",

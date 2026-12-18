@@ -71,10 +71,10 @@ class UpdatePopupMobileInputContractTest {
                 "cannot press. Success has no plate any more: an install " +
                 "confirmation closes itself",
             6,
-            // Counted by substring rather than by regex so the paren needs no
-            // escaping: a call site that wraps its arguments across lines still
-            // reads "DialogPlate(" once the whitespace is collapsed.
-            popup.split("DialogPlate(").size - 1
+            // Count the button plates, excluding the dialog's own
+            // `.kbDialogPlate()` chrome call.
+            popup.split("DialogPlate(").size - 1 -
+                (popup.split(".kbDialogPlate(").size - 1)
         )
         assertFalse(
             "and none may still be built straight from the TV card",

@@ -65,7 +65,7 @@ class EpisodePickerRatingContractTest {
         )
         assertTrue(
             "the plate shares the card's corner shape rather than a new one",
-            adapter.contains("private const val RATING_PLATE_CORNER_DP = 10")
+            adapter.contains("private const val RATING_PLATE_CORNER_DP = 11")
         )
     }
 

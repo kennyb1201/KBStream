@@ -29,7 +29,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 /**
  * The player's one confirmation plate (modernize Batch B, 2026-12-17).
  *
- * Replaces the two stock `AlertDialog.Builder` confirms in the Exo and MPV
+ * Replaces the two stock alert confirms in the Exo and MPV
  * player Activities with the app's shared 24dp dialog plate. Copy and default
  * focus stay the same (the confirm action starts focused), and Back cancels
  * because the dialog is cancelable. The Compose content is hosted in a plain

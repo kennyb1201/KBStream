@@ -175,7 +175,7 @@ class UiUniformityBatchCContractTest {
         )
         assertEquals(
             "and no guide dialog still hand-rolls the chrome",
-            1,
+            0,
             count(guide, "KBSurfaceRaised, KBShapePanel")
         )
     }

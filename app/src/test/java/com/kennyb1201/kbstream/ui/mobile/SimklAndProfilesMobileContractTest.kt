@@ -233,15 +233,16 @@ class SimklAndProfilesMobileContractTest {
     @Test
     fun `the mobile picker draws the same avatars`() {
         val mobile = pickerMobile()
+        val avatar = source("com/kennyb1201/kbstream/ui/components/touch/ProfileAvatar.kt")
         assertTrue(
-            "a custom avatar is drawn first",
-            mobile.contains("customAvatarUrl ?: profile.avatarData") &&
-                mobile.contains("AsyncImage(")
+            "a custom avatar is drawn first by the shared avatar token",
+            mobile.contains("KBProfileAvatar(") &&
+                avatar.contains("customAvatarUrl != null -> AsyncImage(")
         )
         assertTrue(
             "a generic avatar keeps the palette and the initial",
-            mobile.contains("ProfileManager.AVATAR_COLORS[") &&
-                mobile.contains("name.take(1).uppercase()")
+            avatar.contains("ProfileManager.AVATAR_COLORS[") &&
+                avatar.contains("name.take(1).uppercase()")
         )
         assertTrue(
             "the selected profile keeps its light ring, handed to the shared avatar",

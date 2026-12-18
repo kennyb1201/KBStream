@@ -75,7 +75,7 @@ class GuideGridFocusReclaimContractTest {
             "C1b2: a walk between two buttons is still not a gain - the row " +
                 "clears the held flag only when the whole subtree loses focus",
             header.contains("if (!state.hasFocus) headerHeldFocus.value = false") &&
-                header.contains("modifier = buttonBlurWatcher,")
+                header.contains(".then(buttonBlurWatcher),")
         )
         assertFalse(
             "C1c: no per-button focus plumbing - the buttons keep their one DOWN handler",

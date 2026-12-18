@@ -2073,7 +2073,7 @@ private fun ListsPane(
                         // place; every other row carries focus with the accent
                         // border and glow over a raised fill.
                         focusedContainerColor = if (selected) {
-                            KBAccent.copy(alpha = 0.34f)
+                            KBAccent.copy(alpha = 0.35f)
                         } else {
                             KBSurfaceRaised
                         },

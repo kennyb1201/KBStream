@@ -96,7 +96,7 @@ class UiUniformityBatchAContractTest {
             "a focused SELECTED chip must deepen its wash a step instead of " +
                 "flattening into one accent",
             chips.contains(
-                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.34f) } " +
+                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.35f) } " +
                     "else { KBSurfaceRaised }"
             )
         )
@@ -164,7 +164,7 @@ class UiUniformityBatchAContractTest {
         assertTrue(
             "selection still reads from the wash and the focus border, which stay",
             pane.contains(
-                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.34f) } " +
+                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.35f) } " +
                     "else { KBSurfaceRaised }"
             )
         )
