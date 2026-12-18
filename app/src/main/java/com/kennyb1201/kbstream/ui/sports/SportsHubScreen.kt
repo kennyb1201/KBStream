@@ -52,6 +52,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -5956,7 +5958,8 @@ private fun LeagueMoveButton(
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
 ) {
-    val glyph = if (up) "▲" else "▼"
+    val icon = if (up) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown
+    val spoken = if (up) "Move league up" else "Move league down"
     if (!enabled) {
         Box(
             modifier = Modifier
@@ -5964,10 +5967,10 @@ private fun LeagueMoveButton(
                 .background(KBSurfaceRaised, KBShapePill),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = glyph,
-                style = MaterialTheme.typography.labelSmall,
-                color = KBTextLo.copy(alpha = 0.3f)
+            androidx.tv.material3.Icon(
+                imageVector = icon,
+                contentDescription = spoken,
+                tint = KBTextLo.copy(alpha = 0.3f)
             )
         }
         return
@@ -5984,10 +5987,10 @@ private fun LeagueMoveButton(
             )
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                text = glyph,
-                style = MaterialTheme.typography.labelSmall,
-                color = KBTextHi
+            androidx.tv.material3.Icon(
+                imageVector = icon,
+                contentDescription = spoken,
+                tint = KBTextHi
             )
         }
     }

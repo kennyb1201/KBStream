@@ -3008,8 +3008,20 @@ private fun LeagueToggleRowMobile(
                 )
             }
         }
-        KBButton(label = "▲", enabled = canMoveUp, onClick = onMoveUp)
-        KBButton(label = "▼", enabled = canMoveDown, onClick = onMoveDown)
+        KBButton(
+            label = "",
+            leadingIcon = androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp,
+            contentDescription = "Move league up",
+            enabled = canMoveUp,
+            onClick = onMoveUp
+        )
+        KBButton(
+            label = "",
+            leadingIcon = androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
+            contentDescription = "Move league down",
+            enabled = canMoveDown,
+            onClick = onMoveDown
+        )
     }
 }
 

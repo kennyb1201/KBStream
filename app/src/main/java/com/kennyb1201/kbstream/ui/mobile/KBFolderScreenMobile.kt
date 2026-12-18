@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,7 +66,6 @@ import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.kb.KBFolderViewModel
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.kb.folderAllHidden
 import com.kennyb1201.kbstream.ui.kb.kbFolderCardKey
 import com.kennyb1201.kbstream.ui.kb.visibleFolderRails
@@ -408,10 +406,9 @@ fun KBFolderScreenMobile(
                                         .padding(vertical = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        color = KBAccent,
-                                        strokeWidth = 2.dp
+                                    com.kennyb1201.kbstream.ui.components.KBSpinner(
+                                        modifier = Modifier,
+                                        size = 22.dp
                                     )
                                 }
                             }

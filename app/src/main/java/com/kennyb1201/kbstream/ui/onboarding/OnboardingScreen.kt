@@ -61,7 +61,8 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import androidx.compose.foundation.shape.CircleShape
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -367,18 +368,20 @@ fun OnboardingScreen(
                 onDismissRequest = { showAnimeTrackers = false }
             ) {
                 androidx.tv.material3.Surface(
-                    shape = KBShapeCard,
+                    shape = KBShapeDialog,
                     colors = SurfaceDefaults.colors(
                         containerColor = KBSurfaceRaised,
                         contentColor = KBTextHi
                     ),
-                    modifier = Modifier.width(540.dp)
+                    modifier = Modifier
+                        .width(540.dp)
+                        .kbDialogPlate(KBShapeDialog)
                 ) {
                     Column(modifier = Modifier.padding(22.dp)) {
                         Text(
-                            text = "Anime trackers",
+                            text = "ANIME TRACKERS",
                             color = KBTextHi,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(

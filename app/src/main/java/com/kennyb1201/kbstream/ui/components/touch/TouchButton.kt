@@ -65,6 +65,7 @@ fun KBButton(
     enabled: Boolean = true,
     danger: Boolean = false,
     leadingIcon: ImageVector? = null,
+    contentDescription: String? = null,
     onLongClick: (() -> Unit)? = null,
     // Last, so a call site can hand the press to a trailing lambda - which is
     // how every button in the app is written (`KBButton(label = "SAVE") { … }`).
@@ -104,17 +105,19 @@ fun KBButton(
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
-                    contentDescription = null,
+                    contentDescription = contentDescription,
                     tint = Color.Unspecified,
                     modifier = Modifier.size(KBIconSize.sm)
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.Unspecified
-            )
+            if (label.isNotEmpty()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.Unspecified
+                )
+            }
         }
     }
 }

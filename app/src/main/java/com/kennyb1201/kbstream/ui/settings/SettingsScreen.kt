@@ -132,8 +132,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.tv.material3.Border
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -5252,15 +5250,8 @@ fun SettingsScreen(
                         // settings rows, F1): a text pill reading ON/OFF was
                         // the last one left on this screen, and it is the one
                         // place two rows still disagreed with the rest.
-                        Switch(
-                            checked = enableTunneling,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = KBVoid,
-                                checkedTrackColor = KBAccent,
-                                uncheckedThumbColor = KBTextLo,
-                                uncheckedTrackColor = KBTextHi.copy(alpha = 0.18f)
-                            )
+                        com.kennyb1201.kbstream.ui.components.KBSwitch(
+                            checked = enableTunneling
                         )
                     }
                 }
@@ -5304,15 +5295,8 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            Switch(
-                                checked = enablePip,
-                                onCheckedChange = null,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = KBVoid,
-                                    checkedTrackColor = KBAccent,
-                                    uncheckedThumbColor = KBTextLo,
-                                    uncheckedTrackColor = KBTextHi.copy(alpha = 0.18f)
-                                )
+                            com.kennyb1201.kbstream.ui.components.KBSwitch(
+                                checked = enablePip
                             )
                         }
                     }
@@ -8641,15 +8625,9 @@ private fun ToggleRow(
             // twice. Null keeps it a picture of the state - and a gated row
             // dims it with the rest of the row rather than disabling it into a
             // different grey.
-            Switch(
+            com.kennyb1201.kbstream.ui.components.KBSwitch(
                 checked = displayChecked,
-                onCheckedChange = null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = KBVoid,
-                    checkedTrackColor = KBAccent,
-                    uncheckedThumbColor = KBTextLo,
-                    uncheckedTrackColor = KBTextHi.copy(alpha = 0.18f)
-                ),
+                enabled = enabled,
                 modifier = Modifier.alpha(if (enabled) 1f else 0.35f)
             )
         }

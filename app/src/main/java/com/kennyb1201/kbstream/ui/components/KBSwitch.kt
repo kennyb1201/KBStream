@@ -1,6 +1,9 @@
 package com.kennyb1201.kbstream.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -15,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
@@ -29,6 +33,12 @@ fun KBSwitch(
     enabled: Boolean = true,
     onCheckedChange: ((Boolean) -> Unit)? = null
 ) {
+    val reducedMotion = rememberReducedMotion()
+    val thumbOffset = animateDpAsState(
+        targetValue = if (checked) 18.dp else 0.dp,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+        label = "kbSwitchThumb"
+    )
     val semantic = if (onCheckedChange != null) {
         modifier.toggleable(
             value = checked,
@@ -51,11 +61,12 @@ fun KBSwitch(
                 },
                 KBShapePill
             )
+            .border(1.dp, if (checked) KBAccent else KBHairline, KBShapePill)
             .padding(3.dp)
     ) {
         Box(
             modifier = Modifier
-                .offset(x = if (checked) 18.dp else 0.dp)
+                .offset(x = thumbOffset.value)
                 .size(20.dp)
                 .background(if (checked) KBVoid else KBTextLo.copy(alpha = 0.9f), CircleShape)
         )

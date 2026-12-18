@@ -33,11 +33,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1748,11 +1749,15 @@ private fun MobileGroupsDialog(
                         // ▲ / ▼ move the group one slot and persist at once. At
                         // either end the press is a defined no-op.
                         KBButton(
-                            label = "▲",
+                            label = "",
+                            leadingIcon = Icons.Filled.KeyboardArrowUp,
+                            contentDescription = "Move group up",
                             enabled = index > 0
                         ) { onMoveGroup(group, -1) }
                         KBButton(
-                            label = "▼",
+                            label = "",
+                            leadingIcon = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Move group down",
                             enabled = index < ordered.lastIndex
                         ) { onMoveGroup(group, 1) }
                         KBButton(label = if (hidden) "SHOW" else "HIDE") {
@@ -2169,9 +2174,7 @@ private fun MobileGuideSetup(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(vertical = 4.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = KBAccent,
-                        strokeWidth = 2.dp,
+                    com.kennyb1201.kbstream.ui.components.KBSpinner(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -2352,9 +2355,7 @@ private fun MobileCatchupDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(vertical = 10.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = KBAccent,
-                        strokeWidth = 2.dp,
+                    com.kennyb1201.kbstream.ui.components.KBSpinner(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(

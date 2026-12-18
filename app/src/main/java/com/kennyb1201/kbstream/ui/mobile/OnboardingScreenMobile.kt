@@ -53,6 +53,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -206,7 +207,7 @@ fun OnboardingScreenMobile(
                 // KBButton every secondary action uses.
                 Button(
                     onClick = onFinish,
-                    shape = KBShapeCard,
+                    shape = KBShapePill,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = KBAccent,
                         contentColor = KBVoid
@@ -245,15 +246,17 @@ fun OnboardingScreenMobile(
                 onDismissRequest = { showAnimeTrackers = false }
             ) {
                 androidx.compose.material3.Surface(
-                    shape = KBShapeCard,
+                    shape = KBShapeDialog,
                     color = KBSurfaceRaised,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kbDialogPlate(KBShapeDialog)
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
-                            text = "Anime trackers",
+                            text = "ANIME TRACKERS",
                             color = KBTextHi,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(

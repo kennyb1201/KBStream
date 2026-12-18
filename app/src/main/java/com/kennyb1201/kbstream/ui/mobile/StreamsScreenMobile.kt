@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -734,10 +733,9 @@ fun StreamsScreenMobile(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                CircularProgressIndicator(
-                                    color = KBAccent,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.height(14.dp)
+                                com.kennyb1201.kbstream.ui.components.KBSpinner(
+                                    modifier = Modifier,
+                                    size = 14.dp
                                 )
                                 Text(
                                     text = "Still finding sources…",
@@ -1164,10 +1162,9 @@ private fun MobileStreamsHeroState(title: String, message: String, loading: Bool
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (loading) {
-                CircularProgressIndicator(
-                    color = KBAccent,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.height(18.dp)
+                com.kennyb1201.kbstream.ui.components.KBSpinner(
+                    modifier = Modifier,
+                    size = 18.dp
                 )
             }
             Text(

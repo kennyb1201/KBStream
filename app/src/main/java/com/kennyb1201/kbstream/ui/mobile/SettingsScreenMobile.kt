@@ -37,8 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -936,15 +934,9 @@ internal fun SettingsToggleMobile(
                 modifier = Modifier.padding(top = 2.dp)
             )
         }
-        Switch(
+        com.kennyb1201.kbstream.ui.components.KBSwitch(
             checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = KBVoid,
-                checkedTrackColor = KBAccent,
-                uncheckedThumbColor = KBTextLo,
-                uncheckedTrackColor = KBTextHi.copy(alpha = 0.18f)
-            )
+            enabled = enabled
         )
     }
 }

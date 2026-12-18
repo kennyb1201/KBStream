@@ -36,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
@@ -5252,21 +5254,24 @@ private fun HiddenMoveButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val up = label == "▲"
+    val icon = if (up) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown
+    val spoken = if (up) "Move up" else "Move down"
     if (enabled) {
         KBCard(onClick = onClick, shape = KBShapePill) {
-            Text(
-                text = label,
-                color = KBTextHi,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+            androidx.tv.material3.Icon(
+                imageVector = icon,
+                contentDescription = spoken,
+                tint = KBTextHi,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
             )
         }
     } else {
-        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-            Text(
-                text = label,
-                color = KBTextLo.copy(alpha = 0.45f),
-                style = MaterialTheme.typography.labelLarge
+        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
+            androidx.tv.material3.Icon(
+                imageVector = icon,
+                contentDescription = spoken,
+                tint = KBTextLo.copy(alpha = 0.45f)
             )
         }
     }
