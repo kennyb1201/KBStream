@@ -94,8 +94,8 @@ class HeroRowLagContractTest {
         assertTrue(screen.contains("val activeTmdbDetail = paint.tmdbDetail"))
         assertTrue(screen.contains("val activeTrailerKey = paint.trailerKey"))
         assertTrue(screen.contains("!activeTrailerKey.isNullOrBlank() && autoPlayTrailer"))
-        assertTrue(viewModel.contains("heroResolvedForFocus"))
-        assertTrue(viewModel.contains("activeHeroTrailerKey"))
+        assertTrue(screen.contains("heroResolvedForFocus"))
+        assertTrue(screen.contains("activeHeroTrailerKey"))
         assertFalse(screen.contains("val title = meta?.name ?: preview.name"))
     }
 

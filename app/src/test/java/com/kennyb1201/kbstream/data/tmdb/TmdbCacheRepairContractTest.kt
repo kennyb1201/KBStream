@@ -34,8 +34,10 @@ class TmdbCacheRepairContractTest {
             fn.contains("railDetailCache.remove(key)")
         )
         assertTrue(
-            "both disk shapes, through the key helpers (detail_en / railenrich_en)",
-            fn.contains("deleteByKeys(listOf(detailDiskKey(key), railDetailKey(key)))")
+            "all disk shapes, through the key helpers (detail / railenrich / hero)",
+            fn.contains("detailDiskKey(key)") &&
+                fn.contains("railDetailKey(key)") &&
+                fn.contains("heroProjectionDiskKey(key)")
         )
         assertFalse(
             "a wipe would re-fetch the whole working set - the detail cache is shared " +

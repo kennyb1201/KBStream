@@ -224,7 +224,7 @@ class TrailerGracefulFallbackContractTest {
             "the trailer is still resolved through the launcher - now with the " +
                 "cumulative client exclusion the ladder asks for, and the title's " +
                 "own IMDb id beside it",
-            flat(home).contains("TrailerPlayerLauncher .resolvePlayableUrl( trailerKey, ") &&
+            flat(home).contains("TrailerPlayerLauncher .resolvePlayableUrl( activeTrailerKey, ") &&
                 flat(home).contains(
                     "excludeClients = pending?.excludedClients ?: emptySet(),"
                 ) &&

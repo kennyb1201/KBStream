@@ -508,7 +508,7 @@ class TrailerBoundaryResumeContractTest {
     @Test
     fun `a resume owed to a blocked video is reported, not swallowed`() {
         val effect = flat(heroEffect())
-        val blocked = effect.indexOf("TrailerPlayerLauncher.isIdentityBlocked(trailerKey)")
+        val blocked = effect.indexOf("TrailerPlayerLauncher.isIdentityBlocked(activeTrailerKey)")
         val blockedWrite = effect.indexOf("resume = \"blocked\"")
         val resolve = effect.indexOf(".resolvePlayableUrl(")
 

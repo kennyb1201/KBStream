@@ -140,7 +140,7 @@ class TrailerIdentityRefreshContractTest {
 
     @Test
     fun `the hero checks the block before it invalidates or resolves`() {
-        val blockedAt = home.indexOf("TrailerPlayerLauncher.isIdentityBlocked(trailerKey)")
+        val blockedAt = home.indexOf("TrailerPlayerLauncher.isIdentityBlocked(activeTrailerKey)")
         val invalidateAt = home.indexOf("TrailerPlayerLauncher.invalidate(", blockedAt)
         val resolveAt = home.indexOf(".resolvePlayableUrl(", blockedAt)
 

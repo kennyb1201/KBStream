@@ -155,7 +155,7 @@ class TmdbDetailInFlightContractTest {
         val body = enrichedBody()
         assertTrue(
             "the map must be consulted before the network call",
-            body.contains("enrichedFetchInFlight[fetchKey]?.let { pending -> return pending.await() }")
+            body.contains("enrichedFetchInFlight[fetchKey]?.let { pending -> return awaitShared(pending) }")
         )
         assertTrue(
             "the check-then-register window must be closed with putIfAbsent",

@@ -41,7 +41,7 @@ class BatchEFourthRoundContractTest {
         assertTrue(api.contains("TV_HERO"))
         assertTrue(
             "the projection comment names the hero appends",
-            repo.replace(Regex("\\s*\\*\\s*"), " ").replace(Regex("\\s+"), " ")
+            api.replace(Regex("\\s*\\*\\s*"), " ").replace(Regex("\\s+"), " ")
                 .contains("appends the hero reads")
         )
     }

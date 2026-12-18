@@ -5117,10 +5117,7 @@ Log.d(
                         if (newCeiling != lastProfileKidsCeiling) {
                             // C3: a ceiling change invalidates held/snapshot kids rails.
                             lastProfileKidsCeiling = newCeiling
-                            railBuildEpoch += 1
-                            cancelStaleRailBuild()
-                            resetKidsSelfHeal()
-                            rebuildRailsForActiveProfile()
+                            onKidsCeilingChanged()
                         } else {
                             Log.d("HOME_VM", "active profile re-emitted (edit) - no reset")
                         }
@@ -5346,6 +5343,13 @@ Log.d(
                     }
                 }
         }
+    }
+
+    private fun onKidsCeilingChanged() {
+        railBuildEpoch += 1
+        cancelStaleRailBuild()
+        resetKidsSelfHeal()
+        rebuildRailsForActiveProfile()
     }
 
     private fun observeAddonChanges() {
@@ -20855,7 +20859,7 @@ private suspend fun calculateEpisodesRemaining(
             queries.filter { query ->
                 val key = keyOfQuery(query)
                 when {
-                    key in hidden -> {
+                    key != null && key in hidden -> {
                         skipped.add(key)
                         outcomes?.add(KidsRailOutcome.Hidden(key))
                         false

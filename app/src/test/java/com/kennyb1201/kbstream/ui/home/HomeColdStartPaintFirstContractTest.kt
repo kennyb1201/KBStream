@@ -331,7 +331,7 @@ class HomeColdStartPaintFirstContractTest {
             "the refined batch is only published and saved when the build still " +
                 "owns the active profile",
             vm.contains("if (buildEpochAtStart == railBuildEpoch) {") &&
-                vm.contains("publishPinnedInPlace(\n                                    pinnedRails = rails")
+                vm.contains("publishPinnedInPlace(\n                                    pinnedRails = composedPinned,")
         )
     }
 
