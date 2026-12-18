@@ -297,13 +297,19 @@ internal class FocusHandBack(private val scope: CoroutineScope) {
     }
 }
 
-internal suspend fun landFocusOn(requester: FocusRequester?): Boolean {
+internal suspend fun landFocusOn(
+    requester: FocusRequester?,
+    cancelled: () -> Boolean = { false }
+): Boolean {
     if (requester == null) return false
     val verdict = FocusLandingVerdict()
     var landed = false
     var attempts = 0
     while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
         delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+        // C4: entry assistance stops the moment the viewer starts navigating;
+        // a still-running landing must never steal focus back.
+        if (cancelled()) return false
         landed = verdict.accepted(
             runCatching { requester.requestFocus() }.getOrDefault(false)
         )

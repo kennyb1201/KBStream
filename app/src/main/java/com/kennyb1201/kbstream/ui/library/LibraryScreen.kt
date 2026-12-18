@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -87,7 +88,9 @@ import com.kennyb1201.kbstream.data.library.renameUnavailableNote
 import com.kennyb1201.kbstream.data.library.sameListAs
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.kennyb1201.kbstream.data.addon.MetaPreview
@@ -208,6 +211,10 @@ fun LibraryScreen(
     // [LibraryCalendarEntry]): the Calendar pane then takes the D-pad instead of
     // the chip. Any chip press clears it, so an ordinary visit never does.
     var calendarTakeFocus by remember { mutableStateOf(false) }
+    // C4: set on the first directional press while the entry landing is still
+    // retrying, so entry assistance can never steal focus back from a viewer
+    // who is already navigating.
+    var viewerNavigatedDuringEntry by remember { mutableStateOf(false) }
 
     val state = remember(stateRaw, hiddenTitleKeys) {
         // Nothing hidden is the common case. Four filterNot passes still copy
@@ -228,9 +235,19 @@ fun LibraryScreen(
     }
 
     val topFocusRequester = remember { FocusRequester() }
-    // The strip's own scroll state, so the entry landing can bring the SELECTED
-    // chip into composed view before asking it for focus (see the landing below).
+    // C1: all three segment row states hoisted beside each other, same
+    // lifetime, so a CALENDAR toggle cannot shift slot/state identity under
+    // the sort row (it used to be an inline rememberLazyListState after the
+    // conditional type segment).
     val stripState = rememberLazyListState()
+    val typeState = rememberLazyListState()
+    val sortState = rememberLazyListState()
+    // C2: one focus requester per segmented row. Each RailRow carries
+    // requester + focusGroup + focusRestorer, so the row is a focus-group
+    // boundary of its own instead of falling back to the root restorer.
+    val filterRowRequester = remember { FocusRequester() }
+    val typeRowRequester = remember { FocusRequester() }
+    val sortRowRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
     // The grid state and the return record, both owned here rather than inside
@@ -267,11 +284,13 @@ fun LibraryScreen(
      * the attach. The same rule is used by the return's last resort above.
      */
     suspend fun landOnSelectedChip() {
+        viewerNavigatedDuringEntry = false
         val index = LibraryFilter.entries.indexOf(state.filter)
         if (index >= 0) {
             runCatching { stripState.scrollToItem(index) }
         }
-        landFocusOn(topFocusRequester)
+        // C4: cancel the retry loop the moment any direction is pressed.
+        landFocusOn(topFocusRequester) { viewerNavigatedDuringEntry }
     }
     // What the grid reports when it has finished with the record: the place is
     // spent either way, and a return this page could not put back (the poster
@@ -448,6 +467,14 @@ fun LibraryScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     screensaver.onActivity()
+                    if (
+                        event.key == Key.DirectionUp ||
+                        event.key == Key.DirectionDown ||
+                        event.key == Key.DirectionLeft ||
+                        event.key == Key.DirectionRight
+                    ) {
+                        viewerNavigatedDuringEntry = true
+                    }
                 }
                 false
             }
@@ -538,7 +565,27 @@ fun LibraryScreen(
                     state = stripState,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(filterRowRequester)
+                        .focusGroup()
+                        .focusRestorer()
+                        // C3: painted chain filter -> type (CALENDAR: -> sort).
+                        .onPreviewKeyEvent { event ->
+                            if (
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionDown
+                            ) {
+                                val target = if (state.filter == LibraryFilter.CALENDAR) {
+                                    sortRowRequester
+                                } else {
+                                    typeRowRequester
+                                }
+                                runCatching { target.requestFocus() }.getOrDefault(false)
+                            } else {
+                                false
+                            }
+                        }
                 ) {
                     items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
                         LibraryFilterChip(
@@ -577,10 +624,30 @@ fun LibraryScreen(
                         .border(1.dp, KBHairline, KBShapePill)
                 ) {
                     RailRow(
-                        state = rememberLazyListState(),
+                        state = typeState,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(typeRowRequester)
+                            .focusGroup()
+                            .focusRestorer()
+                            // C3: up -> filter, down -> sort.
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) {
+                                    false
+                                } else {
+                                    when (event.key) {
+                                        Key.DirectionUp -> runCatching {
+                                            filterRowRequester.requestFocus()
+                                        }.getOrDefault(false)
+                                        Key.DirectionDown -> runCatching {
+                                            sortRowRequester.requestFocus()
+                                        }.getOrDefault(false)
+                                        else -> false
+                                    }
+                                }
+                            }
                     ) {
                         items(
                             TitleTypeFilter.entries,
@@ -606,10 +673,31 @@ fun LibraryScreen(
                     .border(1.dp, KBHairline, KBShapePill)
             ) {
                 RailRow(
-                    state = rememberLazyListState(),
+                    state = sortState,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(sortRowRequester)
+                        .focusGroup()
+                        .focusRestorer()
+                        // C3: up -> type (CALENDAR: -> filter); DOWN stays the
+                        // geometric hand-off to the grid.
+                        .onPreviewKeyEvent { event ->
+                            if (
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionUp
+                            ) {
+                                val target = if (state.filter == LibraryFilter.CALENDAR) {
+                                    filterRowRequester
+                                } else {
+                                    typeRowRequester
+                                }
+                                runCatching { target.requestFocus() }.getOrDefault(false)
+                            } else {
+                                false
+                            }
+                        }
                 ) {
                     items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
                         val selected = state.sort == sort
