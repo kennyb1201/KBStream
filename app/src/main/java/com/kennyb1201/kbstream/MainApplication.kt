@@ -38,6 +38,7 @@ import com.kennyb1201.kbstream.data.reporting.CrashReportPrefs
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.ProcessExitRecord
+import com.kennyb1201.kbstream.data.reporting.ProcessStartTrace
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.youtube.KBStreamDownloader
@@ -84,6 +85,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // Start the clock the diagnostics perf block measures startup against.
         // Must stay first: everything below is part of the launch cost.
         com.kennyb1201.kbstream.data.reporting.PerfTrace.markAppStart()
+        ProcessStartTrace.markReason("application")
         PerfTrace.installMainLooperWatchdog()
         // Attach the application context BEFORE anything lazy can build the
         // shared addon HTTP client: its 20MB disk cache resolves cacheDir here.
@@ -140,6 +142,8 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             registerActivityLifecycleCallbacks(
                 object : Application.ActivityLifecycleCallbacks {
                     override fun onActivityStarted(activity: android.app.Activity) {
+                        ProcessStartTrace.markReason("activity")
+                        ProcessStartTrace.markForeground()
                         val wasForeground =
                             com.kennyb1201.kbstream.data.update.AppPresence.isForeground
                         com.kennyb1201.kbstream.data.update.AppPresence.enter()
@@ -222,6 +226,8 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             com.kennyb1201.kbstream.data.remote.RemoteKeyInjector.install(this)
             if (FormFactor.isTv) {
                 startupScope.launch {
+                    ProcessStartTrace.awaitFirstForeground()
+                    ProcessStartTrace.noteRemote()
                     com.kennyb1201.kbstream.data.remote.RemoteControlRuntime
                         .start(this@MainApplication)
                 }
@@ -233,6 +239,8 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 // open. An unpaired phone starts nothing - no socket, no scan - and
                 // discovery stays the Remote screen's and the reconnect's business.
                 startupScope.launch {
+                    ProcessStartTrace.awaitFirstForeground()
+                    ProcessStartTrace.noteRemote()
                     com.kennyb1201.kbstream.data.remote.RemoteClientProvider
                         .get(this@MainApplication)
                         .keepConnected()
@@ -246,6 +254,8 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // F3 (spec 2026-12-18): session restore is I/O and nothing on the
         // first frame needs it; keep it off the launch path.
         startupScope.launch {
+            ProcessStartTrace.awaitFirstForeground()
+            ProcessStartTrace.noteRealtime()
             runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this@MainApplication) }
                 .onFailure {
                     com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
@@ -263,9 +273,14 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // is timed into PerfTrace so the cost stays visible (see Diagnostics)
         // rather than assumed.
         startupScope.launch {
+            // A2 (fifth sweep): background-started processes do only their own
+            // job and crash init; foreground warm/bookkeeping waits for the
+            // first Activity ON_START.
+            ProcessStartTrace.awaitFirstForeground()
             // F7.8 (smoothness round 2): the two first-rail warms start at once;
             // the bookkeeping chain below waits past the first frame.
             startupScope.launch {
+                ProcessStartTrace.noteWarm("catalog")
                 runCatchingCancellable {
                     PerfTrace.timedSuspend("startup.catalogWarm") {
                         addonManager
@@ -279,6 +294,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 }
             }
             startupScope.launch {
+                ProcessStartTrace.noteWarm("pinned")
                 runCatchingCancellable {
                     PerfTrace.timedSuspend("startup.pinnedWarm") {
                         com.kennyb1201.kbstream.data.home.HomePinnedWarm.warm(

@@ -13,5 +13,6 @@ import okhttp3.Interceptor
 internal fun apiCallMeterInterceptor(): Interceptor = Interceptor { chain ->
     val request = chain.request()
     ApiCallMeter.record(ApiCallMeter.labelFor(request.url.host))
+    com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.noteNetworkCall()
     chain.proceed(request)
 }

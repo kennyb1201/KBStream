@@ -25,6 +25,8 @@ class TvPreviewChannelWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.markReason("worker")
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.noteWorkerWake(applicationContext, "TvPreviewChannelWorker")
         // F7.5 (smoothness round 2): defer a periodic round during playback.
         when (WorkPolicies.playbackDeferDecision(
             com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive,

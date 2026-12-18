@@ -152,6 +152,7 @@ object Diagnostics {
             "sha ${BuildConfig.GIT_SHA.take(7)}")
         report.appendLine(deviceLine(app))
         report.appendLine(memoryLine())
+        report.appendLine(ProcessStartTrace.line(app))
         // F1 of the 2026-11-14 scrolling spec. Three facts the report could not
         // state before, and the whole argument over what to fix needs all
         // three: the pixels the UI is actually rendering at (a 4K framebuffer

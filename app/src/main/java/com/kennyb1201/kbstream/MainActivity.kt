@@ -1179,6 +1179,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(
         savedInstanceState: Bundle?
     ) {
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.markReason("activity")
         // The manifest's theme is the launch splash (@style/Theme.KBStream.Splash),
         // which is what the system paints between the launcher and this app's
         // first composed pixel: the void with the brass mark centred on it.

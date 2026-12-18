@@ -186,6 +186,8 @@ class EpgRefreshWorker(
     }
 
     override suspend fun doWork(): Result = try {
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.markReason("worker")
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.noteWorkerWake(applicationContext, "EpgRefreshWorker")
         runStartedAtMs = System.currentTimeMillis()
         runPass()
     } catch (cancelled: CancellationException) {

@@ -30,6 +30,8 @@ class OutboxFlushWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.markReason("worker")
+        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.noteWorkerWake(applicationContext, "OutboxFlushWorker")
         // MainApplication.onCreate has already called SupabaseSync.init in
         // this process, so the client is building and the session restoring;
         // flushOutboxWhenReady waits for both before flushing.
