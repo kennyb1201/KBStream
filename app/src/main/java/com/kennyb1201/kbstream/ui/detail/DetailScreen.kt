@@ -233,6 +233,7 @@ import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
@@ -7802,14 +7803,89 @@ fun DetailScreen(
                                 }
                             }
                         }
+                        if (keywords.isNotEmpty()) {
+                            RailRow(
+                                state = keywordsRowState,
+                                contentPadding = PaddingValues(
+                                    start = 6.dp,
+                                    end = 6.dp,
+                                    top = 2.dp,
+                                    bottom = 6.dp
+                                ),
+                                modifier = Modifier
+                                    .focusGroup()
+                                    .focusRestorer()
+                                    .then(traceRowFocus(DetailRow.KEYWORDS))
+                                    .then(
+                                        rememberDetailRailGlide(
+                                            state = keywordsRowState,
+                                            enabled = detailGlide.enabled,
+                                            onGlideActiveChange = detailGlide.onActiveChange
+                                        ) { index ->
+                                            chipColumnRequesters[KEYWORDS_ROW_KEY]
+                                                ?.getOrNull(index)
+                                        }
+                                    )
+                            ) {
+                                itemsIndexed(
+                                    keywords,
+                                    key = { _, kw -> "keyword:${kw.id}" }
+                                ) { keywordIndex, kw ->
+                                    val chipKey = "keyword:${kw.id}"
+                                    val chipFocusRequester =
+                                        remember(kw.id) {
+                                            FocusRequester()
+                                        }
+                                    RegisterRailRequester(
+                                        railFocusRequesters,
+                                        chipKey,
+                                        chipFocusRequester
+                                    )
+                                    registerChipColumn(
+                                        KEYWORDS_ROW_KEY,
+                                        keywordIndex,
+                                        chipFocusRequester
+                                    )
+                                    KeywordChip(
+                                        name = kw.name,
+                                        onClick = {
+                                            rememberReturnTarget(
+                                                KEYWORDS_ROW_KEY,
+                                                chipKey,
+                                                keywordIndex
+                                            )
+                                            if (kw.id > 0) {
+                                                onNavigateTag(
+                                                    kw.id,
+                                                    kw.name,
+                                                    true
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .focusRequester(chipFocusRequester)
+                                            .onPreviewKeyEvent(
+                                                detailRowVerticalFocus(
+                                                    DetailRow.KEYWORDS,
+                                                    keywordIndex,
+                                                    detailRowPresence
+                                                )
+                                            )
+                                            .padding(end = 6.dp)
+                                    )
+                                }
+                            }
+                        }
                         }
                         heroMetaAndGenres()
                     }
 
-                    // The strip: pinned under the genre chips, above the
+                    // The strip: pinned under the header tag cluster, above the
                     // list, and composed whether or not the selected tab has
-                    // loaded - the row every press can land on. The overview
-                    // is the first row of the Details tab's content now.
+                    // loaded - the row every press can land on. It is keyed so
+                    // late keyword arrival above it never rebuilds its focus
+                    // nodes. The overview is the first row of the Details tab.
+                    key("detail-tab-strip") {
                     DetailTabStrip(
                         tabs = availableTabs,
                         selected = activeTab,
@@ -7888,6 +7964,7 @@ fun DetailScreen(
                         },
                         modifier = Modifier.then(traceRowFocus(DetailRow.TABS))
                     )
+                    }
 
                     // The content region's focus sink: 1dp, transparent, and
                     // focusable only while a DOWN out of the strip is looking
@@ -8307,114 +8384,6 @@ fun DetailScreen(
                                             modifier =
                                                 Modifier.padding(
                                                     end = 8.dp
-                                                )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {
-                            item(key = KEYWORDS_ROW_KEY, contentType = "section-row") {
-                                RailRow(
-                                    state = keywordsRowState,
-                                    contentPadding =
-                                        PaddingValues(
-                                            start = 24.dp,
-                                            end = 24.dp,
-                                            top = 6.dp,
-                                            bottom = 6.dp
-                                        ),
-                                    modifier = Modifier
-                                        .padding(bottom = 10.dp)
-                                        .focusGroup()
-                                        .focusRestorer()
-                                        .then(traceRowFocus(DetailRow.KEYWORDS))
-                                        .revealSeasonRowOnFocus(
-                                            seasonRowReveal,
-                                            KEYWORDS_ROW_KEY
-                                        )
-                                        .then(
-                                            rememberDetailRailGlide(
-                                                state = keywordsRowState,
-                                                enabled = detailGlide.enabled,
-                                                onGlideActiveChange = detailGlide.onActiveChange
-                                            ) { index ->
-                                                chipColumnRequesters[KEYWORDS_ROW_KEY]
-                                                    ?.getOrNull(index)
-                                            }
-                                        )
-                                ) {
-                                    itemsIndexed(
-                                        // m3: a repeated TMDB id in one payload
-                                        // threw LazyRow's duplicate-key crash -
-                                        // the class the Actor rail hit as
-                                        // ANDROID-1D. Distinct at the build, like
-                                        // the cast rail above.
-                                        keywords,
-                                        key = { _, kw -> "keyword:${kw.id}" }
-                                    ) { keywordIndex, kw ->
-                                        val chipKey = "keyword:${kw.id}"
-                                        val chipFocusRequester =
-                                            remember(kw.id) {
-                                                FocusRequester()
-                                            }
-                                        RegisterRailRequester(
-                                            railFocusRequesters,
-                                            chipKey,
-                                            chipFocusRequester
-                                        )
-                                        // Filed by column like the chip rails
-                                        // below, so the chain can move INTO this
-                                        // rail from the episode row as well as
-                                        // out of it (see focusRow).
-                                        registerChipColumn(
-                                            KEYWORDS_ROW_KEY,
-                                            keywordIndex,
-                                            chipFocusRequester
-                                        )
-
-                                        KeywordChip(
-                                            name = kw.name,
-                                            onClick = {
-                                                rememberReturnTarget(
-                                                    KEYWORDS_ROW_KEY,
-                                                    chipKey,
-                                                    keywordIndex
-                                                )
-                                                if (kw.id > 0) {
-                                                    onNavigateTag(
-                                                        kw.id,
-                                                        kw.name,
-                                                        true
-                                                    )
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .focusRequester(
-                                                    chipFocusRequester
-                                                )
-                                                // The page's one vertical handoff,
-                                                // answered by the CHIP so the
-                                                // press keeps its COLUMN: the
-                                                // row-level handler passed 0,
-                                                // so UP out of the fifth tag
-                                                // landed on the first genre and
-                                                // DOWN came back to the first
-                                                // tag - a rail left scrolled to
-                                                // the fifth chip then had its
-                                                // first chip disposed, and the
-                                                // next DOWN skipped the row
-                                                // entirely (see focusRow).
-                                                .onPreviewKeyEvent(
-                                                    detailRowVerticalFocus(
-                                                        DetailRow.KEYWORDS,
-                                                        keywordIndex,
-                                                        detailRowPresence
-                                                    )
-                                                )
-                                                .padding(
-                                                    end = 6.dp
                                                 )
                                         )
                                     }
@@ -12027,14 +11996,17 @@ private fun GenreChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var chipFocused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = modifier.semantics { contentDescription = "Browse genre $name" },
+        modifier = modifier
+            .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
+            .semantics { contentDescription = "Browse genre $name" },
         shape = ClickableSurfaceDefaults.shape(
             shape = KBShapePill
         ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = KBSurface,
+            containerColor = KBPillSurface,
             contentColor = KBTextHi,
             focusedContainerColor =
                 KBSurfaceRaised,
@@ -12048,17 +12020,20 @@ private fun GenreChip(
             pressedScale = KBFocusPressed
         ),
         border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, KBHairline),
+                shape = KBShapePill
+            ),
             focusedBorder = Border(
                 border = KBFocusBorder,
                 shape = KBShapePill
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                // Chip glow, not the card's: this strip is chips (see
-                // KBFocusGlowSmall in Theme.kt).
-                elevation = KBFocusGlowSmall
+            focusedGlow = rememberSettledGlow(
+                focused = chipFocused,
+                elevation = KBFocusGlowSmall,
+                color = KBAccent
             )
         )
     ) {
@@ -12110,9 +12085,12 @@ private fun KeywordChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var chipFocused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = modifier.semantics { contentDescription = "Browse keyword $name" },
+        modifier = modifier
+            .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
+            .semantics { contentDescription = "Browse keyword $name" },
         shape = ClickableSurfaceDefaults.shape(
             shape = KBShapePill
         ),
@@ -12132,10 +12110,7 @@ private fun KeywordChip(
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                border = BorderStroke(
-                    1.dp,
-                    KBTextLo.copy(alpha = 0.35f)
-                ),
+                border = BorderStroke(1.dp, KBHairline),
                 shape = KBShapePill
             ),
             focusedBorder = Border(
@@ -12144,9 +12119,10 @@ private fun KeywordChip(
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                elevation = KBFocusGlowSmall
+            focusedGlow = rememberSettledGlow(
+                focused = chipFocused,
+                elevation = KBFocusGlowSmall,
+                color = KBAccent
             )
         )
     ) {

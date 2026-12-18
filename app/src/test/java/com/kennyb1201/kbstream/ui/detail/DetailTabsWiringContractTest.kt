@@ -49,7 +49,13 @@ class DetailTabsWiringContractTest {
         // presence) and "the section renders" cannot drift.
         assertTrue(
             screen.contains("activeTab == DetailTab.DETAILS &&") &&
-                screen.contains("if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {")
+                screen.contains("if (keywords.isNotEmpty()) {") &&
+                !screen.contains("if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {")
+        )
+        assertTrue(
+            "the keyword rail is in the fixed header above the strip, on every tab",
+            screen.indexOf("if (keywords.isNotEmpty()) {") <
+                screen.indexOf("DetailTabStrip(")
         )
         assertTrue(
             "the episode section is behind the Episodes tab",

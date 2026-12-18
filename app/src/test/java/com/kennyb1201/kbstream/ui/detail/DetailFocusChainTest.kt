@@ -330,32 +330,44 @@ class DetailFocusChainTest {
     }
 
     @Test
-    fun `the genre chips are a row of their own above the tag rail`() {
+    fun `the header tag cluster walks genre to keywords to strip`() {
         val page = presence(genre = true, keywords = true)
         assertEquals(
-            "UP out of the tag rail reaches the strip painted between the chips " +
-                "and the rows - the page's third stop",
-            DetailRow.TABS,
-            DetailFocusChain.nextRow(DetailRow.KEYWORDS, DetailFocusDirection.UP, page)
-        )
-        assertEquals(
-            "and DOWN from the chips drops into the strip, not into a rail",
-            DetailRow.TABS,
+            "DOWN out of the genre chips reaches the keyword rail below them",
+            DetailRow.KEYWORDS,
             DetailFocusChain.nextRow(DetailRow.GENRE, DetailFocusDirection.DOWN, page)
         )
         assertEquals(
-            "UP out of the chips is the header, which always exists",
+            "UP out of the keyword rail reaches the genre chips",
+            DetailRow.GENRE,
+            DetailFocusChain.nextRow(DetailRow.KEYWORDS, DetailFocusDirection.UP, page)
+        )
+        assertEquals(
+            "DOWN out of the keyword rail reaches the strip below the cluster",
+            DetailRow.TABS,
+            DetailFocusChain.nextRow(DetailRow.KEYWORDS, DetailFocusDirection.DOWN, page)
+        )
+        assertEquals(
+            "UP out of the genre chips is the header, which always exists",
             DetailRow.HEADER,
             DetailFocusChain.nextRow(DetailRow.GENRE, DetailFocusDirection.UP, page)
         )
         assertEquals(
-            "with no tag rail the chips step DOWN to the strip, which is painted " +
-                "between them and every row a tab holds",
+            "with no keyword rail the genre chips step DOWN to the strip",
             DetailRow.TABS,
             DetailFocusChain.nextRow(
                 DetailRow.GENRE,
                 DetailFocusDirection.DOWN,
                 presence(genre = true, episodes = true)
+            )
+        )
+        assertEquals(
+            "with no genre chips the keyword rail reaches UP to the header",
+            DetailRow.HEADER,
+            DetailFocusChain.nextRow(
+                DetailRow.KEYWORDS,
+                DetailFocusDirection.UP,
+                presence(keywords = true, episodes = true)
             )
         )
     }
@@ -417,17 +429,25 @@ class DetailFocusChainTest {
     }
 
     @Test
-    fun `down out of the tag rail reaches the episodes on a series and the people on a movie`() {
+    fun `down out of the tag cluster reaches the strip, and the strip enters the tab content`() {
         val series = presence(keywords = true, episodes = true, people = true)
         assertEquals(
-            DetailRow.EPISODES,
+            DetailRow.TABS,
             DetailFocusChain.nextRow(DetailRow.KEYWORDS, DetailFocusDirection.DOWN, series)
+        )
+        assertEquals(
+            DetailRow.EPISODES,
+            DetailFocusChain.nextRow(DetailRow.TABS, DetailFocusDirection.DOWN, series)
         )
 
         val movie = presence(keywords = true, people = true)
         assertEquals(
-            DetailRow.PEOPLE,
+            DetailRow.TABS,
             DetailFocusChain.nextRow(DetailRow.KEYWORDS, DetailFocusDirection.DOWN, movie)
+        )
+        assertEquals(
+            DetailRow.PEOPLE,
+            DetailFocusChain.nextRow(DetailRow.TABS, DetailFocusDirection.DOWN, movie)
         )
     }
 
@@ -500,17 +520,25 @@ class DetailFocusChainTest {
     }
 
     @Test
-    fun `up out of the episode row reaches the tag rail above it`() {
+    fun `up out of the episode row reaches the strip, then the tag cluster above it`() {
         val withTags = presence(keywords = true, episodes = true)
         assertEquals(
-            DetailRow.KEYWORDS,
+            DetailRow.TABS,
             DetailFocusChain.nextRow(DetailRow.EPISODES, DetailFocusDirection.UP, withTags)
+        )
+        assertEquals(
+            DetailRow.KEYWORDS,
+            DetailFocusChain.nextRow(DetailRow.TABS, DetailFocusDirection.UP, withTags)
         )
 
         val noTags = presence(episodes = true)
         assertEquals(
             DetailRow.TABS,
             DetailFocusChain.nextRow(DetailRow.EPISODES, DetailFocusDirection.UP, noTags)
+        )
+        assertEquals(
+            DetailRow.HEADER,
+            DetailFocusChain.nextRow(DetailRow.TABS, DetailFocusDirection.UP, noTags)
         )
     }
 
@@ -535,10 +563,10 @@ class DetailFocusChainTest {
             )
             val expected = when (row) {
                 DetailRow.HEADER -> null
-                // The chips sit between the header and the strip. The strip
-                // has only the header above it when the page has no chips;
-                // the overview is now content, so its UP is the strip.
-                DetailRow.GENRE, DetailRow.TABS -> DetailRow.HEADER
+                // The header tag cluster sits between the header and the
+                // strip; with only one of those rows painted, UP reaches the
+                // header. The overview is content, so its UP is the strip.
+                DetailRow.GENRE, DetailRow.KEYWORDS, DetailRow.TABS -> DetailRow.HEADER
                 DetailRow.OVERVIEW -> DetailRow.TABS
                 // Every list row's UP is the strip above it.
                 else -> DetailRow.TABS
@@ -629,11 +657,8 @@ class DetailFocusChainTest {
                 "above the page, and that press has always stayed put",
             DetailFocusChain.isPageEdge(DetailRow.HEADER, DetailFocusDirection.UP, midPage)
         )
-        assertTrue(
-            "UP out of the genre chips is the top edge as well: they are painted " +
-                "in the fixed header directly under the action row, so the only " +
-                "thing above them is the row that just failed - and a search " +
-                "from there leaves the page instead of moving in it",
+        assertFalse(
+            "UP out of the genre chips is mid-page when the header is above them",
             DetailFocusChain.isPageEdge(DetailRow.GENRE, DetailFocusDirection.UP, midPage)
         )
         assertFalse(
@@ -692,8 +717,9 @@ class DetailFocusChainTest {
             DetailFocusChain.toggleDownRow(presence(episodes = true))
         )
         assertEquals(
-            "the tag rail is the next row when the page has one",
-            DetailRow.KEYWORDS,
+            "header tags are above the strip, so the toggle's next row is the " +
+                "first content row below it",
+            DetailRow.EPISODES,
             DetailFocusChain.toggleDownRow(presence(genre = true, keywords = true, episodes = true))
         )
         assertEquals(
@@ -783,10 +809,11 @@ class DetailFocusChainTest {
     // ── DOWN out of the toggle goes DOWN (spec 2026-11-14) ────────────────
 
     @Test
-    fun `DOWN out of the toggle is the next Details row, never the genres above it`() {
+    fun `DOWN out of the toggle is the next Details row, never the header tags above the strip`() {
         assertEquals(
-            "the tag rail is painted under the overview in Details",
-            DetailRow.KEYWORDS,
+            "the header tag cluster is above the strip, so with no details row " +
+                "below the toggle it falls back to the strip",
+            DetailRow.TABS,
             DetailFocusChain.toggleDownRow(presence(genre = true, keywords = true))
         )
         assertEquals(

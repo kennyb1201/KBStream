@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +28,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +44,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
 import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -234,27 +239,29 @@ fun TouchLinkChip(
     emphasized: Boolean = true,
     semanticsLabel: String? = null
 ) {
-    val labelModifier = if (semanticsLabel != null) {
-        Modifier.semantics { contentDescription = semanticsLabel }
-    } else {
-        Modifier
+    val labelModifier = when {
+        onClick != null && semanticsLabel != null -> Modifier.semantics {
+            contentDescription = semanticsLabel
+            role = Role.Button
+        }
+        onClick != null -> Modifier.semantics { role = Role.Button }
+        semanticsLabel != null -> Modifier.semantics { contentDescription = semanticsLabel }
+        else -> Modifier
     }
     if (onClick != null) {
         Surface(
             onClick = onClick,
             shape = KBShapePill,
-            color = if (emphasized) KBSurface else Color.Transparent,
+            color = if (emphasized) KBPillSurface else Color.Transparent,
             contentColor = if (emphasized) KBTextHi else KBTextLo,
-            border = if (emphasized) {
-                null
-            } else {
-                BorderStroke(1.dp, KBTextLo.copy(alpha = 0.35f))
-            },
+            border = BorderStroke(1.dp, KBHairline),
             modifier = modifier.then(labelModifier)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
                     text = label,
@@ -271,12 +278,14 @@ fun TouchLinkChip(
             shape = KBShapePill,
             color = KBSurface.copy(alpha = 0.55f),
             contentColor = KBTextLo,
-            border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f)),
+            border = BorderStroke(1.dp, KBHairline),
             modifier = modifier.then(labelModifier)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
                     text = label,

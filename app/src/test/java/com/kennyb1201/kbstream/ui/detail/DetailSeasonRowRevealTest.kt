@@ -239,7 +239,6 @@ class DetailSeasonRowRevealTest {
         listOf(
             "RATINGS_ROW_KEY",
             "DETAIL_FACTS_ROW_KEY",
-            "KEYWORDS_ROW_KEY",
             "EPISODE_ORDER_ROW_KEY",
             "EPISODES_ROW_KEY"
         ).forEach { key ->
@@ -436,7 +435,7 @@ class DetailSeasonRowRevealTest {
         val detail = normalized(stripComments(detailSource()))
         val facts = detail
             .substringAfter("item(key = DETAIL_FACTS_ROW_KEY")
-            .substringBefore("if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty())")
+            .substringBefore("if (activeTab == DetailTab.EPISODES &&")
         assertTrue("no leading gap above the facts", facts.contains("top = 0.dp"))
         assertTrue("and a tighter trailing gap", facts.contains(".padding(bottom = 4.dp)"))
     }

@@ -264,14 +264,13 @@ internal object DetailTabChain {
      * Everything outside the tab is answered `false`, which is what keeps a
      * press inside a tab from walking into a row that is painted in another
      * one: the chain steps over absent rows, so the first row of a tab is its
-     * own top and its last row its own bottom. The genre chips stay present
-     * because they are painted in the fixed header above the strip, not inside
-     * any tab.
+     * own top and its last row its own bottom. The genre and keyword chips stay
+     * present because they are painted in the fixed header above the strip, not
+     * inside any tab (spec 2026-12-18, Batch C).
      */
     fun rowPresence(tab: DetailTab, rows: DetailRowPresence): DetailRowPresence = when (tab) {
         DetailTab.EPISODES -> rows.copy(
             hasOverviewRow = false,
-            hasKeywordsRow = false,
             hasPeopleRow = false,
             hasNetworkRow = false,
             hasProductionRow = false,
@@ -284,7 +283,6 @@ internal object DetailTabChain {
         DetailTab.CAST -> DetailTabPresenceScope.only(rows, DetailRow.PEOPLE)
         DetailTab.MORE_LIKE_THIS -> rows.copy(
             hasOverviewRow = false,
-            hasKeywordsRow = false,
             hasEpisodesRow = false,
             hasEpisodeOrderRow = false,
             hasEpisodeCardsRow = false,
@@ -304,11 +302,12 @@ internal object DetailTabChain {
      *
      * Read from the chain, not written down here, so the answer cannot drift
      * from the order the rows are painted in. In the Details tab that is the
-     * overview toggle when it is available, then the tags/network/production
-     * rails. Null only for a tab whose content is entirely leaf surfaces (the
-     * Details tab of a title with no overview toggle, keywords, networks or
-     * production companies); the screen then falls back to the geometric search,
-     * which is what reaches the fact and rating cards.
+     * overview toggle when it is available, then the network/production rails
+     * (header genre and keyword rows are above the strip, so they never count).
+     * Null only for a tab whose content is entirely leaf surfaces (the Details
+     * tab of a title with no overview toggle, networks or production companies);
+     * the screen then falls back to the geometric search, which is what reaches
+     * the fact and rating cards.
      */
     fun firstRow(tab: DetailTab, rows: DetailRowPresence): DetailRow? =
         DetailFocusChain.nextRow(
@@ -325,14 +324,13 @@ internal object DetailTabChain {
 private object DetailTabPresenceScope {
 
     /**
-     * Every list row absent, the genre chips kept: they are painted in the
-     * fixed header above the strip on every tab, so a tab's own presence must
-     * never take them away. The overview is CONTENT now, so its presence is
+     * Every list row absent, the genre and keyword chips kept: they are painted
+     * in the fixed header above the strip on every tab, so a tab's own presence
+     * must never take them away. The overview is CONTENT now, so its presence is
      * added back only by the Details tab.
      */
     private fun bare(rows: DetailRowPresence): DetailRowPresence = rows.copy(
         hasOverviewRow = false,
-        hasKeywordsRow = false,
         hasEpisodesRow = false,
         hasEpisodeOrderRow = false,
         hasEpisodeCardsRow = false,
@@ -347,8 +345,8 @@ private object DetailTabPresenceScope {
 
     /** Only [row] survives, alongside the header chips. */
     fun only(rows: DetailRowPresence, row: DetailRow): DetailRowPresence = when (row) {
-        DetailRow.HEADER, DetailRow.GENRE, DetailRow.OVERVIEW, DetailRow.TABS -> bare(rows)
-        DetailRow.KEYWORDS -> bare(rows).copy(hasKeywordsRow = rows.hasKeywordsRow)
+        DetailRow.HEADER, DetailRow.GENRE, DetailRow.KEYWORDS, DetailRow.OVERVIEW,
+        DetailRow.TABS -> bare(rows)
         DetailRow.EPISODES -> bare(rows).copy(hasEpisodesRow = rows.hasEpisodesRow)
         DetailRow.EPISODE_ORDER ->
             bare(rows).copy(hasEpisodeOrderRow = rows.hasEpisodeOrderRow)
@@ -367,7 +365,6 @@ private object DetailTabPresenceScope {
     /** The Details tab: its overview, chips and fact rows, nothing from rails. */
     fun copyWithoutListSections(rows: DetailRowPresence): DetailRowPresence = bare(rows).copy(
         hasOverviewRow = rows.hasOverviewRow,
-        hasKeywordsRow = rows.hasKeywordsRow,
         hasNetworkRow = rows.hasNetworkRow,
         hasProductionRow = rows.hasProductionRow
     )

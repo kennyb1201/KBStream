@@ -224,9 +224,8 @@ class DetailTopFallThroughContractTest {
     @Test
     fun `a title with no genres still walks UP to the toggle or the header`() {
         assertEquals(
-            "no genre row: UP out of the first list row is the strip painted above " +
-                "it - the page's third stop",
-            DetailRow.TABS,
+            "no genre row: UP out of the keyword rail reaches the header above it",
+            DetailRow.HEADER,
             DetailFocusChain.nextRow(
                 DetailRow.KEYWORDS,
                 DetailFocusDirection.UP,
@@ -234,8 +233,8 @@ class DetailTopFallThroughContractTest {
             )
         )
         assertEquals(
-            "with genres, it is still the strip: the chips hang above IT now",
-            DetailRow.TABS,
+            "with genres, UP out of the keyword rail reaches the genre chips",
+            DetailRow.GENRE,
             DetailFocusChain.nextRow(
                 DetailRow.KEYWORDS,
                 DetailFocusDirection.UP,
@@ -308,11 +307,12 @@ class DetailTopFallThroughContractTest {
                 topOfPage.indexOf("movieDetailsFocusRequester.requestFocus()")
         )
         assertTrue(
-            "F1d: the edge rule itself is untouched - UP off the header OR the genres " +
-                "is still the page's top in the chain's sense",
+            "F1d: the edge rule is derived from nextRow so UP is an edge only when " +
+                "the chain truly ends at the header",
             detail.contains("DetailFocusChain.isPageEdge(from, direction, presence)") &&
                 chainSource().contains(
-                    "DetailFocusDirection.UP -> row == DetailRow.HEADER || row == DetailRow.GENRE"
+                    "DetailFocusDirection.UP -> nextRow(row, DetailFocusDirection.UP, " +
+                        "presence) == null"
                 )
         )
         assertTrue(

@@ -75,9 +75,9 @@ class DetailGenreTrapAndSeeMoreTest {
             )
         )
         assertEquals(
-            "and a title WITH keywords stops on the same strip first, so 30 for 30 " +
-                "is one press from its tag rail",
-            DetailRow.TABS,
+            "and a title WITH keywords stops on the keyword rail in the header " +
+                "cluster first",
+            DetailRow.KEYWORDS,
             DetailFocusChain.nextRow(
                 DetailRow.GENRE,
                 DetailFocusDirection.DOWN,
@@ -306,13 +306,17 @@ class DetailGenreTrapAndSeeMoreTest {
             ) == DetailRow.GENRE
         )
         assertTrue(
-            "and DOWN from the genres still steps toward the first list row - it " +
-                "stops on the strip, which is what opens it",
+            "and DOWN from the genres steps to the keyword rail when present",
             DetailFocusChain.nextRow(
                 DetailRow.GENRE,
                 DetailFocusDirection.DOWN,
                 presence(keywords = true)
-            ) == DetailRow.TABS
+            ) == DetailRow.KEYWORDS &&
+                DetailFocusChain.nextRow(
+                    DetailRow.KEYWORDS,
+                    DetailFocusDirection.DOWN,
+                    presence(keywords = true)
+                ) == DetailRow.TABS
         )
     }
 

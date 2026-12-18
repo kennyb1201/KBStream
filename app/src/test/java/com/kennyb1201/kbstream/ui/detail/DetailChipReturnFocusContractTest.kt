@@ -88,9 +88,8 @@ class DetailChipReturnFocusContractTest {
     fun `every rail a chip belongs to is given the state its restore scrolls`() {
         railIsGivenItsState("if (genreChips.isNotEmpty()) {", "genreRowState")
         railIsGivenItsState(
-            // The tag rail's item key is a constant now (the poster row's reveal
-            // names its neighbours by key) - the same string as before.
-            "item(key = KEYWORDS_ROW_KEY, contentType = \"section-row\") {",
+            // The keyword rail moved into the fixed header cluster (Batch C).
+            "if (keywords.isNotEmpty()) {",
             "keywordsRowState"
         )
         railIsGivenItsState(

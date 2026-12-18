@@ -23,14 +23,15 @@ internal enum class DetailFocusDirection { UP, DOWN }
  *
  * The order is the PAINTED order, which is not the order the rails are listed
  * in the source: under the fixed header's title/PLAY row the genre chips, then
+ * the keyword chips (the fixed header tag cluster, visible on every tab), then
  * the tab strip, then the selected tab's first row (the overview toggle in
- * Details), then the tag rail, the episode-order row, the season posters, the
- * episode cards, the people rail, the network rail, the production companies,
- * the collection rail, More Like This, the review rail and finally the Media
- * row (see the `genrerow`, `keywordsrow`, `episode-order`, `seasonrow`,
- * `episodesrow`, `peoplerow`, `networkrow`, `productionrow`, `collectionrow`,
- * `recsrow`, `reviewsrow` and `mediarow` items). A chain that did not mirror
- * the screen would send UP into a row the viewer can see is below them.
+ * Details), then the episode-order row, the season posters, the episode cards,
+ * the people rail, the network rail, the production companies, the collection
+ * rail, More Like This, the review rail and finally the Media row (see the
+ * `genrerow`, `keywordsrow`, `episode-order`, `seasonrow`, `episodesrow`,
+ * `peoplerow`, `networkrow`, `productionrow`, `collectionrow`, `recsrow`,
+ * `reviewsrow` and `mediarow` items). A chain that did not mirror the screen
+ * would send UP into a row the viewer can see is below them.
  *
  * The watch-provider cluster is not a list row: it lives display-only in the
  * hero's top-right corner with no key handling, so the chain does not name it
@@ -62,7 +63,13 @@ internal enum class DetailRow {
     GENRE,
 
     /**
-     * The tab strip, pinned under the genre chips and above the list.
+     * The keyword chips, painted in the fixed header just under the genres and
+     * above the strip - visible on every tab (spec 2026-12-18, Batch C).
+     */
+    KEYWORDS,
+
+    /**
+     * The tab strip, pinned under the header tag cluster and above the list.
      *
      * It is the page's only way into the content: LEFT/RIGHT switch tabs, DOWN
      * enters the selected tab's first row, and UP is the genre chips above it.
@@ -92,9 +99,6 @@ internal enum class DetailRow {
      * rating rows below.
      */
     OVERVIEW,
-
-    /** The tag rail, the first focusable row inside the list. */
-    KEYWORDS,
 
     /**
      * The episode-order chips, painted ABOVE the season posters when the show
@@ -286,13 +290,12 @@ internal object DetailFocusChain {
      *  - UP out of [DetailRow.HEADER], the fixed action row above the list:
      *    there is nothing above the page to move to, and it has been consumed
      *    that way since the header existed.
-     *  - UP out of [DetailRow.GENRE], the chips painted in that same fixed
-     *    header just under the action row: the only thing above them is the row
-     *    that just failed to take the focus, so a search from there can only
-     *    leave the page - which reads as the focus jumping off the screen, the
-     *    one thing an unlanded press must never do.
      *  - DOWN out of the last row this page actually has, [presence] being the
      *    loaded data's own answer: below that row is the end of the page.
+     *
+     * Each direction is derived from [nextRow], so the header tag cluster
+     * (GENRE and KEYWORDS) is never hardcoded as an edge: whichever row is
+     * highest in the chain is the top edge.
      *
      * Verified against the loaded rows rather than against where the walk
      * happened to stop, because a walk can stop at the bottom row of the page
@@ -305,7 +308,7 @@ internal object DetailFocusChain {
         direction: DetailFocusDirection,
         presence: DetailRowPresence
     ): Boolean = when (direction) {
-        DetailFocusDirection.UP -> row == DetailRow.HEADER || row == DetailRow.GENRE
+        DetailFocusDirection.UP -> nextRow(row, DetailFocusDirection.UP, presence) == null
         DetailFocusDirection.DOWN -> nextRow(row, DetailFocusDirection.DOWN, presence) == null
     }
 

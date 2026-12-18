@@ -222,9 +222,9 @@ class DetailRowWaitOnFailContractTest {
                 "spec is",
             move.contains("if (rowsStillArriving()) {")
         )
-        assertTrue(
-            "and the chain itself is not touched by this spec - the edge verdict is " +
-                "still the chain's, so the top edge is where it always was",
+        assertFalse(
+            "the edge verdict is derived from the chain: UP out of the genre chips " +
+                "reaches the header above them, so it is not a page edge",
             DetailFocusChain.isPageEdge(
                 DetailRow.GENRE,
                 DetailFocusDirection.UP,

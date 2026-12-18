@@ -31,7 +31,6 @@ class DetailFocusOrderAlignmentContractTest {
             .toList()
         val keyToRow = mapOf(
             "OVERVIEW_ROW_KEY" to DetailRow.OVERVIEW,
-            "KEYWORDS_ROW_KEY" to DetailRow.KEYWORDS,
             "EPISODE_ORDER_ROW_KEY" to DetailRow.EPISODE_ORDER,
             "SEASON_ROW_KEY" to DetailRow.EPISODES,
             "EPISODES_ROW_KEY" to DetailRow.EPISODE_CARDS,
@@ -58,7 +57,8 @@ class DetailFocusOrderAlignmentContractTest {
         )
         assertEquals(
             "The chain and the painted items must name every list row once each",
-            DetailRow.entries.size - 3, // HEADER, GENRE and TABS are fixed header rows
+            // HEADER, GENRE, KEYWORDS and TABS are fixed header rows.
+            DetailRow.entries.size - 4,
             paintedRows.distinct().size
         )
         assertTrue(

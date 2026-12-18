@@ -428,9 +428,9 @@ class DetailFocusChainWiringContractTest {
         listOf(
             "HEADER",
             "GENRE",
+            "KEYWORDS",
             "TABS",
             "OVERVIEW",
-            "KEYWORDS",
             "EPISODES",
             "PEOPLE",
             "NETWORK",

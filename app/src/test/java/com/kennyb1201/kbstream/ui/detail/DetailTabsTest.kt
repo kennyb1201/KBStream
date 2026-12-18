@@ -202,10 +202,12 @@ class DetailTabsTest {
         assertTrue(episodes.hasEpisodeOrderRow)
         assertTrue(episodes.hasEpisodeCardsRow)
         assertFalse("the overview is Details content only", episodes.hasOverviewRow)
-        assertFalse(episodes.hasKeywordsRow)
+        assertTrue("keywords are a fixed header row on every tab", episodes.hasKeywordsRow)
+        assertTrue(DetailFocusChain.exists(DetailRow.KEYWORDS, episodes))
         assertFalse(episodes.hasPeopleRow)
 
         val cast = DetailTabChain.rowPresence(DetailTab.CAST, page)
+        assertTrue("keywords survive on every tab", cast.hasKeywordsRow)
         assertTrue(cast.hasPeopleRow)
         assertFalse(cast.hasEpisodesRow)
         assertFalse(cast.hasReviewsRow)
@@ -254,9 +256,13 @@ class DetailTabsTest {
             DetailRow.OVERVIEW,
             DetailTabChain.firstRow(DetailTab.DETAILS, page)
         )
-        assertEquals(
-            "without an overview, Details enters at its first chip rail",
-            DetailRow.KEYWORDS,
+        assertTrue(
+            "header keywords are above the strip, so they are never the first row " +
+                "of Details content",
+            DetailFocusChain.exists(DetailRow.KEYWORDS, page)
+        )
+        assertNull(
+            "without an overview or a content rail, Details has no first chain row",
             DetailTabChain.firstRow(DetailTab.DETAILS, rows(keywords = true))
         )
         assertEquals(DetailRow.PEOPLE, DetailTabChain.firstRow(DetailTab.CAST, page))
