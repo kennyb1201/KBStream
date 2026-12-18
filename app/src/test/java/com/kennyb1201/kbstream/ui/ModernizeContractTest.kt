@@ -1,9 +1,13 @@
 package com.kennyb1201.kbstream.ui
 
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
+import org.w3c.dom.Node
 
 /**
  * Modernize audit contract pins (2026-12-17).
@@ -201,6 +205,81 @@ class ModernizeContractTest {
         val detail = source("com/kennyb1201/kbstream/ui/detail/DetailScreen.kt")
         assertTrue(detail.contains("text = playLabel,"))
         assertTrue(detail.contains("modifier = Modifier.width(136.dp)"))
+    }
+
+    @Test
+    fun `the seek capsule is one 48dp line with times inside and chapters below`() {
+        val layout = File(sourceRoot, "../res/layout/player_chrome.xml").normalize()
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        val document = factory.newDocumentBuilder().parse(layout)
+        val android = "http://schemas.android.com/apk/res/android"
+
+        fun attr(element: Element, name: String): String =
+            element.getAttributeNS(android, name)
+
+        fun childrenOf(element: Element): List<Element> =
+            (0 until element.childNodes.length)
+                .map { element.childNodes.item(it) }
+                .filter { it.nodeType == Node.ELEMENT_NODE }
+                .map { it as Element }
+
+        fun elementById(id: String): Element {
+            val nodes = document.getElementsByTagName("*")
+            for (i in 0 until nodes.length) {
+                val element = nodes.item(i) as Element
+                if (attr(element, "id") == "@+id/$id") return element
+            }
+            error("$id missing from player_chrome.xml")
+        }
+
+        val row = elementById("chrome_seekbar_row")
+        assertEquals("the scrub row is a transparent container", "", attr(row, "background"))
+        val rowChildren = childrenOf(row)
+        assertEquals("the row holds the pill and the chapter slot only", 2, rowChildren.size)
+
+        val pill = rowChildren[0]
+        assertEquals("the pill is a horizontal container", "LinearLayout", pill.tagName)
+        assertEquals("the capsule is exactly 48dp tall", "48dp", attr(pill, "layout_height"))
+        assertEquals("@drawable/player_cluster_bg", attr(pill, "background"))
+        assertEquals("horizontal", attr(pill, "orientation"))
+        assertEquals("center_vertical", attr(pill, "gravity"))
+        assertEquals("16dp", attr(pill, "paddingHorizontal"))
+        assertEquals("the capsule has no vertical padding", "", attr(pill, "paddingVertical"))
+
+        val pillChildren = childrenOf(pill)
+        assertEquals("position, bar and duration live in the pill", 3, pillChildren.size)
+        val position = pillChildren[0]
+        assertEquals("@+id/chrome_position", attr(position, "id"))
+        assertEquals("56dp", attr(position, "layout_width"))
+        assertEquals("center_vertical|start", attr(position, "gravity"))
+        assertEquals("12sp", attr(position, "textSize"))
+        assertEquals("1", attr(position, "maxLines"))
+
+        val seekbar = pillChildren[1]
+        assertEquals("@+id/chrome_seekbar", attr(seekbar, "id"))
+        assertEquals("0dp", attr(seekbar, "layout_width"))
+        assertEquals("1", attr(seekbar, "layout_weight"))
+        assertEquals("48dp", attr(seekbar, "layout_height"))
+        assertEquals("12dp", attr(seekbar, "layout_marginHorizontal"))
+        assertEquals("the bar has no top offset inside the pill", "", attr(seekbar, "layout_marginTop"))
+        assertEquals("10dp", attr(seekbar, "paddingHorizontal"))
+        assertEquals("@id/chrome_btn_play_pause", attr(seekbar, "nextFocusDown"))
+
+        val duration = pillChildren[2]
+        assertEquals("@+id/chrome_duration", attr(duration, "id"))
+        assertEquals("56dp", attr(duration, "layout_width"))
+        assertEquals("center_vertical|end", attr(duration, "gravity"))
+        assertEquals("12sp", attr(duration, "textSize"))
+        assertEquals("1", attr(duration, "maxLines"))
+
+        val extraSeek = rowChildren[1]
+        assertEquals("the chapter slot sits below the pill, inside the scrub row", "@+id/chrome_extra_seek", attr(extraSeek, "id"))
+        assertEquals("6dp", attr(extraSeek, "layout_marginTop"))
+        assertEquals("", attr(extraSeek, "background"))
+
+        val controls = elementById("chrome_btn_play_pause").parentNode as Element
+        assertEquals("the controls pill keeps its 10dp gap below the seek row", "10dp", attr(controls, "layout_marginTop"))
     }
 
     @Test

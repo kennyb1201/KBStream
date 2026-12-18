@@ -259,70 +259,79 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <!-- The scrub row is a transparent vertical container: the 48dp
+                 seek capsule hugging the bar, with the chapter strip below it.
+                 The row stays the unit PlayerChrome fades and hides on live
+                 sessions, so the chapter strip leaves with it. -->
             <LinearLayout
                 android:id="@+id/chrome_seekbar_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/player_cluster_bg"
                 android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="6dp"
                 android:visibility="gone">
 
-                <!-- The shared chapter-capable bar. Marks are drawn through
-                     PlayerChrome.setChapters; a bar with no marks draws like the
-                     stock SeekBar it replaces. -->
-                <com.kennyb1201.kbstream.ui.player.ChapterSeekBar
-                    android:id="@+id/chrome_seekbar"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:layout_marginTop="6dp"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true"
-                    android:max="10000"
-                    android:nextFocusDown="@id/chrome_btn_play_pause"
-                    android:paddingHorizontal="10dp"
-                    android:progressBackgroundTint="@color/kb_surface_raised"
-                    android:progressTint="@color/kb_accent"
-                    android:splitTrack="false"
-                    android:thumbTint="@color/kb_accent" />
-
-                <!-- Slot: engine-only content that belongs between the bar and the
-                     times - the chapter strip, which BOTH engines inflate into it
-                     (player_chapter_row.xml). Empty here. -->
-                <LinearLayout
-                    android:id="@+id/chrome_extra_seek"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:background="@drawable/player_cluster_bg"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
 
                     <TextView
                         android:id="@+id/chrome_position"
-                        android:layout_width="0dp"
+                        android:layout_width="56dp"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
+                        android:gravity="center_vertical|start"
                         android:fontFamily="@font/inter_medium"
+                        android:maxLines="1"
                         android:text="00:00"
                         android:textColor="@color/kb_text_hi"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
+
+                    <!-- The shared chapter-capable bar. Marks are drawn through
+                         PlayerChrome.setChapters; a bar with no marks draws like the
+                         stock SeekBar it replaces. -->
+                    <com.kennyb1201.kbstream.ui.player.ChapterSeekBar
+                        android:id="@+id/chrome_seekbar"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginHorizontal="12dp"
+                        android:layout_weight="1"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:max="10000"
+                        android:nextFocusDown="@id/chrome_btn_play_pause"
+                        android:paddingHorizontal="10dp"
+                        android:progressBackgroundTint="@color/kb_surface_raised"
+                        android:progressTint="@color/kb_accent"
+                        android:splitTrack="false"
+                        android:thumbTint="@color/kb_accent" />
 
                     <!-- An unknown duration shows the unknown glyph; only a real
                          zero is 00:00. -->
                     <TextView
                         android:id="@+id/chrome_duration"
-                        android:layout_width="wrap_content"
+                        android:layout_width="56dp"
                         android:layout_height="wrap_content"
+                        android:gravity="center_vertical|end"
                         android:fontFamily="@font/inter_medium"
+                        android:maxLines="1"
                         android:text="--:--"
                         android:textColor="@color/kb_text_hi"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
                 </LinearLayout>
+
+                <!-- Slot: engine-only content below the seek capsule - the chapter
+                     strip, which BOTH engines inflate into it
+                     (player_chapter_row.xml). Empty here. -->
+                <LinearLayout
+                    android:id="@+id/chrome_extra_seek"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- Control bar: the 12 shared buttons, in the same order and with the
@@ -338,7 +347,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/player_cluster_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
