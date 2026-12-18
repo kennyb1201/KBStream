@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.settings
 
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -88,11 +88,11 @@ internal fun TorBoxAddWebDownloadDialog(
                 when (val result = TorBoxClient.createWebDownload(context, clean)) {
                     is TorBoxWriteResult.Ok -> {
                         TorBoxDiagnostics.webdl(add = "ok", hosterMatch = matchFlag)
-                        Toast.makeText(
+                        showPillToast(
                             context,
                             TorBoxWebRules.SUCCESS_MESSAGE,
-                            Toast.LENGTH_LONG
-                        ).show()
+                            long = true
+                        )
                         adding = false
                         onAdded()
                     }

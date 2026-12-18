@@ -1,7 +1,5 @@
 package com.kennyb1201.kbstream.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,9 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 
 /**
  * The app's one dialog plate.
@@ -76,8 +73,7 @@ fun KBDialogPanel(
             // is holding, which only a specific dialog can say, and swallowing
             // Up/Down blindly here would strand focus on the first row.
             .focusGroup()
-            .background(KBSurface, KBShapePanel)
-            .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+            .kbDialogPlate()
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

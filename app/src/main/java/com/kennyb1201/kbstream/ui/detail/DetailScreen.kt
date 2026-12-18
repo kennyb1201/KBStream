@@ -228,6 +228,7 @@ import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBFocusButton
@@ -7252,18 +7253,35 @@ fun DetailScreen(
                                 // is the top of the page and stays.
                                 .onPreviewKeyEvent(headerKeys[playColumn])
                         ) {
-                            IconButtonBody(
-                                // The logo/icon's ringed brass play button
-                                // rather than the bare control-bar triangle, so
-                                // the detail PLAY control matches the brand.
-                                iconRes = R.drawable.ic_brand_play,
-                                // Keeps the label the eye no longer sees
-                                // ("PLAY S1 E3" / "RESUME") available to
-                                // TalkBack and to anyone reading the screen.
-                                contentDescription = playLabel,
-                                progress = resumeProgress,
-                                focused = playFocused
-                            )
+                            // Wider labeled Play pill: the state name is now
+                            // visible beside the brand mark, in a fixed-width
+                            // slot so fresh/resume/next-episode labels never
+                            // shift the neighboring circular secondaries.
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.width(136.dp)
+                            ) {
+                                IconButtonBody(
+                                    // The logo/icon's ringed brass play button
+                                    // rather than the bare control-bar triangle, so
+                                    // the detail PLAY control matches the brand.
+                                    iconRes = R.drawable.ic_brand_play,
+                                    // The label is visible below and still carries
+                                    // its name for TalkBack.
+                                    contentDescription = playLabel,
+                                    progress = resumeProgress,
+                                    focused = playFocused
+                                )
+                                Text(
+                                    text = playLabel,
+                                    color = if (playFocused) KBAccent else KBTextHi,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 2.dp, end = 8.dp)
+                                )
+                            }
                         }
 
                         if (normalizedType == "series") {
@@ -8084,10 +8102,7 @@ fun DetailScreen(
                                                     shape = KBShapeSmall
                                                 ),
                                                 focusedBorder = Border(
-                                                    border = BorderStroke(
-                                                        2.dp,
-                                                        KBAccent
-                                                    ),
+                                                    border = KBFocusBorder,
                                                     shape = KBShapeSmall
                                                 )
                                             ),
@@ -11443,10 +11458,7 @@ private fun CastCard(
                 focusedBorder = Border(
                     // 2dp, the ring every focused surface in the app draws; a
                     // cast circle is a row-class target, not a heavier one.
-                    border = BorderStroke(
-                        2.dp,
-                        KBAccent
-                    ),
+                    border = KBFocusBorder,
                     shape = CircleShape
                 )
             ),
@@ -12025,10 +12037,7 @@ private fun GenreChip(
         ),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(
-                border = BorderStroke(
-                    2.dp,
-                    KBAccent
-                ),
+                border = KBFocusBorder,
                 shape = KBShapePill
             )
         ),
@@ -12091,10 +12100,7 @@ private fun KeywordChip(
                 shape = KBShapePill
             ),
             focusedBorder = Border(
-                border = BorderStroke(
-                    2.dp,
-                    KBAccent
-                ),
+                border = KBFocusBorder,
                 shape = KBShapePill
             )
         ),
@@ -13070,13 +13076,13 @@ private fun DetailTabPill(
                 if (selected && stripFocused) KBAccent.copy(alpha = 0.7f)
                 else KBTextLo.copy(alpha = 0.25f)
             ),
-            shape = KBShapeChip
+            shape = KBShapePill
         )
     }
     val pillFocusedBorder = remember {
         Border(
-            border = BorderStroke(2.dp, KBAccent),
-            shape = KBShapeChip
+            border = KBFocusBorder,
+            shape = KBShapePill
         )
     }
     val pillGlow = remember {
@@ -13089,7 +13095,7 @@ private fun DetailTabPill(
     }
     Surface(
         onClick = { onSelect(tab) },
-        shape = ClickableSurfaceDefaults.shape(shape = KBShapeChip),
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) KBSurfaceRaised else Color.Transparent,
             contentColor = if (selected) KBTextHi else KBTextLo,

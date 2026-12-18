@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,6 +99,9 @@ import com.kennyb1201.kbstream.ui.library.libraryTypeFilterLabel
 import com.kennyb1201.kbstream.ui.library.libraryWatchlistEmptyText
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -510,67 +514,91 @@ fun LibraryScreenMobile(
                 }
 
                 item(key = "filters", span = { GridItemSpan(maxLineSpan) }) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp)
-                    ) {
-                        items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
-                            TouchChoiceChip(
-                                label = filter.label,
-                                selected = state.filter == filter,
-                                onClick = { viewModel.setFilter(filter) }
-                            )
-                        }
-                        item(key = "unwatched") {
-                            TouchChoiceChip(
-                                label = if (state.hideWatched) {
-                                    "WATCHED HIDDEN"
-                                } else {
-                                    "UNWATCHED"
-                                },
-                                selected = state.hideWatched,
-                                onClick = { viewModel.toggleHideWatched() }
-                            )
-                        }
-                        // Type chips (spec 2026-11-29, F3): the TV strip's twin,
-                        // in the same place - after UNWATCHED. Hidden on
-                        // CALENDAR, which is a pane rather than a title grid; the
-                        // selection survives the detour. Same ViewModel filter,
-                        // so the two surfaces can never disagree about it.
-                        if (state.filter != LibraryFilter.CALENDAR) {
-                            items(
-                                TitleTypeFilter.entries,
-                                key = { "type_${it.name.lowercase()}" }
-                            ) { type ->
-                                TouchChoiceChip(
-                                    label = libraryTypeFilterLabel(type),
-                                    selected = state.typeFilter == type,
-                                    onClick = { viewModel.setTypeFilter(type) }
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Filter segment: a floating pill container of true-pill chips.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(KBShapePill)
+                                .background(KBPillSurface)
+                                .border(1.dp, KBHairline, KBShapePill)
+                        ) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
+                                    TouchChoiceChip(
+                                        label = filter.label,
+                                        selected = state.filter == filter,
+                                        onClick = { viewModel.setFilter(filter) }
+                                    )
+                                }
+                                item(key = "unwatched") {
+                                    TouchChoiceChip(
+                                        label = if (state.hideWatched) {
+                                            "WATCHED HIDDEN"
+                                        } else {
+                                            "UNWATCHED"
+                                        },
+                                        selected = state.hideWatched,
+                                        onClick = { viewModel.toggleHideWatched() }
+                                    )
+                                }
                             }
                         }
-                    }
-                }
-
-                item(key = "sorts", span = { GridItemSpan(maxLineSpan) }) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp)
-                    ) {
-                        // Each sort chip is a TWO-state control: the first tap
-                        // sorts ascending, the next flips it, and the selected
-                        // chip carries the direction glyph.
-                        items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
-                            val selected = state.sort == sort
-                            TouchChoiceChip(
-                                label = if (selected) {
-                                    "${sort.label} ${if (state.sortAscending) "▲" else "▼"}"
-                                } else {
-                                    sort.label
-                                },
-                                selected = selected,
-                                onClick = { viewModel.setSort(sort) }
-                            )
+                        // Type segment: the TV strip's twin, hidden on CALENDAR.
+                        if (state.filter != LibraryFilter.CALENDAR) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(KBShapePill)
+                                    .background(KBPillSurface)
+                                    .border(1.dp, KBHairline, KBShapePill)
+                            ) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    items(
+                                        TitleTypeFilter.entries,
+                                        key = { "type_${it.name.lowercase()}" }
+                                    ) { type ->
+                                        TouchChoiceChip(
+                                            label = libraryTypeFilterLabel(type),
+                                            selected = state.typeFilter == type,
+                                            onClick = { viewModel.setTypeFilter(type) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        // Sort segment: each sort chip is a TWO-state control whose
+                        // selected chip carries the direction glyph.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(KBShapePill)
+                                .background(KBPillSurface)
+                                .border(1.dp, KBHairline, KBShapePill)
+                        ) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
+                                    val selected = state.sort == sort
+                                    TouchChoiceChip(
+                                        label = if (selected) {
+                                            "${sort.label} ${if (state.sortAscending) "▲" else "▼"}"
+                                        } else {
+                                            sort.label
+                                        },
+                                        selected = selected,
+                                        onClick = { viewModel.setSort(sort) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

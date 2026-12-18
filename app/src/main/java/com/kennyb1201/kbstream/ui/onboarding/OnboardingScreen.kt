@@ -53,6 +53,7 @@ import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusButton
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
@@ -712,7 +713,7 @@ private fun OnboardingSourceRow(
                 shape = KBShapePanel
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, KBAccent),
+                border = KBFocusBorder,
                 shape = KBShapePanel
             )
         ),

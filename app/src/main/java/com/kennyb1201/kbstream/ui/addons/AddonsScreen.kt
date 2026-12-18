@@ -64,6 +64,7 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.home.HomeRailManagerRequest
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
@@ -831,8 +832,7 @@ private fun AddAddonDialog(
         Column(
             modifier = Modifier
                 .width(760.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(
@@ -988,8 +988,7 @@ private fun RenameAddonDialog(
         Column(
             modifier = Modifier
                 .width(620.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(
@@ -1030,8 +1029,7 @@ private fun ConfirmRemoveDialog(
         Column(
             modifier = Modifier
                 .width(620.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(

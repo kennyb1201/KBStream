@@ -2,7 +2,7 @@ package com.kennyb1201.kbstream.ui.mobile
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -151,11 +151,10 @@ internal fun downloadPress(
     target: DownloadTarget
 ) {
     val retrying = record?.state == DownloadState.FAILED
-    Toast.makeText(
+    showPillToast(
         context.applicationContext,
-        if (retrying) "Retrying download…" else "Preparing download…",
-        Toast.LENGTH_SHORT
-    ).show()
+        if (retrying) "Retrying download…" else "Preparing download…"
+    )
     scope.launch {
         if (record?.state == DownloadState.FAILED) {
             retryDownload(context, record)
@@ -180,7 +179,7 @@ internal fun downloadPress(
 internal suspend fun retryDownload(context: Context, record: DownloadRecord) {
     val result = DownloadsManager.retry(context.applicationContext, record.id)
     if (result is DownloadEnqueueResult.Refused) {
-        Toast.makeText(context.applicationContext, result.reason, Toast.LENGTH_SHORT).show()
+        showPillToast(context.applicationContext, result.reason)
     }
 }
 
@@ -202,7 +201,7 @@ internal suspend fun startDownload(
         is DownloadEnqueueResult.Started -> "Downloading ${target.qualityLabel}"
         is DownloadEnqueueResult.Refused -> result.reason
     }
-    Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+    showPillToast(context.applicationContext, message)
 }
 
 /**
@@ -226,7 +225,7 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
         // offer the row a Re-download; never open a player that would fall back
         // to streaming, which is the one thing that would defeat the feature.
         DownloadsManager.markMissing(context, record.id)
-        Toast.makeText(context, DownloadMissingMessage, Toast.LENGTH_LONG).show()
+        showPillToast(context, DownloadMissingMessage, long = true)
         return
     }
     val intent = Intent(context, NativePlayerActivity::class.java).apply {
@@ -242,7 +241,7 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
         record.posterUrl?.let { putExtra("item_poster", it) }
     }
     runCatching { context.startActivity(intent) }
-        .onFailure { Toast.makeText(context, "Could not open this download", Toast.LENGTH_SHORT).show() }
+        .onFailure { showPillToast(context, "Could not open this download") }
 }
 
 /** The one wording for a download whose bytes are gone, shared with the list. */

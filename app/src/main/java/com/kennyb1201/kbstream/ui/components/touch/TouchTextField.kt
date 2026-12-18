@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.MULTILINE_FIELD_MAX_LINES
 import com.kennyb1201.kbstream.ui.components.readClipboardText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -133,7 +133,7 @@ fun KBTextField(
                 onDone?.invoke()
             }
         ),
-        shape = KBShapeCard,
+        shape = KBShapePill,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = KBTextHi,
             unfocusedTextColor = KBTextHi,

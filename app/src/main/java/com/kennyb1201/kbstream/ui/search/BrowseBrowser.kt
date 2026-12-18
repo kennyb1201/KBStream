@@ -76,6 +76,7 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import kotlinx.coroutines.launch
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_WAIT_MS
@@ -774,7 +775,7 @@ private fun BrowseChipPlate(
                 shape = KBShapeChip
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, KBAccent),
+                border = KBFocusBorder,
                 shape = KBShapeChip
             )
         ),
@@ -880,7 +881,7 @@ private fun BrowseActionChip(
                 shape = KBShapeChip
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, KBAccent),
+                border = KBFocusBorder,
                 shape = KBShapeChip
             )
         ),

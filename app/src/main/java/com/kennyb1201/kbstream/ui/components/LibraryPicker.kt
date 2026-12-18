@@ -1,7 +1,6 @@
 package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,12 +63,13 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchPickerRow
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -786,8 +786,7 @@ fun LibraryAddToListDialog(
                         Modifier.width(560.dp)
                     }
                 )
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(
@@ -958,7 +957,7 @@ private fun PickerRow(
     }
     val rowFocusedBorder = remember(shape) {
         Border(
-            border = BorderStroke(2.dp, KBAccent),
+            border = KBFocusBorder,
             shape = shape
         )
     }

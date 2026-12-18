@@ -32,8 +32,8 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
-import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -123,12 +123,12 @@ fun MobileFilterChip(
                 softWrap = false
             )
         },
-        shape = KBShapeCard,
+        shape = KBShapePill,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = KBSurface,
             labelColor = KBTextLo,
-            selectedContainerColor = KBAccent.copy(alpha = 0.28f),
-            selectedLabelColor = KBAccent
+            selectedContainerColor = KBSelectedFill,
+            selectedLabelColor = KBTextHi
         ),
         modifier = modifier.height(40.dp)
     )
@@ -158,12 +158,13 @@ fun TouchChoiceChip(
     onLongClick: (() -> Unit)? = null
 ) {
     Surface(
-        shape = KBShapeCard,
-        color = if (selected) KBAccent.copy(alpha = 0.28f) else KBSurface,
-        contentColor = if (selected) KBAccent else KBTextLo,
+        shape = KBShapePill,
+        color = if (selected) KBSelectedFill else KBSurface,
+        contentColor = if (selected) KBTextHi else KBTextLo,
+        border = if (selected) BorderStroke(1.dp, KBSelectedBorder) else null,
         modifier = modifier
             .height(40.dp)
-            .clip(KBShapeCard)
+            .clip(KBShapePill)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp)
     ) {

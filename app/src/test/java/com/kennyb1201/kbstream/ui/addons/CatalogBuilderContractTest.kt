@@ -381,7 +381,7 @@ class CatalogBuilderContractTest {
         )
         assertTrue(
             "the ring must be the accent the rest of the app rings focus with",
-            squash(chip).contains("BorderStroke(2.dp, KBAccent)")
+            squash(chip).contains("KBFocusBorder")
         )
     }
 

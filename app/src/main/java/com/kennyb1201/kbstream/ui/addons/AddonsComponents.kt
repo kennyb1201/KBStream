@@ -64,12 +64,13 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -121,7 +122,7 @@ internal fun AddonListCard(
                 shape = KBShapeCard
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, KBAccent),
+                border = KBFocusBorder,
                 shape = KBShapeCard
             )
         ),
@@ -825,8 +826,7 @@ internal fun FilterAddonsDialog(
         Column(
             modifier = Modifier
                 .width(620.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(
@@ -886,8 +886,7 @@ internal fun EmptyAddons(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.22f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(horizontal = 30.dp, vertical = 28.dp)
         ) {
             Text(

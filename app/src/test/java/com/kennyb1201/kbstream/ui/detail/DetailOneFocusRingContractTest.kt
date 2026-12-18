@@ -219,7 +219,7 @@ class DetailOneFocusRingContractTest {
     fun `the focused pill keeps the one strong ring`() {
         assertTrue(
             "the focused border is still the 2dp accent + glow focus language",
-            screen.contains("BorderStroke(2.dp, KBAccent)") &&
+            screen.contains("KBFocusBorder") &&
                 screen.contains("focusedBorder = pillFocusedBorder")
         )
         assertTrue(

@@ -4,13 +4,12 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.os.Build
 import android.util.Log
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -205,11 +204,10 @@ import com.kennyb1201.kbstream.ui.decade.DecadeScreen
 import com.kennyb1201.kbstream.ui.studio.StudioScreen
 import com.kennyb1201.kbstream.ui.tag.TagScreen
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -2466,15 +2464,14 @@ fun AppRoot(
         // to see it in the player (spec C27). One marker, here, rather than a
         // second one in the picker: this is the path that skips the picker.
         if (start != null && !completeAnswer) {
-            Toast.makeText(
+            showPillToast(
                 context,
                 if (resolved.failedAddons.isEmpty()) {
                     "Some sources did not answer - this list is partial"
                 } else {
                     "Some sources did not answer (${resolved.failedAddons.joinToString(", ")})"
-                },
-                Toast.LENGTH_SHORT
-            ).show()
+                }
+            )
         }
         pendingAutoPlay = null
         screen = if (start != null) {
@@ -2750,7 +2747,7 @@ fun AppRoot(
             // No shell above this node (the player's own activities, or a
             // preview): a system toast is worse on a TV but it is still not
             // silence.
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            showPillToast(context, message, long = true)
         }
     }
 
@@ -2844,7 +2841,7 @@ fun AppRoot(
         if (host != null) {
             host.show(message, isError = true)
         } else {
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            showPillToast(context, message, long = true)
         }
     }
 
@@ -4712,11 +4709,7 @@ fun AppRoot(
                             // Nothing on the box can open it: say so rather than
                             // swallow the press, the same rule the picker's own
                             // no-source answers follow.
-                            Toast.makeText(
-                                context,
-                                "No app can open this source",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            showPillToast(context, "No app can open this source")
                         }
                         return@streamPick
                     }
@@ -6447,8 +6440,7 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                         Modifier.width(560.dp)
                     }
                 )
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             when (phase) {
@@ -6670,8 +6662,7 @@ private fun PlayUpdatePrompt() {
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             UpdateDialogTitle(
@@ -6925,8 +6916,7 @@ private fun ExitConfirmDialog(
                         Modifier.width(620.dp)
                     }
                 )
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(

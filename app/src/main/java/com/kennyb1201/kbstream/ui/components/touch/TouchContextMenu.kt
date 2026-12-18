@@ -1,15 +1,18 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -42,9 +45,9 @@ import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.tasteMenuActions
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.work.NewEpisodeWorker
@@ -253,12 +256,18 @@ fun PosterContextMenu(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = KBShapePanel,
-        containerColor = KBSurfaceRaised,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = KBPlateSurface,
         contentColor = KBTextHi,
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = KBTextLo.copy(alpha = 0.6f))
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .width(48.dp)
+                    .height(4.dp)
+                    .background(KBTextLo.copy(alpha = 0.35f), KBShapePill)
+            )
         }
     ) {
         KBSheetContent(
@@ -394,7 +403,7 @@ private fun SheetActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(KBShapeCard)
+            .clip(KBShapeRow)
             .clickable(enabled = isEnabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {

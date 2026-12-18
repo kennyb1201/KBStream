@@ -106,6 +106,8 @@ import com.kennyb1201.kbstream.data.update.AppUpdater
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.FocusRequester
@@ -184,8 +186,10 @@ import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -5830,9 +5834,13 @@ private fun SettingsNavRail(
     Column(
         modifier = Modifier
             .fillMaxHeight()
+            .padding(start = 16.dp, top = 20.dp, bottom = 20.dp)
             .width(296.dp)
-            .background(KBSurface)
-            .padding(horizontal = 20.dp, vertical = 32.dp),
+            .shadow(12.dp, KBShapeDialog)
+            .clip(KBShapeDialog)
+            .background(KBPillSurface, KBShapeDialog)
+            .border(1.dp, KBHairline, KBShapeDialog)
+            .padding(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
@@ -5946,15 +5954,15 @@ private fun SettingsNavRail(
                         .fillMaxWidth()
                         .background(
                             when {
-                                selectedHere -> KBAccent.copy(alpha = 0.22f)
+                                selectedHere -> KBAccent.copy(alpha = 0.18f)
                                 else -> androidx.compose.ui.graphics.Color.Transparent
                             },
-                            KBShapeChip
+                            KBShapePill
                         )
                         .border(
                             width = if (selectedHere) 1.dp else 0.dp,
-                            color = if (selectedHere) KBAccent else androidx.compose.ui.graphics.Color.Transparent,
-                            shape = KBShapeChip
+                            color = if (selectedHere) KBAccent.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color.Transparent,
+                            shape = KBShapePill
                         )
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -5964,6 +5972,14 @@ private fun SettingsNavRail(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
+                        if (selectedHere) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .background(KBAccent, CircleShape)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Icon(
                             imageVector = pane.icon,
                             contentDescription = null,
@@ -7986,27 +8002,28 @@ private fun LanguageChipGrid(
 @Composable
 private fun PillChip(label: String, selected: Boolean) {
     var focused by remember { mutableStateOf(false) }
-    Text(
-        text = label,
-        color = if (selected) KBVoid else KBTextHi,
-        style = MaterialTheme.typography.labelSmall,
+    val shape = KBShapePill
+    val focusBorder = if (focused) KBAccent else if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.18f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused }
-            .then(
-                if (focused) {
-                    Modifier.background(
-                        if (selected) KBAccent else KBAccent.copy(alpha = 0.3f),
-                        KBShapeSmall
-                    )
-                } else {
-                    Modifier.background(
-                        if (selected) KBAccent else KBSurface,
-                        KBShapeSmall
-                    )
-                }
-            )
+            .clip(shape)
+            .background(if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface, shape)
+            .border(if (focused) 2.dp else 1.dp, focusBorder, shape)
             .padding(horizontal = 14.dp, vertical = 8.dp)
-    )
+    ) {
+        Text(
+            text = label,
+            color = KBTextHi,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
+        if (selected) {
+            Spacer(modifier = Modifier.width(5.dp))
+            Box(modifier = Modifier.size(4.dp).background(KBAccent, CircleShape))
+        }
+    }
 }
 
 // ── The custom accent picker ──────────────────────────────────────

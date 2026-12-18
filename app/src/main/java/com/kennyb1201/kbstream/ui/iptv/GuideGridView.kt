@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -67,6 +68,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -82,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,10 +119,14 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
+import com.kennyb1201.kbstream.ui.components.KB_EASE
+import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import androidx.compose.foundation.shape.CircleShape
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -2443,60 +2450,106 @@ private fun GroupsSidebar(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 6.dp)
         )
-        LazyColumn(
-            state = state,
-            modifier = Modifier.fillMaxSize().focusGroup(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(bottom = 8.dp)
-        ) {
-            itemsIndexed(items = groups, key = { _, label -> "sidebar-$label" }) { index, label ->
-                val selected = label == selectedGroup
-                val requester = remember(label) { FocusRequester() }
-                RegisterGridRequester(requesters, label, requester)
-                var focused by remember(label) { mutableStateOf(false) }
+        val indicatorMotionMs = rememberMotionMs(180)
+        var selectedTop by remember { mutableStateOf<Float?>(null) }
+        var selectedHeight by remember { mutableStateOf(0f) }
+        val indicatorTop = remember { Animatable(0f) }
+        val indicatorHeight = remember { Animatable(0f) }
+        var indicatorSeeded by remember { mutableStateOf(false) }
+        LaunchedEffect(selectedTop, selectedHeight, indicatorMotionMs) {
+            val top = selectedTop ?: return@LaunchedEffect
+            val height = selectedHeight
+            if (!indicatorSeeded || indicatorMotionMs == 0) {
+                indicatorTop.snapTo(top)
+                indicatorHeight.snapTo(height)
+                indicatorSeeded = true
+            } else {
+                launch {
+                    indicatorTop.animateTo(
+                        top,
+                        tween(indicatorMotionMs, easing = KB_EASE)
+                    )
+                }
+                launch {
+                    indicatorHeight.animateTo(
+                        height,
+                        tween(indicatorMotionMs, easing = KB_EASE)
+                    )
+                }
+            }
+        }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (indicatorSeeded) {
                 Box(
                     modifier = Modifier
+                        .offset { IntOffset(0, indicatorTop.value.roundToInt()) }
                         .fillMaxWidth()
-                        .focusRequester(requester)
-                        .onFocusChanged {
-                            focused = it.isFocused
-                            if (it.isFocused) onRowFocus()
-                        }
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            if (isGuideActivateKey(event.key) &&
-                                event.nativeKeyEvent.repeatCount > 0
-                            ) {
-                                return@onPreviewKeyEvent true
+                        .height(with(density) { indicatorHeight.value.toDp() })
+                        .clip(KBShapePill)
+                        .background(KBAccent.copy(alpha = 0.18f), KBShapePill)
+                        .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
+                )
+            }
+            LazyColumn(
+                state = state,
+                modifier = Modifier.fillMaxSize().focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
+            ) {
+                itemsIndexed(items = groups, key = { _, label -> "sidebar-$label" }) { index, label ->
+                    val selected = label == selectedGroup
+                    val requester = remember(label) { FocusRequester() }
+                    RegisterGridRequester(requesters, label, requester)
+                    var focused by remember(label) { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coordinates ->
+                                if (selected) {
+                                    val bounds = coordinates.boundsInParent()
+                                    selectedTop = bounds.top
+                                    selectedHeight = bounds.height
+                                }
                             }
-                            onKey(index, event.key)
-                        }
-                        .focusable()
-                        .clip(KBShapeChip)
-                        .background(
-                            when {
-                                // The focused row is near-white on the focus
-                                // treatment, never accent-on-accent (F2k-b).
-                                focused -> KBAccent.copy(alpha = 0.22f)
-                                selected -> KBSurfaceRaised
-                                else -> Color.Transparent
+                            .focusRequester(requester)
+                            .onFocusChanged {
+                                focused = it.isFocused
+                                if (it.isFocused) onRowFocus()
                             }
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = when {
-                                focused -> KBAccent
-                                selected -> KBAccent.copy(alpha = 0.45f)
-                                else -> Color.Transparent
-                            },
-                            shape = KBShapeChip
-                        )
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (isGuideActivateKey(event.key) &&
+                                    event.nativeKeyEvent.repeatCount > 0
+                                ) {
+                                    return@onPreviewKeyEvent true
+                                }
+                                onKey(index, event.key)
+                            }
+                            .focusable()
+                            .clip(KBShapePill)
+                            .background(
+                                if (focused) KBAccent.copy(alpha = 0.18f) else Color.Transparent,
+                                KBShapePill
+                            )
+                            .border(
+                                width = if (focused) 2.dp else 0.dp,
+                                color = if (focused) KBAccent else Color.Transparent,
+                                shape = KBShapePill
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .background(KBAccent, CircleShape)
+                            )
+                        }
                         Text(
                             text = label,
                             color = when {
@@ -2519,6 +2572,7 @@ private fun GroupsSidebar(
                     }
                 }
             }
+        }
         }
     }
 }

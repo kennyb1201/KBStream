@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -115,6 +117,8 @@ import com.kennyb1201.kbstream.ui.iptv.programHitActionLabel
 import com.kennyb1201.kbstream.ui.iptv.programHitPress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -1320,7 +1324,7 @@ private fun MobileGuideTopBar(
             )
         }
         if (onOpenGroups != null) {
-            IconButton(onClick = onOpenGroups) {
+            GuideIconPlate(onClick = onOpenGroups) {
                 Icon(
                     imageVector = Icons.Filled.Menu,
                     contentDescription = "Groups",
@@ -1333,7 +1337,7 @@ private fun MobileGuideTopBar(
             // the grid is up, a list icon while the list is, accent-tinted so the
             // active view still reads against the row's KBTextHi icons. A TalkBack
             // name because an icon-only button is silent otherwise.
-            IconButton(onClick = onToggleView) {
+            GuideIconPlate(onClick = onToggleView) {
                 Icon(
                     imageVector = if (guideView == GuideViewMode.GRID) {
                         Icons.Filled.GridView
@@ -1350,7 +1354,7 @@ private fun MobileGuideTopBar(
             }
         }
         if (onOpenSports != null) {
-            IconButton(onClick = onOpenSports) {
+            GuideIconPlate(onClick = onOpenSports) {
                 Icon(
                     imageVector = Icons.Filled.SportsSoccer,
                     contentDescription = "Sports hub",
@@ -1358,13 +1362,32 @@ private fun MobileGuideTopBar(
                 )
             }
         }
-        IconButton(onClick = onSetup) {
+        GuideIconPlate(onClick = onSetup) {
             Icon(
                 imageVector = Icons.Filled.Settings,
                 contentDescription = "Playlist setup",
                 tint = KBTextHi
             )
         }
+    }
+}
+
+/** One add/action glyph on a raised circular plate, 48dp+ touch target. */
+@Composable
+private fun GuideIconPlate(
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(KBPillSurface)
+            .border(1.dp, KBHairline, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(onClick = onClick, content = content)
     }
 }
 

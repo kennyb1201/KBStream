@@ -337,8 +337,7 @@ class DetailScreenMobileContractTest {
                     "titleName = tmdbDetail?.title ?: tmdbDetail?.name,"
             ) &&
                 mobile.contains(
-                    "onFailure = { Toast.makeText( context, \"Couldn't play trailer\", " +
-                        "Toast.LENGTH_SHORT ).show() }"
+                    "onFailure = { showPillToast(context, \"Couldn't play trailer\") }"
                 ) &&
                 mobile.contains("selectedBackdrop = card.fullImageUrl") &&
                 mobile.contains("ImageViewerDialog(")

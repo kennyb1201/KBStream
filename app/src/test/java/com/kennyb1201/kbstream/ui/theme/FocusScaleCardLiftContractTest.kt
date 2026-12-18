@@ -103,7 +103,7 @@ class FocusScaleCardLiftContractTest {
         assertTrue(
             "the 2dp accent border is the cue at rest - the smaller lift leans on it, " +
                 "so it may not shrink with the lift",
-            card.contains("Border(border = BorderStroke(2.dp, KBAccent), shape = shape)")
+            card.contains("Border(border = KBFocusBorder, shape = shape)")
         )
         assertTrue(
             "the box under the artwork still reserves the lift plus a 12dp glow: a " +

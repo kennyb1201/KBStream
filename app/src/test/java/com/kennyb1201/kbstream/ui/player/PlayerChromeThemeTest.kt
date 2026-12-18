@@ -91,11 +91,9 @@ class PlayerChromeThemeTest {
             AMOLED_RAISED,
             plate.color?.defaultColor
         )
-        assertEquals(
-            "and it must keep the control bar's own 10dp corner",
-            10f * density,
-            plate.cornerRadius,
-            0.01f
+        assertTrue(
+            "and it keeps the pill capsule corner (modernize Batch H)",
+            plate.cornerRadius >= 999f * density
         )
     }
 

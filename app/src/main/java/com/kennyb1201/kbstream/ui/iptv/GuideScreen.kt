@@ -126,11 +126,15 @@ import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBRust
+import androidx.compose.foundation.shape.CircleShape
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
@@ -2844,7 +2848,7 @@ private fun SetupPanel(
                     Modifier
                 }
             )
-            .background(KBSurface, KBShapePanel)
+            .kbDialogPlate()
             .padding(18.dp)
     ) {
         Text(
@@ -3483,7 +3487,12 @@ private fun GuideHeader(
         }
 
         Row(
-            modifier = buttonBlurWatcher,
+            modifier = Modifier
+                .clip(KBShapePill)
+                .background(KBPillSurface)
+                .border(1.dp, KBHairline, KBShapePill)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .then(buttonBlurWatcher),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -3633,7 +3642,14 @@ private fun GuideHeader(
 private fun GuideHeaderClock(modifier: Modifier = Modifier) {
     val time = rememberCurrentTimeLabel(rememberUse24HourClock())
 
-    Column(modifier = modifier, horizontalAlignment = Alignment.End) {
+    Column(
+        modifier = modifier
+            .clip(KBShapePill)
+            .background(KBPillSurface)
+            .border(1.dp, KBHairline, KBShapePill)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.End
+    ) {
         Text(
             text = "LIVE GUIDE",
             style = MaterialTheme.typography.labelLarge,
@@ -3686,25 +3702,35 @@ private fun GroupChip(
     // takes the chip corner and focus scale (10dp / 1.06) rather than the
     // 12dp / 1.015 card treatment (see KBShapeChip in Theme.kt).
     KBCard(
-    onClick = onClick,
-    onLongClick = onLongClick,
-    focusedScale = KBFocusChip,
-    shape = KBShapeChip,
-    modifier = modifier.onFocusChanged {
-        if (it.isFocused) onFocus()
-    }
-) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(
-                horizontal = if (selected) 12.dp else 13.dp,
-                vertical = if (selected) 8.dp else 9.dp
-            )
+        onClick = onClick,
+        onLongClick = onLongClick,
+        focusedScale = KBFocusChip,
+        shape = KBShapePill,
+        modifier = modifier.onFocusChanged {
+            if (it.isFocused) onFocus()
+        }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .background(
+                    if (selected) KBAccent.copy(alpha = 0.18f) else Color.Transparent,
+                    KBShapePill
+                )
+                .padding(horizontal = 13.dp, vertical = 8.dp)
         ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(4.dp)
+                        .background(KBAccent, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
             Text(
                 text = name,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selected) KBAccent else KBTextHi,
+                color = KBTextHi,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -3930,7 +3956,7 @@ private fun GuideDetailPanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(KBSurface, KBShapePanel)
+            .kbDialogPlate()
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -4921,8 +4947,7 @@ private fun HiddenItemsDialog(
             modifier = Modifier
                 .width(720.dp)
                 .height(650.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
                 .focusGroup()
         ) {

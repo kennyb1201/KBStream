@@ -23,7 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.OneShotPreDrawListener
@@ -551,8 +551,8 @@ internal fun accentButtonBackground(context: Context, focused: Boolean): Drawabl
     val density = context.resources.displayMetrics.density
     val body = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        setColor(themeAccentColor(context))
-        cornerRadius = 8f * density
+        setColor((themeAccentColor(context) and 0x00FFFFFF) or (0x2E shl 24))
+        cornerRadius = 999f * density
         if (focused) {
             setStroke(
                 (2f * density).toInt().coerceAtLeast(1),
@@ -562,7 +562,7 @@ internal fun accentButtonBackground(context: Context, focused: Boolean): Drawabl
     }
     if (focused) return body
     // The XML's press flash (@color/kb_void), kept on the unfocused state.
-    val mask = roundedPanelDrawable(context, 0xFF000000.toInt(), 8f)
+    val mask = roundedPanelDrawable(context, 0xFF000000.toInt(), 999f)
     return RippleDrawable(
         ColorStateList.valueOf(ContextCompat.getColor(context, R.color.kb_void)),
         body,
@@ -588,14 +588,13 @@ internal fun infoPanelDrawable(context: Context): GradientDrawable =
     roundedPanelDrawable(
         context,
         playerPanelRaisedColor(context),
-        16f
+        24f
     ).apply {
-        val accent = themeAccentColor(context)
-        // Quarter-strength accent: the hairline the XML drawable had, kept so
-        // the panel still reads as a panel rather than a black rectangle.
+        // One neutral hairline, matching the modernize dialog plate; the info
+        // panel stays solid for codec-text legibility.
         setStroke(
             context.resources.displayMetrics.density.toInt().coerceAtLeast(1),
-            (accent and 0x00FFFFFF) or (0x40 shl 24)
+            0x2E8891A0
         )
     }
 
@@ -1205,7 +1204,7 @@ internal class BecauseYouWatchedUi(
                 // A failed write repaints what the store still holds and reports
                 // the failure; a stored one paints the new signal.
                 paintThumbs(if (result.stored) result.next else result.current)
-                Toast.makeText(
+                showPillToast(
                     host,
                     when {
                         !result.stored -> "Couldn't save your rating"
@@ -1215,8 +1214,8 @@ internal class BecauseYouWatchedUi(
                     },
                     // The players report real problems for longer, as they do
                     // for every other failure toast.
-                    if (result.stored) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
-                ).show()
+                    long = !result.stored
+                )
             }
         }
     }

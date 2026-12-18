@@ -38,7 +38,7 @@ class TvTopBarPillContractTest {
             "the overlay must not restyle the pill",
             overlay.contains("KBSurfaceRaised") ||
                 overlay.contains("KBShapePill") ||
-                overlay.contains(".height(64.dp)")
+                overlay.contains(".height(54.dp)")
         )
         assertEquals(
             "pill fill: raised surface at 0.82 alpha, once",
@@ -56,25 +56,34 @@ class TvTopBarPillContractTest {
             bar.countOccurrences("shadow(12.dp, KBShapePill)")
         )
         assertEquals(
-            "pill height: 64dp, once",
+            "pill height: 54dp, once",
             1,
-            bar.countOccurrences(".height(64.dp)")
+            bar.countOccurrences(".height(54.dp)")
         )
         assertEquals(
-            "pill margins: 40dp sides, 20dp top, once",
+            "40dp side margins and 20dp top, once, as the max-width cap",
             1,
             bar.countOccurrences(".padding(start = 40.dp, end = 40.dp, top = 20.dp)")
         )
-        assertTrue("inner padding is 8dp", bar.contains(".padding(8.dp)"))
-        assertTrue("item height is 48dp", bar.contains(".height(48.dp)"))
         assertTrue(
-            "item horizontal padding is 18dp",
-            bar.contains("Modifier.padding(horizontal = 18.dp)")
+            "pill wraps content and is centered in the full-width host",
+            bar.contains(".wrapContentWidth()") &&
+                bar.contains("contentAlignment = Alignment.TopCenter")
+        )
+        assertTrue("inner padding is 6dp", bar.contains(".padding(6.dp)"))
+        assertEquals(
+            "item and indicator height is 42dp",
+            2,
+            bar.countOccurrences(".height(42.dp)")
         )
         assertTrue(
-            "icon is 24dp with a 10dp gap to the label",
-            bar.contains("Modifier.size(24.dp)") &&
-                bar.contains("Modifier.width(10.dp)")
+            "item horizontal padding is 14dp",
+            bar.contains("Modifier.padding(horizontal = 14.dp)")
+        )
+        assertTrue(
+            "icon is 20dp with an 8dp gap to the label",
+            bar.contains("Modifier.size(20.dp)") &&
+                bar.contains("Modifier.width(8.dp)")
         )
         assertEquals(
             "indicator fill: accent 0.18, once",
@@ -91,12 +100,30 @@ class TvTopBarPillContractTest {
             bar.contains("width = 2.dp,") && bar.contains("if (focused) KBAccent else Color.Transparent")
         )
         assertTrue(
-            "avatar slot is 56dp with a 1dp x 32dp divider",
-            bar.contains(".width(56.dp)") &&
+            "avatar is 32dp in a 44dp slot with a 1dp x 24dp divider and 6dp gap",
+            bar.contains("val avatarSize = 32.dp") &&
+                bar.contains(".width(44.dp)") &&
                 bar.contains(".width(1.dp)") &&
-                bar.contains(".height(32.dp)") &&
+                bar.contains(".height(24.dp)") &&
+                bar.contains("Spacer(modifier = Modifier.width(6.dp))") &&
                 bar.contains("KBTextLo.copy(alpha = 0.18f)")
         )
+        assertFalse(
+            "no weight spacer remains in the bar",
+            bar.contains("weight(1f)")
+        )
+        listOf(
+            ".height(64.dp)",
+            ".height(48.dp)",
+            ".padding(8.dp)",
+            "horizontal = 18.dp",
+            "Modifier.size(24.dp)",
+            ".width(56.dp)",
+            ".height(32.dp)",
+            "val avatarSize = 38.dp"
+        ).forEach { old ->
+            assertFalse("superseded full-width pin remains: $old", bar.contains(old))
+        }
     }
 
     @Test
@@ -119,6 +146,13 @@ class TvTopBarPillContractTest {
         assertTrue(
             "all five destinations render unconditionally, in order",
             bar.contains("TopBarDestination.entries.forEach { destination ->")
+        )
+        val avatarAt = bar.indexOf("TopProfileItem(")
+        val dividerAt = bar.indexOf(".height(24.dp)")
+        val entriesAt = bar.indexOf("TopBarDestination.entries.forEach")
+        assertTrue(
+            "avatar, divider and destinations form one adjacent cluster",
+            avatarAt in 0 until dividerAt && dividerAt < entriesAt
         )
         assertFalse(
             "HOME is no longer omitted on Home",

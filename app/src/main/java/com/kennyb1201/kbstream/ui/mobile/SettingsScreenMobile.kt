@@ -2,12 +2,13 @@ package com.kennyb1201.kbstream.ui.mobile
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -158,7 +160,10 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -625,25 +630,43 @@ private fun SettingsHomeMobile(
             }
 
             SettingsGroup.entries.forEach { group ->
-                item(key = "group_${group.name}") {
-                    Text(
-                        // Title case, matching the TV screen's quiet headings.
-                        text = group.label,
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
-                    )
-                }
-                items(
-                    items = panes.filter { it.group == group },
-                    key = { it.name }
-                ) { pane ->
-                    SettingsHomeRowMobile(
-                        label = pane.label,
-                        blurb = pane.blurb,
-                        onClick = { onOpen(pane) }
-                    )
+                val groupPanes = panes.filter { it.group == group }
+                if (groupPanes.isNotEmpty()) {
+                    item(key = "group_${group.name}") {
+                        Column {
+                            Text(
+                                // Title case, matching the TV screen's quiet headings.
+                                text = group.label,
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(KBShapeDialog)
+                                    .background(KBPillSurface)
+                                    .border(1.dp, KBHairline, KBShapeDialog)
+                            ) {
+                                groupPanes.forEachIndexed { index, pane ->
+                                    if (index > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(KBHairline)
+                                        )
+                                    }
+                                    SettingsGroupRowMobile(
+                                        label = pane.label,
+                                        blurb = pane.blurb,
+                                        onClick = { onOpen(pane) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -672,6 +695,36 @@ private fun SettingsHomeMobile(
 }
 
 /** One row of the settings list: a pane's name and its blurb, or Downloads'. */
+@Composable
+private fun SettingsGroupRowMobile(
+    label: String,
+    blurb: String,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = KBTextHi,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = blurb,
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingsHomeRowMobile(
     label: String,
@@ -1868,11 +1921,10 @@ private fun RatedTitlesPaneMobile() {
                         // The row's OWN key set, so the press removes the row it
                         // was pressed on and never a same-named title beside it.
                         val removed = TasteSignals.clearSignal(context, entry.keys)
-                        Toast.makeText(
+                        showPillToast(
                             context,
-                            if (removed) "Rating removed" else "Couldn't save your rating",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                            if (removed) "Rating removed" else "Couldn't save your rating"
+                        )
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {

@@ -46,10 +46,9 @@ import com.kennyb1201.kbstream.ui.simkl.SimklParentAction
 import com.kennyb1201.kbstream.ui.simkl.SimklParentPinCopy
 import com.kennyb1201.kbstream.ui.simkl.SimklViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBRust
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -128,7 +127,7 @@ fun SimklConnectScreenMobile(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurface, KBShapePanel)
+                        .kbDialogPlate()
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {

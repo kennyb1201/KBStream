@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.search
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -67,14 +68,18 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusCard
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlow
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSpacing
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -270,9 +275,7 @@ internal fun SearchHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(KBSurface, KBShapePanel)
-            .border(1.dp, KBTextLo.copy(alpha = 0.25f), KBShapePanel)
-            .padding(14.dp)
+            .padding(vertical = 4.dp)
     ) {
         Text(
             text = "Search",
@@ -354,7 +357,12 @@ internal fun SearchHero(
                 text = statusText,
                 color = KBAccent,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .clip(KBShapePill)
+                    .background(KBSelectedFill)
+                    .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             )
         }
 
@@ -375,7 +383,12 @@ internal fun SearchHero(
                 },
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 5.dp)
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clip(KBShapePill)
+                    .background(KBPillSurface)
+                    .border(1.dp, KBHairline, KBShapePill)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             )
         }
     }
@@ -637,7 +650,7 @@ internal fun SearchChip(
         ),
         border = CardDefaults.border(
             border = Border(BorderStroke(1.dp, borderColor)),
-            focusedBorder = Border(BorderStroke(2.dp, KBAccent))
+            focusedBorder = Border(KBFocusBorder)
         ),
         // Chip step of the shared focus scale, plus the press-in. These browse
         // chips lit up on focus but never moved, so a Select press read as
@@ -762,7 +775,7 @@ internal fun PersonResultCard(
         ),
         border = CardDefaults.border(
             border = Border(BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f))),
-            focusedBorder = Border(BorderStroke(2.dp, KBAccent))
+            focusedBorder = Border(KBFocusBorder)
         ),
         // Card step of the shared focus scale: a search result is a card, and
         // these had border + color feedback but no movement and no press.
@@ -835,7 +848,7 @@ internal fun StudioResultCard(
         ),
         border = CardDefaults.border(
             border = Border(BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f))),
-            focusedBorder = Border(BorderStroke(2.dp, KBAccent))
+            focusedBorder = Border(KBFocusBorder)
         ),
         // Same card treatment as the person result, so the two rows of results
         // move together (see KBFocus* in the theme).

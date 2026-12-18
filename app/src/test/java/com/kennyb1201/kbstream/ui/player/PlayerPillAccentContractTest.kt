@@ -133,8 +133,9 @@ class PlayerPillAccentContractTest {
         // (raised panel fill + 2dp accent stroke).
         val shared = source(PILL_PANEL_UI)
         assertTrue(
-            "the accent fill must hang off `selected` alone",
-            shared.contains("selected -> themeAccentColor(context)")
+            "the accent wash must hang off `selected` alone",
+            shared.contains("val accent = themeAccentColor(context)") &&
+                shared.contains("selected -> (accent and 0x00FFFFFF) or (0x2E shl 24)")
         )
         assertFalse(
             "and never off selected-or-focused",
@@ -146,7 +147,7 @@ class PlayerPillAccentContractTest {
         )
         assertTrue(
             "and the accent stroke - the app's focused-surface outline",
-            shared.contains("focused -> themeAccentColor(context)")
+            shared.contains("focused -> accent")
         )
         assertFalse(
             "the hand-written white ring is gone: a focus ring comes from a " +

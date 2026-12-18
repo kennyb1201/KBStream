@@ -263,7 +263,10 @@
                 android:id="@+id/chrome_seekbar_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@drawable/player_cluster_bg"
                 android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="6dp"
                 android:visibility="gone">
 
                 <!-- The shared chapter-capable bar. Marks are drawn through
@@ -336,8 +339,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:background="@drawable/player_cluster_bg"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp">
 
                 <!-- Slot: engine-only controls that lead the bar - the Exo-only
                      live channel/guide buttons. Empty on the other engine; GONE
@@ -353,8 +359,8 @@
                 <!-- Play/Pause (primary, focused by default). -->
                 <ImageView
                     android:id="@+id/chrome_btn_play_pause"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Play/Pause"
                     android:focusable="true"
@@ -367,8 +373,8 @@
                 <!-- Next episode: shown only when this session knows its episode. -->
                 <ImageView
                     android:id="@+id/chrome_btn_next"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="10dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Next episode"
@@ -412,8 +418,8 @@
                      taken far more often than changing source. -->
                 <ImageView
                     android:id="@+id/chrome_btn_episodes"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Episodes"
@@ -428,8 +434,8 @@
                 <!-- Source: pick a different stream for this title. -->
                 <ImageView
                     android:id="@+id/chrome_btn_source"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Change source"
@@ -445,8 +451,8 @@
                      wrong-show subs). -->
                 <ImageView
                     android:id="@+id/chrome_btn_subtitle"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Subtitles"
@@ -460,8 +466,8 @@
                 <!-- Audio track -->
                 <ImageView
                     android:id="@+id/chrome_btn_audio"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Audio track"
@@ -475,8 +481,8 @@
                 <!-- Speed: a rate is its own state, so it stays a word. -->
                 <TextView
                     android:id="@+id/chrome_btn_speed"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Playback speed"
@@ -493,7 +499,7 @@
                 <TextView
                     android:id="@+id/chrome_btn_aspect"
                     android:layout_width="48dp"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Aspect ratio"
@@ -509,8 +515,8 @@
                 <!-- Switch player: hand this session to the other engine. -->
                 <ImageView
                     android:id="@+id/chrome_btn_player_switch"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Switch player"
@@ -525,8 +531,8 @@
                 <!-- Play in another app. -->
                 <ImageView
                     android:id="@+id/chrome_btn_player_external"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Play in another app"
@@ -541,8 +547,8 @@
                 <!-- Stream info -->
                 <ImageView
                     android:id="@+id/chrome_btn_info"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Stream info"
@@ -556,8 +562,8 @@
                 <!-- Settings -->
                 <ImageView
                     android:id="@+id/chrome_btn_settings"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/mpv_control_bg"
                     android:contentDescription="Playback settings"
                     android:focusable="true"

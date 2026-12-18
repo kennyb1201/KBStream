@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import com.kennyb1201.kbstream.MainActivity
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
@@ -155,11 +155,11 @@ internal class RemoteServer(
         private fun promptForPairing(pin: String) {
             main.post {
                 runCatching {
-                    Toast.makeText(
+                    showPillToast(
                         context,
                         "Phone wants to connect. Pair code $pin (Settings → Remote)",
-                        Toast.LENGTH_LONG
-                    ).show()
+                        long = true
+                    )
                 }
             }
         }

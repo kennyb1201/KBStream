@@ -1,0 +1,178 @@
+package com.kennyb1201.kbstream.ui
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Modernize audit contract pins (2026-12-17).
+ *
+ * Source-reading scans keep the shared tokens in place across the batches:
+ * one focus ring definition, one dialog plate, true-pill player chips, and the
+ * floating feedback pill. The behavior/focus pins live with each surface's own
+ * contract tests.
+ */
+class ModernizeContractTest {
+
+    private val sourceRoot = findSourceRoot()
+
+    private fun sources(): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        sourceRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            out += file.relativeTo(sourceRoot).path to file.readText()
+        }
+        return out
+    }
+
+    @Test
+    fun `focus rings are only spelled in the shared theme tokens`() {
+        val offenders = sources().filter { (path, text) ->
+            path != "com/kennyb1201/kbstream/ui/theme/Theme.kt" &&
+                Regex("BorderStroke\\(\\s*(?:\\n\\s*)?2\\.dp\\s*,\\s*(?:\\n\\s*)?KBAccent\\b")
+                    .containsMatchIn(text)
+        }.map { it.first }
+        assertTrue("spelled-out 2dp accent rings: $offenders", offenders.isEmpty())
+        val theme = source("com/kennyb1201/kbstream/ui/theme/Theme.kt")
+        assertTrue(theme.contains("val KBFocusBorder = BorderStroke(2.dp, KBAccent)"))
+    }
+
+    @Test
+    fun `hand-rolled dialog plates and stock AlertDialogs are gone`() {
+        val all = sources()
+        val plates = all.filter { it.second.contains("background(KBSurface, KBShapePanel)") }
+        assertTrue("hand-rolled dialog plates remain: ${plates.map { it.first }}", plates.isEmpty())
+        val stock = all.filter { it.second.contains("AlertDialog.Builder") }
+        assertTrue("stock AlertDialog.Builder remains: ${stock.map { it.first }}", stock.isEmpty())
+        val panel = source("com/kennyb1201/kbstream/ui/components/KBDialogPanel.kt")
+        assertTrue(panel.contains(".kbDialogPlate()"))
+        val theme = source("com/kennyb1201/kbstream/ui/theme/Theme.kt")
+        assertTrue(
+            "one plate token: 24dp radius, 0.95 raised fill, 12dp shadow, hairline",
+            theme.contains("val KBShapeDialog = RoundedCornerShape(24.dp)") &&
+                theme.contains("val KBPlateSurface: Color get() = KBSurfaceRaised.copy(alpha = 0.95f)") &&
+                theme.contains("shadow(12.dp, shape, clip = false)") &&
+                theme.contains("border(1.dp, KBHairline, shape)")
+        )
+    }
+
+    @Test
+    fun `player pills are true capsules with the shared wash`() {
+        val drawable = File(sourceRoot, "../res/drawable/pill_chip_bg.xml").normalize()
+        assertTrue(drawable.readText().contains("android:radius=\"999dp\""))
+        val panelBg = File(sourceRoot, "../res/drawable/panel_bg.xml").normalize()
+        assertTrue(panelBg.readText().contains("android:radius=\"24dp\""))
+        val pill = source("com/kennyb1201/kbstream/ui/player/PillPanelUi.kt")
+        assertTrue(pill.contains("cornerRadius = 999f * density"))
+        assertTrue(pill.contains("selected -> (accent and 0x00FFFFFF) or (0x2E shl 24)"))
+        assertTrue(pill.contains("selected -> (accent and 0x00FFFFFF) or (0x59 shl 24)"))
+        assertFalse("selected pills are not solid accent", pill.contains("selected -> themeAccentColor"))
+    }
+
+    @Test
+    fun `feedback is a floating pill without the zero-height accent bar`() {
+        val feedback = source("com/kennyb1201/kbstream/ui/components/KBFeedback.kt")
+        assertTrue(feedback.contains("KBPillSurface"))
+        assertTrue(feedback.contains("KBShapePill"))
+        assertTrue(feedback.contains("shadow(12.dp, KBShapePill)"))
+        assertTrue(feedback.contains("if (current.isError)"))
+        assertFalse("the old 3dp accent bar is gone", feedback.contains(".width(3.dp)"))
+    }
+
+    @Test
+    fun `raw Toasts are replaced by the shared pill toast`() {
+        val offenders = sources().filter { it.second.contains("Toast.makeText") }
+            .map { it.first }
+        assertTrue("raw Toast.makeText remains: $offenders", offenders.isEmpty())
+        val toast = source("com/kennyb1201/kbstream/ui/components/KBToast.kt")
+        assertTrue(toast.contains("fun showPillToast("))
+        assertTrue(toast.contains("cornerRadius = 24f * density"))
+        assertTrue(toast.contains("KBPlateSurface"))
+    }
+
+    @Test
+    fun `profile names and guide chips carry the shared pill selection`() {
+        val picker = source("com/kennyb1201/kbstream/ui/profiles/ProfilePickerScreen.kt")
+        val phonePicker = source("com/kennyb1201/kbstream/ui/mobile/ProfilePickerScreenMobile.kt")
+        assertTrue(picker.contains("internal fun ProfileNamePill("))
+        assertTrue(picker.contains(".height(24.dp)"))
+        assertTrue(picker.contains("KBSelectedFill"))
+        assertTrue(picker.contains("KBSelectedBorder"))
+        assertTrue(picker.contains("background(KBAccent, CircleShape)"))
+        assertTrue(phonePicker.contains("ProfileNamePill("))
+        val guide = source("com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt")
+        assertTrue(guide.contains("shape = KBShapePill"))
+        assertTrue(guide.contains("if (selected) KBAccent.copy(alpha = 0.18f)"))
+        val grid = source("com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt")
+        assertTrue(grid.contains(".clip(KBShapePill)"))
+        assertTrue(grid.contains("KBAccent.copy(alpha = 0.18f)"))
+        assertTrue(guide.contains(".clip(KBShapePill)"))
+        assertTrue(guide.contains("KBPillSurface"))
+        assertTrue(grid.contains("rememberMotionMs(180)"))
+        assertTrue(grid.contains("indicatorTop.animateTo("))
+        assertTrue(grid.contains("indicatorHeight.animateTo("))
+        val guidePhone = source("com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt")
+        assertTrue(guidePhone.contains("private fun GuideIconPlate("))
+        assertTrue(guidePhone.contains(".size(48.dp)"))
+        assertTrue(guidePhone.contains("background(KBPillSurface)"))
+        val libraryPhone = source("com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt")
+        assertTrue(
+            "phone Library has floating pill containers for filter, type and sort",
+            libraryPhone.split(".background(KBPillSurface)").size - 1 >= 3
+        )
+        val splash = source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt")
+        assertTrue(splash.contains("if (!settled)"))
+        assertTrue(splash.contains("LinearProgressIndicator("))
+        assertTrue(splash.contains(".clip(KBShapePill)"))
+        val detail = source("com/kennyb1201/kbstream/ui/detail/DetailScreen.kt")
+        assertTrue(detail.contains("text = playLabel,"))
+        assertTrue(detail.contains("modifier = Modifier.width(136.dp)"))
+    }
+
+    @Test
+    fun `settings and library chips use true pills with the selected wash`() {
+        val settings = source("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt")
+        assertTrue(settings.contains("private fun PillChip(label: String, selected: Boolean)"))
+        val settingsPhone = source("com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt")
+        assertTrue(settingsPhone.contains("private fun SettingsGroupRowMobile("))
+        assertTrue(settingsPhone.contains(".clip(KBShapeDialog)"))
+        val tvField = source("com/kennyb1201/kbstream/ui/components/KBTextField.kt")
+        val touchField = source("com/kennyb1201/kbstream/ui/components/touch/TouchTextField.kt")
+        assertTrue(tvField.contains("private val KBFieldShape = KBShapePill"))
+        assertTrue(touchField.contains("shape = KBShapePill"))
+        val cluster = File(sourceRoot, "../res/layout/player_chrome.xml").normalize()
+        assertTrue(cluster.readText().contains("@drawable/player_cluster_bg"))
+        val clusterBg = File(sourceRoot, "../res/drawable/player_cluster_bg.xml").normalize()
+        assertTrue(clusterBg.readText().contains("android:radius=\"999dp\""))
+        assertTrue(settings.contains("val shape = KBShapePill"))
+        assertTrue(settings.contains("if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface"))
+        val library = source("com/kennyb1201/kbstream/ui/library/LibraryScreen.kt")
+        assertTrue(library.contains("val shape = KBShapePill"))
+        assertTrue(library.contains("KBSelectedFill"))
+        assertTrue(
+            "TV Library has floating pill containers for filter, type and sort",
+            library.split(".background(KBPillSurface)").size - 1 >= 3
+        )
+        val touch = source("com/kennyb1201/kbstream/ui/components/touch/TouchChips.kt")
+        assertTrue(touch.contains("KBSelectedFill"))
+        assertTrue(touch.contains("shape = KBShapePill"))
+    }
+
+    private fun source(relative: String): String =
+        File(sourceRoot, relative).readText()
+
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
+}

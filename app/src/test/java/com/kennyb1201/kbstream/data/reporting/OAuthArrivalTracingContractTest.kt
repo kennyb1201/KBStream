@@ -152,7 +152,7 @@ class OAuthArrivalTracingContractTest {
         assertTrue(
             "and it is shown app-wide with the toast fallback",
             helper.contains("host.show(message, isError = true)") &&
-                helper.contains("Toast.makeText(context, message, Toast.LENGTH_LONG).show()")
+                helper.contains("showPillToast(context, message, long = true)")
         )
         assertTrue(
             "logcat keeps its record too",

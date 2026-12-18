@@ -131,17 +131,13 @@ class UiUniformityBatchAContractTest {
             chip.contains("focusedContentColor = if (selected) KBAccent")
         )
         assertTrue(
-            "the focused selected chip keeps its deeper wash, so focusing it does " +
-                "not flatten selection into the unselected fill",
-            chip.contains(
-                "focusedContainerColor = if (selected) { KBAccent.copy(alpha = 0.4f) } " +
-                    "else { KBSurfaceRaised }"
-            )
+            "the selected chip uses the shared selected wash in both focus states",
+            chip.contains("focusedContainerColor = if (selected) {") &&
+                chip.contains("KBSelectedFill")
         )
         assertTrue(
-            "and the unfocused states are unchanged: the selected chip still shows " +
-                "the accent label on its 28% wash while focus is elsewhere",
-            chip.contains("containerColor = when { selected -> KBAccent.copy(alpha = 0.28f)") &&
+            "and the unfocused states keep the selected label on the shared wash",
+            chip.contains("selected -> KBSelectedFill") &&
                 chip.contains("contentColor = when { selected -> KBAccent")
         )
     }
@@ -334,7 +330,7 @@ class UiUniformityBatchAContractTest {
         assertTrue(
             "the MPV engine's transient feedback is the platform Toast, the same " +
                 "one the native player raises",
-            mpv.contains("Toast.makeText(")
+            mpv.contains("showPillToast(")
         )
         assertFalse(
             "no view to show and time out by hand, so two toasts cannot race one " +

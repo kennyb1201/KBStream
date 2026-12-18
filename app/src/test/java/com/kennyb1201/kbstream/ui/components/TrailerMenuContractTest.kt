@@ -128,7 +128,7 @@ class TrailerMenuContractTest {
         assertTrue(
             "F2: the exact words the settler's step 2 expects",
             menuSource.contains("NO_TRAILER_TOAST = \"No trailer for this title\"") &&
-                row.contains("Toast.makeText(context, NO_TRAILER_TOAST, Toast.LENGTH_SHORT).show()")
+                row.contains("showPillToast(context, NO_TRAILER_TOAST)")
         )
         assertTrue(
             "F2: both dead ends (no TMDB id, no video) answer with the toast",

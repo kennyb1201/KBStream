@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.streams
 
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -334,7 +334,7 @@ fun StreamsScreen(
                 } else {
                     "TorBox could not prepare this source"
                 }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                showPillToast(context, message)
                 return@launch
             }
             // The row the viewer PRESSED, not the link it resolved to: the next

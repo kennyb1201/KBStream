@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +79,8 @@ import com.kennyb1201.kbstream.ui.streams.StreamItemKeys
 import com.kennyb1201.kbstream.ui.streams.StreamsViewModel
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -268,7 +269,7 @@ fun StreamsScreenMobile(
                     } else {
                         "TorBox could not prepare this source"
                     }
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    showPillToast(context, message)
                     return@launch
                 }
                 rememberManualPick(selected)
@@ -997,7 +998,7 @@ private fun MobileStreamsHeader(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .background(KBSurface, KBShapePanel)
+                        .background(KBSurface, KBShapeSmall)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
@@ -1154,7 +1155,7 @@ private fun MobileStreamsHeroState(title: String, message: String, loading: Bool
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .background(KBSurface, KBShapePanel)
+                .kbDialogPlate()
                 .padding(horizontal = 22.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {

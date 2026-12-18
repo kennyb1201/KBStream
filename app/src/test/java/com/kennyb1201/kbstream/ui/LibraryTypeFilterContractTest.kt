@@ -194,7 +194,7 @@ class LibraryTypeFilterContractTest {
         )
         assertTrue(
             "TV: hidden on the calendar pane, which has no title grid to narrow",
-            tv.contains("if (state.filter != LibraryFilter.CALENDAR) { item(key = \"type_rule\")")
+            tv.contains("if (state.filter != LibraryFilter.CALENDAR) { Box(")
         )
 
         val phone = flat(code(source(PHONE_SCREEN)))
@@ -216,9 +216,9 @@ class LibraryTypeFilterContractTest {
             .let { it.substringAfter("item(key = \"unwatched\")") }
             .let { it.substringBefore("items(LibrarySort.entries") }
         assertTrue(
-            "the two narrowing controls sit together, ahead of the sort rule",
+            "the two narrowing controls sit together, ahead of the sort group",
             strip.contains("TitleTypeFilter.entries") &&
-                strip.indexOf("type_rule") < strip.indexOf("TitleTypeFilter.entries")
+                strip.indexOf("TitleTypeFilter.entries") < strip.indexOf("LibrarySort.entries")
         )
     }
 

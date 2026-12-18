@@ -77,7 +77,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.download.DownloadIdentity
@@ -580,16 +580,15 @@ fun DetailScreenMobile(
                 ids = tasteIds,
                 signal = signal
             )
-            Toast.makeText(
+            showPillToast(
                 context,
                 when {
                     !result.stored -> "Couldn't save your rating"
                     result.next == null -> "Rating removed"
                     result.next == TasteSignals.LIKE -> "Liked"
                     else -> "Disliked"
-                },
-                Toast.LENGTH_SHORT
-            ).show()
+                }
+            )
         }
         // The rating's writers, reported the same way (a toast, no name).
         fun pressRating(number: Int) {
@@ -603,11 +602,10 @@ fun DetailScreenMobile(
                 rating = number
             )
             ratingDialog = false
-            Toast.makeText(
+            showPillToast(
                 context,
-                if (stored) "Rated $number/10" else "Couldn't save your rating",
-                Toast.LENGTH_SHORT
-            ).show()
+                if (stored) "Rated $number/10" else "Couldn't save your rating"
+            )
         }
 
         fun removeTaste() {
@@ -619,11 +617,10 @@ fun DetailScreenMobile(
                 ids = tasteIds
             )
             ratingDialog = false
-            Toast.makeText(
+            showPillToast(
                 context,
-                if (cleared) "Rating removed" else "Couldn't save your rating",
-                Toast.LENGTH_SHORT
-            ).show()
+                if (cleared) "Rating removed" else "Couldn't save your rating"
+            )
         }
         // The TV's ladder, not "the add-on's logo, else the title": TMDB's
         // English clearlogo or nothing (the add-on `logo` is a bare URL with no
@@ -1529,11 +1526,7 @@ fun DetailScreenMobile(
                 // stays silent: it promised nothing, which is the behaviour
                 // this line's comment used to describe for every case.
                 if (asked) {
-                    Toast.makeText(
-                        context,
-                        "Couldn't play trailer",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    showPillToast(context, "Couldn't play trailer")
                 }
             }
             val source = resolved.getOrNull()
@@ -1790,11 +1783,7 @@ fun DetailScreenMobile(
                     // A press that resolves no IMDb id used to do nothing at
                     // all, which reads as a broken screen rather than a title
                     // TMDB cannot map. Same message as the TV rails.
-                    Toast.makeText(
-                        context,
-                        "Couldn't open this title",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    showPillToast(context, "Couldn't open this title")
                 }
             }
         }
@@ -1805,11 +1794,7 @@ fun DetailScreenMobile(
                 if (imdbId != null) {
                     onNavigateDetail(type, imdbId)
                 } else {
-                    Toast.makeText(
-                        context,
-                        "Couldn't open this title",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    showPillToast(context, "Couldn't open this title")
                 }
             }
         }
@@ -2086,16 +2071,15 @@ fun DetailScreenMobile(
                                     LibraryAdds.toggle(context, libraryTarget) { nowSaved ->
                                         inLibrary = nowSaved
                                         val changed = nowSaved != wasSaved
-                                        Toast.makeText(
+                                        showPillToast(
                                             context,
                                             when {
                                                 changed && nowSaved -> "Added to My List"
                                                 changed -> "Removed from My List"
                                                 wasSaved -> "Couldn't remove from My List"
                                                 else -> "Couldn't add to My List"
-                                            },
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                            }
+                                        )
                                     }
                                 },
                                 // Hold for the title's sheet, where the personal
@@ -2246,15 +2230,14 @@ fun DetailScreenMobile(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 val sent = remoteClient.playOnTv(id, normalizedType)
-                                Toast.makeText(
+                                showPillToast(
                                     context,
                                     if (sent) {
                                         "Playing on TV"
                                     } else {
                                         "Connect to your TV first: Settings → Remote"
-                                    },
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                    }
+                                )
                             }
                         }
 
@@ -3171,11 +3154,7 @@ fun DetailScreenMobile(
                                                         // rather than looking like a
                                                         // dead tile.
                                                         onFailure = {
-                                                            Toast.makeText(
-                                                                context,
-                                                                "Couldn't play trailer",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
+                                                                                                                         showPillToast(context, "Couldn't play trailer")
                                                         }
                                                     )
                                                 else -> {

@@ -85,7 +85,7 @@ internal class PickerEpisodeMenu(
             // dark grey over a pure-black app. playerPanelRaisedColor is the
             // resolver the player already uses for its panels.
             background = GradientDrawable().apply {
-                cornerRadius = 16 * activity.resources.displayMetrics.density
+                cornerRadius = 24 * activity.resources.displayMetrics.density
                 setColor(playerPanelRaisedColor(activity))
             }
             setPadding(dp(18), dp(16), dp(18), dp(14))

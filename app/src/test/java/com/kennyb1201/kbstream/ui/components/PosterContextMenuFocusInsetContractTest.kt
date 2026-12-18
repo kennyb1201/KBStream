@@ -103,7 +103,7 @@ class PosterContextMenuFocusInsetContractTest {
         // The ring itself: rows still scale to KBFocusRow with the 2dp accent
         // border that overflows their bounds.
         assertTrue(menu.contains("focusedScale = KBFocusRow"))
-        assertTrue(menu.contains("BorderStroke(2.dp, KBAccent)"))
+        assertTrue(menu.contains("KBFocusBorder"))
         // The list's own spacing and the panel's visual inset, untouched: the
         // spacer adds overflow room rather than changing either.
         assertTrue(menu.contains("Spacer(modifier = Modifier.height(8.dp))"))

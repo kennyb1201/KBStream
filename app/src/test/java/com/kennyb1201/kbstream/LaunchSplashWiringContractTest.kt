@@ -300,13 +300,13 @@ class LaunchSplashWiringContractTest {
         assertTrue(
             "the splash needs its own loading signal - the logo's alpha pulse reads " +
                 "as branding",
-            splash.contains("CircularProgressIndicator(")
+            splash.contains("LinearProgressIndicator(")
         )
         assertTrue(
-            "small on purpose: the big centred spinner means \"the video is " +
-                "buffering\", so the splash must not borrow that signal",
-            splash.contains("private val SpinnerSize = 18.dp") &&
-                splash.contains("Modifier.size(SpinnerSize)")
+            "a slim capsule track: 96dp wide, 4dp tall, clipped to the shared pill",
+            splash.contains("private val TrackWidth = 96.dp") &&
+                splash.contains("private val TrackHeight = 4.dp") &&
+                splash.contains(".clip(KBShapePill)")
         )
         assertTrue(
             "brass, so it reads as part of the wordmark block rather than a second " +
@@ -314,21 +314,20 @@ class LaunchSplashWiringContractTest {
             splash.contains("color = KBAccent")
         )
         assertTrue(
-            "reduced motion holds the ring still, like the pulse",
+            "reduced motion holds the track still, like the pulse",
             splash.contains("if (rememberReducedMotion())") &&
                 splash.contains("progress = { StillProgress }")
         )
         assertTrue(
-            "it is emitted under the wordmark, inside the Compose half - the " +
-                "window background stays logo-only, so nothing shifts at the handoff",
+            "the progress track comes after the horizontal lockup",
             splash.indexOf("Spacer(Modifier.height(SpinnerGap))") >
                 splash.indexOf("text = \"KBSTREAM\"")
         )
         assertTrue(
-            "and the mark's centring offset counts the ring, or adding it would move " +
-                "the mark away from where the window drew it",
-            splash.contains("offset(y = TrailingBlock / 2)") &&
-                splash.contains("SpinnerGap + SpinnerSize")
+            "the first Compose frame is icon-only, then settles into the lockup",
+            splash.contains("if (!settled)") &&
+                splash.contains("withFrameNanos { }") &&
+                splash.contains("Row(")
         )
     }
 

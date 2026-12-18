@@ -6,18 +6,20 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -133,13 +136,17 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.mobile.LibraryScreenMobile
 import com.kennyb1201.kbstream.ui.sports.SportsCardBringIntoViewSpec
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
-import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -513,92 +520,107 @@ fun LibraryScreen(
         // clipped at an edge and none has to wrap its label ("RATING" was
         // breaking into "RATI/NG" when the old fixed Row ran out of room). The
         // sort group is separated by a rule rather than pushed to its own line.
-        RailRow(
-            state = stripState,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            // The strip is a lazy row, so it clips its own content - the
-            // first control (which this screen focuses on entry) lost its
-            // grown left edge and glow against that boundary. The inset sits
-            // inside the clip and the offset cancels it outside, so the
-            // chips still line up with the title's 24dp inset.
-            contentPadding = PaddingValues(horizontal = KBFocusChipInset),
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset(x = -KBFocusChipInset)
-        ) {
-            items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
-                LibraryFilterChip(
-                    label = filter.label,
-                    selected = state.filter == filter,
-                    onClick = {
-                        // The calendar's D-pad landing belongs to the Home
-                        // shortcut only; a chip press is the ordinary
-                        // entry-focus landing.
-                        calendarTakeFocus = false
-                        viewModel.setFilter(filter)
-                    },
-                    // The entry focus goes on the SELECTED chip, not always on
-                    // ALL: the filter lives in the activity-scoped ViewModel, so
-                    // re-entering Library on WATCHLIST or LISTS with focus on the
-                    // ALL chip meant the first D-pad press undid the viewer's
-                    // choice. The selected chip is composed whenever this row is.
-                    modifier = if (filter == state.filter) {
-                        Modifier.focusRequester(topFocusRequester)
-                    } else {
-                        Modifier
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Filter segment: its own floating pill container. stripState keeps
+            // the same index math as before, so entry/return landing on the
+            // selected filter still scrolls the right chip into view.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(KBShapePill)
+                    .background(KBPillSurface)
+                    .border(1.dp, KBHairline, KBShapePill)
+            ) {
+                RailRow(
+                    state = stripState,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
+                        LibraryFilterChip(
+                            label = filter.label,
+                            selected = state.filter == filter,
+                            onClick = {
+                                calendarTakeFocus = false
+                                viewModel.setFilter(filter)
+                            },
+                            modifier = if (filter == state.filter) {
+                                Modifier.focusRequester(topFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
                     }
-                )
-            }
 
-            // UNWATCHED toggle: hides rows already marked watched.
-            item(key = "unwatched") {
-                LibraryFilterChip(
-                    label = if (state.hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
-                    selected = state.hideWatched,
-                    onClick = { viewModel.toggleHideWatched() }
-                )
-            }
-
-            // Type chips (spec 2026-11-29): the Movies / Series half of the
-            // view, after the UNWATCHED toggle so the two NARROWING controls sit
-            // together, and before the sort rule so the sort group keeps the
-            // divider that marks it as a different kind of control. They live in
-            // the strip's own LazyRow, so no chip is ever clipped and no grid
-            // item is added - poster indices and the entry-focus rule are
-            // untouched. Hidden on CALENDAR: that is a pane with its own
-            // ViewModel, not a title grid, and it has nothing for these to
-            // narrow. The selection itself survives - it is ViewModel state -
-            // so switching back to a grid brings the chips back as they were.
-            if (state.filter != LibraryFilter.CALENDAR) {
-                item(key = "type_rule") { ChipDivider() }
-
-                items(TitleTypeFilter.entries, key = { "type_${it.name.lowercase()}" }) { type ->
-                    LibraryFilterChip(
-                        label = libraryTypeFilterLabel(type),
-                        selected = state.typeFilter == type,
-                        onClick = { viewModel.setTypeFilter(type) }
-                    )
+                    // UNWATCHED toggle: hides rows already marked watched.
+                    item(key = "unwatched") {
+                        LibraryFilterChip(
+                            label = if (state.hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                            selected = state.hideWatched,
+                            onClick = { viewModel.toggleHideWatched() }
+                        )
+                    }
                 }
             }
 
-            item(key = "sort_rule") { ChipDivider() }
+            // Type segment: hidden on CALENDAR, which has no title grid to narrow.
+            if (state.filter != LibraryFilter.CALENDAR) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(KBShapePill)
+                        .background(KBPillSurface)
+                        .border(1.dp, KBHairline, KBShapePill)
+                ) {
+                    RailRow(
+                        state = rememberLazyListState(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(
+                            TitleTypeFilter.entries,
+                            key = { "type_${it.name.lowercase()}" }
+                        ) { type ->
+                            LibraryFilterChip(
+                                label = libraryTypeFilterLabel(type),
+                                selected = state.typeFilter == type,
+                                onClick = { viewModel.setTypeFilter(type) }
+                            )
+                        }
+                    }
+                }
+            }
 
-            // Sort chips: Added / Title / Date / Rating. Each is a TWO-state
-            // control - first tap sorts ascending, the next flips it - so the
-            // selected chip carries the direction (▲ / ▼) and the others stay
-            // bare. Without the glyph the second tap would look like a no-op on
-            // a chip that is already selected.
-            items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
-                val selected = state.sort == sort
-                LibraryFilterChip(
-                    label = if (selected) {
-                        "${sort.label} ${if (state.sortAscending) "▲" else "▼"}"
-                    } else {
-                        sort.label
-                    },
-                    selected = selected,
-                    onClick = { viewModel.setSort(sort) }
-                )
+            // Sort segment: each sort chip is a TWO-state control whose selected
+            // chip carries the direction glyph.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(KBShapePill)
+                    .background(KBPillSurface)
+                    .border(1.dp, KBHairline, KBShapePill)
+            ) {
+                RailRow(
+                    state = rememberLazyListState(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
+                        val selected = state.sort == sort
+                        LibraryFilterChip(
+                            label = if (selected) {
+                                "${sort.label} ${if (state.sortAscending) "▲" else "▼"}"
+                            } else {
+                                sort.label
+                            },
+                            selected = selected,
+                            onClick = { viewModel.setSort(sort) }
+                        )
+                    }
+                }
             }
         }
 
@@ -1419,14 +1441,14 @@ internal fun LibraryFilterChip(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = KBShapeCard
+    val shape = KBShapePill
 
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = when {
-                selected -> KBAccent.copy(alpha = 0.28f)
+                selected -> KBSelectedFill
                 focused -> KBSurfaceRaised
                 else -> KBSurface
             },
@@ -1447,7 +1469,7 @@ internal fun LibraryFilterChip(
             // into one accent, because the wash is what says "this is the
             // filter that is on" while the D-pad sits on it.
             focusedContainerColor = if (selected) {
-                KBAccent.copy(alpha = 0.4f)
+                KBSelectedFill
             } else {
                 KBSurfaceRaised
             },
@@ -1474,15 +1496,12 @@ internal fun LibraryFilterChip(
             border = Border(
                 border = BorderStroke(
                     1.dp,
-                    if (selected) KBAccent else KBTextLo.copy(alpha = 0.35f)
+                    if (selected) KBAccent.copy(alpha = 0.35f) else KBTextLo.copy(alpha = 0.35f)
                 ),
                 shape = shape
             ),
             focusedBorder = Border(
-                border = BorderStroke(
-                    2.dp,
-                    if (selected) KBAccent else KBTextHi
-                ),
+                border = KBFocusBorder,
                 shape = shape
             )
         ),
@@ -1494,15 +1513,27 @@ internal fun LibraryFilterChip(
         ),
         modifier = modifier.onFocusChanged { focused = it.isFocused }
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            // A pill is one line by definition.
-            maxLines = 1,
-            softWrap = false,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-        )
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                // A pill is one line by definition.
+                maxLines = 1,
+                softWrap = false
+            )
+            if (selected) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Box(
+                    modifier = Modifier
+                        .size(4.dp)
+                        .background(KBAccent, CircleShape)
+                )
+            }
+        }
     }
 }
 
@@ -2059,7 +2090,7 @@ private fun ListsPane(
                     ),
                     border = ClickableSurfaceDefaults.border(
                         focusedBorder = Border(
-                            border = BorderStroke(2.dp, KBAccent),
+                            border = KBFocusBorder,
                             shape = KBShapeCard
                         )
                     ),

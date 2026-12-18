@@ -2,11 +2,18 @@ package com.kennyb1201.kbstream.ui.theme
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -378,6 +385,8 @@ val CardShape = RoundedCornerShape(KBCornerCardDp)
 // are the 2–5dp hairline radii on progress bars and dividers, where the shape
 // of a few-dp-tall bar genuinely does depend on the exact value.
 val KBShapePanel = RoundedCornerShape(18.dp) // dialogs, panels, hero cards
+val KBShapeDialog = RoundedCornerShape(24.dp) // one floating dialog/menu plate
+val KBShapeRow = RoundedCornerShape(16.dp) // menu and settings rows
 val KBShapeCard = CardShape // cards, tiles, inner rows, list rows
 val KBShapeChip = RoundedCornerShape(10.dp) // rating / badge chips
 val KBShapeSmall = RoundedCornerShape(8.dp) // small pills, poster fans
@@ -468,6 +477,33 @@ const val KBFocusPressed = 0.97f
 // Focus glow radius: the shared card, and the smaller controls that host it.
 val KBFocusGlow = 12.dp
 val KBFocusGlowSmall = 8.dp
+
+// The one focus ring and the one selected-wash ring. Every surface reads these
+// instead of spelling out its own 2dp accent border, so the ring stays pixel-
+// identical across rows, grids, chips and menus (Batch A, 2026-12-17).
+val KBFocusBorder = BorderStroke(2.dp, KBAccent)
+val KBFocusBorderSelected = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))
+
+// The modernize language (2026-12-17): one translucent pill fill, one dialog
+// plate fill, one selected wash, and the neutral hairline every plate carries.
+val KBPillSurface: Color get() = KBSurfaceRaised.copy(alpha = 0.82f)
+val KBPlateSurface: Color get() = KBSurfaceRaised.copy(alpha = 0.95f)
+val KBSelectedFill: Color get() = KBAccent.copy(alpha = 0.18f)
+val KBSelectedBorder: Color get() = KBAccent.copy(alpha = 0.35f)
+val KBHairline: Color get() = KBTextLo.copy(alpha = 0.18f)
+
+/**
+ * The one floating dialog/menu plate: 24dp radius, raised surface at 0.95
+ * over the scrim, 12dp shadow and a 1dp neutral hairline. Callers keep their
+ * own padding and accent heading; shadow/clip/border order is fixed here so
+ * every dialog and menu reads the same, including on AMOLED where the hairline
+ * carries the elevation.
+ */
+fun Modifier.kbDialogPlate(shape: Shape = KBShapeDialog): Modifier = this
+    .shadow(12.dp, shape, clip = false)
+    .clip(shape)
+    .background(KBPlateSurface, shape)
+    .border(1.dp, KBHairline, shape)
 
 // Side room a horizontal CHIP row must leave inside its own scroll bounds.
 //

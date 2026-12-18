@@ -382,8 +382,7 @@ class TrailerImdbWiringContractTest {
                     "tmdbId = tmdbDetail?.id, type = normalizedType,"
             ) &&
                 flat(detailPhone).contains(
-                    "onFailure = { Toast.makeText( context, \"Couldn't play trailer\", " +
-                        "Toast.LENGTH_SHORT ).show() }"
+                    "onFailure = { showPillToast(context, \"Couldn't play trailer\") }"
                 )
         )
     }

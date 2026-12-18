@@ -1,7 +1,6 @@
 package com.kennyb1201.kbstream.ui.components
 
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -63,14 +62,16 @@ import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusNone
 import com.kennyb1201.kbstream.ui.theme.KBFocusRow
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -175,7 +176,7 @@ fun trailerMenuAction(
     onDismissFirst()
     trailerMenuScope.launch {
         if (tmdbId == null) {
-            Toast.makeText(context, NO_TRAILER_TOAST, Toast.LENGTH_SHORT).show()
+            showPillToast(context, NO_TRAILER_TOAST)
             return@launch
         }
         // Step 1 of three, in the spec's order: fetch the videos, pick the one
@@ -185,7 +186,7 @@ fun trailerMenuAction(
         val videos = TmdbRepository.getInstance(context).videosFor(tmdbId, type)
         val video = TrailerPick.best(videos)
         if (video == null) {
-            Toast.makeText(context, NO_TRAILER_TOAST, Toast.LENGTH_SHORT).show()
+            showPillToast(context, NO_TRAILER_TOAST)
             return@launch
         }
         DetailTrailerLaunch.play(
@@ -1027,7 +1028,7 @@ fun PosterContextMenu(
         }
     }
 
-    val dialogShape = KBShapePanel
+    val dialogShape = KBShapeDialog
 
     // Dismiss on system Back. BackHandler is used instead of key-event
     // intercepts because the Activity back dispatcher consumes the Back key
@@ -1210,9 +1211,9 @@ fun PosterContextMenu(
                 shape = dialogShape
             ),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = KBSurfaceRaised.copy(alpha = 0.97f),
+                containerColor = KBPlateSurface,
                 contentColor = KBTextHi,
-                focusedContainerColor = KBSurfaceRaised.copy(alpha = 0.97f),
+                focusedContainerColor = KBPlateSurface,
                 focusedContentColor = KBTextHi
             ),
             scale = ClickableSurfaceDefaults.scale(
@@ -1223,17 +1224,11 @@ fun PosterContextMenu(
             ),
             border = ClickableSurfaceDefaults.border(
                 border = Border(
-                    border = BorderStroke(
-                        1.dp,
-                        KBTextLo.copy(alpha = 0.10f)
-                    ),
+                    border = BorderStroke(1.dp, KBHairline),
                     shape = dialogShape
                 ),
                 focusedBorder = Border(
-                    border = BorderStroke(
-                        1.dp,
-                        KBTextLo.copy(alpha = 0.10f)
-                    ),
+                    border = BorderStroke(1.dp, KBHairline),
                     shape = dialogShape
                 )
             ),
@@ -1435,7 +1430,7 @@ private fun ContextMenuActionRow(
         mutableStateOf(false)
     }
 
-    val rowShape = KBShapeCard
+    val rowShape = KBShapeRow
 
     Surface(
         onClick = onClick,
@@ -1449,7 +1444,7 @@ private fun ContextMenuActionRow(
             } else {
                 KBTextHi
             },
-            focusedContainerColor = KBAccent.copy(alpha = 0.16f),
+            focusedContainerColor = KBSelectedFill,
             focusedContentColor = KBTextHi
         ),
         scale = ClickableSurfaceDefaults.scale(
@@ -1462,7 +1457,7 @@ private fun ContextMenuActionRow(
                 shape = rowShape
             ),
             focusedBorder = Border(
-                border = BorderStroke(2.dp, KBAccent),
+                border = KBFocusBorder,
                 shape = rowShape
             )
         ),

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,10 +62,16 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.mobile.ProfilePickerScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusTile
+import com.kennyb1201.kbstream.ui.theme.KBSelectedBorder
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -724,7 +732,7 @@ private fun ProfileAvatarTile(
                     // 2dp - the ring every other focused surface draws. A tile
                     // that carries its own 3dp ring is not "more focused", it
                     // is a second focus language.
-                    border = androidx.compose.foundation.BorderStroke(2.dp, KBAccent),
+                    border = KBFocusBorder,
                     shape = CircleShape
                 )
             ),
@@ -813,12 +821,58 @@ private fun ProfileAvatarTile(
             }
         }
 
+        ProfileNamePill(name = name, selected = selected, focused = focused)
+    }
+}
+
+/**
+ * The profile name under its avatar: a fixed-height slot so selecting a tile
+ * only paints the accent-wash pill and dot, never shifts the tile or the row.
+ */
+@Composable
+internal fun ProfileNamePill(
+    name: String,
+    selected: Boolean,
+    focused: Boolean = false
+) {
+    val active = selected || focused
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .height(24.dp)
+            .background(
+                when {
+                    selected -> KBSelectedFill
+                    focused -> KBPillSurface
+                    else -> Color.Transparent
+                },
+                KBShapePill
+            )
+            .then(
+                when {
+                    selected -> Modifier.border(1.dp, KBSelectedBorder, KBShapePill)
+                    focused -> Modifier.border(1.dp, KBHairline, KBShapePill)
+                    else -> Modifier
+                }
+            )
+            .padding(horizontal = if (active) 10.dp else 0.dp)
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(4.dp)
+                    .background(KBAccent, CircleShape)
+            )
+            Spacer(Modifier.width(5.dp))
+        }
         Text(
             text = name,
-            color = if (focused) KBTextHi else KBTextLo,
+            color = if (active) KBTextHi else KBTextLo,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 4.dp)
+            maxLines = 1
         )
     }
 }

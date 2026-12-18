@@ -118,6 +118,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
@@ -1029,10 +1030,7 @@ fun ActorScreen(
                                                         shape = KBShapeSmall
                                                     ),
                                                     focusedBorder = Border(
-                                                        border = BorderStroke(
-                                                            2.dp,
-                                                            KBAccent
-                                                        ),
+                                                        border = KBFocusBorder,
                                                         shape = KBShapeSmall
                                                     )
                                                 ),

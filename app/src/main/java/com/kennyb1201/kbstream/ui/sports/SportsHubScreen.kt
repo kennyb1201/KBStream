@@ -144,6 +144,7 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
 import com.kennyb1201.kbstream.ui.mobile.SportsHubScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
@@ -154,7 +155,6 @@ import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -4318,8 +4318,7 @@ private fun TournamentDetailSheet(
                     .fillMaxWidth(0.72f)
                     .fillMaxHeight(0.92f)
                     .focusGroup()
-                    .background(KBSurface, KBShapePanel)
-                    .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                    .kbDialogPlate()
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -4648,8 +4647,7 @@ private fun GameDetailSheet(
                     .fillMaxWidth(0.72f)
                     .fillMaxHeight(0.92f)
                     .focusGroup()
-                    .background(KBSurface, KBShapePanel)
-                    .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                    .kbDialogPlate()
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -4941,7 +4939,7 @@ private fun TeamScheduleSheet(
                     .fillMaxWidth(0.62f)
                     .fillMaxHeight(0.88f)
                     .focusGroup()
-                    .background(KBSurface, KBShapePanel)
+                    .kbDialogPlate()
                     .padding(20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

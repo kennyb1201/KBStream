@@ -153,8 +153,7 @@ class UiUniformityBatchCContractTest {
         assertTrue(
             "the dialog plate is the shared fill, ring, padding and heading",
             panel.contains("fun KBDialogPanel(") &&
-                panel.contains("background(KBSurface, KBShapePanel)") &&
-                panel.contains("border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)") &&
+                panel.contains(".kbDialogPlate()") &&
                 panel.contains("padding(22.dp)") &&
                 panel.contains("text = title.uppercase(),") &&
                 panel.contains("style = MaterialTheme.typography.headlineSmall,")
@@ -191,9 +190,7 @@ class UiUniformityBatchCContractTest {
             assertTrue(
                 "$path must draw the canonical plate: the app's own surface, the " +
                     "38% accent ring and 22dp of padding",
-                source(path).contains("background(KBSurface, KBShapePanel)") &&
-                    source(path)
-                        .contains("border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)") &&
+                source(path).contains(".kbDialogPlate()") &&
                     source(path).contains("padding(22.dp)")
             )
         }

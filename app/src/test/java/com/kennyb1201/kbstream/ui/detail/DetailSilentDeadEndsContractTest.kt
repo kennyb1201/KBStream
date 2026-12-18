@@ -207,7 +207,7 @@ class DetailSilentDeadEndsContractTest {
             "F3: the hero effect reports a failure the viewer asked for - and only that: the " +
                 "autoplay it also serves promised nothing",
             phoneHeroFailure.contains("if (asked) {") &&
-                phoneHeroFailure.contains("Toast.makeText(") &&
+                phoneHeroFailure.contains("showPillToast(") &&
                 phoneHeroFailure.contains("\"Couldn't play trailer\"")
         )
         assertEquals(

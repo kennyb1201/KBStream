@@ -79,7 +79,7 @@ class MalConnectFailureSurfaceContractTest {
         )
         assertTrue(
             "and a node with no shell still says it out loud",
-            helper.contains("Toast.makeText(context, message, Toast.LENGTH_LONG).show()")
+            helper.contains("showPillToast(context, message, long = true)")
         )
         assertTrue(
             "logcat keeps its record too - it is just no longer the only one",

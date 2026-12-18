@@ -1,7 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.res.ColorStateList
 import android.media.AudioFocusRequest
@@ -22,7 +21,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -767,11 +766,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             delta = delta
         )
         PlayerTrackBridge.chooseAudioDialogueBoost(this, next)
-        Toast.makeText(
-            this,
-            "Dialogue boost: " + PlayerAudioTuning.dialogueLevelText(next),
-            Toast.LENGTH_SHORT
-        ).show()
+        showPillToast(this, "Dialogue boost: " + PlayerAudioTuning.dialogueLevelText(next))
         restateAudioChainIfTunneling(wasNeutral)
     }
 
@@ -791,11 +786,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val wasDecoding = audioDecodeToPcmActive
         AppPreferences.setAudioNightMode(this, enabled)
         PlayerTrackBridge.publishAudioTuning(this)
-        Toast.makeText(
-            this,
-            "Night Mode: " + if (enabled) "ON" else "OFF",
-            Toast.LENGTH_SHORT
-        ).show()
+        showPillToast(this, "Night Mode: " + if (enabled) "ON" else "OFF")
         restateAudioChainForNightMode(enabled, wasDecoding)
     }
 
@@ -827,11 +818,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!rebuildNow) return
         if (isLiveChannel) {
             if (enabled) {
-                Toast.makeText(
-                    this,
-                    "Night Mode applies from the next channel",
-                    Toast.LENGTH_SHORT
-                ).show()
+                showPillToast(this, "Night Mode applies from the next channel")
             }
             return
         }
@@ -913,7 +900,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun switchEngineFromButton() {
         if (handOffToMpv(MpvPlayerActivity.FALLBACK_REASON_MANUAL, manual = true)) return
-        Toast.makeText(this, switchBlockedReason(), Toast.LENGTH_LONG).show()
+        showPillToast(this, switchBlockedReason(), long = true)
     }
 
     /**
@@ -3838,11 +3825,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             try {
                 externalSubtitleGetContentPicker.launch("*/*")
             } catch (_: ActivityNotFoundException) {
-                Toast.makeText(
-                    this,
-                    "No file picker on this device — use the URL import instead",
-                    Toast.LENGTH_LONG
-                ).show()
+                showPillToast(this, "No file picker on this device — use the URL import instead", long = true)
             }
         }
     }
@@ -3993,11 +3976,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (onlineSubLoading) return
         val queryTitle = itemName
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
-            Toast.makeText(this, "Add an OpenSubtitles API key in Settings", Toast.LENGTH_LONG).show()
+            showPillToast(this, "Add an OpenSubtitles API key in Settings", long = true)
             return
         }
         if (queryTitle.isBlank()) {
-            Toast.makeText(this, "No title available to search with", Toast.LENGTH_LONG).show()
+            showPillToast(this, "No title available to search with", long = true)
             return
         }
         onlineSubLoading = true
@@ -4013,7 +3996,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             onlineSubLoading = false
             onlineSubResults = results
             if (results.isEmpty()) {
-                Toast.makeText(this@NativePlayerActivity, "No subtitles found", Toast.LENGTH_SHORT).show()
+                showPillToast(this@NativePlayerActivity, "No subtitles found")
             } else {
                 showPicker(PickerMode.SUBTITLE)
             }
@@ -4029,11 +4012,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun downloadOnlineSubtitle(hit: SubtitleSearchResult) {
         if (isTrailerSession) return
-        Toast.makeText(this, "Loading subtitle…", Toast.LENGTH_SHORT).show()
+        showPillToast(this, "Loading subtitle…")
         lifecycleScope.launch {
             when (val result = SubtitleSearchHelper.download(this@NativePlayerActivity, hit)) {
                 is SubtitleDownload.Failed ->
-                    Toast.makeText(this@NativePlayerActivity, result.reason, Toast.LENGTH_LONG).show()
+                    showPillToast(this@NativePlayerActivity, result.reason, long = true)
 
                 is SubtitleDownload.Ready -> {
                     // A 200 that is not a subtitle - a truncated file, a
@@ -4046,11 +4029,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             AssSubtitleRenderer.available
                         )
                     ) {
-                        Toast.makeText(
-                            this@NativePlayerActivity,
-                            "Subtitle download failed: the file had no readable subtitles",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        showPillToast(this@NativePlayerActivity, "Subtitle download failed: the file had no readable subtitles", long = true)
                         return@launch
                     }
                     val uri = SubtitleSearchHelper.toCacheUri(this@NativePlayerActivity, hit, result.body)
@@ -4648,7 +4627,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // would be noise.
         addonSubtitleController.onBulkResult = { succeeded, _ ->
             if (succeeded == 0) {
-                Toast.makeText(this, "Subtitles unavailable", Toast.LENGTH_SHORT).show()
+                showPillToast(this, "Subtitles unavailable")
             }
         }
         // Fire TV workaround: the native window can be lost during activity
@@ -4873,11 +4852,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val record = DownloadsManager.playbackRecord(this, downloadId)
             if (record == null || !DownloadsManager.isPlayable(this, downloadId)) {
                 downloadId?.let { DownloadsManager.markMissing(this, it) }
-                Toast.makeText(
-                    this,
-                    "This download is no longer on this phone",
-                    Toast.LENGTH_LONG
-                ).show()
+                showPillToast(this, "This download is no longer on this phone", long = true)
                 finish()
                 return
             }
@@ -5316,12 +5291,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (sidecarRenderedByApp) return
         if (negativeOffsetDisclosed) return
         negativeOffsetDisclosed = true
-        Toast.makeText(
+        showPillToast(
             this,
             "Showing a subtitle earlier needs an external subtitle; " +
                 "this embedded track can only be delayed, not advanced.",
-            Toast.LENGTH_LONG
-        ).show()
+            long = true
+        )
     }
 
     /**
@@ -6678,11 +6653,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (target == null) {
                 // The next episode exists but is not out: say so rather than
                 // leaving the Next button looking broken.
-                Toast.makeText(
-                    this@NativePlayerActivity,
-                    "Next episode hasn't aired yet",
-                    Toast.LENGTH_SHORT
-                ).show()
+                showPillToast(this@NativePlayerActivity, "Next episode hasn't aired yet")
                 return@launch
             }
             // Manual skip: user is actively watching - restart the watchdog.
@@ -6768,11 +6739,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // label stayed hidden and the pinch read as a gesture that
                     // did nothing (audit U-F10, 2026-10-27). The MPV engine says
                     // the same line on the same gesture; this is the parity.
-                    Toast.makeText(
-                        this@NativePlayerActivity,
-                        "Aspect: ${ASPECT_MODES[next]}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    showPillToast(this@NativePlayerActivity, "Aspect: ${ASPECT_MODES[next]}")
                 }
 
                 override fun positionMs(): Long =
@@ -11500,7 +11467,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             AudioLanguageMismatchMemory.remember(this, parentId, currentAddonName)
         }
         if (wrongLanguageWarnedUrls.add(currentUrl)) {
-            Toast.makeText(this, warning, Toast.LENGTH_LONG).show()
+            showPillToast(this, warning, long = true)
         }
     }
 
@@ -14333,7 +14300,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 } else {
                     "This source needs TorBox — it could not be prepared from its hash"
                 }
-                Toast.makeText(this@NativePlayerActivity, message, Toast.LENGTH_SHORT).show()
+                showPillToast(this@NativePlayerActivity, message)
                 return@launch
             }
             // The resolved row replaces the hash row in this session's list, so
@@ -14595,12 +14562,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         // Refused: live TV, a DRM session, no
                                         // libmpv. Say so, rather than leave the
                                         // press looking like it did nothing.
-                                        Toast.makeText(
+                                        showPillToast(
                                             this,
                                             "This subtitle needs the MPV player, " +
-                                                "which is unavailable here",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                                "which is unavailable here"
+                                        )
                                         // And do what the AUTO path does on the
                                         // same refusal: fetch a text track, which
                                         // this engine CAN draw. Without it a
@@ -14656,7 +14622,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // button that asked for it is visible and live, and a silent return read
         // as a button that ignored the press (audit U-F12, 2026-10-27).
         if (items.isEmpty()) {
-            Toast.makeText(this, emptyPickerMessage(mode), Toast.LENGTH_SHORT).show()
+            showPillToast(this, emptyPickerMessage(mode))
             return
         }
 
@@ -14971,7 +14937,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (seasons.isEmpty()) {
                 episodePickerLoading = false
                 dismissPicker()
-                Toast.makeText(this@NativePlayerActivity, "No episodes to browse for this title", Toast.LENGTH_SHORT).show()
+                showPillToast(this@NativePlayerActivity, "No episodes to browse for this title")
                 return@launch
             }
             episodePickerSeasons = seasons
@@ -16287,7 +16253,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun applyPlayerPanelTheme() {
         val surfaceColor = playerPanelSurfaceColor(this)
         listOf(becauseYouWatchedPanel, nextUpPanel).forEach { panel ->
-            panel.background = roundedDrawable(playerPanelRaisedColor(this), 16f)
+            panel.background = roundedDrawable(playerPanelRaisedColor(this), 24f)
         }
         // Everything sitting on the panel has its own fill: the next
         // episode's still, the frames the posters load into, the
@@ -19094,14 +19060,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val capturedParent = parentId
         val capturedSeason = season
         val capturedEpisode = episode
-        AlertDialog.Builder(this)
-            .setTitle("Wrong timing — hide for this episode")
-            .setMessage("Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?")
-            .setPositiveButton("Hide") { _, _ ->
-                hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showPlayerConfirmDialog(
+            activity = this,
+            title = "Wrong timing — hide for this episode",
+            message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
+            confirmLabel = "Hide"
+        ) {
+            hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+        }
     }
 
     private fun hideWrongTimingSegment(
@@ -19943,7 +19909,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // like a dead button - the same rule as the SWITCH buttons (see
         // installManualSwitchFeedback).
         if (!handOffToExternal()) {
-            Toast.makeText(this, "Can't open another player right now", Toast.LENGTH_SHORT).show()
+            showPillToast(this, "Can't open another player right now")
         }
     }
 

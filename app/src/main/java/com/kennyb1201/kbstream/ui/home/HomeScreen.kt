@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -516,7 +518,7 @@ private fun TopBarItem(
     }
     Box(
         modifier = modifier
-            .height(48.dp)
+            .height(42.dp)
             .onGloballyPositioned { coordinates ->
                 onBounds(itemKey, coordinates.boundsInParent())
             }
@@ -574,7 +576,7 @@ private fun TopActionItem(
     ) { focused ->
         val active = focused || isCurrent
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -585,9 +587,9 @@ private fun TopActionItem(
                 },
                 contentDescription = null,
                 tint = if (active) KBTextHi else KBTextLo,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = destination.label,
@@ -612,7 +614,7 @@ private fun TopActionItem(
 }
 
 /**
- * The top bar's profile button: a 38dp avatar in a 56dp slot at the pill's
+ * The top bar's profile button: a 32dp avatar in a 44dp slot at the pill's
  * left end. It participates in the sliding indicator like any item, but never
  * carries a current-dot (it is a door, not a destination).
  */
@@ -631,7 +633,7 @@ private fun TopProfileItem(
     val (avatarBg, avatarFg) = ProfileManager.AVATAR_COLORS[
         avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
     ]
-    val avatarSize = 38.dp
+    val avatarSize = 32.dp
 
     TopBarItem(
         itemKey = "avatar",
@@ -642,7 +644,7 @@ private fun TopProfileItem(
         onBounds = onBounds,
         onClick = onClick,
         onDismiss = onDismiss,
-        modifier = modifier.width(56.dp)
+        modifier = modifier.width(44.dp)
     ) {
         if (customAvatarUrl != null) {
             AsyncImage(
@@ -678,11 +680,11 @@ private fun TopProfileItem(
 }
 
 /**
- * The TV top bar: a floating translucent pill with the profile avatar, a
- * divider, and Home, Search, TV Guide, Library, Settings as a right-aligned
- * cluster. [currentDestination] marks where the viewer is with a filled icon,
- * a bright label and a small accent dot; focus is a separate cue (sliding
- * indicator + ring). Home is always present, on Home too.
+ * The TV top bar: a centered wrap-content floating translucent pill with the
+ * profile avatar, a divider, and Home, Search, TV Guide, Library, Settings as
+ * one adjacent cluster. [currentDestination] marks where the viewer is with a
+ * filled icon, a bright label and a small accent dot; focus is a separate cue
+ * (sliding indicator + ring). Home is always present, on Home too.
  *
  * One composable serves both hosts (Home and TvTopBarOverlay), so the pill
  * geometry and surface values live here and only here.
@@ -754,70 +756,76 @@ internal fun TopActionBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 40.dp, end = 40.dp, top = 20.dp)
-            .height(64.dp)
-            .shadow(12.dp, KBShapePill)
-            .clip(KBShapePill)
-            .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapePill)
-            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
+            .padding(start = 40.dp, end = 40.dp, top = 20.dp),
+        contentAlignment = Alignment.TopCenter
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp)
+                .wrapContentWidth()
+                .height(54.dp)
+                .shadow(12.dp, KBShapePill)
+                .clip(KBShapePill)
+                .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapePill)
+                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
         ) {
-            if (indicatorSeeded) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(indicatorLeft.value.roundToInt(), 0) }
-                        .width(with(density) { indicatorWidth.value.toDp() })
-                        .height(48.dp)
-                        .background(KBAccent.copy(alpha = 0.18f), KBShapePill)
-                        .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
-                )
-            }
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    // The bar's own report of where focus is: `hasFocus` is true for a
-                    // node whose descendant holds it, so this covers every item and
-                    // needs no per-item wiring. Home's hand-off reads it instead of
-                    // trusting requestFocus()'s answer (see the hand-off effect).
-                    .onFocusChanged { onBarFocusChanged(it.hasFocus) },
-                verticalAlignment = Alignment.CenterVertically
+                    .wrapContentSize()
+                    .padding(6.dp)
             ) {
-                TopProfileItem(
-                    name = profileName,
-                    avatarIndex = activeProfile?.avatarIndex ?: 0,
-                    customAvatarUrl = activeProfile?.customAvatarUrl ?: activeProfile?.avatarData,
-                    onFocused = onFocused,
-                    onBounds = onBounds,
-                    onClick = onSwitchProfile,
-                    onDismiss = onDismiss
-                )
-                Box(
+                if (indicatorSeeded) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(indicatorLeft.value.roundToInt(), 0) }
+                            .width(with(density) { indicatorWidth.value.toDp() })
+                            .height(42.dp)
+                            .background(KBAccent.copy(alpha = 0.18f), KBShapePill)
+                            .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
+                    )
+                }
+                Row(
                     modifier = Modifier
-                        .width(1.dp)
-                        .height(32.dp)
-                        .background(KBTextLo.copy(alpha = 0.18f))
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                TopBarDestination.entries.forEach { destination ->
-                    TopActionItem(
-                        destination = destination,
-                        isCurrent = destination == currentDestination,
+                        .wrapContentSize()
+                        // The bar's own report of where focus is: `hasFocus` is true for a
+                        // node whose descendant holds it, so this covers every item and
+                        // needs no per-item wiring. Home's hand-off reads it instead of
+                        // trusting requestFocus()'s answer (see the hand-off effect).
+                        .onFocusChanged { onBarFocusChanged(it.hasFocus) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TopProfileItem(
+                        name = profileName,
+                        avatarIndex = activeProfile?.avatarIndex ?: 0,
+                        customAvatarUrl = activeProfile?.customAvatarUrl ?: activeProfile?.avatarData,
                         onFocused = onFocused,
                         onBounds = onBounds,
-                        onClick = {
-                            destinationClicks[destination]?.invoke()
-                        },
-                        onDismiss = onDismiss,
-                        modifier = if (destination == TopBarDestination.HOME) {
-                            Modifier.focusRequester(firstActionFocusRequester)
-                        } else {
-                            Modifier
-                        }
+                        onClick = onSwitchProfile,
+                        onDismiss = onDismiss
                     )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(24.dp)
+                            .background(KBTextLo.copy(alpha = 0.18f))
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    TopBarDestination.entries.forEach { destination ->
+                        TopActionItem(
+                            destination = destination,
+                            isCurrent = destination == currentDestination,
+                            onFocused = onFocused,
+                            onBounds = onBounds,
+                            onClick = {
+                                destinationClicks[destination]?.invoke()
+                            },
+                            onDismiss = onDismiss,
+                            modifier = if (destination == TopBarDestination.HOME) {
+                                Modifier.focusRequester(firstActionFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
                 }
             }
         }

@@ -1,7 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -27,7 +26,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import coil3.load
 import com.kennyb1201.kbstream.ui.components.loadLogo
 import com.kennyb1201.kbstream.ui.components.logoRequest
@@ -2717,7 +2716,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val raised = playerPanelRaisedColor(this)
         val surface = playerPanelSurfaceColor(this)
         listOf(becauseYouWatchedPanel, nextUpPanel).forEach { panel ->
-            panel?.background = roundedPanelDrawable(this, raised, 16f)
+            panel?.background = roundedPanelDrawable(this, raised, 24f)
         }
         // The next episode's still sits in its own frame, left alone it keeps
         // the XML's fixed @color/kb_surface.
@@ -6892,14 +6891,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val capturedParent = parentId
         val capturedSeason = season
         val capturedEpisode = episode
-        AlertDialog.Builder(this)
-            .setTitle("Wrong timing — hide for this episode")
-            .setMessage("Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?")
-            .setPositiveButton("Hide") { _, _ ->
-                hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showPlayerConfirmDialog(
+            activity = this,
+            title = "Wrong timing — hide for this episode",
+            message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
+            confirmLabel = "Hide"
+        ) {
+            hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+        }
     }
 
     private fun hideWrongTimingSegment(
@@ -9305,11 +9304,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * own lifetime.
      */
     private fun showToast(message: String, durationMs: Long = 2_500L) {
-        Toast.makeText(
-            this,
-            message,
-            if (durationMs > TOAST_SHORT_MAX_MS) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-        ).show()
+        showPillToast(this, message, long = durationMs > TOAST_SHORT_MAX_MS)
     }
 
     /**

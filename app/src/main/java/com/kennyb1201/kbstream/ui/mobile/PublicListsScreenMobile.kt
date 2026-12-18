@@ -40,8 +40,7 @@ import com.kennyb1201.kbstream.ui.publiclists.PublicListTitlesState
 import com.kennyb1201.kbstream.ui.publiclists.PublicListsUiState
 import com.kennyb1201.kbstream.ui.publiclists.PublicListsViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -94,7 +93,7 @@ fun PublicListsScreenMobile(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 20.dp)
-                    .background(KBSurface, KBShapePanel)
+                    .kbDialogPlate()
             ) {
                 LazyColumn(
                     state = listState,
@@ -429,9 +428,9 @@ private fun PublicListCardMobile(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .background(KBSurface, KBShapePanel)
-            .padding(14.dp),
+                                    .fillMaxWidth()
+                        .kbDialogPlate()
+                        .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
@@ -582,9 +581,9 @@ private fun TitleRowMobile(row: PublicListTitle, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .fillMaxWidth()
-            .background(KBSurface, KBShapePanel)
-            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 6.dp)
+                                    .fillMaxWidth()
+                        .kbDialogPlate()
+                        .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 6.dp)
     ) {
         Text(
             text = row.title.orEmpty(),

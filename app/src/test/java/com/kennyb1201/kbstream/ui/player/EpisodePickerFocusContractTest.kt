@@ -189,7 +189,7 @@ class EpisodePickerFocusContractTest {
         // Verified, not assumed (F2(d)): Detail's long-press menu is
         // PosterContextMenu, which already uses the theme's KBVoid/KBSurfaceRaised
         // tokens, so there is no shared View-side panel to fix.
-        assertTrue(composeMenu.contains("KBSurfaceRaised.copy(alpha = 0.97f)"))
+        assertTrue(composeMenu.contains("KBPlateSurface"))
         assertFalse(
             "the player's menu class is not used by Detail",
             composeMenu.contains("PickerEpisodeMenu")

@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -70,7 +70,7 @@ fun KBButton(
             // hold either: no menu from a control the viewer cannot tap.
             .touchLongPress(if (enabled) onLongClick else null),
         enabled = enabled,
-        shape = KBShapeCard,
+        shape = KBShapePill,
         colors = ButtonDefaults.buttonColors(
             containerColor = KBSurfaceRaised,
             contentColor = if (danger) KBDanger else KBTextHi,

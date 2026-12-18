@@ -1,6 +1,5 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -23,10 +23,10 @@ import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.rememberEntranceProgress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 
 /**
  * The touch twin of `ui/components/KBDialogPanel.kt`: the app's one dialog
@@ -67,11 +67,12 @@ fun KBDialogPanel(
                 val scale = 0.96f + 0.04f * enter.value
                 scaleX = scale
                 scaleY = scale
-            },
-        shape = KBShapePanel,
-        color = KBSurface,
+            }
+            .kbDialogPlate(),
+        shape = KBShapeDialog,
+        color = Color.Transparent,
         contentColor = KBTextHi,
-        border = BorderStroke(1.dp, KBAccent.copy(alpha = 0.38f))
+        border = null
     ) {
         Column(
             modifier = Modifier.padding(22.dp),

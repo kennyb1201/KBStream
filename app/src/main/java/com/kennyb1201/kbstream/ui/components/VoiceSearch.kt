@@ -27,6 +27,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
@@ -180,7 +181,7 @@ internal fun VoiceSearchChip(
     }
     val chipFocusedBorder = remember {
         Border(
-            border = BorderStroke(2.dp, KBAccent),
+            border = KBFocusBorder,
             shape = KBShapeChip
         )
     }

@@ -7,12 +7,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalContentColor
@@ -34,9 +36,12 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBPillSurface
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
 import kotlinx.coroutines.delay
 
 /** How long a plain acknowledgment ("Added to list") stays up. */
@@ -173,16 +178,26 @@ fun KBFeedbackHost(
                     modifier = Modifier
                         .padding(bottom = 40.dp)
                         .widthIn(max = 720.dp)
-                        .background(KBSurfaceRaised, KBShapePanel)
+                        .shadow(12.dp, KBShapePill)
+                        .background(KBPillSurface, KBShapePill)
+                        .border(
+                            1.dp,
+                            if (current.isError) {
+                                KBDanger.copy(alpha = 0.45f)
+                            } else {
+                                KBHairline
+                            },
+                            KBShapePill
+                        )
                         .padding(horizontal = 20.dp, vertical = 14.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(3.dp)
-                            .background(if (current.isError) KBDanger else KBAccent)
+                            .size(4.dp)
+                            .background(if (current.isError) KBDanger else KBAccent, CircleShape)
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = current.text,
                         color = KBTextHi,
@@ -191,7 +206,7 @@ fun KBFeedbackHost(
                     )
                     if (current.actionLabel != null && current.onAction != null) {
                         Spacer(modifier = Modifier.width(18.dp))
-                        KBCard(onClick = current.onAction) {
+                        KBCard(onClick = current.onAction, shape = KBShapePill) {
                             CompositionLocalProvider(LocalContentColor provides KBAccent) {
                                 Text(
                                     text = current.actionLabel,

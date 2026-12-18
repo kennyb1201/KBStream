@@ -1,6 +1,5 @@
 package com.kennyb1201.kbstream.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +33,7 @@ import androidx.tv.material3.Glow
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.ui.theme.CardShape
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusCard
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlow
 import com.kennyb1201.kbstream.ui.theme.KBFocusNone
@@ -204,7 +204,7 @@ fun KBCard(
     // constants, so its result compares equal either way.
     val cardShape = remember(shape) { CardDefaults.shape(shape = shape) }
     val cardFocusBorder = remember(shape) {
-        Border(border = BorderStroke(2.dp, KBAccent), shape = shape)
+        Border(border = KBFocusBorder, shape = shape)
     }
     val cardScale = remember(gliding, focusedScale) {
         CardDefaults.scale(

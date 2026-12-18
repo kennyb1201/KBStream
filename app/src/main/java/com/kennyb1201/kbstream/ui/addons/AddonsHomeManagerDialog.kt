@@ -69,10 +69,10 @@ import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
-import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -399,8 +399,7 @@ internal fun CatalogManagerDialog(
             modifier = Modifier
                 .width(860.dp)
                 .fillMaxHeight(0.88f)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
                 .focusGroup()
         ) {
@@ -675,8 +674,7 @@ internal fun ConfirmRemoveCollectionDialog(
         Column(
             modifier = Modifier
                 .width(620.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBDanger.copy(alpha = 0.45f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(
@@ -1076,8 +1074,7 @@ internal fun RenameCatalogDialog(
         Column(
             modifier = Modifier
                 .width(620.dp)
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
+                .kbDialogPlate()
                 .padding(22.dp)
         ) {
             Text(

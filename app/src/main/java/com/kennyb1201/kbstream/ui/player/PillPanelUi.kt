@@ -206,12 +206,20 @@ internal fun applyPillLook(
     focused: Boolean
 ) {
     view.background = pillChipBackground(context, selected, focused)
-    view.setTextColor(
-        ContextCompat.getColor(
-            context,
-            if (selected) R.color.kb_void else R.color.kb_text_hi
-        )
-    )
+    view.setTextColor(ContextCompat.getColor(context, R.color.kb_text_hi))
+    val density = context.resources.displayMetrics.density
+    val dot = if (selected) {
+        android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(themeAccentColor(context))
+            val size = (4f * density).toInt().coerceAtLeast(1)
+            setBounds(0, 0, size, size)
+        }
+    } else {
+        null
+    }
+    view.compoundDrawablePadding = (5f * density).toInt()
+    view.setCompoundDrawables(null, null, dot, null)
 }
 
 /**
@@ -235,34 +243,26 @@ internal fun pillChipBackground(
     focused: Boolean
 ): android.graphics.drawable.Drawable {
     val density = context.resources.displayMetrics.density
-    // Focus is not selection. The old mapping accent-filled a FOCUSED pill too,
-    // so a D-pad crossing the panel turned every pill it touched into "the
-    // chosen one" and the panel's real state vanished as the viewer moved
-    // through it - and the focused NEUTRAL pill came out identical to the
-    // chosen one beside it. A focused but unselected pill now wears the app's
-    // one focus look - the raised panel fill with a 2dp accent stroke, the same
-    // pair @drawable/mpv_control_bg and themedGuideRowBackground draw - and the
-    // accent fill is left to mean "chosen".
+    val accent = themeAccentColor(context)
+    // Selected is the common wash + border (never a solid fill); focus is the
+    // separate 2dp accent ring. A focused pill stays raised, not accent-filled,
+    // and every pill is a true capsule (modernize Batch C).
     val fill = when {
-        selected -> themeAccentColor(context)
+        selected -> (accent and 0x00FFFFFF) or (0x2E shl 24)
         focused -> playerPanelRaisedColor(context)
         else -> playerPanelSurfaceColor(context)
     }
+    val strokeWidthDp = if (focused) 2f else 1f
     val stroke = when {
-        // Focus on a FILLED pill: the ring is the only thing left that can say
-        // "you are here" without un-choosing the pill, exactly as
-        // accentButtonBackground rings the accent-filled SKIP INTRO control.
-        selected && focused -> ContextCompat.getColor(context, R.color.kb_text_hi)
-        // Focus on a neutral pill: the accent stroke every other focused
-        // surface in the app carries (was a text-colour border, which read as a
-        // second kind of selection).
-        focused -> themeAccentColor(context)
-        else -> 0
+        selected && focused -> accent
+        selected -> (accent and 0x00FFFFFF) or (0x59 shl 24)
+        focused -> accent
+        else -> (0x00000000)
     }
     return android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
         setColor(fill)
-        cornerRadius = 6f * density
-        if (stroke != 0) setStroke((2f * density).toInt(), stroke)
+        cornerRadius = 999f * density
+        if (stroke != 0) setStroke((strokeWidthDp * density).toInt().coerceAtLeast(1), stroke)
     }
 }

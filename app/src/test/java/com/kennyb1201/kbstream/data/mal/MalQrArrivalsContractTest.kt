@@ -115,7 +115,7 @@ class MalQrArrivalsContractTest {
         )
         assertTrue(
             "with a toast only where no shell exists above the node",
-            router.contains("Toast.makeText(context, message, Toast.LENGTH_LONG).show()")
+            router.contains("showPillToast(context, message, long = true)")
         )
     }
 

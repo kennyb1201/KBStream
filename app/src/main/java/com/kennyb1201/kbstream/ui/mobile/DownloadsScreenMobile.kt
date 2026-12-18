@@ -34,6 +34,8 @@ import com.kennyb1201.kbstream.data.download.formatDownloadBytes
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -216,7 +218,7 @@ private fun DownloadsEmptyState() {
     ) {
         Column(
             modifier = Modifier
-                .background(KBSurface, KBShapePanel)
+                .kbDialogPlate()
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -354,7 +356,7 @@ private fun DownloadProgressBar(fraction: Float?) {
         modifier = Modifier
             .fillMaxWidth()
             .height(3.dp)
-            .background(KBSurface, KBShapePanel)
+            .background(KBSurface, KBShapeSmall)
     ) {
         if (fraction != null && fraction > 0f) {
             Box(

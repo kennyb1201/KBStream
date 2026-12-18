@@ -255,9 +255,8 @@ class UiUniformityBatchFContractTest {
         assertTrue(
             "a focused avatar tile draws the app's 2dp accent ring, not a 3dp " +
                 "one of its own",
-            picker.contains(
-                "BorderStroke(2.dp, KBAccent), shape = CircleShape"
-            )
+            picker.contains("border = KBFocusBorder,") &&
+                picker.contains("shape = CircleShape")
         )
         assertTrue(
             "and it glows: the biggest targets on the screen were the only " +

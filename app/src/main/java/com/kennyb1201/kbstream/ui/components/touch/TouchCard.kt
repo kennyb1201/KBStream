@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.components.touch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,6 +22,7 @@ import com.kennyb1201.kbstream.ui.components.KB_PRESS_SPRING
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.CardShape
 import com.kennyb1201.kbstream.ui.theme.KBFocusCard
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 
@@ -72,7 +74,7 @@ fun KBCard(
     // a phone card and the TV card it twins give way at the same rate.
     val reducedMotion = rememberReducedMotion()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !reducedMotion) 0.98f else 1f,
+        targetValue = if (pressed && !reducedMotion) 0.97f else 1f,
         animationSpec = if (reducedMotion) {
             tween(durationMillis = 0)
         } else {
@@ -88,6 +90,7 @@ fun KBCard(
                 scaleY = pressScale
             }
             .clip(shape)
+            .border(1.dp, KBHairline, shape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = indication,
