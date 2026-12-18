@@ -91,9 +91,10 @@ class SettingsRowDesignContractTest {
         // A switch with its own callback is its own focusable, which would put a
         // second D-pad stop at the end of every toggle row and visit the same
         // setting twice. The card owns OK; the switch is the picture of state.
+        val switchCall = tvToggleRow.substringAfter("KBSwitch(").substringBefore(")")
         assertTrue(
             "the TV switch has no callback of its own",
-            !tvToggleRow.contains("onCheckedChange =")
+            !switchCall.contains("onCheckedChange")
         )
         assertTrue(
             "and the row's card is still what toggles it",

@@ -298,25 +298,23 @@ internal class SourcePlaybackProbe(
                         SourceAddonSession.markDead(dead, addons.getOrNull(index))
                     } else {
                         val higherPending = probed.any { it < index && !results.containsKey(it) }
-                        if (!higherPending) {
-                            picked = index
-                            break
-                        }
-                        val deadlineNs = System.nanoTime() + LIVE_VERDICT_GRACE_MS * 1_000_000L
-                        while (picked == null) {
-                            val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
-                            if (remainingMs <= 0L) break
-                            val more = withTimeoutOrNull(remainingMs) { verdicts.receive() } ?: break
-                            received++
-                            if (!more.second) {
-                                SourceAddonSession.markDead(dead, addons.getOrNull(more.first))
-                            } else if (more.first < index) {
-                                picked = more.first
+                        if (higherPending) {
+                            val deadlineNs = System.nanoTime() + LIVE_VERDICT_GRACE_MS * 1_000_000L
+                            while (true) {
+                                val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
+                                if (remainingMs <= 0L) break
+                                val more = withTimeoutOrNull(remainingMs) { verdicts.receive() } ?: break
+                                received++
+                                if (!more.second) {
+                                    SourceAddonSession.markDead(dead, addons.getOrNull(more.first))
+                                }
+                                if (probed.filter { it < index }.all { results.containsKey(it) }) break
                             }
                         }
-                        if (picked == null) {
-                            picked = probed.filter { results[it] == true }.minOrNull() ?: index
-                        }
+                        // The map is authoritative: a higher-ranked probe can
+                        // have stored its live verdict before this message was
+                        // drained, so take the earliest live index seen.
+                        picked = probed.filter { results[it] == true }.minOrNull() ?: index
                         break
                     }
                 }
