@@ -103,8 +103,14 @@ class AddonsScreenMobileContractTest {
                 mobile.contains("com.kennyb1201.kbstream.ui.components.touch.KBTextField")
         )
         assertTrue(
-            "the detail pane is the touch bottom sheet plate",
-            mobile.contains("KBSheetContent(") && mobile.contains("ModalBottomSheet(")
+            "the detail pane is the shared touch bottom sheet plate",
+            mobile.contains("KBModalSheet(") &&
+                mobile.contains("LazyColumn(") &&
+                mobile.contains("heightIn(max = 560.dp)")
+        )
+        assertFalse(
+            "the detail sheet must not nest a scrollable column inside the sheet gesture arena",
+            mobile.contains("verticalScroll")
         )
         assertTrue(
             "the dialogs are the touch panel",

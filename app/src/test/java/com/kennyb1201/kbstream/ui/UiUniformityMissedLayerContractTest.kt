@@ -75,19 +75,50 @@ class UiUniformityMissedLayerContractTest {
     fun `L shared sheet tokens and rows are in place`() {
         val touchDialog = src("com/kennyb1201/kbstream/ui/components/touch/TouchDialog.kt")
         assertTrue(touchDialog.contains("val KBSheetShape = RoundedCornerShape(28.dp)"))
-        assertTrue(touchDialog.contains("padding(start = 12.dp, end = 12.dp, bottom = 12.dp)"))
         assertTrue(touchDialog.contains("fun KBSheetRow("))
         assertTrue(touchDialog.contains("width(48.dp)"))
         assertTrue(touchDialog.contains("height(4.dp)"))
+        assertFalse(
+            "the inset helper must be gone: padding the M3 sheet container breaks its hit geometry",
+            touchDialog.contains("fun Modifier.kbFloatingSheetInset")
+        )
+        assertTrue("one shared wrapper owns sheet geometry", touchDialog.contains("fun KBModalSheet("))
+        assertTrue(
+            "menus open fully expanded, never half",
+            touchDialog.contains("rememberModalBottomSheetState(skipPartiallyExpanded = true)")
+        )
+        assertTrue(
+            "the M3 container is transparent so the inner plate owns the surface",
+            touchDialog.contains("containerColor = Color.Transparent")
+        )
+        assertTrue(
+            "the 12dp inset stays inside the wrapper content, around the plate",
+            touchDialog.contains("padding(start = 12.dp, end = 12.dp, bottom = 12.dp)")
+        )
+        assertTrue(touchDialog.contains("shape = RectangleShape"))
+        assertTrue(touchDialog.contains("dragHandle = null"))
         listOf(
             "com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
             "com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
             "com/kennyb1201/kbstream/ui/mobile/AddonsScreenMobile.kt"
         ).forEach { path ->
             val text = src(path)
-            assertTrue("$path must use the inset sheet shape", text.contains("shape = KBSheetShape"))
-            assertTrue("$path must use the inset sheet", text.contains("kbFloatingSheetInset()"))
+            assertTrue("$path must use the shared sheet wrapper", text.contains("KBModalSheet("))
+            assertFalse("$path must not apply inset padding to a sheet", text.contains("kbFloatingSheetInset"))
+            assertFalse("$path must not host its own M3 sheet", text.contains("ModalBottomSheet("))
         }
+        val sheetUsers = listOf(
+            "com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
+            "com/kennyb1201/kbstream/ui/mobile/AddonsScreenMobile.kt"
+        )
+        sheetUsers.forEach { path ->
+            assertFalse("$path must not use verticalScroll inside a sheet", src(path).contains("verticalScroll"))
+        }
+        val hardCodedInset = mainRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.readText().contains("kbFloatingSheetInset") }
+            .map { it.relativeTo(mainRoot).path }
+            .toList()
+        assertTrue("kbFloatingSheetInset must be gone from all main source: $hardCodedInset", hardCodedInset.isEmpty())
         val menu = src("com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt")
         assertTrue(menu.contains("val trailing: String? = null,"))
         assertTrue(menu.contains("val selected: Boolean = false,"))

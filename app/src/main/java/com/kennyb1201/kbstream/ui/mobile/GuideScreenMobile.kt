@@ -39,11 +39,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
@@ -61,7 +59,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -97,11 +94,9 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
+import com.kennyb1201.kbstream.ui.components.touch.KBModalSheet
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
-import com.kennyb1201.kbstream.ui.components.touch.KBSheetDragHandle
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
-import com.kennyb1201.kbstream.ui.components.touch.KBSheetShape
-import com.kennyb1201.kbstream.ui.components.touch.kbFloatingSheetInset
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
@@ -2239,7 +2234,6 @@ private fun SetupField(
  * route has somewhere to send the recording - an action that cannot play must
  * not be on the menu.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MobileChannelActionsSheet(
     channelName: String,
@@ -2255,15 +2249,7 @@ private fun MobileChannelActionsSheet(
     onCatchup: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.kbFloatingSheetInset(),
-        shape = KBSheetShape,
-        containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
-        contentColor = KBTextHi,
-        scrimColor = Color.Black.copy(alpha = 0.6f),
-        dragHandle = { KBSheetDragHandle() }
-    ) {
+    KBModalSheet(onDismissRequest = onDismiss) {
         KBSheetContent {
             KBPanelHeading(title = channelName)
             Spacer(modifier = Modifier.height(2.dp))

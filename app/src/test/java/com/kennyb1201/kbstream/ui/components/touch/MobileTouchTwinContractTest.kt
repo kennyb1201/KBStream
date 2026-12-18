@@ -71,9 +71,10 @@ class MobileTouchTwinContractTest {
         touchFiles.forEach { file ->
             val text = touch(file)
             assertTrue(
-                "$file must build on androidx.compose.material3: a tv-material3 " +
-                    "control is a focus surface, not a touch one",
-                text.contains("import androidx.compose.material3.")
+                "$file must build on regular material3 (or its shared M3 sheet wrapper): " +
+                    "a tv-material3 control is a focus surface, not a touch one",
+                text.contains("import androidx.compose.material3.") ||
+                    (file == "TouchContextMenu.kt" && text.contains("KBModalSheet("))
             )
             assertFalse(
                 "$file must not import androidx.tv.material3 - that would make the " +
@@ -193,6 +194,10 @@ class MobileTouchTwinContractTest {
         assertTrue(
             "the library rows must still go through the shared add pipeline",
             menu.contains("LibraryAdds.add(")
+        )
+        assertTrue(
+            "the menu hosts its sheet through the shared M3 wrapper",
+            menu.contains("KBModalSheet(")
         )
     }
 

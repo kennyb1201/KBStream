@@ -23,15 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,11 +69,8 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
-import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
-import com.kennyb1201.kbstream.ui.components.touch.KBSheetDragHandle
+import com.kennyb1201.kbstream.ui.components.touch.KBModalSheet
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
-import com.kennyb1201.kbstream.ui.components.touch.KBSheetShape
-import com.kennyb1201.kbstream.ui.components.touch.kbFloatingSheetInset
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
@@ -87,7 +82,6 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -413,19 +407,15 @@ fun AddonsScreenMobile(
         }
 
         selectedAddon?.let { addon ->
-            ModalBottomSheet(
-                onDismissRequest = { selectedUrl = null },
-                modifier = Modifier.kbFloatingSheetInset(),
-                shape = KBSheetShape,
-                containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
-                contentColor = KBTextHi,
-                scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
-                dragHandle = { KBSheetDragHandle() }
-            ) {
-                KBSheetContent(
-                    modifier = Modifier.verticalScroll(rememberScrollState())
+            KBModalSheet(onDismissRequest = { selectedUrl = null }) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    AddonSheet(
+                    addonSheetItems(
                         addon = addon,
                         health = health[addon.id],
                         refreshing = refreshing,
@@ -757,8 +747,7 @@ private fun AddonPill(text: String, color: androidx.compose.ui.graphics.Color) {
     KBBadgePill(text = text, dotColor = color, contentColor = color)
 }
 
-@Composable
-private fun AddonSheet(
+private fun LazyListScope.addonSheetItems(
     addon: InstalledAddon,
     health: AddonsViewModel.AddonHealth?,
     refreshing: Boolean,
@@ -772,116 +761,145 @@ private fun AddonSheet(
     onToggleEnabled: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        AddonTileMobile(
-            name = addon.displayName,
-            logoUrl = addon.logo,
-            size = 52,
-            fontSize = 24
-        )
-        Column(
-            modifier = Modifier
-                .padding(start = 14.dp)
-                .weight(1f)
-        ) {
-            KBPanelHeading(title = addon.displayName)
-            if (addon.customName != null) {
-                Text(
-                    text = "CUSTOM NAME",
-                    color = KBAccent,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 3.dp)
-                )
+    item(key = "header") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AddonTileMobile(
+                name = addon.displayName,
+                logoUrl = addon.logo,
+                size = 52,
+                fontSize = 24
+            )
+            Column(
+                modifier = Modifier
+                    .padding(start = 14.dp)
+                    .weight(1f)
+            ) {
+                KBPanelHeading(title = addon.displayName)
+                if (addon.customName != null) {
+                    Text(
+                        text = "CUSTOM NAME",
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
             }
         }
     }
 
     addon.description?.takeIf { it.isNotBlank() }?.let { description ->
+        item(key = "description") {
+            Text(
+                text = description,
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    item(key = "detail-id") { AddonDetailLine(label = "ID", value = addon.id) }
+    item(key = "detail-version") {
+        AddonDetailLine(label = "VERSION", value = addon.version ?: "—")
+    }
+    item(key = "detail-resources") {
+        AddonDetailLine(
+            label = "RESOURCES",
+            value = addon.resources.joinToString(", ").ifBlank { "—" }
+        )
+    }
+    item(key = "detail-types") {
+        AddonDetailLine(label = "TYPES", value = addon.types.joinToString(", ").ifBlank { "—" })
+    }
+    item(key = "detail-catalogs") {
+        AddonDetailLine(label = "CATALOGS", value = addon.catalogs.size.toString())
+    }
+    item(key = "detail-status") {
+        AddonDetailLine(label = "STATUS", value = mobileAddonStatusLine(addon, health))
+    }
+
+    item(key = "manifest-label") {
         Text(
-            text = description,
+            text = "MANIFEST",
             color = KBTextLo,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+    item(key = "manifest-url") {
+        Text(
+            text = addon.manifestUrl,
+            color = KBTextHi,
+            style = MaterialTheme.typography.bodySmall
         )
     }
 
-    AddonDetailLine(label = "ID", value = addon.id)
-    AddonDetailLine(label = "VERSION", value = addon.version ?: "—")
-    AddonDetailLine(
-        label = "RESOURCES",
-        value = addon.resources.joinToString(", ").ifBlank { "—" }
-    )
-    AddonDetailLine(label = "TYPES", value = addon.types.joinToString(", ").ifBlank { "—" })
-    AddonDetailLine(label = "CATALOGS", value = addon.catalogs.size.toString())
-    AddonDetailLine(label = "STATUS", value = mobileAddonStatusLine(addon, health))
-
-    Text(
-        text = "MANIFEST",
-        color = KBTextLo,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 4.dp)
-    )
-    Text(
-        text = addon.manifestUrl,
-        color = KBTextHi,
-        style = MaterialTheme.typography.bodySmall
-    )
-
-    SheetActionRow(
-        firstLabel = "MOVE UP",
-        onFirst = onMoveUp,
-        secondLabel = "MOVE DOWN",
-        onSecond = onMoveDown
-    )
-    SheetActionRow(
-        firstLabel = "RENAME",
-        onFirst = onRename,
-        secondLabel = "MANIFEST",
-        onSecond = onOpenManifest
-    )
+    item(key = "move") {
+        SheetActionRow(
+            firstLabel = "MOVE UP",
+            onFirst = onMoveUp,
+            secondLabel = "MOVE DOWN",
+            onSecond = onMoveDown
+        )
+    }
+    item(key = "rename") {
+        SheetActionRow(
+            firstLabel = "RENAME",
+            onFirst = onRename,
+            secondLabel = "MANIFEST",
+            onSecond = onOpenManifest
+        )
+    }
     // Copied to a local so the smart cast is on one name.
     val configure = onConfigure
     if (configure != null) {
+        item(key = "configure") {
+            KBButton(
+                label = "CONFIGURE ADD-ON",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = configure
+            )
+        }
+    }
+    item(key = "enabled") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "ENABLED",
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            KBSwitch(
+                checked = addon.enabled,
+                onCheckedChange = { onToggleEnabled(it) }
+            )
+        }
+    }
+    item(key = "refresh") {
+        KBSheetRow(
+            label = if (refreshing) "REFRESHING…" else "REFRESH",
+            isEnabled = !refreshing,
+            description = if (refreshing) "Please wait for the current action to finish" else null,
+            showChevron = true,
+            onClick = onRefresh
+        )
+    }
+    item(key = "remove") {
         KBButton(
-            label = "CONFIGURE ADD-ON",
+            label = "REMOVE",
+            danger = true,
             modifier = Modifier.fillMaxWidth(),
-            onClick = configure
+            onClick = onRemove
         )
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = "ENABLED",
-            color = KBTextHi,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        KBSwitch(
-            checked = addon.enabled,
-            onCheckedChange = { onToggleEnabled(it) }
-        )
-    }
-    KBSheetRow(
-        label = if (refreshing) "REFRESHING…" else "REFRESH",
-        isEnabled = !refreshing,
-        description = if (refreshing) "Please wait for the current action to finish" else null,
-        showChevron = true,
-        onClick = onRefresh
-    )
-
-    KBButton(
-        label = "REMOVE",
-        danger = true,
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onRemove
-    )
 }
 
 @Composable

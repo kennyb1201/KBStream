@@ -341,7 +341,7 @@ class PortraitBrowseContractTest {
         )
         assertTrue(
             "long-press menus are bottom sheets, which cannot overflow sideways",
-            menu.contains("ModalBottomSheet(")
+            menu.contains("KBModalSheet(")
         )
         val shell = flat("com/kennyb1201/kbstream/MainActivity.kt")
         listOf("560.dp", "620.dp").forEach { width ->

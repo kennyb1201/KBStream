@@ -227,9 +227,9 @@ class PosterContextMenuKeyOwnershipContractTest {
     fun `F3 - the phone's sheet menu is untouched by this`() {
         val touch = readSource("ui/components/touch/TouchContextMenu.kt")
         assertTrue(
-            "the phone menu is a ModalBottomSheet - a window of its own, with no " +
+            "the phone menu is a ModalBottomSheet wrapper - a window of its own, with no " +
                 "shared focus path to leak through",
-            touch.contains("ModalBottomSheet")
+            touch.contains("KBModalSheet(")
         )
         assertFalse(
             "so this fix must not have been copied into it",

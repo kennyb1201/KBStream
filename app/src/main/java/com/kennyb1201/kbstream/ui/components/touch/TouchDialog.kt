@@ -15,14 +15,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +44,7 @@ import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -113,8 +118,51 @@ fun KBDialogPanel(
 /** The one floating bottom-sheet shape: 28dp all corners, inset 12dp. */
 val KBSheetShape = RoundedCornerShape(28.dp)
 
-fun Modifier.kbFloatingSheetInset(): Modifier =
-    this.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+/**
+ * The one floating sheet host for phone long-press menus.
+ *
+ * The 12dp gutter belongs to the sheet CONTENT, never to the
+ * `ModalBottomSheet` container modifier: padding that container moves the
+ * inset inside Material's own anchor and drag geometry instead of moving the
+ * plate, which is how the rows lost their first try at a tap. The M3 container
+ * is square and transparent; the inner [Surface] owns the plate, corners and
+ * scrim layering. Menus open fully expanded - there is no useful half state.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KBModalSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RectangleShape,
+        containerColor = Color.Transparent,
+        contentColor = KBTextHi,
+        tonalElevation = 0.dp,
+        scrimColor = Color.Black.copy(alpha = 0.6f),
+        dragHandle = null
+    ) {
+        Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            Surface(
+                shape = KBSheetShape,
+                color = KBSurfaceRaised.copy(alpha = 0.94f),
+                contentColor = KBTextHi
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        KBSheetDragHandle()
+                    }
+                    content()
+                }
+            }
+        }
+    }
+}
 
 /** The one sheet drag handle: a 48x4dp low pill. */
 @Composable

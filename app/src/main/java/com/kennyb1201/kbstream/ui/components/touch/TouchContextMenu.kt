@@ -1,11 +1,13 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,8 +33,6 @@ import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.tasteMenuActions
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
-import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.work.NewEpisodeWorker
 
@@ -40,7 +40,7 @@ import com.kennyb1201.kbstream.work.NewEpisodeWorker
  * The touch twin of `ui/components/PosterContextMenu.kt`: what a long press on
  * a poster raises on a phone.
  *
- * It is a [ModalBottomSheet] instead of the TV's centred panel because that is
+ * It is a [KBModalSheet] instead of the TV's centred panel because that is
  * what a thumb can reach and what the platform already knows how to dismiss
  * (swipe down, tap the scrim, Back). Everything that decides *what* the menu
  * offers is kept, in the same order:
@@ -73,7 +73,6 @@ import com.kennyb1201.kbstream.work.NewEpisodeWorker
  * are the point, not a gloss (a protected title's download says why it cannot
  * happen).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PosterContextMenu(
     title: String,
@@ -238,43 +237,48 @@ fun PosterContextMenu(
         }
     }.sortedBy { contextMenuSectionRank(it) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.kbFloatingSheetInset(),
-        shape = KBSheetShape,
-        containerColor = KBSurfaceRaised.copy(alpha = 0.94f),
-        contentColor = KBTextHi,
-        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
-        dragHandle = { KBSheetDragHandle() }
-    ) {
-        KBSheetContent(
-            modifier = Modifier.verticalScroll(rememberScrollState())
-        ) {
-            KBPanelHeading(title = title, subtitle = subtitle)
-            Spacer(modifier = Modifier.height(2.dp))
-            rows.forEach { action ->
-                SheetActionRow(
-                    label = action.label,
-                    // Kept off enabled rows (see the class comment); a disabled
-                    // row needs it to say why it cannot be pressed.
-                    description = if (action.isEnabled) null else action.description,
-                    isDestructive = action.isDestructive,
-                    isEnabled = action.isEnabled,
-                    icon = action.icon,
-                    trailingText = action.trailing,
-                    selected = action.selected,
-                    showChevron = action.submenu,
-                    onClick = {
-                        if (action.label == "Play Manually") {
-                            ManualSourceSelection.request()
-                        }
-                        action.onClick()
-                    }
-                )
+    val rowOccurrences = mutableMapOf<String, Int>()
+    val keyedRows = rows.map { action ->
+        val occurrence = rowOccurrences[action.label] ?: 0
+        rowOccurrences[action.label] = occurrence + 1
+        action to "${action.label}#$occurrence"
+    }
+
+    KBModalSheet(onDismissRequest = onDismiss) {
+        if (rows.size > 8) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "heading") {
+                    KBPanelHeading(title = title, subtitle = subtitle)
+                }
+                item(key = "heading-gap") {
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+                items(items = keyedRows, key = { it.second }) { (action, _) ->
+                    SheetMenuActionRow(action)
+                }
+                // Room below the last row, so the panel's corner and the last
+                // row are not the same line on a tall menu.
+                item(key = "bottom-gap") {
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
             }
-            // Room below the last row, so the panel's corner and the last row
-            // are not the same line on a tall menu.
-            Spacer(modifier = Modifier.height(12.dp))
+        } else {
+            KBSheetContent {
+                KBPanelHeading(title = title, subtitle = subtitle)
+                Spacer(modifier = Modifier.height(2.dp))
+                keyedRows.forEach { (action, _) ->
+                    SheetMenuActionRow(action)
+                }
+                // Room below the last row, so the panel's corner and the last
+                // row are not the same line on a tall menu.
+                Spacer(modifier = Modifier.height(12.dp))
+            }
         }
     }
 
@@ -359,6 +363,28 @@ fun PosterContextMenu(
             }
         )
     }
+}
+
+@Composable
+private fun SheetMenuActionRow(action: PosterContextAction) {
+    SheetActionRow(
+        label = action.label,
+        // Kept off enabled rows (see the class comment); a disabled row needs it
+        // to say why it cannot be pressed.
+        description = if (action.isEnabled) null else action.description,
+        isDestructive = action.isDestructive,
+        isEnabled = action.isEnabled,
+        icon = action.icon,
+        trailingText = action.trailing,
+        selected = action.selected,
+        showChevron = action.submenu,
+        onClick = {
+            if (action.label == "Play Manually") {
+                ManualSourceSelection.request()
+            }
+            action.onClick()
+        }
+    )
 }
 
 /**
