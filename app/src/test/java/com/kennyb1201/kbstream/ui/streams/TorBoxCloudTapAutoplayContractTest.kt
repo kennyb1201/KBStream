@@ -240,7 +240,7 @@ class TorBoxCloudTapAutoplayContractTest {
         )
         assertTrue(
             "and it says so",
-            dialog.contains("plays it")
+            dialog.contains("play it")
         )
     }
 

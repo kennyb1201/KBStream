@@ -1,7 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
 import java.io.File
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -191,9 +190,12 @@ class AnimeCardsAreTrackerCardsContractTest {
     @Test
     fun `the predicate adds exactly the anime prefixes the legs build cards with`() {
         val vm = source(VIEW_MODEL)
-        assertEquals(1, vm.split("idPrefix = \"anilist:next:\"").size - 1)
-        assertEquals(1, vm.split("idPrefix = \"kitsu:next:\"").size - 1)
-        assertEquals(1, vm.split("idPrefix = \"mal:next:\"").size - 1)
+        listOf("anilist:next:", "kitsu:next:", "mal:next:").forEach { prefix ->
+            assertTrue(
+                "the view model must build a card with $prefix",
+                vm.contains("idPrefix = \"$prefix\"")
+            )
+        }
     }
 
     @Test

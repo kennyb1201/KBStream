@@ -143,7 +143,9 @@ class PickerMoreResultsContractTest {
         )
         assertTrue(
             "focus is what draws the highlight",
-            screen.contains(".onFocusChanged { focused = it.hasFocus }")
+            screen.contains("KBChoiceChip(") &&
+                source("com/kennyb1201/kbstream/ui/components/KBChoiceChip.kt")
+                    .contains(".onFocusChanged { focused = it.isFocused }")
         )
         assertTrue(
             "filter chips still show a chosen value",

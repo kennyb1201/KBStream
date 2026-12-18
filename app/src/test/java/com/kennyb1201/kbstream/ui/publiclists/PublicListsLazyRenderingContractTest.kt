@@ -84,7 +84,7 @@ class PublicListsLazyRenderingContractTest {
             )
             assertTrue(
                 "$form: the detail's titles must be items too - that read is uncapped",
-                source.contains("items(openable.size)")
+                Regex("items\\(openable\\.size[,)]").containsMatchIn(source)
             )
             assertTrue(
                 "$form: the per-card loop is what killed the TCL",

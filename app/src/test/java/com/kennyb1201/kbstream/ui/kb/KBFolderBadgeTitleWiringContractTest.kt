@@ -142,7 +142,7 @@ class KBFolderBadgeTitleWiringContractTest {
         assertTrue(
             "a definitive answer is cached, a failure records nothing",
             twin.contains("tmdbFromTvdbMemoryCache[cacheKey] = now to tmdbId") &&
-                twin.contains("if (found.isSuccess) recordResolutionMiss(")
+                twin.contains("if (found.isSuccess) recordResolutionMiss")
         )
         assertFalse(
             "NOT the whole detail fetch: that is a TmdbDetail per item, the wrong " +

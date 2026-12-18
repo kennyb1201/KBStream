@@ -42,7 +42,7 @@ class BatchHFourthRoundContractTest {
         val stock = uiFiles().filter { it.name != "KBSwitch.kt" }.filter { file ->
             val text = file.readText()
             text.contains("import androidx.compose.material3.Switch") ||
-                Regex("(?<![A-Za-z])Switch\\(").containsMatchIn(text)
+                Regex("(?<![A-Za-z0-9_.])Switch\\(").containsMatchIn(text)
         }
         assertEquals("stock Switch( left: ${stock.map { it.name }}", 0, stock.size)
         assertTrue(read("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt").contains("KBSwitch("))

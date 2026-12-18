@@ -39,7 +39,10 @@ class BatchEFourthRoundContractTest {
         assertTrue(heroArt.contains("home.heroImagesAvoided"))
         assertTrue(api.contains("MOVIE_HERO"))
         assertTrue(api.contains("TV_HERO"))
-        assertTrue(repo.contains("appends the hero reads"))
+        assertTrue(
+            "the projection comment names the hero appends",
+            repo.replace(Regex("\\s+"), " ").contains("appends the hero reads")
+        )
     }
 
     @Test

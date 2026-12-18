@@ -71,8 +71,10 @@ class NavigationRailContractTest {
         )
         assertTrue(
             "the rail must style its items like the bar's",
-            nav.contains("NavigationRailItemDefaults.colors(") &&
-                nav.contains("indicatorColor = KBAccent.copy(alpha = 0.16f)")
+            nav.contains("KBAccent.copy(alpha = 0.18f)") &&
+                nav.contains("KBAccent.copy(alpha = 0.35f)") &&
+                nav.contains("destination.selectedIcon") &&
+                nav.contains("destination.unselectedIcon")
         )
         assertEquals(
             "the profile door is one button - switching identity is not a " +

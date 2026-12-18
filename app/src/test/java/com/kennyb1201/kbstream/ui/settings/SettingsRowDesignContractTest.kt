@@ -71,17 +71,18 @@ class SettingsRowDesignContractTest {
 
     @Test
     fun `the switch uses the phone's component and colours`() {
-        // The two surfaces disagreeing was the report. Asserting the TV's
-        // colours against the phone's own source is what keeps them from
-        // drifting apart again.
+        // The two surfaces disagreeing was the report. Both rows now draw the
+        // one shared KBSwitch, so the colours live there and cannot drift apart.
+        assertTrue("the TV row draws the shared switch", tvToggleRow.contains("KBSwitch("))
+        assertTrue("the phone row draws the shared switch", mobileToggleRow.contains("KBSwitch("))
+        val shared = source("com/kennyb1201/kbstream/ui/components/KBSwitch.kt")
         listOf(
-            "checkedThumbColor = KBVoid",
-            "checkedTrackColor = KBAccent",
-            "uncheckedThumbColor = KBTextLo",
-            "uncheckedTrackColor = KBTextHi.copy(alpha = 0.18f)"
-        ).forEach { colour ->
-            assertTrue("the TV switch is missing: $colour", tvToggleRow.contains(colour))
-            assertTrue("the phone switch is missing: $colour", mobileToggleRow.contains(colour))
+            "KBAccent",
+            "KBVoid",
+            "KBTextLo",
+            "KBHairline"
+        ).forEach { token ->
+            assertTrue("the shared switch is missing: $token", shared.contains(token))
         }
     }
 
@@ -92,7 +93,7 @@ class SettingsRowDesignContractTest {
         // setting twice. The card owns OK; the switch is the picture of state.
         assertTrue(
             "the TV switch has no callback of its own",
-            tvToggleRow.contains("onCheckedChange = null")
+            !tvToggleRow.contains("onCheckedChange =")
         )
         assertTrue(
             "and the row's card is still what toggles it",

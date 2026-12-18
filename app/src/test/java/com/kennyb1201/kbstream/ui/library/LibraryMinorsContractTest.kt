@@ -335,12 +335,12 @@ class LibraryMinorsContractTest {
         // `titles.rows.forEach`, and composing a whole directory in one pass is
         // what killed the app on a 1.7 GB TCL. The order this test is about is
         // unchanged; only the emission it points at moved.
-        val rows = body.indexOf("items(openable.size)")
+        val rows = body.indexOf("items(openable.size")
         assertTrue("F6: the note is drawn when anything was dropped", note >= 0)
         assertTrue(
             "F6: and the rows are still composed lazily, not in one pass",
             publicScreen.contains("val openableDetailTitles = remember(uiState.titles)") &&
-                body.contains("items(openable.size)") &&
+                body.contains("items(openable.size") &&
                 !body.contains("titles.rows.mapNotNull") &&
                 !body.contains("titles.rows.forEach")
         )

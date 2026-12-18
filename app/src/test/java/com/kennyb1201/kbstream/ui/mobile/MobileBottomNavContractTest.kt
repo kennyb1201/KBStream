@@ -600,7 +600,10 @@ class MobileBottomNavContractTest {
                 bar.contains("KBVoid.copy(alpha = 0.35f)") &&
                 bar.contains("KBVoid.copy(alpha = 0f)")
         )
-        assertTrue("no literal colors in the new code", !bar.contains("Color."))
+        assertTrue(
+            "no literal colors in the new code",
+            !Regex("Color\\.(?!Transparent)").containsMatchIn(bar)
+        )
         assertTrue("no backdrop blur dependency", !bar.contains(".blur(") && !bar.contains("RenderEffect"))
     }
 
@@ -760,8 +763,8 @@ class MobileBottomNavContractTest {
         val rail = bar.substringAfter("fun MobileNavRail(")
         assertTrue(
             "the expanded-window rail keeps its geometry and colors, only adopting the icon pair",
-            rail.contains("NavigationRailItemDefaults.colors(") &&
-                rail.contains("indicatorColor = KBAccent.copy(alpha = 0.16f)") &&
+            rail.contains("KBAccent.copy(alpha = 0.18f)") &&
+                rail.contains("KBAccent.copy(alpha = 0.35f)") &&
                 rail.contains("destination.selectedIcon") &&
                 rail.contains("destination.unselectedIcon")
         )

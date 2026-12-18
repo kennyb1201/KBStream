@@ -324,6 +324,14 @@ internal class SourcePlaybackProbe(
                     picked = probed.filter { results[it] == true }.minOrNull()
                 }
                 jobs.forEach { it.cancel() }
+                // A failed probe may have written its verdict into `results`
+                // before a higher-ranked live verdict was received and broke
+                // the loop; that failure still marks its addon dead.
+                probed.forEach { index ->
+                    if (results[index] == false) {
+                        SourceAddonSession.markDead(dead, addons.getOrNull(index))
+                    }
+                }
                 picked?.let { candidates[it] } ?: candidates.first()
             }
         }

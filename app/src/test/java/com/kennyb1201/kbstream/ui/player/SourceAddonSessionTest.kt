@@ -328,9 +328,11 @@ class SourceAddonSessionTest {
     fun `the probe sends the source's own playback headers`() {
         val candidates = listOf(stream("u0"), stream("u1"))
         val seen = java.util.Collections.synchronizedList(mutableListOf<Map<String, String>>())
+        // Both probes fail, so the concurrent walk waits for both verdicts
+        // instead of cancelling the second after the first live answer.
         val probe = SourcePlaybackProbe(mutableSetOf()) { _, headers, _ ->
             seen += headers
-            true
+            false
         }
 
         runBlocking {
@@ -339,7 +341,7 @@ class SourceAddonSessionTest {
             }
         }
 
-        // Both candidates are probed now (concurrently), and each request must
+        // Both candidates are probed (concurrently), and each request must
         // carry its OWN source's headers - never the head source's.
         assertEquals(
             setOf(mapOf("Referer" to "u0"), mapOf("Referer" to "u1")),

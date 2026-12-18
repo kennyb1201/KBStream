@@ -34,7 +34,10 @@ class BatchDFourthRoundContractTest {
         assertTrue(trace.contains("gvsMs="))
         assertTrue(trace.contains("playerMs="))
         assertTrue(trace.contains("remintMs="))
-        val xml = File(file("com/kennyb1201/kbstream").parentFile, "..").canonicalFile
+        val xml = File(
+            file("com/kennyb1201/kbstream/data/youtube/InnerTubeExtractor.kt").parentFile,
+            ".."
+        ).canonicalFile
         assertFalse("player_chrome.xml geometry must not be edited in Batch D", xml.path.isEmpty())
     }
 
