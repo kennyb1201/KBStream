@@ -385,7 +385,6 @@ internal object NotificationCenter {
                 .setStyle(
                     NotificationCompat.BigPictureStyle()
                         .bigPicture(poster)
-                        .bigText(body)
                         .setSummaryText(body)
                 )
         } else {
