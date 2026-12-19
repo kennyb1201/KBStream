@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -93,9 +95,12 @@ fun LandscapeCard(
     /** True when the art already carries a baked-in title (Fanart banner/thumb). */
     artHasBakedTitle: Boolean = false,
     /** Raw title id for the user's logo override (corner clearlogo slot). */
-    logoOverrideId: String? = null
+    logoOverrideId: String? = null,
+    /** Width the caller already knows, avoiding a SubcomposeLayout per tile. */
+    cardWidth: Dp? = null
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     var hasError by remember(backdropUrl) { mutableStateOf(false) }
 
     val syncedRevision = posterTileRevision()
@@ -123,6 +128,14 @@ fun LandscapeCard(
     // The title until the art paints, and the title alone when there is no
     // usable art at all - the same handover the TV card makes, without a fade.
     val showTitle = !bakedTitle && (!showLogo || !logoPainted)
+    val scrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                KBVoid.copy(alpha = 0.85f)
+            )
+        )
+    }
 
     KBCard(
         onClick = onClick,
@@ -130,24 +143,32 @@ fun LandscapeCard(
         modifier = modifier,
         shape = posterEdgeShape()
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(KBSurface)
-                .then(posterBorderModifier())
-        ) {
+        // Batch E (fifth sweep): the rail already knows each card's width;
+        // taking it removes a SubcomposeLayout from every touch landscape tile.
+        CardSurface(knownWidth = cardWidth, modifier = Modifier
+            .fillMaxSize()
+            .background(KBSurface)
+            .then(posterBorderModifier())
+        ) { boxWidth ->
             // Same scaling as TV: a 210dp rail card draws a ~28dp logo, clamped
             // so the widest row does not grow a wordmark past the corner.
-            val logoHeight = (maxWidth * 0.135f).coerceIn(22.dp, 32.dp)
-            val logoMaxWidth = maxWidth * 0.68f
+            val logoHeight = (boxWidth * 0.135f).coerceIn(22.dp, 32.dp)
+            val logoMaxWidth = boxWidth * 0.68f
+            val boxWidthPx = with(density) { boxWidth.roundToPx() }
+            val boxHeightPx = with(density) { (boxWidth * 9f / 16f).roundToPx() }
 
             val effectiveUrl = backdropUrl?.takeIf { it.isNotBlank() }
 
             if (!effectiveUrl.isNullOrBlank() && !hasError) {
                 AsyncImage(
-                    model = remember(effectiveUrl) {
+                    model = remember(effectiveUrl, boxWidthPx, boxHeightPx) {
                         ImageRequest.Builder(context)
                             .data(effectiveUrl)
+                            .apply {
+                                if (boxWidthPx > 0 && boxHeightPx > 0) {
+                                    size(boxWidthPx, boxHeightPx)
+                                }
+                            }
                             .crossfade(false)
                             .build()
                     },
@@ -181,19 +202,12 @@ fun LandscapeCard(
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(56.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                KBVoid.copy(alpha = 0.85f)
-                            )
-                        )
-                    )
+                    .background(scrimBrush)
             )
 
             if (rank != null) {
-                val rankSize = with(LocalDensity.current) {
-                    (maxWidth * 0.22f).coerceIn(26.dp, 48.dp).toSp()
+                val rankSize = with(density) {
+                    (boxWidth * 0.22f).coerceIn(26.dp, 48.dp).toSp()
                 }
                 Text(
                     text = rank.toString(),
@@ -261,5 +275,18 @@ fun LandscapeCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CardSurface(
+    knownWidth: Dp?,
+    modifier: Modifier,
+    content: @Composable BoxScope.(width: Dp) -> Unit
+) {
+    if (knownWidth != null) {
+        Box(modifier) { content(knownWidth) }
+    } else {
+        BoxWithConstraints(modifier) { content(maxWidth) }
     }
 }

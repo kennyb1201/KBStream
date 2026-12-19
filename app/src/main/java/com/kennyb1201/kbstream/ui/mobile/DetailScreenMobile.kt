@@ -3743,6 +3743,9 @@ private fun MobileDetailHeader(
         val backdropRequest = remember(context, backdropUrl) {
             ImageRequest.Builder(context)
                 .data(backdropUrl)
+                // Batch E (fifth sweep): cap the phone header decode at the same
+                // hero ceiling the other full-screen backdrops use.
+                .size(1280, 720)
                 .crossfade(true)
                 // Hero-class: stays 8888 (see newImageLoader).
                 .allowRgb565(false)

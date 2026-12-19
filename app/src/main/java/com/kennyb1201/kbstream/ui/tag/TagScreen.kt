@@ -950,15 +950,18 @@ private fun TagHeader(
                 posterUrls.take(5).forEachIndexed { index, url ->
                     val context = LocalContext.current
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(url)
-                            .size(Size(200, 300))
-                            // Kept: same one-off five-card fan as the decade
-                            // screen, not a scrolling grid.
-                            .crossfade(true)
-                            // Hero-class: stays 8888 (see newImageLoader).
-                            .allowRgb565(false)
-                            .build(),
+                        // Batch E (fifth sweep): remember the fan request.
+                        model = remember(context, url) {
+                            ImageRequest.Builder(context)
+                                .data(url)
+                                .size(Size(200, 300))
+                                // Kept: same one-off five-card fan as the decade
+                                // screen, not a scrolling grid.
+                                .crossfade(true)
+                                // Hero-class: stays 8888 (see newImageLoader).
+                                .allowRgb565(false)
+                                .build()
+                        },
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

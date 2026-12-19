@@ -50,13 +50,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.ui.components.logoArt
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -616,6 +617,9 @@ internal fun AddonTile(
                 ?.uppercase()
                 ?: "?"
         }
+    val context = LocalContext.current
+    val tileSizePx = with(LocalDensity.current) { size.roundToPx() }
+    var logoLoaded by remember(logoUrl) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -624,40 +628,36 @@ internal fun AddonTile(
             .background(KBVoid),
         contentAlignment = Alignment.Center
     ) {
-        if (logoUrl.isNullOrBlank()) {
-            // No icon in the manifest — fall back to the initial letter.
+        if (!logoLoaded) {
+            // No icon yet (or it failed): the initial letter stays underneath.
             AddonTileLetter(
                 initial = initial,
                 fontSize = fontSize
             )
-        } else {
-            // Use the addon's icon in place of the letter. The letter only
-            // shows while the image loads or if it fails to load.
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(logoUrl)
-                    .crossfade(false)
-                    // The add-on's icon is a logo on transparency: 8888 (see
-                    // [logoArt]) - a 565 decode paints its alpha opaque.
-                    .logoArt()
-                    .build(),
+        }
+        // Batch E (fifth sweep): plain AsyncImage over the letter instead of a
+        // per-tile SubcomposeAsyncImage; request is remembered and sized.
+        if (!logoUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = remember(logoUrl, context, tileSizePx) {
+                    ImageRequest.Builder(context)
+                        .data(logoUrl)
+                        .apply {
+                            if (tileSizePx > 0) size(tileSizePx)
+                        }
+                        .crossfade(false)
+                        // The add-on's icon is a logo on transparency: 8888 (see
+                        // [logoArt]) - a 565 decode paints its alpha opaque.
+                        .logoArt()
+                        .build()
+                },
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(size * 0.16f),
-                loading = {
-                    AddonTileLetter(
-                        initial = initial,
-                        fontSize = fontSize
-                    )
-                },
-                error = {
-                    AddonTileLetter(
-                        initial = initial,
-                        fontSize = fontSize
-                    )
-                }
+                onSuccess = { logoLoaded = true },
+                onError = { logoLoaded = false }
             )
         }
     }

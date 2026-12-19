@@ -869,6 +869,9 @@ private fun CollectionFolderTile(
     modifier: Modifier = Modifier
 ) {
     val tileSize = folderTileSize(folder.tileShape)
+    val tileDensity = LocalDensity.current
+    val tileWidthPx = with(tileDensity) { tileSize.width.roundToPx() }
+    val tileHeightPx = with(tileDensity) { tileSize.height.roundToPx() }
     var isFocused by remember { mutableStateOf(false) }
     val focusModifier = Modifier.onFocusChanged {
         isFocused = it.isFocused
@@ -905,9 +908,15 @@ private fun CollectionFolderTile(
         ) {
             val coverUrl = folder.coverImageUrl?.takeIf { it.isNotBlank() }
             if (coverUrl != null) {
+                val coverContext = LocalContext.current
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(coverUrl).build(),
+                    // Batch E (fifth sweep): remember the request.
+                    model = remember(coverUrl, coverContext, tileWidthPx, tileHeightPx) {
+                        ImageRequest.Builder(coverContext)
+                            .data(coverUrl)
+                            .size(tileWidthPx, tileHeightPx)
+                            .build()
+                    },
                     contentDescription = folder.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -947,9 +956,14 @@ private fun CollectionFolderTile(
                     animationSpec = tween(durationMillis = rememberMotionMs(KB_ART_FADE_MS)),
                     label = "folderGifFadeIn"
                 )
+                val gifContext = LocalContext.current
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(focusGifUrl).build(),
+                    model = remember(focusGifUrl, gifContext, tileWidthPx, tileHeightPx) {
+                        ImageRequest.Builder(gifContext)
+                            .data(focusGifUrl)
+                            .size(tileWidthPx, tileHeightPx)
+                            .build()
+                    },
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     onSuccess = { gifLoaded = true },
@@ -1261,9 +1275,14 @@ private fun BrowseShortcutTile(
             // gives the card its color without the "mismatched still under a
             // wordmark" read that a full-strength image produced.
             if (backgroundUrl != null) {
+                val backgroundContext = LocalContext.current
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(backgroundUrl).build(),
+                    model = remember(backgroundUrl, backgroundContext) {
+                        ImageRequest.Builder(backgroundContext)
+                            .data(backgroundUrl)
+                            .size(800, 450)
+                            .build()
+                    },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

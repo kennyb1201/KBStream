@@ -961,16 +961,19 @@ private fun DecadeHeader(
                 posterUrls.take(5).forEachIndexed { index, url ->
                     val context = LocalContext.current
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(url)
-                            .size(Size(200, 300))
-                            // Kept: the five-card fan is a one-off entrance
-                            // for this screen's top titles, not a scrolling
-                            // grid, so the stagger reads as designed.
-                            .crossfade(true)
-                            // Hero-class: stays 8888 (see newImageLoader).
-                            .allowRgb565(false)
-                            .build(),
+                        // Batch E (fifth sweep): remember the fan request.
+                        model = remember(context, url) {
+                            ImageRequest.Builder(context)
+                                .data(url)
+                                .size(Size(200, 300))
+                                // Kept: the five-card fan is a one-off entrance
+                                // for this screen's top titles, not a scrolling
+                                // grid, so the stagger reads as designed.
+                                .crossfade(true)
+                                // Hero-class: stays 8888 (see newImageLoader).
+                                .allowRgb565(false)
+                                .build()
+                        },
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

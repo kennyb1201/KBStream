@@ -73,12 +73,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.iptv.FreeLineup
@@ -1525,23 +1525,31 @@ private fun TeamMarkMobile(team: SportsTeam, size: Dp = 40.dp) {
         contentAlignment = Alignment.Center
     ) {
         val mark = team.logoUrl
-        if (mark.isNullOrBlank()) {
+        val crestContext = LocalContext.current
+        var crestLoaded by remember(mark) { mutableStateOf(false) }
+        if (!crestLoaded) {
             TeamInitialsMobile(team = team)
-        } else {
-            // The letter tile is the plate's content while the crest loads, and
-            // stays if it never arrives - a dead URL must not empty the tile.
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(mark)
-                    // A crest is a brand mark: 565 would paint its alpha opaque.
-                    .logoArt()
-                    .crossfade(false)
-                    .build(),
+        }
+        // Batch E (fifth sweep): plain AsyncImage over the initials instead of
+        // a per-crest SubcomposeAsyncImage; the letter stays while loading and
+        // on error, and is hidden once the crest paints.
+        if (!mark.isNullOrBlank()) {
+            val crestSizePx = with(LocalDensity.current) { (size - 8.dp).roundToPx() }
+            AsyncImage(
+                model = remember(mark, crestContext, crestSizePx) {
+                    ImageRequest.Builder(crestContext)
+                        .data(mark)
+                        // A crest is a brand mark: 565 would paint its alpha opaque.
+                        .logoArt()
+                        .size(crestSizePx, crestSizePx)
+                        .crossfade(false)
+                        .build()
+                },
                 contentDescription = team.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(size - 8.dp),
-                loading = { TeamInitialsMobile(team = team) },
-                error = { TeamInitialsMobile(team = team) }
+                onSuccess = { crestLoaded = true },
+                onError = { crestLoaded = false }
             )
         }
     }

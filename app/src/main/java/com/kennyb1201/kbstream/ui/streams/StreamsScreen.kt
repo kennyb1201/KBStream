@@ -4,7 +4,6 @@ import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -60,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -91,7 +91,6 @@ import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
-import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.mobile.StreamsScreenMobile
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
@@ -99,7 +98,6 @@ import com.kennyb1201.kbstream.ui.components.StreamBadgeRow
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
-import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -1132,14 +1130,21 @@ private fun StreamsHeader(
         modifier = Modifier.fillMaxWidth()
     ) {
         if (!clearLogoUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            // Batch E (fifth sweep): remember the request and cap the decode
+            // at the header's own height instead of pulling the full-size asset.
+            val logoHeightPx = with(LocalDensity.current) { 82.dp.roundToPx() }
+            val logoRequest = remember(clearLogoUrl, context, logoHeightPx) {
+                ImageRequest.Builder(context)
                     .data(clearLogoUrl)
                     // The title logo over that backdrop, fading in with it.
                     .crossfade(true)
                     // Hero-class: stays 8888 (see newImageLoader).
                     .allowRgb565(false)
-                    .build(),
+                    .size(1280, logoHeightPx.coerceAtLeast(1))
+                    .build()
+            }
+            AsyncImage(
+                model = logoRequest,
                 contentDescription = displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -1241,18 +1246,10 @@ private fun StreamCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
-    // The card's growth and press-in come from KBCard (the card step of the
-    // shared KBFocus* scale). What is left here is the opacity dim that keeps
-    // the focused source crisp against a busy frame. The `scale` animation
-    // that used to sit here eased to a constant 1f and fed nothing -- the
-    // graphicsLayer below had long since been pinned to literal 1f -- so it
-    // is gone rather than left running on every focus change.
-    val alpha by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0.97f,
-        animationSpec = tween(rememberMotionMs(KB_ALPHA_FADE_MS)),
-        label = "streamCardAlpha"
-    )
-
+    // Batch E (fifth sweep): the 0.97 -> 1.0 idle alpha fade put every stream
+    // row in its own graphics layer for a 3% difference. Focus already reads
+    // through KBCard's scale and the row's own surface/border tint, so the
+    // layer is gone.
     KBCard(
         onClick = onClick,
         modifier = modifier
@@ -1264,9 +1261,6 @@ private fun StreamCard(
                     Modifier
                 }
             )
-            .graphicsLayer {
-                this.alpha = alpha
-            }
             .onFocusChanged { isFocused = it.isFocused }
     ) {
         Column(

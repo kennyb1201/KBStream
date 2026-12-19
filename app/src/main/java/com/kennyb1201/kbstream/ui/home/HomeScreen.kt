@@ -2949,39 +2949,43 @@ private fun HomeHero(
                 // into 0..0.36 (x' = x / 0.36), and the box now covers only
                 // that strip, so the pixels are identical and the per-frame
                 // blend is 36% of the width instead of 100%.
+                // Batch E (fifth sweep): the gradient brush is a constant
+                // object, so keep one instance instead of allocating a new
+                // shader description on every hero frame.
+                val heroLeftScrimBrush = remember {
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            // Anchor stays fully opaque so this
+                            // still blends seamlessly into the
+                            // solid black column beside it -- only
+                            // the falloff was shortened so less of
+                            // the backdrop gets darkened by it.
+                            //
+                            // The middle is roughly half what it was
+                            // (the hero trailer read as dim), and the
+                            // clear point moved in to 0.36 so less of
+                            // the picture sits under any darkening at
+                            // all. Every edge still ramps to black or
+                            // to transparent the way it did: the 1.00
+                            // anchor is untouched, which is the stop
+                            // that makes the seam into that column
+                            // invisible -- this is a lighter middle,
+                            // not a lighter edge.
+                            0.000f to Color.Black.copy(alpha = 1.00f),
+                            0.167f to Color.Black.copy(alpha = 0.55f),
+                            0.389f to Color.Black.copy(alpha = 0.30f),
+                            0.611f to Color.Black.copy(alpha = 0.12f),
+                            0.889f to Color.Black.copy(alpha = 0.04f),
+                            1.000f to Color.Transparent
+                        )
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(HERO_LEFT_SCRIM_WIDTH)
                         .align(Alignment.CenterStart)
-                        .background(
-                            Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    // Anchor stays fully opaque so this
-                                    // still blends seamlessly into the
-                                    // solid black column beside it -- only
-                                    // the falloff was shortened so less of
-                                    // the backdrop gets darkened by it.
-                                    //
-                                    // The middle is roughly half what it was
-                                    // (the hero trailer read as dim), and the
-                                    // clear point moved in to 0.36 so less of
-                                    // the picture sits under any darkening at
-                                    // all. Every edge still ramps to black or
-                                    // to transparent the way it did: the 1.00
-                                    // anchor is untouched, which is the stop
-                                    // that makes the seam into that column
-                                    // invisible -- this is a lighter middle,
-                                    // not a lighter edge.
-                                    0.000f to Color.Black.copy(alpha = 1.00f),
-                                    0.167f to Color.Black.copy(alpha = 0.55f),
-                                    0.389f to Color.Black.copy(alpha = 0.30f),
-                                    0.611f to Color.Black.copy(alpha = 0.12f),
-                                    0.889f to Color.Black.copy(alpha = 0.04f),
-                                    1.000f to Color.Transparent
-                                )
-                            )
-                        )
+                        .background(heroLeftScrimBrush)
                 )
             }
         }
@@ -2997,29 +3001,30 @@ private fun HomeHero(
         // fewer blended pixels on every frame the backdrop or a cross-fade
         // repaints.
         if (resolvedTrailer == null) {
+            val heroSeamBrush = remember {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.000f to Color.Transparent,
+                        0.309f to Color.Black.copy(alpha = .04f),
+                        0.491f to Color.Black.copy(alpha = .12f),
+                        0.673f to Color.Black.copy(alpha = .26f),
+                        0.818f to Color.Black.copy(alpha = .45f),
+                        // Ramps the rest of the way to fully opaque
+                        // right at the bottom edge so it matches the
+                        // solid black behind the rails below exactly --
+                        // everything above stays light so most of the
+                        // hero isn't darkened just to blend this seam.
+                        0.927f to Color.Black.copy(alpha = .78f),
+                        1.000f to Color.Black.copy(alpha = 1.00f)
+                    )
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(1f - HERO_SEAM_START)
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.000f to Color.Transparent,
-                                0.309f to Color.Black.copy(alpha = .04f),
-                                0.491f to Color.Black.copy(alpha = .12f),
-                                0.673f to Color.Black.copy(alpha = .26f),
-                                0.818f to Color.Black.copy(alpha = .45f),
-                                // Ramps the rest of the way to fully opaque
-                                // right at the bottom edge so it matches the
-                                // solid black behind the rails below exactly --
-                                // everything above stays light so most of the
-                                // hero isn't darkened just to blend this seam.
-                                0.927f to Color.Black.copy(alpha = .78f),
-                                1.000f to Color.Black.copy(alpha = 1.00f)
-                            )
-                        )
-                    )
+                    .background(heroSeamBrush)
             )
         }
 
@@ -3456,6 +3461,18 @@ private fun UpcomingEpisodeCard(
     var focused by remember {
         mutableStateOf(false)
     }
+    // Batch E (fifth sweep): one remembered gradient brush per card surface,
+    // not a fresh Brush on every recomposition.
+    val cardScrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                KBVoid.copy(alpha = 0.08f),
+                KBVoid.copy(alpha = 0.34f),
+                KBVoid.copy(alpha = 0.80f),
+                KBVoid.copy(alpha = 0.97f)
+            )
+        )
+    }
 
     PosterCard(
         posterUrl = upcoming.backdrop ?: upcoming.poster,
@@ -3509,25 +3526,7 @@ private fun UpcomingEpisodeCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            // Same 4-stop treatment as the Continue Watching
-                            // cards: the old 5-stop gradient ended in TWO
-                            // 100%-opaque stops, painting a flat solid-black
-                            // band across the bottom third instead of a
-                            // smooth fade.
-                            colors = listOf(
-                                // One scrim vocabulary on KBVoid, like Detail's:
-                                // a black ramp under a card ended on a KBVoid
-                                // stop, so the AMOLED toggle changed the bottom
-                                // of the fade but not the top of it.
-                                KBVoid.copy(alpha = 0.08f),
-                                KBVoid.copy(alpha = 0.34f),
-                                KBVoid.copy(alpha = 0.80f),
-                                KBVoid.copy(alpha = 0.97f)
-                            )
-                        )
-                    )
+                    .background(cardScrimBrush)
             )
 
             // Top chip: the AIR DATE (or NEW SEASON flag) — the thing that
@@ -5490,6 +5489,17 @@ private fun CompactUpNextCard(
     val hidesEpisodeIdentity = rememberHidesEpisodeTitle(
         inProgress = item.badge == UpNextBadge.CONTINUE_WATCHING
     )
+    // Batch E (fifth sweep): same remembered scrim brush as UpcomingEpisodeCard.
+    val cardScrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                KBVoid.copy(alpha = 0.08f),
+                KBVoid.copy(alpha = 0.34f),
+                KBVoid.copy(alpha = 0.80f),
+                KBVoid.copy(alpha = 0.97f)
+            )
+        )
+    }
 
     PosterCard(
         posterUrl = if (hidesEpisodeIdentity) {
@@ -5546,20 +5556,7 @@ private fun CompactUpNextCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                // One scrim vocabulary on KBVoid, like Detail's:
-                                // a black ramp under a card ended on a KBVoid
-                                // stop, so the AMOLED toggle changed the bottom
-                                // of the fade but not the top of it.
-                                KBVoid.copy(alpha = 0.08f),
-                                KBVoid.copy(alpha = 0.34f),
-                                KBVoid.copy(alpha = 0.80f),
-                                KBVoid.copy(alpha = 0.97f)
-                            )
-                        )
-                    )
+                    .background(cardScrimBrush)
             )
 
             Text(

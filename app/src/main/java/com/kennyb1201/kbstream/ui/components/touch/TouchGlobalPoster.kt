@@ -100,6 +100,7 @@ fun TouchGlobalPosterCard(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            cardWidth = landscapeTileWidth(posterWidth),
             modifier = modifier
                 .width(landscapeTileWidth(posterWidth))
                 .height(landscapeTileHeight(posterWidth))

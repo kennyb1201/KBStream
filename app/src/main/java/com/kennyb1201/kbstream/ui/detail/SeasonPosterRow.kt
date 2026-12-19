@@ -300,13 +300,17 @@ internal fun SeasonPosterArt(
             // Re-keyed on the retry so a failed draw gets exactly one more
             // request instead of a silent blank.
             key(retry) {
+                val posterContext = LocalContext.current
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(posterUrl)
-                        // 300x450 is the rung the 84dp and 72dp posters both
-                        // drawn from (see the size contract this replaces).
-                        .size(Size(300, 450))
-                        .build(),
+                    // Batch E (fifth sweep): remember the request per URL.
+                    model = remember(posterUrl, posterContext) {
+                        ImageRequest.Builder(posterContext)
+                            .data(posterUrl)
+                            // 300x450 is the rung the 84dp and 72dp posters both
+                            // drawn from (see the size contract this replaces).
+                            .size(Size(300, 450))
+                            .build()
+                    },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onSuccess = { state ->

@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -356,17 +356,21 @@ internal fun ArtworkTintGradient(
     val crossfadeMs = rememberMotionMs(TINT_CROSSFADE_MS)
     val fadeMs = rememberMotionMs(TINT_FADE_MS)
 
-    val base by animateColorAsState(
+    // Batch E (fifth sweep): keep the animated colour/alpha reads in the draw
+    // phase. Reading them in composition rebuilt the gradient and the whole
+    // strip on every crossfade frame; drawWithCache rebuilds the brush and
+    // redraws the strip without recomposing or allocating a layer wrapper.
+    val baseState = animateColorAsState(
         targetValue = shown?.base ?: Color.Transparent,
         animationSpec = tween(crossfadeMs),
         label = "artworkTintBase"
     )
-    val glow by animateColorAsState(
+    val glowState = animateColorAsState(
         targetValue = shown?.glow ?: Color.Transparent,
         animationSpec = tween(crossfadeMs),
         label = "artworkTintGlow"
     )
-    val alpha by animateFloatAsState(
+    val alphaState = animateFloatAsState(
         targetValue = if (visible && shown != null) maxAlpha else 0f,
         animationSpec = tween(fadeMs),
         label = "artworkTintAlpha"
@@ -374,14 +378,17 @@ internal fun ArtworkTintGradient(
 
     Box(
         modifier = modifier
-            .graphicsLayer { this.alpha = alpha }
-            .background(
-                Brush.verticalGradient(
+            .graphicsLayer { this.alpha = alphaState.value }
+            .drawWithCache {
+                val base = baseState.value
+                val glow = glowState.value
+                val brush = Brush.verticalGradient(
                     0.0f to if (fadeUpwards) Color.Transparent else base.copy(alpha = 0.62f),
                     0.55f to glow.copy(alpha = 0.22f),
                     1.0f to if (fadeUpwards) base.copy(alpha = 0.62f) else Color.Transparent
                 )
-            )
+                onDrawBehind { drawRect(brush) }
+            }
     )
 }
 

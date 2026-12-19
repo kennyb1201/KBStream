@@ -347,7 +347,8 @@ class HomeScreenMobileContractTest {
         assertTrue(
             "the scrim must be dropped with the label - a bare gradient with no " +
                 "name under it just dims the artwork",
-            card.indexOf("Brush.verticalGradient(") > gate
+            card.indexOf("val folderScrimBrush = remember") > gate &&
+                card.indexOf("Brush.verticalGradient(") > gate
         )
         // Parity: the TV tile keeps the same rule, so the two surfaces cannot
         // drift apart again.

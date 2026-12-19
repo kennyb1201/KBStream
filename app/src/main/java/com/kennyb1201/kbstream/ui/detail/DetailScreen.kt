@@ -7084,17 +7084,25 @@ fun DetailScreen(
                             contentAlignment = Alignment.TopStart
                         ) {
                             if (!clearLogoUrl.isNullOrBlank()) {
+                                val logoHeightPx = with(LocalDensity.current) {
+                                    68.dp.roundToPx()
+                                }
                                 AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(clearLogoUrl)
-                                        // The hero logo arrives with the backdrop
-                                        // under it, so it fades in as one piece
-                                        // with the art behind it rather than
-                                        // popping onto a finished hero.
-                                        .crossfade(true)
-                                        // Hero-class: stays 8888 (see newImageLoader).
-                                        .allowRgb565(false)
-                                        .build(),
+                                    // Batch E (fifth sweep): remember and size the
+                                    // hero logo request.
+                                    model = remember(clearLogoUrl, context, logoHeightPx) {
+                                        ImageRequest.Builder(context)
+                                            .data(clearLogoUrl)
+                                            // The hero logo arrives with the backdrop
+                                            // under it, so it fades in as one piece
+                                            // with the art behind it rather than
+                                            // popping onto a finished hero.
+                                            .size(1280, logoHeightPx.coerceAtLeast(1))
+                                            .crossfade(true)
+                                            // Hero-class: stays 8888 (see newImageLoader).
+                                            .allowRgb565(false)
+                                            .build()
+                                    },
                                     contentDescription = displayName,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier

@@ -1157,6 +1157,7 @@ fun HomeScreenMobile(
                                                                 partiallyWatched,
                                                             onClick = cardClick,
                                                             onLongClick = cardLongClick,
+                                                            cardWidth = railLandscapeWidth,
                                                             modifier = landscapeModifier
                                                         )
                                                     } else {
@@ -1535,6 +1536,7 @@ fun HomeScreenMobile(
                                                     ),
                                                     onClick = cardClick,
                                                     onLongClick = cardLongClick,
+                                                    cardWidth = railLandscapeWidth,
                                                     modifier = landscapeModifier
                                                 )
                                             } else {
@@ -2052,14 +2054,16 @@ private fun CollectionFolderCard(folder: KBFolder, onClick: () -> Unit) {
         // whose folders hide titles looks the same on both surfaces (and does
         // not paint a scrim over artwork it was told to leave bare).
         if (!folder.hideTitle) {
+            // Batch E (fifth sweep): one remembered gradient brush per tile.
+            val folderScrimBrush = remember {
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, KBVoid.copy(alpha = 0.85f))
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, KBVoid.copy(alpha = 0.85f))
-                        )
-                    )
+                    .background(folderScrimBrush)
             )
             Text(
                 text = folder.title,
@@ -2163,6 +2167,23 @@ private fun BrowseShortcutCard(
     var logoIndex by remember(logoUrls) { mutableStateOf(0) }
     val logo = logoUrls.getOrNull(logoIndex)
     val backgroundUrl = art?.backdropUrl?.takeIf { it.isNotBlank() }
+    // Batch E (fifth sweep): remembered washes for the shortcut card.
+    val accentWash = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                KBAccent.copy(alpha = 0.12f),
+                Color.Transparent
+            )
+        )
+    }
+    val shortcutScrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                KBVoid.copy(alpha = 0.30f),
+                KBVoid.copy(alpha = 0.90f)
+            )
+        )
+    }
 
     KBCard(
         onClick = onClick,
@@ -2177,14 +2198,7 @@ private fun BrowseShortcutCard(
                 // A soft accent wash under everything, so a chip with no
                 // resolved artwork is still a warm card rather than a flat
                 // grey rectangle (the TV tile's own base).
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            KBAccent.copy(alpha = 0.12f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(accentWash)
                 .then(posterBorderModifier()),
             contentAlignment = Alignment.Center
         ) {
@@ -2206,14 +2220,7 @@ private fun BrowseShortcutCard(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                KBVoid.copy(alpha = 0.30f),
-                                KBVoid.copy(alpha = 0.90f)
-                            )
-                        )
-                    )
+                    .background(shortcutScrimBrush)
             )
 
             if (logo == null) {
@@ -2544,31 +2551,32 @@ private fun MobileHero(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        val heroScrimBrush = remember {
+            Brush.verticalGradient(
+                listOf(
+                    Color.Transparent,
+                    // Lighter than the pre-refresh stops (0.45 / 0.94):
+                    // the pills and the segments now live ON this scrim,
+                    // and the heavier one was darkening the art to buy
+                    // legibility for copy that has since left the page.
+                    //
+                    // Lightened again for the dim billboard trailer:
+                    // the middle drops to 0.18 and the bottom stop to
+                    // 0.65. The bottom does NOT go transparent and does
+                    // NOT go light -- that edge is what melts the
+                    // billboard into the rails below, so it stays a
+                    // dark ramp, just a less black one. The pills and
+                    // segments carry their own backgrounds on top of
+                    // it, so their contrast is not this stop's job.
+                    KBVoid.copy(alpha = 0.18f),
+                    KBVoid.copy(alpha = 0.65f)
+                )
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            // Lighter than the pre-refresh stops (0.45 / 0.94):
-                            // the pills and the segments now live ON this scrim,
-                            // and the heavier one was darkening the art to buy
-                            // legibility for copy that has since left the page.
-                            //
-                            // Lightened again for the dim billboard trailer:
-                            // the middle drops to 0.18 and the bottom stop to
-                            // 0.65. The bottom does NOT go transparent and does
-                            // NOT go light -- that edge is what melts the
-                            // billboard into the rails below, so it stays a
-                            // dark ramp, just a less black one. The pills and
-                            // segments carry their own backgrounds on top of
-                            // it, so their contrast is not this stop's job.
-                            KBVoid.copy(alpha = 0.18f),
-                            KBVoid.copy(alpha = 0.65f)
-                        )
-                    )
-                )
+                .background(heroScrimBrush)
         )
         // The page-step chevrons (F1/F3). Mid-height at the two edges, because
         // that band is the one place the page's own content never reaches: the
@@ -4642,6 +4650,7 @@ private fun MobileLibraryListRail(
                         isWatched = watched,
                         isPartiallyWatched = partiallyWatched,
                         onClick = cardClick,
+                        cardWidth = landscapeWidth,
                         modifier = landscapeModifier
                     )
                 } else {
@@ -4712,6 +4721,16 @@ private fun ContinueWatchingCard(
         }
     }
     val bottomInset = if (isResumeCard && progress != null && progress > 0f) 15.dp else 9.dp
+    val cardScrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                KBVoid.copy(alpha = 0.08f),
+                KBVoid.copy(alpha = 0.34f),
+                KBVoid.copy(alpha = 0.80f),
+                KBVoid.copy(alpha = 0.97f)
+            )
+        )
+    }
 
     PosterCard(
         posterUrl = if (hidesEpisodeIdentity) {
@@ -4733,16 +4752,7 @@ private fun ContinueWatchingCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            KBVoid.copy(alpha = 0.08f),
-                            KBVoid.copy(alpha = 0.34f),
-                            KBVoid.copy(alpha = 0.80f),
-                            KBVoid.copy(alpha = 0.97f)
-                        )
-                    )
-                )
+                .background(cardScrimBrush)
         )
 
         Text(
@@ -4859,6 +4869,16 @@ private fun UpcomingCard(
     onClick: () -> Unit
 ) {
     val hidesEpisodeTitle = rememberHidesEpisodeTitle(inProgress = false)
+    val episodeScrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                KBVoid.copy(alpha = 0.08f),
+                KBVoid.copy(alpha = 0.34f),
+                KBVoid.copy(alpha = 0.80f),
+                KBVoid.copy(alpha = 0.97f)
+            )
+        )
+    }
     PosterCard(
         posterUrl = episode.backdrop ?: episode.poster,
         contentDescription = episode.title,
@@ -4871,16 +4891,7 @@ private fun UpcomingCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            KBVoid.copy(alpha = 0.08f),
-                            KBVoid.copy(alpha = 0.34f),
-                            KBVoid.copy(alpha = 0.80f),
-                            KBVoid.copy(alpha = 0.97f)
-                        )
-                    )
-                )
+                .background(episodeScrimBrush)
         )
 
         if (episode.isSeasonPremiere && episode.airDateLabel != "Today") {

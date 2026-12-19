@@ -902,10 +902,14 @@ fun ProfileEditScreen(
                 ) {
                     if (shownCustomUrl != null) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(shownCustomUrl)
-                                .crossfade(false)
-                                .build(),
+                            // Batch E (fifth sweep): remember the avatar request.
+                            model = remember(context, shownCustomUrl) {
+                                ImageRequest.Builder(context)
+                                    .data(shownCustomUrl)
+                                    .size(168)
+                                    .crossfade(false)
+                                    .build()
+                            },
                             contentDescription = "Custom avatar",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

@@ -6,8 +6,6 @@ import android.view.KeyEvent
 import androidx.tv.material3.Border
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,7 +73,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -126,10 +123,8 @@ import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.mobile.GuideScreenMobile
-import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
-import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -3767,22 +3762,10 @@ private fun ChannelRowCard(
     // channel grew 1.03 x 1.015 = 1.045 -- more than any other surface in the
     // app, on the widest rows in it, against the theme's own rule that a row
     // takes the 1.02 step. It now takes that step, and the press-in, from
-    // KBCard like every other row; the graphicsLayer keeps only the opacity
-    // dim below.
-    val alpha by animateFloatAsState(
-        targetValue = if (isFocused || selected) 1f else 0.96f,
-        animationSpec = tween(durationMillis = rememberMotionMs(KB_ALPHA_FADE_MS)),
-        label = "channelRowAlpha"
-    )
-    val accentAlpha by animateFloatAsState(
-        targetValue = when {
-            isFocused -> 1f
-            selected -> 0.82f
-            else -> 0f
-        },
-        animationSpec = tween(durationMillis = rememberMotionMs(KB_ALPHA_FADE_MS)),
-        label = "channelRowAccentAlpha"
-    )
+    // KBCard like every other row. Batch E (fifth sweep): the idle 0.96 alpha
+    // dim and the animated accent bar were removed - a static 3% dim put every
+    // channel row in a graphics layer for no visible gain, and the bar only
+    // needs the final focused/selected tint.
     val rowShape = KBShapeCard
 
     KBCard(
@@ -3794,9 +3777,6 @@ private fun ChannelRowCard(
     focusedScale = KBFocusRow,
     modifier = modifier
         .padding(horizontal = 4.dp)
-        .graphicsLayer {
-            this.alpha = alpha
-        }
         .onFocusChanged {
             isFocused = it.isFocused
             if (it.isFocused) onFocused()
@@ -3821,7 +3801,15 @@ private fun ChannelRowCard(
                     .width(3.dp)
                     .height(34.dp)
                     .clip(KBShapePill)
-                    .background(KBAccent.copy(alpha = accentAlpha))
+                    .background(
+                        KBAccent.copy(
+                            alpha = when {
+                                isFocused -> 1f
+                                selected -> 0.82f
+                                else -> 0f
+                            }
+                        )
+                    )
             )
 
             Spacer(modifier = Modifier.width(8.dp))

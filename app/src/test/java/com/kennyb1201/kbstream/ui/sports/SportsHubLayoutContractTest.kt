@@ -105,8 +105,13 @@ class SportsHubLayoutContractTest {
     fun `a team's mark is the crest where the feed has one and a letter tile where it does not`() {
         val mark = slice("private fun TeamMark(", "private fun clubTint(")
         assertTrue(
-            "the crest loads through the app's image loader at 40dp",
-            mark.contains("SubcomposeAsyncImage(") && mark.contains("size(40.dp)")
+            "the crest loads through a plain AsyncImage at 40dp",
+            mark.contains("AsyncImage(") && mark.contains("size(40.dp)")
+        )
+        assertTrue(
+            "the crest request is remembered and sized",
+            mark.contains("remember(mark, crestContext, crestSizePx)") &&
+                mark.contains(".size(crestSizePx, crestSizePx)")
         )
         assertTrue(
             "the plate is sized by a parameter, so the sheet can run it at 40dp while a card keeps " +
@@ -115,12 +120,14 @@ class SportsHubLayoutContractTest {
         )
         assertTrue(
             "a dead URL leaves the letter tile, not the empty plate it used to",
-            mark.contains("loading = { TeamInitials(team = team) }") &&
-                mark.contains("error = { TeamInitials(team = team) }")
+            mark.contains("if (!crestLoaded)") &&
+                mark.contains("onSuccess = { crestLoaded = true }") &&
+                mark.contains("onError = { crestLoaded = false }")
         )
         assertTrue(
             "and a team the feed gives no mark for draws the initials outright",
-            mark.contains("if (mark.isNullOrBlank())") && mark.contains("text = initials(team)")
+            mark.contains("if (!mark.isNullOrBlank())") &&
+                mark.contains("text = initials(team)")
         )
     }
 

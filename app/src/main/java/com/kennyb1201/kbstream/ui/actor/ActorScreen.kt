@@ -849,8 +849,19 @@ fun ActorScreen(
                                         .background(KBSurfaceRaised)
                                 ) {
                                     if (headerPortraitUrl != null) {
+                                        val portraitContext = LocalContext.current
+                                        val portraitRequest = remember(
+                                            headerPortraitUrl,
+                                            portraitContext
+                                        ) {
+                                            ImageRequest.Builder(portraitContext)
+                                                .data(headerPortraitUrl)
+                                                .size(320, 480)
+                                                .crossfade(false)
+                                                .build()
+                                        }
                                         AsyncImage(
-                                            model = headerPortraitUrl,
+                                            model = portraitRequest,
                                             contentDescription = p.name,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()

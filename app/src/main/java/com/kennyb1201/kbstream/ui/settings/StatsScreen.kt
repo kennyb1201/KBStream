@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -305,6 +306,7 @@ private fun StreakBadge(days: Int) {
 @Composable
 private fun TopShowRow(show: TopShow) {
     var focused by remember { mutableStateOf(false) }
+    val posterContext = LocalContext.current
     // A movie is a finished title like any other and ranks here, so it has to
     // be named as one: every row used to be worded as episodes, which filed a
     // film under "1 episode finished" (stats C2).
@@ -340,16 +342,20 @@ private fun TopShowRow(show: TopShow) {
                 )
             ) {
                 AsyncImage(
-                    model = show.poster
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { url ->
-                            ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                                .data(url)
-                                .crossfade(true)
-                                // Hero-class: stays 8888 (see newImageLoader).
-                                .allowRgb565(false)
-                                .build()
-                        },
+                    // Batch E (fifth sweep): remember and size the 54x81 row tile.
+                    model = remember(show.poster, posterContext) {
+                        show.poster
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { url ->
+                                ImageRequest.Builder(posterContext)
+                                    .data(url)
+                                    .size(162, 243)
+                                    .crossfade(true)
+                                    // Hero-class: stays 8888 (see newImageLoader).
+                                    .allowRgb565(false)
+                                    .build()
+                            }
+                    },
                     contentDescription = show.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

@@ -765,10 +765,14 @@ private fun ProfileAvatarTile(
             ) {
                 if (customAvatarUrl != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(tileContext)
-                            .data(customAvatarUrl)
-                            .crossfade(false)
-                            .build(),
+                        // Batch E (fifth sweep): remember the avatar request.
+                        model = remember(tileContext, customAvatarUrl) {
+                            ImageRequest.Builder(tileContext)
+                                .data(customAvatarUrl)
+                                .size(252)
+                                .crossfade(false)
+                                .build()
+                        },
                         contentDescription = name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

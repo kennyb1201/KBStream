@@ -114,7 +114,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.iptv.FreeLineup
@@ -2950,28 +2949,32 @@ private fun TeamMark(team: SportsTeam, modifier: Modifier = Modifier, size: Dp =
         contentAlignment = Alignment.Center
     ) {
         val mark = team.logoUrl
-        if (mark.isNullOrBlank()) {
-            // No mark in the feed at all - a person, or a club ESPN carries no
-            // crest for.
+        val crestContext = LocalContext.current
+        var crestLoaded by remember(mark) { mutableStateOf(false) }
+        if (!crestLoaded) {
             TeamInitials(team = team)
-        } else {
-            // The shape the add-on tiles already use: the letter is the plate's
-            // content while the crest loads, and stays if it never arrives. A
-            // dead URL used to leave the plate empty, which is the one outcome
-            // this tile must never have.
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(mark)
-                    // A crest is a brand mark, so its transparency has to survive
-                    // the decode: as 565 the alpha becomes opaque ink.
-                    .logoArt()
-                    .crossfade(false)
-                    .build(),
+        }
+        // Batch E (fifth sweep): plain AsyncImage over the always-present
+        // initials instead of a per-crest SubcomposeAsyncImage. The initials
+        // stay underneath while loading and on error; success hides them.
+        if (!mark.isNullOrBlank()) {
+            val crestSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
+            AsyncImage(
+                model = remember(mark, crestContext, crestSizePx) {
+                    ImageRequest.Builder(crestContext)
+                        .data(mark)
+                        // A crest is a brand mark, so its transparency has to survive
+                        // the decode: as 565 the alpha becomes opaque ink.
+                        .logoArt()
+                        .size(crestSizePx, crestSizePx)
+                        .crossfade(false)
+                        .build()
+                },
                 contentDescription = team.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(40.dp),
-                loading = { TeamInitials(team = team) },
-                error = { TeamInitials(team = team) }
+                onSuccess = { crestLoaded = true },
+                onError = { crestLoaded = false }
             )
         }
     }
@@ -4248,22 +4251,29 @@ private fun StandingMark(entry: StandingEntry) {
         contentAlignment = Alignment.Center
     ) {
         val mark = entry.logoUrl
-        if (mark.isNullOrBlank()) {
+        val crestContext = LocalContext.current
+        var crestLoaded by remember(mark) { mutableStateOf(false) }
+        if (!crestLoaded) {
             StandingsInitials(entry = entry)
-        } else {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(mark)
-                    // A crest is a brand mark, so its transparency has to survive
-                    // the decode: as 565 the alpha becomes opaque ink.
-                    .logoArt()
-                    .crossfade(false)
-                    .build(),
+        }
+        if (!mark.isNullOrBlank()) {
+            val crestSizePx = with(LocalDensity.current) { 20.dp.roundToPx() }
+            AsyncImage(
+                model = remember(mark, crestContext, crestSizePx) {
+                    ImageRequest.Builder(crestContext)
+                        .data(mark)
+                        // A crest is a brand mark, so its transparency has to survive
+                        // the decode: as 565 the alpha becomes opaque ink.
+                        .logoArt()
+                        .size(crestSizePx, crestSizePx)
+                        .crossfade(false)
+                        .build()
+                },
                 contentDescription = entry.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(20.dp),
-                loading = { StandingsInitials(entry = entry) },
-                error = { StandingsInitials(entry = entry) }
+                onSuccess = { crestLoaded = true },
+                onError = { crestLoaded = false }
             )
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -899,6 +900,40 @@ private fun MobileStreamsHeader(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    // Batch E (fifth sweep): remember the header requests and cap their decode
+    // size so a 21:9 phone header does not pull a full-size asset per frame.
+    val backdropRequest = remember(backdropUrl, context) {
+        backdropUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(1280, 720)
+                .crossfade(true)
+                // Hero-class: stays 8888 (see newImageLoader).
+                .allowRgb565(false)
+                .build()
+        }
+    }
+    val logoHeightPx = with(LocalDensity.current) { 52.dp.roundToPx() }
+    val clearLogoRequest = remember(clearLogoUrl, context, logoHeightPx) {
+        clearLogoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(1280, logoHeightPx.coerceAtLeast(1))
+                .crossfade(true)
+                // Hero-class: stays 8888 (see newImageLoader).
+                .allowRgb565(false)
+                .build()
+        }
+    }
+    val headerScrimBrush = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color.Transparent,
+                KBVoid.copy(alpha = 0.55f),
+                KBVoid.copy(alpha = 0.96f)
+            )
+        )
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -906,14 +941,9 @@ private fun MobileStreamsHeader(
                 .fillMaxWidth()
                 .aspectRatio(21f / 9f)
         ) {
-            if (!backdropUrl.isNullOrBlank()) {
+            if (backdropRequest != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(backdropUrl)
-                        .crossfade(true)
-                        // Hero-class: stays 8888 (see newImageLoader).
-                        .allowRgb565(false)
-                        .build(),
+                    model = backdropRequest,
                     contentDescription = displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -922,15 +952,7 @@ private fun MobileStreamsHeader(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                KBVoid.copy(alpha = 0.55f),
-                                KBVoid.copy(alpha = 0.96f)
-                            )
-                        )
-                    )
+                    .background(headerScrimBrush)
             )
             MobileBackButton(
                 onBack = onBack,
@@ -944,14 +966,9 @@ private fun MobileStreamsHeader(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (!clearLogoUrl.isNullOrBlank()) {
+                if (clearLogoRequest != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(clearLogoUrl)
-                            .crossfade(true)
-                            // Hero-class: stays 8888 (see newImageLoader).
-                            .allowRgb565(false)
-                            .build(),
+                        model = clearLogoRequest,
                         contentDescription = displayName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
