@@ -73,11 +73,10 @@ class AutoPlaySplashBackContractTest {
     @Test
     fun `T1b the handler clears the pending autoplay and does not navigate`() {
         val handler = activity.substringAfter("BackHandler(\n" +
-            "        enabled = splashBackConsumes(pending != null, detailAutoPlay != null)\n" +
+            "        enabled = splashBackConsumes(shellPending != null, shellDetailAutoPlay != null)\n" +
             "    ) {", missingDelimiterValue = "")
         assertTrue(
-            "the splash must register its own Back handler beside the splash " +
-                "'when' in renderScreen",
+            "the splash must register one shell-level Back handler",
             handler.isNotEmpty()
         )
         val body = handler.substringBefore("}")
@@ -102,21 +101,21 @@ class AutoPlaySplashBackContractTest {
         val splash = activity.indexOf("        pending != null -> AutoPlayLoadSplash(")
         val handler = activity.indexOf(
             "BackHandler(\n" +
-                "        enabled = splashBackConsumes(pending != null, detailAutoPlay != null)"
+                "        enabled = splashBackConsumes(shellPending != null, " +
+                "shellDetailAutoPlay != null)"
         )
         val host = activity.indexOf("com.kennyb1201.kbstream.ui.navigation.NavShell(")
         assertTrue("the splash arm exists", splash >= 0)
         assertTrue("the splash's Back handler exists", handler >= 0)
         assertTrue(
-            "it sits beside the splash 'when' - after the destination's own " +
-                "BackHandler in composition order, so it is dispatched first",
+            "it composes after the splash arm",
             splash < handler
         )
         assertTrue(
-            "and inside renderScreen, ahead of the host that composes the " +
-                "screens - not above it, where every destination's press would " +
-                "have to pass through it",
-            handler < host
+            "the one shell-level handler composes after the host so LIFO dispatch " +
+                "gives it the press first, without per-destination copies",
+            handler > host &&
+                handler > activity.indexOf("} // closes renderScreen( current )")
         )
         assertFalse(
             "the splash composable is shared by all three arms, so the handler " +

@@ -62,11 +62,13 @@ class HandoffSurvivesRecreateTest {
     fun `both phases are held, and the attempt is dropped the moment it ends`() {
         assertTrue(
             "phase one, as it is taken",
-            main.contains("detailAutoPlay != null -> HandoffMemory.hold(detailAutoPlay)")
+            main.contains(
+                "shellDetailAutoPlay != null -> HandoffMemory.hold(shellDetailAutoPlay)"
+            )
         )
         assertTrue(
             "phase two, when the target is handed over",
-            main.contains("pending != null -> HandoffMemory.hold(pending)")
+            main.contains("shellPending != null -> HandoffMemory.hold(shellPending)")
         )
         assertTrue(
             "the player's own launch is not a phase, so it forgets: a restored " +

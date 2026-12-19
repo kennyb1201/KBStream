@@ -6108,86 +6108,6 @@ fun AppRoot(
     val pending = pendingAutoPlay
     val playerSplash = current as? Screen.Player
 
-    // Which pre-playback attempt is in flight, if any - the identity the death
-    // marker is armed for.
-    //
-    // Field 2026-12-07: a Fire TV was sent back to the launcher twice on these
-    // splashes, and neither death left a record. The marker was armed only by
-    // the engines' own onCreate, so the whole wait before a player exists was
-    // invisible: no marker, no stack (a kill runs no code of ours) and
-    // therefore no event. That wait is TWO phases, and the first one is the
-    // longer of the two on a Continue Watching press: the Detail deep link
-    // resolves the title's metadata, its season listing, the resume row and the
-    // add-on root id before it hands over a target, and only then does
-    // `pendingAutoPlay` exist to resolve sources against.
-    //
-    // One attempt, three keys: the key changes between the phases, so the marker
-    // is re-armed for whichever is on screen. The third is the launch itself -
-    // the picker's own pick and a DVR catch-up reach the player with no resolve
-    // at all, and the player activity's window does not exist when it is asked
-    // for. Every arm is synchronous and the engine's own arm takes the token over
-    // as soon as its activity exists, so a re-arm cannot invent a death; a Back
-    // press, a failed resolve and the player launch all dispose this effect,
-    // which clears it.
-    val handoffAttemptKey = when {
-        detailAutoPlay != null -> "detail:${detailAutoPlay.type}:${detailAutoPlay.id}"
-        pending != null -> "resolve:${pending.target.streamId}"
-        playerSplash != null ->
-            "player:${playerSplash.parentType}:${playerSplash.parentId}:" +
-                "${playerSplash.season}:${playerSplash.episode}"
-        else -> null
-    }
-    DisposableEffect(handoffAttemptKey) {
-        // The attempt, held for the activity re-create that would otherwise end
-        // it silently (see [HandoffMemory]). Held by the phase on screen and
-        // dropped the moment no phase is - which includes the player's own
-        // launch, so a restored hand-off can never re-fire behind a session that
-        // is already up.
-        when {
-            detailAutoPlay != null -> HandoffMemory.hold(detailAutoPlay)
-            pending != null -> HandoffMemory.hold(pending)
-            // Auto-select OFF still keeps the taken arrival across a re-create
-            // even though no cover paints.
-            detailArrivalAttempt != null -> HandoffMemory.hold(detailArrivalAttempt!!)
-            else -> HandoffMemory.forget()
-        }
-        val token = when {
-            detailAutoPlay != null -> PlaybackDeathMarker.arm(
-                context = context,
-                engine = PlaybackDeathMarker.ENGINE_SPLASH,
-                title = detailAutoPlay.pendingTarget?.displayName.orEmpty()
-                    .ifBlank { detailAutoPlay.id },
-                season = detailAutoPlay.pendingTarget?.season,
-                episode = detailAutoPlay.pendingTarget?.episode,
-                // No source yet: this phase IS the search for one.
-                sourceUrl = null,
-                phase = PlaybackDeathMarker.PHASE_TITLE
-            )
-            pending != null -> PlaybackDeathMarker.arm(
-                context = context,
-                engine = PlaybackDeathMarker.ENGINE_SPLASH,
-                title = pending.target.displayName,
-                season = pending.target.season,
-                episode = pending.target.episode,
-                sourceUrl = null,
-                phase = PlaybackDeathMarker.PHASE_SOURCES
-            )
-            playerSplash != null -> PlaybackDeathMarker.arm(
-                context = context,
-                engine = PlaybackDeathMarker.ENGINE_SPLASH,
-                title = playerSplash.itemName,
-                season = playerSplash.season,
-                episode = playerSplash.episode,
-                // This phase has the source: the marker keeps only its host, so
-                // a death here says which add-on's link the launch was on.
-                sourceUrl = playerSplash.url,
-                phase = PlaybackDeathMarker.PHASE_PLAYER_LAUNCH
-            )
-            else -> null
-        }
-        onDispose { if (token != null) PlaybackDeathMarker.clear(context, token) }
-    }
-
     // F1 (spec 2026-12-14): the splash's art, on its own fast path.
     //
     // The field report: a Continue Watching press painted the plain title for
@@ -6350,33 +6270,99 @@ fun AppRoot(
             tmdbId = splashTmdbId(playerSplash.parentType, playerSplash.parentId)
         )
     } // closes the splash picker's `when`
-
-    // Back belongs to the splash while it is up (spec 2026-12-01).
-    //
-    // The splash is painted by this function, not pushed as a destination, so
-    // before this handler the press fell through to the screen UNDERNEATH: on
-    // Detail that is the drill-down handler, which navigated away and never
-    // touched `pendingAutoPlay`. The splash stayed up over Home, the resolve kept
-    // running, and the first press looked like it did nothing; only the second
-    // press reached Home's handler and cancelled the resolve, which is what
-    // finally dropped the splash ("have to hit back twice to exit it").
-    //
-    // Composed here, after the destination's own handler, so LIFO dispatch hands
-    // it the press first. Clearing the state is the whole action: it is both the
-    // splash's dismissal and the resolve's cancellation (the effect that does the
-    // work is keyed on `pendingAutoPlay`), and it does NOT navigate - the screen
-    // underneath is where the viewer already was.
-    //
-    // The deep-link arm (`detailAutoPlay`) is deliberately excluded: popping
-    // Detail already clears it, and its press must keep falling through to
-    // Detail's handler, which exits splash and screen in one press (V3). See
-    // [splashBackConsumes] for both halves.
-    BackHandler(
-        enabled = splashBackConsumes(pending != null, detailAutoPlay != null)
-    ) {
-        pendingAutoPlay = null
-    }
     } // closes renderScreen( current ) - the arm table
+
+    // Shell-level handoff bookkeeping: exactly one instance holds the attempt
+    // for re-create and arms the death marker, keyed on the graph mirror plus
+    // the attempt/pending/player state. Splash paint and art prefetch stay
+    // per-destination above.
+    val shellMirror = navSeam.mirrorDestination
+    val shellDetailAutoPlay = detailPrephaseCover(
+        attempt = detailArrivalAttempt,
+        current = shellMirror,
+        autoSelect = AppPreferences.getAutoSelectStream(context)
+    )
+    val shellPending = pendingAutoPlay
+    val shellPlayerSplash = navSeam.playerLaunch
+    // Which pre-playback attempt is in flight, if any - the identity the death
+    // marker is armed for.
+    //
+    // Field 2026-12-07: a Fire TV was sent back to the launcher twice on these
+    // splashes, and neither death left a record. The marker was armed only by
+    // the engines' own onCreate, so the whole wait before a player exists was
+    // invisible: no marker, no stack (a kill runs no code of ours) and
+    // therefore no event. That wait is TWO phases, and the first one is the
+    // longer of the two on a Continue Watching press: the Detail deep link
+    // resolves the title's metadata, its season listing, the resume row and the
+    // add-on root id before it hands over a target, and only then does
+    // `pendingAutoPlay` exist to resolve sources against.
+    //
+    // One attempt, three keys: the key changes between the phases, so the marker
+    // is re-armed for whichever is on screen. The third is the launch itself -
+    // the picker's own pick and a DVR catch-up reach the player with no resolve
+    // at all, and the player activity's window does not exist when it is asked
+    // for. Every arm is synchronous and the engine's own arm takes the token over
+    // as soon as its activity exists, so a re-arm cannot invent a death; a Back
+    // press, a failed resolve and the player launch all dispose this effect,
+    // which clears it.
+    val handoffAttemptKey = when {
+        shellDetailAutoPlay != null -> "detail:${shellDetailAutoPlay.type}:${shellDetailAutoPlay.id}"
+        shellPending != null -> "resolve:${shellPending.target.streamId}"
+        shellPlayerSplash != null ->
+            "player:${shellPlayerSplash.parentType}:${shellPlayerSplash.parentId}:" +
+                "${shellPlayerSplash.season}:${shellPlayerSplash.episode}"
+        else -> null
+    }
+    DisposableEffect(shellMirror, handoffAttemptKey) {
+        // The attempt, held for the activity re-create that would otherwise end
+        // it silently (see [HandoffMemory]). Held by the phase on screen and
+        // dropped the moment no phase is - which includes the player's own
+        // launch, so a restored hand-off can never re-fire behind a session that
+        // is already up.
+        when {
+            shellDetailAutoPlay != null -> HandoffMemory.hold(shellDetailAutoPlay)
+            shellPending != null -> HandoffMemory.hold(shellPending)
+            // Auto-select OFF still keeps the taken arrival across a re-create
+            // even though no cover paints.
+            detailArrivalAttempt != null -> HandoffMemory.hold(detailArrivalAttempt!!)
+            else -> HandoffMemory.forget()
+        }
+        val token = when {
+            shellDetailAutoPlay != null -> PlaybackDeathMarker.arm(
+                context = context,
+                engine = PlaybackDeathMarker.ENGINE_SPLASH,
+                title = shellDetailAutoPlay.pendingTarget?.displayName.orEmpty()
+                    .ifBlank { shellDetailAutoPlay.id },
+                season = shellDetailAutoPlay.pendingTarget?.season,
+                episode = shellDetailAutoPlay.pendingTarget?.episode,
+                // No source yet: this phase IS the search for one.
+                sourceUrl = null,
+                phase = PlaybackDeathMarker.PHASE_TITLE
+            )
+            shellPending != null -> PlaybackDeathMarker.arm(
+                context = context,
+                engine = PlaybackDeathMarker.ENGINE_SPLASH,
+                title = shellPending.target.displayName,
+                season = shellPending.target.season,
+                episode = shellPending.target.episode,
+                sourceUrl = null,
+                phase = PlaybackDeathMarker.PHASE_SOURCES
+            )
+            shellPlayerSplash != null -> PlaybackDeathMarker.arm(
+                context = context,
+                engine = PlaybackDeathMarker.ENGINE_SPLASH,
+                title = shellPlayerSplash.itemName,
+                season = shellPlayerSplash.season,
+                episode = shellPlayerSplash.episode,
+                // This phase has the source: the marker keeps only its host, so
+                // a death here says which add-on's link the launch was on.
+                sourceUrl = shellPlayerSplash.url,
+                phase = PlaybackDeathMarker.PHASE_PLAYER_LAUNCH
+            )
+            else -> null
+        }
+        onDispose { if (token != null) PlaybackDeathMarker.clear(context, token) }
+    }
 
     // The one host in the window, above the arms' tree. Every destination renders
     // through `renderScreen`, so what the viewer sees is still the arm table -
@@ -6431,6 +6417,22 @@ fun AppRoot(
         },
         modifier = Modifier.fillMaxSize()
     )
+
+    // One shell-level splash BackHandler, composed after the host so LIFO
+    // dispatch gives it the press first. Clearing the state is the whole action:
+    // it is both the splash's dismissal and the resolve's cancellation (the
+    // effect that does the work is keyed on `pendingAutoPlay`), and it does NOT
+    // navigate - the screen underneath is where the viewer already was.
+    //
+    // The deep-link arm (`shellDetailAutoPlay`) is deliberately excluded:
+    // popping Detail already clears it, and its press must keep falling through
+    // to Detail's handler, which exits splash and screen in one press (V3). See
+    // [splashBackConsumes] for both halves.
+    BackHandler(
+        enabled = splashBackConsumes(shellPending != null, shellDetailAutoPlay != null)
+    ) {
+        pendingAutoPlay = null
+    }
 
     // ── The graph is the owner; the mirror follows it (spec: F5) ──────────
     //

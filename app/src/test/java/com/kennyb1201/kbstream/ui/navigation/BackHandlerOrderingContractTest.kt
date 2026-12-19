@@ -108,10 +108,11 @@ class BackHandlerOrderingContractTest {
                 "cancels the resolve and drops the splash",
             shell.contains("BackHandler(") &&
                 shell.contains(
-                    "enabled = splashBackConsumes(pending != null, detailAutoPlay != null)"
+                    "enabled = splashBackConsumes(shellPending != null, " +
+                        "shellDetailAutoPlay != null)"
                 ) &&
-                shell.substringAfter("enabled = splashBackConsumes(pending != null, " +
-                    "detailAutoPlay != null)").substringBefore("}")
+                shell.substringAfter("enabled = splashBackConsumes(shellPending != null, " +
+                    "shellDetailAutoPlay != null)").substringBefore("}")
                     .contains("pendingAutoPlay = null")
         )
         assertTrue(

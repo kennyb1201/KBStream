@@ -138,7 +138,8 @@ class StreamsLoadingFinallyContractTest {
             "pending Back clears pendingAutoPlay and does not navigate",
             activity.contains(
                 "BackHandler(\n" +
-                    "        enabled = splashBackConsumes(pending != null, detailAutoPlay != null)\n" +
+                    "        enabled = splashBackConsumes(shellPending != null, " +
+                    "shellDetailAutoPlay != null)\n" +
                     "    ) {\n" +
                     "        pendingAutoPlay = null\n" +
                     "    }"

@@ -124,7 +124,7 @@ class PlaybackDeathMarkerTest {
     fun `each splash phase is armed with its own name, and the tag can filter them`() {
         val handoff = read("com/kennyb1201/kbstream/MainActivity.kt")
             .substringAfter("val handoffAttemptKey = when {")
-            .substringBefore("AutoPlayLoadSplash(")
+            .substringBefore("// The one host in the window")
         val application = read("com/kennyb1201/kbstream/MainApplication.kt")
 
         listOf(

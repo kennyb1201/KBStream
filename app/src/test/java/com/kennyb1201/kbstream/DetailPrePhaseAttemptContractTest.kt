@@ -270,6 +270,47 @@ class DetailPrePhaseAttemptContractTest {
     }
 
     @Test
+    fun `handoff bookkeeping and splash Back are single-judged at shell level`() {
+        val renderStart = main.indexOf("val renderScreen:")
+        val renderEnd = main.indexOf("} // closes renderScreen( current )")
+        val renderBody = main.substring(renderStart, renderEnd)
+        assertFalse(
+            "the per-destination handoff DisposableEffect must be gone",
+            renderBody.contains("DisposableEffect(handoffAttemptKey)")
+        )
+        assertFalse(
+            "per-destination instances must not hold or forget the attempt",
+            renderBody.contains("HandoffMemory.hold(") ||
+                renderBody.contains("HandoffMemory.forget()")
+        )
+        assertFalse(
+            "the per-destination splash BackHandler must be gone",
+            renderBody.contains("enabled = splashBackConsumes(")
+        )
+        val shell = main.substringAfter("} // closes renderScreen( current )")
+        assertTrue(
+            "one shell DisposableEffect is keyed on mirror + handoff attempt",
+            shell.contains("DisposableEffect(shellMirror, handoffAttemptKey)")
+        )
+        assertTrue(
+            "auto-select OFF still holds the taken arrival across re-create",
+            shell.contains("detailArrivalAttempt != null -> HandoffMemory.hold(detailArrivalAttempt!!)")
+        )
+        assertTrue(
+            "one shell-level splash BackHandler uses the existing predicate",
+            shell.contains(
+                "enabled = splashBackConsumes(shellPending != null, " +
+                    "shellDetailAutoPlay != null)"
+            )
+        )
+        assertEquals(
+            "exactly one splash BackHandler",
+            1,
+            Regex("enabled = splashBackConsumes\\(").findAll(main).count()
+        )
+    }
+
+    @Test
     fun `the retire judge is at shell level and renderScreen never judges the attempt`() {
         val renderStart = main.indexOf("val renderScreen:")
         val renderEnd = main.indexOf("} // closes renderScreen( current )")

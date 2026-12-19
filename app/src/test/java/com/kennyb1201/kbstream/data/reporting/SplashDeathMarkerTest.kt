@@ -46,7 +46,7 @@ class SplashDeathMarkerTest {
     private val handoff by lazy {
         read("com/kennyb1201/kbstream/MainActivity.kt")
             .substringAfter("val handoffAttemptKey = when {")
-            .substringBefore("AutoPlayLoadSplash(")
+            .substringBefore("// The one host in the window")
     }
 
     @Test
@@ -68,17 +68,25 @@ class SplashDeathMarkerTest {
         assertTrue(
             "the Detail deep link resolves the target before any PendingPlay exists, " +
                 "and that is the phase a Continue Watching press waits in",
-            handoff.contains("detailAutoPlay != null -> \"detail:\${detailAutoPlay.type}:\${detailAutoPlay.id}\"")
+            handoff.contains(
+                "shellDetailAutoPlay != null -> " +
+                    "\"detail:\${shellDetailAutoPlay.type}:\${shellDetailAutoPlay.id}\""
+            )
         )
         assertTrue(
             "the resolve is the second phase of the same attempt",
-            handoff.contains("pending != null -> \"resolve:\${pending.target.streamId}\"")
+            handoff.contains("shellPending != null -> \"resolve:\${shellPending.target.streamId}\"")
         )
         assertTrue(
             "the picker's own pick and a DVR catch-up reach the player with no " +
                 "resolve, so the launch itself is the third",
-            handoff.contains("\"player:\${playerSplash.parentType}:\${playerSplash.parentId}:\"") &&
-                handoff.contains("\"\${playerSplash.season}:\${playerSplash.episode}\"")
+            handoff.contains(
+                "\"player:\${shellPlayerSplash.parentType}:" +
+                    "\${shellPlayerSplash.parentId}:\""
+            ) &&
+                handoff.contains(
+                    "\"\${shellPlayerSplash.season}:\${shellPlayerSplash.episode}\""
+                )
         )
         assertTrue(
             "a splash no one arms is a death no one reports",
@@ -90,17 +98,19 @@ class SplashDeathMarkerTest {
         )
         assertTrue(
             "and a death in the launch phase still names the title it was opening",
-            handoff.contains("title = playerSplash.itemName,")
+            handoff.contains("title = shellPlayerSplash.itemName,")
         )
         assertTrue(
             "the Detail phase names the episode the deep link is waiting to play",
-            handoff.contains("title = detailAutoPlay.pendingTarget?.displayName.orEmpty()")
+            handoff.contains(
+                "title = shellDetailAutoPlay.pendingTarget?.displayName.orEmpty()"
+            )
         )
         assertTrue(
             "and the resolve phase names the one the add-ons were asked for",
-            handoff.contains("title = pending.target.displayName,") &&
-                handoff.contains("season = pending.target.season,") &&
-                handoff.contains("episode = pending.target.episode,")
+            handoff.contains("title = shellPending.target.displayName,") &&
+                handoff.contains("season = shellPending.target.season,") &&
+                handoff.contains("episode = shellPending.target.episode,")
         )
     }
 
