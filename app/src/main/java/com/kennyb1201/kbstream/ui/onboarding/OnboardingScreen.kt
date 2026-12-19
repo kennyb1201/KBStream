@@ -667,7 +667,7 @@ private fun OnboardingAccountPanel(
                 Text(
                     text = "Any email + password (6+ characters). Already made one " +
                         "on another TV? Sign in with the same email.",
-                    color = KBTextLo.copy(alpha = 0.8f),
+                    color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
                 )

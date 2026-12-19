@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
@@ -210,7 +211,7 @@ fun KBFeedbackHost(
                             CompositionLocalProvider(LocalContentColor provides KBAccent) {
                                 Text(
                                     text = current.actionLabel,
-                                    color = KBAccent,
+                                    color = KBAccentText,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(
                                         horizontal = 14.dp,

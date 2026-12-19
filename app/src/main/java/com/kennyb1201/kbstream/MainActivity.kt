@@ -7361,7 +7361,7 @@ private fun UpdateDialogBody(text: String) {
 private fun UpdateDialogFootnote(text: String) {
     Text(
         text = text,
-        color = KBTextLo.copy(alpha = 0.7f),
+        color = KBTextLo,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(top = 14.dp)
     )

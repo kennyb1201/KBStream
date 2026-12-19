@@ -193,6 +193,7 @@ import com.kennyb1201.kbstream.ui.detail.episodeRowKey
 import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
 import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.rememberArtworkTintState
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -4042,7 +4043,7 @@ private fun EpisodeRow(
                 episode.finaleMarker?.takeIf { it.isNotBlank() }?.let { marker ->
                     Text(
                         text = marker,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -4074,7 +4075,7 @@ private fun EpisodeRow(
                 if (unavailable) {
                     Text(
                         text = "UNAVAILABLE",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
@@ -4245,7 +4246,7 @@ private fun RecommendationTile(
             Text(
                 text = reason,
                 style = MaterialTheme.typography.labelSmall,
-                color = KBAccent,
+                color = KBAccentText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(tileWidth)
@@ -4291,7 +4292,7 @@ private fun ReviewTile(
                 review.authorDetails?.rating?.let { rating ->
                     Text(
                         text = "★ %.1f".format(rating),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 8.dp)
@@ -4338,7 +4339,7 @@ private fun ReviewDialog(
             review.authorDetails?.rating?.let { rating ->
                 Text(
                     text = "★ %.1f".format(rating),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelMedium
                 )
             }
@@ -4514,7 +4515,7 @@ private fun MediaThumb(
         if (unplayable) {
             Text(
                 text = "UNAVAILABLE",
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier

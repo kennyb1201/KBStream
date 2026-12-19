@@ -1636,7 +1636,7 @@ private fun ContextLineMobile(week: String?, venue: String?) {
     Text(
         text = context,
         style = MaterialTheme.typography.labelSmall,
-        color = KBTextLo.copy(alpha = 0.85f),
+        color = KBTextLo,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth()
@@ -1663,7 +1663,7 @@ private fun ChannelLineMobile(
                 else -> "Not in your playlist"
             },
             style = MaterialTheme.typography.labelSmall,
-            color = KBTextLo.copy(alpha = 0.8f),
+            color = KBTextLo,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -3142,7 +3142,7 @@ private fun scoreColor(
     game: SportsGame,
     team: SportsTeam
 ): androidx.compose.ui.graphics.Color {
-    if (team.score.isNullOrBlank()) return KBTextLo.copy(alpha = 0.45f)
+    if (team.score.isNullOrBlank()) return KBTextLo
     return when (game.state) {
         GameState.LIVE -> KBTextHi
         GameState.FINAL -> KBTextHi.copy(alpha = 0.72f)

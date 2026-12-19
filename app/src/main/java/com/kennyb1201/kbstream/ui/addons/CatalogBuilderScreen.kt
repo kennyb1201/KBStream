@@ -367,7 +367,7 @@ private fun CatalogList(
         Text(
             text = "The arrows set this list's order. Where a rail sits on Home is " +
                 "set in the home manager.",
-            color = KBTextLo.copy(alpha = 0.7f),
+            color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )
         catalogs.forEachIndexed { index, catalog ->

@@ -3026,7 +3026,7 @@ private fun initials(team: SportsTeam): String {
  * rather than a misleading "0".
  */
 private fun scoreColor(game: SportsGame, team: SportsTeam): Color {
-    if (team.score.isNullOrBlank()) return KBTextLo.copy(alpha = 0.45f)
+    if (team.score.isNullOrBlank()) return KBTextLo
     return when (game.state) {
         GameState.LIVE -> KBTextHi
         // A FINAL names a winner, so it draws like one (spec audit 2026-11-18,
@@ -3245,7 +3245,7 @@ private fun ContextLine(week: String?, venue: String?) {
     Text(
         text = context,
         style = MaterialTheme.typography.labelSmall,
-        color = KBTextLo.copy(alpha = 0.85f),
+        color = KBTextLo,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth()
@@ -3279,7 +3279,7 @@ private fun ChannelLine(
                 else -> "Not in your playlist"
             },
             style = MaterialTheme.typography.labelSmall,
-            color = KBTextLo.copy(alpha = 0.8f),
+            color = KBTextLo,
             // One line, always. This is the third slot live data churn moves:
             // "Finding channel…" becomes "Not in your playlist" on the poll
             // that finishes the match, and a two-line sentence where a one-line

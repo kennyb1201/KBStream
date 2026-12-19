@@ -240,7 +240,7 @@ fun ForgotPasswordControl(email: String, modifier: Modifier = Modifier) {
         if (message == null) {
             Text(
                 text = "We never say whether an email has an account. One request per minute.",
-                color = KBTextLo.copy(alpha = 0.8f),
+                color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -159,7 +159,13 @@ import com.kennyb1201.kbstream.data.tvdb.tvdbUnreachableLine
 import com.kennyb1201.kbstream.ui.theme.CUSTOM_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KB_ACCENT_TEXT_MIN_CONTRAST
+import com.kennyb1201.kbstream.ui.theme.customAccentHexText
+import com.kennyb1201.kbstream.ui.theme.minContrastAgainstSurfaces
+import com.kennyb1201.kbstream.ui.theme.readableAccentShade
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBHairline
@@ -584,7 +590,7 @@ private fun SettingsHomeMobile(
             Column(modifier = Modifier.padding(bottom = 6.dp)) {
                 Text(
                     text = "SETTINGS",
-                    color = KBAccent,
+                                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -769,7 +775,7 @@ private fun PaneHeaderMobile(pane: SettingsPane, onBack: () -> Unit) {
             Spacer(modifier = Modifier.padding(start = 12.dp))
             Text(
                 text = pane.label,
-                color = KBAccent,
+                                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1830,7 +1836,7 @@ private fun HiddenTitlesPaneMobile() {
                         }
                         Text(
                             text = "SHOW",
-                            color = KBAccent,
+                                            color = KBAccentText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 12.dp)
@@ -1975,7 +1981,7 @@ private fun RatedTitlesPaneMobile() {
                         }
                         Text(
                             text = "REMOVE",
-                            color = KBAccent,
+                                            color = KBAccentText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 12.dp)
@@ -3968,7 +3974,7 @@ private fun DataPaneMobile(
         if (clearedAt != null) {
             Text(
                 text = "Continue watching cleared.",
-                color = KBAccent,
+                                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -4040,7 +4046,7 @@ private fun DataPaneMobile(
                 Text(
                     text = "A file from a newer version is refused, and so is one " +
                         "whose history is unreadable. An empty library imports as empty.",
-                    color = KBTextLo.copy(alpha = 0.8f),
+                    color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -4238,6 +4244,15 @@ private fun AccentColorPickerMobile() {
         modifier = Modifier.padding(top = 12.dp)
     )
     SettingsCaptionMobile("Drag the bars until the highlight looks right - no color code needed.")
+    val pickedContrast = minContrastAgainstSurfaces(mixed.toArgb())
+    if (pickedContrast < KB_ACCENT_TEXT_MIN_CONTRAST) {
+        SettingsCaptionMobile(
+            "Low contrast (${(pickedContrast * 10).roundToInt() / 10f}:1). " +
+                "Text and focus use the nearest readable shade " +
+                "${customAccentHexText(readableAccentShade(mixed.toArgb()))}; " +
+                "your chosen color still fills and glows."
+        )
+    }
 
     AccentSliderMobile(
         label = "Hue",
@@ -4284,7 +4299,7 @@ private fun AccentSwatchMobile(
         onClick = onClick,
         shape = KBShapePill,
         modifier = if (selected) {
-            Modifier.border(2.dp, KBAccent, KBShapePill)
+            Modifier.border(2.dp, KBAccentFocus, KBShapePill)
         } else {
             Modifier
         }
@@ -5321,7 +5336,7 @@ private fun SyncPaneMobile() {
                 "when local writes reach the cloud. \"Realtime\" is the live change " +
                 "channel — if it reads stopped while signed in, use Force full " +
                 "resync (remote changes still arrive on the next pull).",
-            color = KBTextLo.copy(alpha = 0.7f),
+            color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
@@ -5538,7 +5553,7 @@ private fun AboutPaneMobile() {
         Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "Made with ❤️ by Kenny B",
-            color = KBTextLo.copy(alpha = 0.7f),
+            color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
@@ -5802,7 +5817,7 @@ private fun KeyCardMobile(
             if (saved) {
                 Text(
                     text = "SAVED",
-                    color = KBAccent,
+                                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -5820,7 +5835,7 @@ private fun KeyCardMobile(
         if (saved) {
             Text(
                 text = savedDescription,
-                color = KBAccent,
+                                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -6051,7 +6066,7 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
             if (saved) {
                 Text(
                     text = "SAVED",
-                    color = KBAccent,
+                                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -6092,7 +6107,7 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         } else if (saved) {
             Text(
                 text = savedNote,
-                color = KBAccent,
+                                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )

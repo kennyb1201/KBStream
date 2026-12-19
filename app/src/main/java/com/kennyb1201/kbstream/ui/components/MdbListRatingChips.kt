@@ -24,7 +24,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -182,7 +182,7 @@ internal fun MdbListRatingChips(
                 Spacer(modifier = Modifier.width(if (compact) 6.dp else 8.dp))
                 Text(
                     text = source.value,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = if (compact) {
                         MaterialTheme.typography.titleSmall
                     } else {

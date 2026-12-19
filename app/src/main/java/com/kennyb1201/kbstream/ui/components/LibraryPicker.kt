@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchPickerRow
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
@@ -797,7 +798,7 @@ fun LibraryAddToListDialog(
                 text = "ADD TO LIST",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = KBAccent
+                color = KBAccentText
             )
             Text(
                 text = title,
@@ -910,7 +911,7 @@ fun LibraryAddToListDialog(
                     Text(
                         text = message,
                         style = MaterialTheme.typography.labelSmall,
-                        color = KBAccent,
+                        color = KBAccentText,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }

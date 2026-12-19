@@ -140,6 +140,7 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.mobile.LibraryScreenMobile
 import com.kennyb1201.kbstream.ui.sports.SportsCardBringIntoViewSpec
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -502,7 +503,8 @@ fun LibraryScreen(
             verticalAlignment = Alignment.Bottom,
             modifier = Modifier.fillMaxWidth()
         ) {
-            KBPageTitle(text = "LIBRARY", color = KBAccent)
+            KBPageTitle(text = "LIBRARY", color = KBAccentText
+)
             Spacer(modifier = Modifier.weight(1f))
 
             Text(
@@ -537,7 +539,7 @@ fun LibraryScreen(
                 text = "BINGECAT NEEDS RECONNECTING - Settings > BingeCat. Your profile " +
                     "choice and pinned rails are kept.",
                 style = MaterialTheme.typography.labelMedium,
-                color = KBAccent,
+                color = KBAccentText,
                 maxLines = 2
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -1351,7 +1353,7 @@ private fun LibraryListActionsDialog(
                             // REMOVE for a saved community list: the press drops
                             // the like, not the list (spec F4).
                             text = list.removeActionLabel,
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1413,7 +1415,7 @@ private fun LibraryRenameListDialog(
                 ) {
                     Text(
                         text = "SAVE",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1489,7 +1491,7 @@ private fun LibraryDeleteListDialog(
                 KBCard(onClick = onConfirm) {
                     Text(
                         text = list.removeConfirmAction,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)

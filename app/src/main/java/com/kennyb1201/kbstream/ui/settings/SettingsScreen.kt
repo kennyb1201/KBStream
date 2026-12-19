@@ -182,7 +182,12 @@ import com.kennyb1201.kbstream.ui.player.displayReport
 import com.kennyb1201.kbstream.ui.theme.CUSTOM_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KB_ACCENT_TEXT_MIN_CONTRAST
+import com.kennyb1201.kbstream.ui.theme.minContrastAgainstSurfaces
+import com.kennyb1201.kbstream.ui.theme.readableAccentShade
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
@@ -1870,7 +1875,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         text = if (verifying) "VERIFYING…" else "VERIFY",
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier
@@ -1990,7 +1995,7 @@ fun SettingsScreen(
                         if (omdbKeySaved) {
                             Text(
                                 text = "Saved — the AWARDS fact appears on the next title you open.",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
                             )
@@ -2110,7 +2115,7 @@ fun SettingsScreen(
                             Text(
                                 text = "Saved — anime episodes can now use Anime Skip " +
                                     "(button only, never auto-skip).",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
                             )
@@ -2224,7 +2229,7 @@ fun SettingsScreen(
                             Text(
                                 text = "Saved — the Hub now reads TheSportsDB with your " +
                                     "key. Clearing the field goes back to the free key.",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
                             )
@@ -2329,7 +2334,7 @@ fun SettingsScreen(
                         if (subsKeySaved) {
                             Text(
                                 text = "Saved — the search entry appears in the player's subtitle picker.",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
                             )
@@ -2426,7 +2431,7 @@ fun SettingsScreen(
                         if (fanartKeySaved) {
                             Text(
                                 text = "Saved — artwork now arrives on the 2-day tier.",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
                             )
@@ -2774,7 +2779,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         text = if (torboxVerifying) "VERIFYING…" else "VERIFY",
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier
@@ -3257,7 +3262,7 @@ fun SettingsScreen(
                 if (historyClearedAt != null) {
                     Text(
                         text = "Continue watching cleared.",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                     )
@@ -3852,7 +3857,7 @@ fun SettingsScreen(
                         // state down the page.
                         Text(
                             text = autoplayAddonsValue,
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -5835,7 +5840,7 @@ private fun SettingsNavRail(
     ) {
         Text(
             text = "SETTINGS",
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(bottom = 8.dp)
         )
@@ -6161,7 +6166,7 @@ private fun SettingsContentHost(
         // screen read as a caption rather than as a settings page.
         Text(
             text = title,
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(bottom = 2.dp)
         )
@@ -6325,7 +6330,7 @@ private fun RailDot(color: Color = KBAccent) {
 private fun ColumnScope.SettingsSectionHeader(text: String, first: Boolean = false) {
     Text(
         text = text,
-        color = KBAccent,
+                                color = KBAccentText,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(
             start = 4.dp,
@@ -6483,7 +6488,7 @@ private fun AboutSection(
                     )
                     Text(
                         text = "WHAT'S NEW",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
@@ -6523,7 +6528,7 @@ private fun AboutSection(
                         "KBStream also checks on launch every 12 hours and installs " +
                         "without leaving the app."
             },
-            color = KBTextLo.copy(alpha = 0.7f),
+            color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
@@ -6567,7 +6572,7 @@ private fun AboutSection(
             ) {
                 Text(
                     text = "CREDITS",
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -6633,7 +6638,7 @@ private fun AboutSection(
         ) {
             Text(
                 text = "Made with ❤️ by Kenny B",
-                color = KBTextLo.copy(alpha = 0.7f),
+                color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -6740,7 +6745,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         Text(
             text = "SYNC HEALTH",
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(bottom = 4.dp)
         )
@@ -6882,7 +6887,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             ) {
                 Text(
                     text = "COPY DIAGNOSTICS",
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
@@ -6925,7 +6930,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     } else {
                         "SEND CRASH REPORTS: OFF"
                     },
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
@@ -7000,7 +7005,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                 "when local writes reach the cloud. \"Realtime\" is the live " +
                 "change channel — if it reads stopped while signed in, use " +
                 "Force full resync (remote changes still arrive on the next pull).",
-            color = KBTextLo.copy(alpha = 0.7f),
+            color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
@@ -7225,7 +7230,7 @@ private fun SettingsImportBackupDialog(
             Text(
                 text = "A file from a newer version is refused, and so is one whose " +
                     "history is unreadable. An empty library is imported as empty.",
-                color = KBTextLo.copy(alpha = 0.8f),
+                color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
             )
@@ -8182,6 +8187,17 @@ private fun AccentColorPicker() {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+        val pickedContrast = minContrastAgainstSurfaces(mixedColor())
+        if (pickedContrast < KB_ACCENT_TEXT_MIN_CONTRAST) {
+            Text(
+                text = "Low contrast (${(pickedContrast * 10).roundToInt() / 10f}:1). " +
+                    "Text and focus use the nearest readable shade " +
+                    "${customAccentHexText(readableAccentShade(mixedColor()))}; " +
+                    "your chosen color still fills and glows.",
+                color = KBDangerHi,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         Spacer(modifier = Modifier.height(4.dp))
         KBColorSlider(
             label = "Hue",
@@ -8353,10 +8369,10 @@ private fun AccentSwatch(name: String, color: Color, selected: Boolean) {
             .onFocusChanged { focused = it.isFocused }
             .then(
                 when {
-                    selected -> Modifier.border(2.dp, KBAccent, KBShapePill)
+                    selected -> Modifier.border(2.dp, KBAccentFocus, KBShapePill)
                     focused -> Modifier.border(
                         com.kennyb1201.kbstream.ui.theme.KBFocusBorder.width,
-                        KBAccent.copy(alpha = 0.5f),
+                        KBAccentFocus,
                         KBShapePill
                     )
                     else -> Modifier
@@ -8688,7 +8704,7 @@ private fun FrameRateDiagnosticRow(enabled: Boolean) {
     ) {
         Text(
             text = "FRAME RATE DIAGNOSTICS",
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
         FrameRateDiagnosticLine(
@@ -8907,7 +8923,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
                     }
                     Text(
                         text = "SHOW",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 12.dp)
                     )
@@ -9214,7 +9230,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                     }
                     Text(
                         text = "REMOVE",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 12.dp)
                     )

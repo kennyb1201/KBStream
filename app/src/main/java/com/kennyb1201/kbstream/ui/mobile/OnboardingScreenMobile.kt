@@ -448,7 +448,7 @@ private fun OnboardingAccountPanelMobile(
             Text(
                 text = "Any email + password (6+ characters). Already made one on " +
                     "another device? Sign in with the same email.",
-                color = KBTextLo.copy(alpha = 0.8f),
+                color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
         }

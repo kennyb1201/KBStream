@@ -88,6 +88,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusNone
@@ -1371,7 +1372,7 @@ fun PosterContextMenu(
             ) {
                 Text(
                     text = title.uppercase(),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1722,7 +1723,7 @@ private fun ContextMenuActionRow(
                 } else if (trailing != null) {
                     Text(
                         text = trailing,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier

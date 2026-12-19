@@ -238,6 +238,7 @@ import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
@@ -11836,7 +11837,7 @@ private fun EpisodeCard(
                         ep.finaleMarker?.takeIf { it.isNotBlank() }?.let { marker ->
                             Text(
                                 text = marker,
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -12076,7 +12077,7 @@ private fun GenreChip(
             focusedGlow = rememberSettledGlow(
                 focused = chipFocused,
                 elevation = KBFocusGlowSmall,
-                color = KBAccent
+                color = KBAccentText
             )
         )
     ) {
@@ -12170,7 +12171,7 @@ private fun KeywordChip(
             focusedGlow = rememberSettledGlow(
                 focused = chipFocused,
                 elevation = KBFocusGlowSmall,
-                color = KBAccent
+                color = KBAccentText
             )
         )
     ) {
@@ -12294,7 +12295,7 @@ private fun PosterGridCard(
             Text(
                 text = reason,
                 style = MaterialTheme.typography.labelSmall,
-                color = KBAccent,
+                color = KBAccentText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -12402,7 +12403,7 @@ private fun ReviewCard(
                 review.authorDetails?.rating?.let { rating ->
                     Text(
                         text = "\u2605 %.1f".format(rating),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 8.dp)
@@ -12532,7 +12533,7 @@ private fun ReviewOverlay(
                             rating ->
                             Text(
                                 text = com.kennyb1201.kbstream.ui.components.formatMetaRating(rating.toDouble()) ?: "%.1f".format(rating),
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier
                                     .padding(top = 4.dp)
@@ -13151,7 +13152,7 @@ private fun DetailTabPill(
             focusedGlow = rememberSettledGlow(
                 focused = pillFocused,
                 elevation = KBFocusGlowSmall,
-                color = KBAccent
+                color = KBAccentText
             )
         ),
         modifier = Modifier

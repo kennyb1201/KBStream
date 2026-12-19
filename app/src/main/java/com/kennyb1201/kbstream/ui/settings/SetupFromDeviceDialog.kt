@@ -160,7 +160,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         Text(
                             text = "Accepting replaces this profile's setup with the " +
                                 "backup. Denying imports nothing and ends this code.",
-                            color = KBTextLo.copy(alpha = 0.85f),
+                            color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp)
                         )
@@ -341,7 +341,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                     )
                     Text(
                         text = "Denying sends nothing at all.",
-                        color = KBTextLo.copy(alpha = 0.85f),
+                        color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)
                     )

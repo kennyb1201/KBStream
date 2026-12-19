@@ -100,6 +100,7 @@ import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -1176,7 +1177,7 @@ private fun StreamsHeader(
                     // stays a single clean "N sources found".
                     runtimeMinutes?.let { append(" · ${formatRuntimeMinutes(it)}") }
                 },
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.titleMedium.copy(
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.60f),
@@ -1193,7 +1194,7 @@ private fun StreamsHeader(
         notices.forEach { notice ->
             Text(
                 text = notice,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.55f),
@@ -1315,7 +1316,7 @@ private fun StreamCard(
                 // the others before it is played.
                 Text(
                     text = label,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1342,7 +1343,7 @@ private fun StreamCard(
                 .warningFor(stream.url)?.let { warning ->
                     Text(
                         text = "\u26a0 $warning",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 5.dp)
@@ -1625,7 +1626,7 @@ private fun SchemeResetRow(
         ) {
             Text(
                 text = "RESET EPISODE NUMBERING FOR THIS SHOW",
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1655,7 +1656,7 @@ private fun TorBoxCloudOfferRow(
         ) {
             Text(
                 text = TorBoxCloudPicker.OFFER_LABEL,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1690,7 +1691,7 @@ private fun StreamsHeroState(
         ) {
             Text(
                 text = title,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )

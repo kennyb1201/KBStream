@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
@@ -354,6 +355,100 @@ fun customAccentHexText(argb: Int): String {
     if (argb == 0) return ""
     return "#" + Integer.toHexString(argb and 0xFFFFFF).padStart(6, '0').uppercase()
 }
+
+/**
+ * Contrast floor tokens (Batch J, fifth sweep).
+ *
+ * WCAG relative luminance and contrast ratio are pure ARGB math so the theme
+ * tokens and the JVM tests read the same numbers. The accent itself stays the
+ * true chosen colour for fills, borders and glow; [KBAccentText] and
+ * [KBAccentFocus] are getters that lift it just enough to clear the floor on
+ * every dark surface variant (normal, raised, AMOLED, pure black).
+ */
+const val KB_ACCENT_TEXT_MIN_CONTRAST = 4.5
+const val KB_FOCUS_BORDER_MIN_CONTRAST = 3.0
+
+/** Every background the accent can be drawn on. The lightest is #1D2530. */
+internal val KBContrastSurfacesArgb: List<Int> = listOf(
+    0xFF0A0E14.toInt(),
+    0xFF141A24.toInt(),
+    0xFF1D2530.toInt(),
+    0xFF000000.toInt(),
+    0xFF06080B.toInt(),
+    0xFF0D1117.toInt(),
+    0xFF050505.toInt()
+)
+
+/** WCAG relative luminance of an opaque ARGB colour: 0 black, 1 white. */
+fun relativeLuminance(argb: Int): Double {
+    fun channel(value: Int): Double {
+        val s = value / 255.0
+        return if (s <= 0.03928) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+    }
+    val red = channel((argb shr 16) and 0xFF)
+    val green = channel((argb shr 8) and 0xFF)
+    val blue = channel(argb and 0xFF)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
+/** WCAG contrast ratio between two opaque ARGB colours, 1.0 to 21.0. */
+fun contrastRatio(a: Int, b: Int): Double {
+    val la = relativeLuminance(a)
+    val lb = relativeLuminance(b)
+    return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+}
+
+fun contrastRatio(a: Color, b: Color): Double = contrastRatio(a.toArgb(), b.toArgb())
+
+/** Smallest contrast of [argb] against the app's surface variants. */
+fun minContrastAgainstSurfaces(
+    argb: Int,
+    surfaces: List<Int> = KBContrastSurfacesArgb
+): Double = surfaces.minOf { background -> contrastRatio(argb, background) }
+
+/**
+ * Lifts [argb] toward white along its own hue/saturation until it clears
+ * [minimum] contrast against every surface. Returns [argb] untouched when it
+ * already passes, so Emerald and Brass keep their settled look. The exact
+ * chosen colour is never overwritten: callers use this only for the text or
+ * focus token, never the fill.
+ */
+fun liftForContrast(
+    argb: Int,
+    minimum: Double,
+    surfaces: List<Int> = KBContrastSurfacesArgb
+): Int {
+    val opaque = argb or 0xFF000000.toInt()
+    if (minContrastAgainstSurfaces(opaque, surfaces) >= minimum) return opaque
+    val hsv = hsvFromArgb(opaque)
+    val white = argbFromHsv(hsv.hue, hsv.saturation, 1f)
+    if (minContrastAgainstSurfaces(white, surfaces) < minimum) return 0xFFFFFFFF.toInt()
+    var low = hsv.brightness
+    var high = 1f
+    repeat(24) {
+        val mid = (low + high) / 2f
+        val candidate = argbFromHsv(hsv.hue, hsv.saturation, mid)
+        if (minContrastAgainstSurfaces(candidate, surfaces) >= minimum) {
+            high = mid
+        } else {
+            low = mid
+        }
+    }
+    return argbFromHsv(hsv.hue, hsv.saturation, high)
+}
+
+/** The readable shade the picker offers when a custom accent is too dark. */
+fun readableAccentShade(argb: Int): Int =
+    liftForContrast(argb, KB_ACCENT_TEXT_MIN_CONTRAST)
+
+/** Accent as text: the true accent lifted to at least 4.5:1 on the surfaces. */
+val KBAccentText: Color
+    get() = Color(liftForContrast(KBAccent.toArgb(), KB_ACCENT_TEXT_MIN_CONTRAST))
+
+/** Accent as focus border: the true accent lifted to at least 3:1. */
+val KBAccentFocus: Color
+    get() = Color(liftForContrast(KBAccent.toArgb(), KB_FOCUS_BORDER_MIN_CONTRAST))
+
 val KBTextHi = Color(0xFFF3EFE4)
 val KBTextLo = Color(0xFF8891A0)
 // Neutral plate under transparent logo/art cutouts (K4, batch K).
@@ -484,7 +579,7 @@ val KBFocusGlowSmall = 8.dp
 // The one focus ring and the one selected-wash ring. Every surface reads these
 // instead of spelling out its own 2dp accent border, so the ring stays pixel-
 // identical across rows, grids, chips and menus (Batch A, 2026-12-17).
-val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccent)
+val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccentFocus)
 val KBFocusBorderSelected: BorderStroke get() = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))
 
 // The modernize language (2026-12-17): one translucent pill fill, one dialog

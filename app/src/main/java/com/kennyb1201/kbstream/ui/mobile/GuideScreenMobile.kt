@@ -116,6 +116,7 @@ import com.kennyb1201.kbstream.ui.iptv.formatTimeRange
 import com.kennyb1201.kbstream.ui.iptv.programHitActionLabel
 import com.kennyb1201.kbstream.ui.iptv.programHitPress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
@@ -893,7 +894,7 @@ fun GuideScreenMobile(
                     } else {
                         guideImportLabel
                     },
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1439,7 +1440,7 @@ private fun MobileGuideChannelRow(
                 channel.tvgChno?.takeIf { it.isNotBlank() }?.let { number ->
                     Text(
                         text = number,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(end = 8.dp)
                     )
@@ -1662,7 +1663,7 @@ private fun MobileReminderBanner(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "STARTING NOW",
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -2111,7 +2112,7 @@ private fun MobileGuideSetup(
                     } else {
                         guideImportLabel
                     },
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall
                 )
             }

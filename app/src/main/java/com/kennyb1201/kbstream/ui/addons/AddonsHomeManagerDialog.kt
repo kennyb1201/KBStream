@@ -432,7 +432,7 @@ internal fun CatalogManagerDialog(
                         text = "Collections pin above your other rails · a " +
                             "catalog moves to the top of the list · ⏬ unpins " +
                             "and drops it last",
-                        color = KBTextLo.copy(alpha = 0.7f),
+                        color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 5.dp)
                     )
@@ -527,7 +527,7 @@ internal fun CatalogManagerDialog(
                     }
                     Text(
                         text = "Press OK on a source, then confirm, to remove it",
-                        color = KBTextLo.copy(alpha = 0.6f),
+                        color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 3.dp)
                     )

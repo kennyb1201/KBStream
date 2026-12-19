@@ -127,6 +127,7 @@ import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -2541,7 +2542,7 @@ Spacer(modifier = Modifier.height(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "NOW ON: ${hit.channelName}",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -2674,7 +2675,7 @@ Spacer(modifier = Modifier.height(14.dp))
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(
                                 text = "CH $digitEntry",
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -2866,7 +2867,7 @@ private fun SetupPanel(
     ) {
         Text(
             text = "PLAYLIST SETUP",
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -3661,7 +3662,7 @@ private fun GuideHeaderClock(modifier: Modifier = Modifier) {
         Text(
             text = "LIVE GUIDE",
             style = MaterialTheme.typography.labelLarge,
-            color = KBAccent,
+            color = KBAccentText,
             fontWeight = FontWeight.SemiBold
         )
         Text(
@@ -4053,7 +4054,7 @@ private fun GuideDetailPanel(
                         ) {
                             Text(
     text = formatTimeRange(program.startUtcMillis, program.endUtcMillis, use24Hour),
-    color = KBAccent,
+    color = KBAccentText,
     style = MaterialTheme.typography.labelMedium,
     fontWeight = FontWeight.SemiBold,
     maxLines = 1,
@@ -4165,7 +4166,7 @@ private fun ProgramCard(
         ) {
             Text(
                 text = label,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -4445,7 +4446,7 @@ private fun CatchupDialog(
                                         program.endUtcMillis,
                                         use24Hour = use24Hour
                                     ),
-                                    color = KBAccent,
+                                    color = KBAccentText,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -4948,7 +4949,7 @@ private fun HiddenItemsDialog(
         ) {
             Text(
                 text = "HIDDEN ITEMS",
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
