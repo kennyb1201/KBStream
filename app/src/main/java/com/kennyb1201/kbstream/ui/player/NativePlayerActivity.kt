@@ -19336,14 +19336,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "index=$currentSourceIndex/${sources.size} auto=$isAutoRecovery " +
                 "label=$currentSourceLabel"
         )
-        if (obligationActive) {
-            val remainingMs =
-                (decoderFullWindowObligationUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
-            PlaybackSessionTrace.note(
-                "decoder obligation inherited on switch: waiting ${remainingMs}ms of full window " +
-                    "(source index=$currentSourceIndex)"
-            )
-        }
         // The downshift window is per source: the one just left cannot make the
         // next one look like it is already stalling, and a source switch is a
         // fresh start for a ladder that had been given up on (see
@@ -19381,6 +19373,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             decoderFullWindowRetryDone = false
             decoderFullWindowRetryRecovered = false
             decoderFullWindowObligationUntilMs = 0L
+        } else {
+            val remainingMs =
+                (decoderFullWindowObligationUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            PlaybackSessionTrace.note(
+                "decoder obligation inherited on switch: waiting ${remainingMs}ms of full window " +
+                    "(source index=$currentSourceIndex)"
+            )
         }
         // Per source too: left set by a previous container-parse failure, the
         // NEXT source's own parse failure skipped its one raw-extractor probe
