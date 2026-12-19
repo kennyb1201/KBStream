@@ -6340,7 +6340,9 @@ Log.d(
         // a title THIS device has watched under one profile must not come back
         // on another profile through the tracker feed (see
         // [applyTrackerTitleOwnership]).
-        val profileSafe = applyTrackerTitleOwnership(kidsSafe)
+        val profileSafe = withContext(Dispatchers.IO) {
+            applyTrackerTitleOwnership(kidsSafe)
+        }
 
         // Explicit hold/drop suppression (spec 2026-12-16, §3): a title the
         // viewer held or dropped in KBStream leaves Continue Watching AND
@@ -6870,7 +6872,9 @@ Log.d(
         }
 
         val candidates =
-            loadLocalCaughtUpCandidates()
+            withContext(Dispatchers.IO) {
+                loadLocalCaughtUpCandidates()
+            }
 
         if (
             UPCOMING_DIAGNOSTICS

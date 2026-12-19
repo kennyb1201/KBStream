@@ -16,6 +16,7 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1250,7 +1251,7 @@ class TraktRepository private constructor(private val context: Context?) {
     ): TraktWatchedSnapshot? {
         lastWatchedSnapshotStale = false
         if (!TraktConfig.isConfigured) return null
-        val token = validAccessToken() ?: return null
+        val token = withContext(Dispatchers.IO) { validAccessToken() } ?: return null
 
         /*
          * The next allowed window for anything queued when Trakt was
@@ -1261,14 +1262,15 @@ class TraktRepository private constructor(private val context: Context?) {
          * A no-op when the queue is empty (one prefs read), and it returns early
          * while the rate guard is still parked.
          */
-        flushPendingScrobbles()
+        withContext(Dispatchers.IO) { flushPendingScrobbles() }
 
         // F1: a cold start answers from disk before the network is asked. The
         // snapshot is account-wide and only changes when an episode is
         // watched, so a launch that re-walked every page was paying for data it
         // already had - four devices times every launch.
         if (cachedSnapshot == null) {
-            snapshotCache.read(token)?.let { entry ->
+            val diskEntry = withContext(Dispatchers.IO) { snapshotCache.read(token) }
+            diskEntry?.let { entry ->
                 cachedSnapshot = TraktWatchedSnapshot(
                     movieKeys = entry.movieKeys,
                     shows = entry.shows
@@ -1367,19 +1369,21 @@ class TraktRepository private constructor(private val context: Context?) {
             cachedSnapshotAt = System.currentTimeMillis()
             cachedSnapshotKey = token
             cachedStamps = stamps
-            snapshotCache.write(
-                token = token,
-                entry = TraktWatchedSnapshotCache.Entry(
-                    // A read whose activities call failed still gets its
-                    // snapshot stored: the next launch then shows badges and
-                    // CW immediately and fetches, because empty stamps can
-                    // never be mistaken for "unchanged".
-                    stamps = stamps ?: TraktWatchedStamps(movies = null, series = null),
-                    movieKeys = built.movieKeys,
-                    shows = built.shows,
-                    savedAtMs = System.currentTimeMillis()
+            withContext(Dispatchers.IO) {
+                snapshotCache.write(
+                    token = token,
+                    entry = TraktWatchedSnapshotCache.Entry(
+                        // A read whose activities call failed still gets its
+                        // snapshot stored: the next launch then shows badges and
+                        // CW immediately and fetches, because empty stamps can
+                        // never be mistaken for "unchanged".
+                        stamps = stamps ?: TraktWatchedStamps(movies = null, series = null),
+                        movieKeys = built.movieKeys,
+                        shows = built.shows,
+                        savedAtMs = System.currentTimeMillis()
+                    )
                 )
-            )
+            }
             built
         }
     }
