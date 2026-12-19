@@ -151,10 +151,12 @@ class DetailEpisodeRailMobileContractTest {
         )
         // Both layouts hand their rows remembered instances since the perf
         // item-4 remainder, so each one names the same menu and the same call
-        // from inside its own closure.
+        // from inside its own closure. The Ratings grid's cell long-press
+        // adds two more targets for the same menu (direct and after a pending
+        // season listing).
         assertEquals(
-            "the same long-press menu must be reachable from both layouts",
-            2,
+            "the same long-press menu must be reachable from both layouts and the Ratings grid",
+            4,
             occurrences(mobile, "episodeMenu = EpisodeMenuTarget(")
         )
         assertEquals(

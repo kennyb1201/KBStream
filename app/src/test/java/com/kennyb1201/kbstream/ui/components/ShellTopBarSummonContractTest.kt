@@ -114,13 +114,21 @@ class ShellTopBarSummonContractTest {
     fun `the shell reads the press after the screen, not before it`() {
         val handler = handler()
         assertTrue(
+            "the shell has a bubble-phase key handler",
+            handler.contains(".onKeyEvent {")
+        )
+        // The splash cold-floor skip has its own preview handler before this
+        // one; the summon handler is the bubble phase that follows it.
+        val summon = handler.substringAfter(".onKeyEvent {")
+        assertFalse(
             "an onKeyEvent on the shell is the bubble phase; a preview handler " +
-                "would take Left from TV Guide and Up from Spotlight",
-            handler.contains(".onKeyEvent {") && !handler.contains("onPreviewKeyEvent")
+                "in the summon handler would take Left from TV Guide and Up from Spotlight",
+            summon.contains("onPreviewKeyEvent")
         )
         assertFalse(
-            "nothing here may gate on a hold or a release: the summon is the short press",
-            handler.contains("KeyEventType.KeyUp") || handler.contains("KeyEventType.LongPress")
+            "nothing in the summon handler may gate on a hold or a release: " +
+                "the summon is the short press",
+            summon.contains("KeyEventType.KeyUp") || summon.contains("KeyEventType.LongPress")
         )
     }
 

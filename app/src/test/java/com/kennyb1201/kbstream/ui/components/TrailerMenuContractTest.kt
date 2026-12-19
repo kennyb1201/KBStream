@@ -263,7 +263,7 @@ class TrailerMenuContractTest {
     private val videosFor: String by lazy {
         source(TMDB_REPO).slice(
             "suspend fun videosFor(",
-            "\n    suspend fun getSeasonEpisodes("
+            "\n    }\n"
         )
     }
 

@@ -89,17 +89,18 @@ class BackHandlerOrderingContractTest {
     fun `the shell keeps only the handlers that are not a destination's`() {
         val shell = stripComments(source(MAIN_ACTIVITY))
         // SUPERSEDED (spec 2026-12-01, one-press splash): the fourth handler is
-        // the pre-playback "Finding sources" splash's. It is not a destination's
-        // Back living in a parent composition - the splash is not a destination
-        // at all - so the reason the count exists still holds: every OTHER
-        // pressure belongs to the destination that owns its landing.
+        // the pre-playback "Finding sources" splash's. The fifth is the launch
+        // splash's cold-floor/static-profile Back skip, also only enabled while
+        // that cover is painted. Neither is a destination's Back living in a
+        // parent composition, so the reason the count exists still holds: every
+        // OTHER pressure belongs to the destination that owns its landing.
         assertEquals(
-            "MainActivity registers four: the exit gate, the Kids Time Lock veil, " +
-                "the player overlay's own way out, and the pre-playback splash's " +
-                "- which is only enabled while that splash is painted. Anything " +
-                "else is a destination's Back living in a parent composition, " +
-                "which the host out-orders",
-            4,
+            "MainActivity registers five: the exit gate, the Kids Time Lock veil, " +
+                "the player overlay's own way out, the pre-playback splash's, and " +
+                "the launch splash's skip Back - each only enabled while its own " +
+                "surface is painted. Anything else is a destination's Back living " +
+                "in a parent composition, which the host out-orders",
+            5,
             HANDLER_CALL.findAll(shell).count()
         )
         assertTrue(
