@@ -260,7 +260,8 @@ class DetailSeasonChangeDownContractTest {
             "the chip's DOWN no longer carries its own second landing path: it " +
                 "goes through the chain's EPISODE_CARDS arm",
             !chipHandler.contains("focusEpisodeCard()") &&
-                detail.count("focusEpisodeCard()") == 2
+                // Two chain paths plus the Ratings cell jump's landing.
+                detail.count("focusEpisodeCard()") == 3
         )
     }
 

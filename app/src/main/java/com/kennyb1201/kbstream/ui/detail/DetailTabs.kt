@@ -278,6 +278,7 @@ internal object DetailTabChain {
     fun rowPresence(tab: DetailTab, rows: DetailRowPresence): DetailRowPresence = when (tab) {
         DetailTab.EPISODES -> rows.copy(
             hasOverviewRow = false,
+            hasRatingsGridRow = false,
             hasPeopleRow = false,
             hasNetworkRow = false,
             hasProductionRow = false,
@@ -294,6 +295,7 @@ internal object DetailTabChain {
             hasEpisodesRow = false,
             hasEpisodeOrderRow = false,
             hasEpisodeCardsRow = false,
+            hasRatingsGridRow = false,
             hasPeopleRow = false,
             hasNetworkRow = false,
             hasProductionRow = false,

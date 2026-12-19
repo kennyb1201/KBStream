@@ -234,7 +234,8 @@ class DetailRatingsContractTest {
         assertFalse("phone grid must never mix TMDB votes in", grid.contains("voteAverage"))
         assertTrue(
             "panel is painted after the grid rows",
-            grid.indexOf("// Info panel below the grid.") > grid.indexOf("Column(verticalArrangement")
+            grid.indexOf("SpoilerFree.hidesIdentity(") >
+                grid.indexOf("horizontalScroll(hScroll)")
         )
     }
 

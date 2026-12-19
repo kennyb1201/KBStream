@@ -147,7 +147,7 @@ class DetailTagsDiagnosticsTest {
         val tv = source("ui/detail/DetailScreen.kt")
         assertTrue(tv.contains("viewModel.noteDetailTab(activeTab.name.lowercase())"))
         val phone = source("ui/mobile/DetailScreenMobile.kt")
-        assertTrue(phone.contains("viewModel.noteDetailTab(\"details\")"))
+        assertTrue(phone.contains("viewModel.noteDetailTab(activeTab.name.lowercase())"))
 
         val snapshotSource = source("data/reporting/DetailTagsDiagnostics.kt")
         assertFalse(snapshotSource.contains("keywordName"))

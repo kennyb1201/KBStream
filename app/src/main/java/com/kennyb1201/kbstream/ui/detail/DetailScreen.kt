@@ -3936,37 +3936,6 @@ fun DetailScreen(
     suspend fun focusEpisodeOrderChip(column: Int = 0): Boolean =
         revealAndFocusChipColumn(EPISODE_ORDER_ROW_KEY, SEASON_ROW_KEY, column)
 
-    // A Ratings cell jump selects its season, switches to Episodes and lands on
-    // that episode's card. If the card cannot take focus, the season row takes
-    // it instead with the episode pending; nothing autoplays.
-    LaunchedEffect(
-        ratingsJumpEpisode,
-        activeTab,
-        effectiveSeason,
-        episodesLoading,
-        episodes
-    ) {
-        val jump = ratingsJumpEpisode ?: return@LaunchedEffect
-        if (activeTab != DetailTab.EPISODES) return@LaunchedEffect
-        if (effectiveSeason != jump.first || episodesLoading) return@LaunchedEffect
-        val (season, episode) = jump
-        val index = episodes.indexOfFirst { it.episodeNumber == episode }
-        var landed = false
-        if (index >= 0) {
-            var attempts = 0
-            while (!landed && attempts < 5) {
-                runCatching { episodesRowState.scrollToItem(index) }
-                delay(RETURN_FOCUS_DELAY_MS)
-                landed = focusEpisodeCard()
-                attempts++
-            }
-        }
-        if (!landed) {
-            focusSeasonChip(season) || focusSeasonOrEpisode()
-        }
-        ratingsJumpEpisode = null
-    }
-
     /**
      * Arms the season-swap focus sink and parks the focus on it ONE FRAME LATER,
      * reporting what the park answered.
@@ -3996,6 +3965,37 @@ fun DetailScreen(
                     "armed=$seasonSwapSinkArmed parked=$parked"
             )
         }
+    }
+
+    // A Ratings cell jump selects its season, switches to Episodes and lands on
+    // that episode's card. If the card cannot take focus, the season row takes
+    // it instead with the episode pending; nothing autoplays.
+    LaunchedEffect(
+        ratingsJumpEpisode,
+        activeTab,
+        effectiveSeason,
+        episodesLoading,
+        episodes
+    ) {
+        val jump = ratingsJumpEpisode ?: return@LaunchedEffect
+        if (activeTab != DetailTab.EPISODES) return@LaunchedEffect
+        if (effectiveSeason != jump.first || episodesLoading) return@LaunchedEffect
+        val (season, episode) = jump
+        val index = episodes.indexOfFirst { it.episodeNumber == episode }
+        var landed = false
+        if (index >= 0) {
+            var attempts = 0
+            while (!landed && attempts < 5) {
+                runCatching { episodesRowState.scrollToItem(index) }
+                delay(RETURN_FOCUS_DELAY_MS)
+                landed = focusEpisodeCard()
+                attempts++
+            }
+        }
+        if (!landed) {
+            focusSeasonChip(season) || focusSeasonOrEpisode()
+        }
+        ratingsJumpEpisode = null
     }
 
     LaunchedEffect(
@@ -4445,7 +4445,6 @@ fun DetailScreen(
     fun jumpToRatingEpisode(season: Int, episode: Int) {
         activeTab = DetailTab.EPISODES
         DetailTabMemory.record(detailKey, DetailTab.EPISODES)
-        lastChainLandingRow = DetailRow.EPISODES
         selectedSeason = season
         userManuallyChangedSeason = true
         ratingsJumpEpisode = season to episode

@@ -195,8 +195,9 @@ class EpisodeRatingFallbackContractTest {
             viewModel.contains("val episodeRatings: StateFlow<Map<Int, Map<Int, Double>>>")
         )
         assertTrue(
-            "both episode branches file the season's scores",
-            viewModel.split("loadEpisodeRatings(").size - 1 == 3
+            "both episode branches and the Ratings tab's one-shot trigger file scores",
+            viewModel.split("loadEpisodeRatings(").size - 1 == 4 &&
+                viewModel.contains("fun ensureRatingsLoaded()")
         )
         assertTrue(
             "a slow answer for the title being left is dropped",

@@ -25,7 +25,7 @@ internal data class DetailTagsSnapshot(
 private val TAGS_SOURCES = setOf("mem", "disk", "net", "shared", "none")
 private val TAGS_COMPLETENESS = setOf("full", "rail", "hero", "none")
 private val TAGS_TABS = setOf(
-    "episodes", "details", "cast", "more_like_this", "reviews", "media", "none"
+    "episodes", "details", "ratings", "cast", "more_like_this", "reviews", "media", "none"
 )
 private val TAGS_GENRE_SOURCES = setOf("tmdb", "meta", "tvdb", "none")
 
