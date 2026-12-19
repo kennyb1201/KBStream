@@ -67,6 +67,32 @@ class DetailGenreResolverContractTest {
     }
 
     @Test
+    fun `cached genre-less full rows repair once through the force-refresh path`() {
+        val vm = viewModel
+        assertTrue(vm.contains("DetailGenreRepairRules.qualifies("))
+        assertTrue(vm.contains("DetailGenreRepairRules.key(normalizedType, detail.id, routeId)"))
+        assertTrue(vm.contains("DetailGenreRepairAttempts.claim(key)"))
+        assertTrue(vm.contains("forceRefresh = true"))
+        assertTrue(vm.contains("if (generation != detailRepairGeneration || imdbId != routeId) return@launch"))
+        assertTrue(vm.contains("_tmdbDetail.value = repaired"))
+        assertTrue(vm.contains("refreshGenreTags(repaired, _meta.value)"))
+        val repair = vm.substringAfter("private fun maybeRepairCachedGenres(")
+            .substringBefore("private fun recordDetailTagsDiagnostics()")
+        assertTrue(
+            "parked guard runs before the attempt is claimed",
+            repair.indexOf("parked = tmdbReadParked()") < repair.indexOf("DetailGenreRepairAttempts.claim(key)")
+        )
+        assertTrue(
+            "the attempt is claimed before the fetch launches",
+            repair.indexOf("DetailGenreRepairAttempts.claim(key)") < repair.indexOf("viewModelScope.launch {")
+        )
+        assertTrue(
+            "the projection bypasses the cached row on a forced refresh",
+            repository.contains("val cached = if (forceRefresh) {")
+        )
+    }
+
+    @Test
     fun `TV uses resolved tags and deletes the plain comma fallback`() {
         assertTrue(tv.contains("val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()"))
         assertTrue(tv.contains("hasGenreRow = genreChips.any { it.navigable }"))

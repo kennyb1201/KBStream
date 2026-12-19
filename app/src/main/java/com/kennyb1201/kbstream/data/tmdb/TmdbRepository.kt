@@ -1668,7 +1668,8 @@ class TmdbRepository private constructor(context: Context) :
         rawId: String,
         type: String,
         fallbackName: String?,
-        full: Boolean
+        full: Boolean,
+        forceRefresh: Boolean = false
     ): TmdbDetail? {
         if (apiKey.isBlank()) return null
 
@@ -1723,8 +1724,13 @@ class TmdbRepository private constructor(context: Context) :
                     // superset), but it must not go through the full-only
                     // lookup: that would fetch the bulk back and defeat the
                     // projection.
-                    if (full) {
+                    val cached = if (forceRefresh) {
+                        null
+                    } else {
                         cachedDetailByTmdbId(knownTmdbId, normalizedType)
+                    }
+                    if (full) {
+                        cached
                             ?: fetchDetailByTmdbId(knownTmdbId, normalizedType, full = true)
                             ?: findAndFetch(
                                 imdbId,
@@ -1734,7 +1740,7 @@ class TmdbRepository private constructor(context: Context) :
                                 full = true
                             )
                     } else {
-                        cachedDetailByTmdbId(knownTmdbId, normalizedType)
+                        cached
                             ?: fetchDetailByTmdbId(knownTmdbId, normalizedType, full = false)
                             ?: findAndFetch(
                                 imdbId,
@@ -2160,7 +2166,17 @@ class TmdbRepository private constructor(context: Context) :
             val result = try {
                 runCatchingCancellable {
                     val fetch: suspend () -> TmdbDetail? = {
-                        fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
+                        if (forceRefresh) {
+                            fetchEnrichedMetaProjection(
+                                imdbId,
+                                type,
+                                fallbackName,
+                                full,
+                                forceRefresh = true
+                            )
+                        } else {
+                            fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
+                        }
                     }
                     if (networkGate != null) networkGate(fetch) else fetch()
                 }.getOrNull()

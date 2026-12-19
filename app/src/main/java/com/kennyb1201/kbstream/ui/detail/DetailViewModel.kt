@@ -412,6 +412,7 @@ class DetailViewModel @Inject constructor(
     val genreSource: StateFlow<String> = _genreSource.asStateFlow()
     private var genreResolveGeneration = 0L
     private var genreResolveJob: Job? = null
+    private var detailRepairGeneration = 0L
     private var lastGenreDetailCount = 0
     private var lastGenreMetaCount = 0
     private var lastDetailSource = "none"
@@ -2411,6 +2412,15 @@ class DetailViewModel @Inject constructor(
                     "${SystemClock.elapsedRealtime() - loadedDetailAtMs}ms) " +
                     "type=$normalizedType id=$id"
             )
+            _tmdbDetail.value?.let { detail ->
+                maybeRepairCachedGenres(
+                    detail = detail,
+                    normalizedType = normalizedType,
+                    routeId = id,
+                    fallbackName = initialMeta?.name
+                        ?.takeIf { it.isNotBlank() && it.trim() != id.trim() }
+                )
+            }
             viewModelScope.launch {
                 // Same title in practice; a no-op unless another show's page
                 // was the last thing this ViewModel loaded.
@@ -2462,6 +2472,7 @@ class DetailViewModel @Inject constructor(
         _tmdbDetail.value = null
         genreResolveGeneration += 1
         genreResolveJob?.cancel()
+        detailRepairGeneration += 1
         _genreTags.value = emptyList()
         _genreSource.value = "none"
         lastGenreDetailCount = 0
@@ -3374,6 +3385,13 @@ for ((metaAddon, response, error) in probeResults) {
                     // saga, so a franchise tier in More Like This would repeat
                     // the same posters a rail higher up.
                     val blendSeed = detail ?: return@onSuccess
+                    maybeRepairCachedGenres(
+                        detail = blendSeed,
+                        normalizedType = normalizedType,
+                        routeId = id,
+                        fallbackName = initialMeta?.name
+                            ?.takeIf { it.isNotBlank() && it.trim() != id.trim() }
+                    )
                     viewModelScope.launch {
                         // The profile's affinities for this rail, gathered
                         // lazily and off the page's critical path (the blend
@@ -4004,6 +4022,52 @@ for ((metaAddon, response, error) in probeResults) {
         lastGenreDetailCount = detailInputCount
         lastGenreMetaCount = metaInputCount
         recordDetailTagsDiagnostics()
+    }
+
+    /**
+     * Batch B (spec 2026-12-18): a cached FULL row with keywords/overview but
+     * no genres asks TMDB once for that title in this session, off the paint
+     * path. Parked reads skip without marking the attempt so a later unparked
+     * open can still repair. The answer only publishes while the viewer is on
+     * the same title/load generation.
+     */
+    private fun maybeRepairCachedGenres(
+        detail: TmdbDetail,
+        normalizedType: String,
+        routeId: String,
+        fallbackName: String?
+    ) {
+        val metaGenres = _meta.value?.genres.orEmpty()
+        val qualifies = DetailGenreRepairRules.qualifies(
+            completeness = lastDetailCompleteness,
+            source = lastDetailSource,
+            detailGenres = detail.genres.size,
+            metaGenres = metaGenres.size,
+            hasKeywords = detail.keywords?.list().orEmpty().isNotEmpty(),
+            hasOverview = !detail.overview.isNullOrBlank(),
+            parked = tmdbReadParked()
+        )
+        if (!qualifies) return
+        val key = DetailGenreRepairRules.key(normalizedType, detail.id, routeId)
+        if (!DetailGenreRepairAttempts.claim(key)) return
+        val generation = detailRepairGeneration
+        val seedId = detail.id
+        viewModelScope.launch {
+            val repaired = runCatchingCancellable {
+                tmdbRepository.fetchEnrichedMetaCached(
+                    imdbId = routeId,
+                    type = normalizedType,
+                    full = true,
+                    fallbackName = fallbackName,
+                    forceRefresh = true
+                )
+            }.getOrNull() ?: return@launch
+            if (generation != detailRepairGeneration || imdbId != routeId) return@launch
+            if (seedId > 0 && _tmdbDetail.value?.id != seedId) return@launch
+            _tmdbDetail.value = repaired
+            refreshGenreTags(repaired, _meta.value)
+            recordDetailTagsDiagnostics()
+        }
     }
 
     /** Batch D: the Detail screen names its active tab for the diagnostics line. */
