@@ -322,7 +322,7 @@ class MobileBottomNavContractTest {
                 "Column(modifier = Modifier.fillMaxSize())",
                 "Row(modifier = Modifier.weight(1f).fillMaxWidth())",
                 "Box(modifier = Modifier.weight(1f).fillMaxHeight()",
-                "LaunchSplash()",
+                "LaunchSplash(",
                 host,
                 "MobileBottomNav("
             )
@@ -330,7 +330,7 @@ class MobileBottomNavContractTest {
         val column = depths.getValue("Column(modifier = Modifier.fillMaxSize())")
         val row = depths.getValue("Row(modifier = Modifier.weight(1f).fillMaxWidth())")
         val screenBox = depths.getValue("Box(modifier = Modifier.weight(1f).fillMaxHeight()")
-        val splash = depths.getValue("LaunchSplash()")
+        val splash = depths.getValue("LaunchSplash(")
         val barHost = depths.getValue(host)
         val bar = depths.getValue("MobileBottomNav(")
 
@@ -355,7 +355,7 @@ class MobileBottomNavContractTest {
         )
         assertTrue(
             "the splash must stay above the bar in z-order, as a later child of the Box",
-            splash > screenBox && raw.indexOf(host) < raw.indexOf("LaunchSplash()")
+            splash > screenBox && raw.indexOf(host) < raw.indexOf("LaunchSplash(")
         )
         val main = activity()
         assertTrue(

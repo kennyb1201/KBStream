@@ -139,7 +139,9 @@ import com.kennyb1201.kbstream.ui.components.KBCard
 // clicks are focus/D-pad driven, so a finger cannot press it at all.
 import com.kennyb1201.kbstream.ui.components.touch.KBCard as TouchKBCard
 import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_COLD_FLOOR_MS
 import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_TIMEOUT_MS
+import com.kennyb1201.kbstream.ui.LaunchSplashMode
 import com.kennyb1201.kbstream.ui.LaunchSplashTarget
 import com.kennyb1201.kbstream.ui.components.LaunchSplash
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
@@ -164,7 +166,9 @@ import com.kennyb1201.kbstream.ui.home.HomeViewModel
 import com.kennyb1201.kbstream.ui.home.upNextPlayerNameOrUnknown
 import com.kennyb1201.kbstream.widget.CwWidgetTap
 import com.kennyb1201.kbstream.widget.cwWidgetDetailScreen
-import com.kennyb1201.kbstream.ui.launchSplashVisible
+import com.kennyb1201.kbstream.ui.launchSplashDecision
+import com.kennyb1201.kbstream.ui.launchSplashReady
+import com.kennyb1201.kbstream.data.reporting.LaunchSplashTrace
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.PendingChannelTune
@@ -1823,17 +1827,20 @@ fun AppRoot(
     }
 
     // ----------------------------------------------------------------- launch
-    // splash (see LaunchSplash / launchSplashVisible)
+    // splash (see LaunchSplash / launchSplashDecision)
     //
     // The branded frame that covers the two beats that used to show raw
     // loading: the void window before the first composition (the launch theme
     // paints that one) and the placeholder rails while Home's catalogs load.
     //
     // Armed for the launch and LATCHED off the moment the content it stands in
-    // front of is ready - never dismissed on a timer, because "quick" means it
-    // does not hold the viewer. A profile pick re-arms it, since choosing an
+    // front of is ready. Readiness is the normal exit; the one deliberate timer
+    // exception is the cold-open brand floor (700ms, animation enabled), so the
+    // entrance is actually seen. A profile pick re-arms it, since choosing an
     // identity is an entry into Home.
     var splashArmed by rememberSaveable { mutableStateOf(true) }
+    // How the beat paints, chosen at arm time and never changed mid-beat.
+    var splashMode by rememberSaveable { mutableStateOf(LaunchSplashMode.ANIMATED_COLD) }
     // Deliberately NOT saveable: `splashArmed` is the latch, and it is restored
     // across a re-create, so a restored target could never show anything. It is
     // re-derived from the launch gate below and set outright by a profile pick.
@@ -1851,17 +1858,36 @@ fun AppRoot(
     // splash instead of inheriting the launch's remaining budget.
     var splashArmKey by rememberSaveable { mutableStateOf(0) }
 
-    // The failsafe's deadline. Elapsed time is the one input that changes with
-    // no state to observe - a load that never lands is exactly the case that
-    // never recomposes - so one timer marks the deadline and the rule is handed
-    // that value rather than a ticker recomposing the shell every frame.
+    // One skip press ends the cold floor (or dismisses a profile cover in
+    // Batch B). Reset with each arm; the key-up flag consumes the matching up
+    // event even after the cover has already disappeared.
+    var splashSkipPressed by remember(splashArmKey) { mutableStateOf(false) }
+    var splashSkipKeyHeld by remember(splashArmKey) { mutableStateOf(false) }
+    var splashShown by remember(splashArmKey) { mutableStateOf(false) }
+    val splashArmedAtMs = remember(splashArmKey) {
+        android.os.SystemClock.elapsedRealtime()
+    }
+    val splashReducedMotion = rememberReducedMotion()
+
+    // The two deadlines. Elapsed time is the one input that changes with no
+    // state to observe - a load that never lands is exactly the case that never
+    // recomposes - so arm-keyed timers mark the floor and failsafe rather than
+    // a ticker recomposing the shell every frame.
     var splashDeadlinePassed by remember(splashArmKey) { mutableStateOf(false) }
+    var splashFloorPassed by remember(splashArmKey) { mutableStateOf(false) }
     LaunchedEffect(splashArmKey) {
         delay(LAUNCH_SPLASH_TIMEOUT_MS)
         splashDeadlinePassed = true
     }
-    val splashElapsedMs =
-        if (splashDeadlinePassed) LAUNCH_SPLASH_TIMEOUT_MS else 0L
+    LaunchedEffect(splashArmKey) {
+        delay(LAUNCH_SPLASH_COLD_FLOOR_MS)
+        splashFloorPassed = true
+    }
+    val splashElapsedMs = when {
+        splashDeadlinePassed -> LAUNCH_SPLASH_TIMEOUT_MS
+        splashFloorPassed -> LAUNCH_SPLASH_COLD_FLOOR_MS
+        else -> 0L
+    }
 
     // Collected, not read once from `profiles.value`: the store is populated
     // synchronously in onCreate, so this beat is the handoff alone in practice,
@@ -1930,14 +1956,45 @@ fun AppRoot(
         splashRailsStale = false
     }
 
-    val splashVisible = splashArmed && launchSplashVisible(
+    val splashReady = launchSplashReady(
+        target = splashTarget,
+        profilesEmitted = profilesEmitted,
+        homeLoading = splashHomeLoading,
+        railsPresent = splashRailsPresent,
+        railsStale = splashRailsStale
+    )
+    // Remember whether readiness arrived while the floor was still holding, so
+    // a dismiss at the floor edge is reported as `floor`, not `ready`.
+    var splashReadyBeforeFloor by remember(splashArmKey) { mutableStateOf(false) }
+    LaunchedEffect(splashReady, splashElapsedMs, splashArmKey) {
+        if (splashReady && splashElapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS) {
+            splashReadyBeforeFloor = true
+        }
+    }
+    val splashColdFloor = coldLaunch &&
+        splashArmKey == 0 &&
+        splashMode == LaunchSplashMode.ANIMATED_COLD
+    val splashDecision = launchSplashDecision(
         target = splashTarget,
         profilesEmitted = profilesEmitted,
         homeLoading = splashHomeLoading,
         railsPresent = splashRailsPresent,
         elapsedMs = splashElapsedMs,
-        railsStale = splashRailsStale
+        railsStale = splashRailsStale,
+        mode = splashMode,
+        coldFloor = splashColdFloor,
+        reducedMotion = splashReducedMotion,
+        skipPressed = splashSkipPressed,
+        readyBeforeFloor = splashReadyBeforeFloor
     )
+    val splashVisible = splashArmed && splashDecision.visible
+    // Input consumption is scoped to the beat it may skip: the cold floor
+    // only, never the ordinary loading wait after it.
+    val splashSkipInputActive = splashVisible &&
+        splashColdFloor &&
+        !splashReducedMotion &&
+        !splashSkipPressed &&
+        splashElapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS
 
     // Latched, not derived: once it has handed over, coming back to Home from
     // the player, a setting or a deep link must not replay it. Only a profile
@@ -1948,7 +2005,18 @@ fun AppRoot(
     // verdict would never run again - and the splash would still be armed when
     // some later rail refresh emptied Home.
     LaunchedEffect(splashVisible, splashArmKey) {
-        if (!splashVisible) splashArmed = false
+        if (splashVisible) {
+            splashShown = true
+        } else {
+            if (splashArmed && splashShown) {
+                LaunchSplashTrace.record(
+                    mode = splashMode.wire,
+                    durationMs = android.os.SystemClock.elapsedRealtime() - splashArmedAtMs,
+                    reason = (splashDecision.dismissReason?.wire ?: "ready")
+                )
+            }
+            splashArmed = false
+        }
     }
 
     // Deliberately NOT constructing TmdbRepository here. This composable used to
@@ -3821,6 +3889,33 @@ fun AppRoot(
         )
     }
     Box(modifier = Modifier.weight(1f).fillMaxHeight()
+            // A skip press on the cold floor is consumed in preview, down and
+            // up, so it cannot reach the screen underneath. Directions and all
+            // other keys pass straight through.
+            .onPreviewKeyEvent { event: ComposeKeyEvent ->
+                val skipKey = event.key == Key.DirectionCenter ||
+                    event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter ||
+                    event.key == Key.Back
+                if (!skipKey) return@onPreviewKeyEvent false
+                if (splashSkipKeyHeld && event.type == KeyEventType.KeyUp) {
+                    splashSkipKeyHeld = false
+                    return@onPreviewKeyEvent true
+                }
+                if (splashSkipInputActive) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        if (!splashSkipKeyHeld) {
+                            splashSkipKeyHeld = true
+                            splashSkipPressed = true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (event.type == KeyEventType.KeyUp) {
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                false
+            }
             // Bubble phase, not preview: the screen gets the press first. A
             // screen that gives Left or Up a job of its own (TV Guide's channel
             // column switches groups, Library's calendar pages months, Spotlight
@@ -6435,6 +6530,13 @@ fun AppRoot(
         pendingAutoPlay = null
     }
 
+    // The cold floor's Back skip, composed after every screen handler so it
+    // takes the press first. It consumes only this one press and does not
+    // navigate.
+    BackHandler(enabled = splashSkipInputActive) {
+        splashSkipPressed = true
+    }
+
     // ── The graph is the owner; the mirror follows it (spec: F5) ──────────
     //
     // One direction now. Every `screen = …` is a route write through the seam,
@@ -6580,20 +6682,16 @@ fun AppRoot(
 
     // Emitted LAST - after the screen-transition container, so it is the
     // topmost child of the shell's Box and a screen can never be seen
-    // composing underneath it. Purely visual: no focus, no D-pad keys and no
-    // Back interception (see LaunchSplash), so the screen below keeps the
-    // input and every press survives the handover.
+    // composing underneath it. The cover itself takes no focus and does not
+    // move focus; only the one skip press on the cold floor (consumed by the
+    // shell handlers above) is intercepted. Everything else passes through.
     //
     // The splash fades OUT rather than being cut.
     //
-    // LaunchSplash is a carefully built screen - a pulsing mark, a ring, a
-    // progress line - and it used to vanish in one frame when the gate opened,
-    // onto Home or the profile picker. The handover is the one moment the app
-    // has a captive, attentive viewer; a 200ms fade is the difference between
-    // "this app is finished" and "a rectangle was removed". Nothing about it is
-    // interactive (the splash takes no focus, no D-pad keys and no Back - see
-    // its own note), so keeping it composed for the length of the fade cannot
-    // swallow a press, and the screen beneath is already live.
+    // The handover is the one moment the app has a captive, attentive viewer; a
+    // 200ms fade is the difference between "this app is finished" and "a
+    // rectangle was removed". The lockup and its capsule progress track stay
+    // non-focusable the whole time, so the screen beneath remains live.
     // The block form, not the ColumnScope/RowScope extension: this sits in the
     // shell's stacking Box, where a scope-specific overload does not apply.
     androidx.compose.animation.AnimatedVisibility(
@@ -6605,7 +6703,16 @@ fun AppRoot(
         enter = EnterTransition.None,
         exit = fadeOut(tween(splashExitMs))
     ) {
-        LaunchSplash()
+        LaunchSplash(
+            mode = splashMode,
+            onSkip = if (splashSkipInputActive) {
+                {
+                    splashSkipPressed = true
+                }
+            } else {
+                null
+            }
+        )
     }
     // The Box closes AFTER the splash, because the splash is its last child.
     // Closing it a line early - which is what this used to do - left the

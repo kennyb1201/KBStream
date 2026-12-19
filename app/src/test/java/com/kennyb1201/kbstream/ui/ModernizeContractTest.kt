@@ -199,7 +199,7 @@ class ModernizeContractTest {
             libraryPhone.split(".background(KBPillSurface)").size - 1 >= 3
         )
         val splash = source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt")
-        assertTrue(splash.contains("if (!settled)"))
+        assertTrue(splash.contains("if (animate && !started)"))
         assertTrue(splash.contains("LinearProgressIndicator("))
         assertTrue(splash.contains(".clip(KBShapePill)"))
         val detail = source("com/kennyb1201/kbstream/ui/detail/DetailScreen.kt")

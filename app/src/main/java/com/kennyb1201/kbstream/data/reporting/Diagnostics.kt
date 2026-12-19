@@ -353,6 +353,7 @@ object Diagnostics {
         // the perf summary's ranking below is most likely to crowd out.
         report.begin("launch")
         startupLine()?.let { report.appendLine(it) }
+        LaunchSplashTrace.lines().forEach { report.appendLine("splash: $it") }
         // ...and how much of the rail pass in that line was waiting rather
         // than work. `homeRailReconcile` is a total of a 2.5 s settle, the
         // stand-aside that keeps the pass off a walk, and a few reads, so the

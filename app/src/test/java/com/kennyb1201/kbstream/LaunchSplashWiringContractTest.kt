@@ -171,16 +171,28 @@ class LaunchSplashWiringContractTest {
     }
 
     @Test
-    fun `the Compose splash draws the same mark at the same size`() {
+    fun `the Compose splash starts from the system mark then uses the tight brand mark`() {
         val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
         assertTrue(
-            "the logo's size must come from the dimension resource the window " +
-                "background draws, not a literal",
+            "the logo's opening size must come from the dimension resource the " +
+                "window background draws, not a literal",
             splash.contains("dimensionResource(R.dimen.splash_logo_size)")
         )
         assertTrue(
-            "and it is the same vector, so the glyph inside the tile lines up",
-            splash.contains("painterResource(R.drawable.ic_launcher_foreground)")
+            "the first Compose frame keeps the inset vector so it matches the system frame",
+            splash.contains("painterResource(R.drawable.ic_launcher_foreground)") &&
+                splash.contains("if (animate && !started)")
+        )
+        assertTrue(
+            "the settled lockup switches to the picker's tight brand mark",
+            splash.contains("painterResource(R.drawable.ic_brand_mark)") &&
+                splash.contains("private val TightMarkSize = 92.dp")
+        )
+        assertTrue(
+            "the tight box matches the inset mark's ~92dp painted ring, so no jump",
+            splash.contains("private val WordmarkGap = 8.dp") &&
+                splash.contains("translationX") &&
+                splash.contains("translationY")
         )
         assertTrue(
             "the background is the live void token, so an AMOLED viewer gets the " +
@@ -188,10 +200,33 @@ class LaunchSplashWiringContractTest {
             splash.contains(".background(KBVoid)")
         )
         assertTrue(
-            "the pulse is gated on reduced motion, where the mark holds still",
-            splash.contains("if (rememberReducedMotion()) return remember") &&
-                splash.contains("rememberInfiniteTransition(")
+            "the pulse is disabled until the entrance settles and gated on reduced motion",
+            splash.contains("if (!enabled || rememberReducedMotion()) return remember") &&
+                splash.contains("rememberInfiniteTransition(") &&
+                splash.contains("rememberSplashPulse(enabled = animate && entranceComplete)")
         )
+        assertTrue(
+            "the entrance is the 650ms original choreography",
+            splash.contains("private const val SplashEntranceMs = 650") &&
+                splash.contains("SplashProgress(")
+        )
+    }
+
+    @Test
+    fun `the splash sources contain no competitor name or asset`() {
+        val sources = listOf(
+            source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"),
+            source("com/kennyb1201/kbstream/ui/LaunchSplashRules.kt"),
+            res("drawable/splash_background.xml")
+        )
+        listOf("nuvio", "stremio", "kodi", "netflix", "plex", "jellyfin").forEach { name ->
+            sources.forEach { text ->
+                assertFalse(
+                    "no competitor name in splash sources: $name",
+                    text.contains(name, ignoreCase = true)
+                )
+            }
+        }
     }
 
     @Test
@@ -232,7 +267,22 @@ class LaunchSplashWiringContractTest {
         assertTrue(
             "the rule itself is the shared, tested function rather than an inline " +
                 "copy of it",
-            activity.contains("launchSplashVisible(")
+            activity.contains("launchSplashDecision(")
+        )
+        assertTrue(
+            "the cold floor is an explicit arm-keyed timer input, never a ticker",
+            activity.contains("splashFloorPassed") &&
+                activity.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS)") &&
+                activity.contains("coldFloor = splashColdFloor") &&
+                activity.contains("mode = splashMode") &&
+                activity.contains("reducedMotion = splashReducedMotion") &&
+                activity.contains("skipPressed = splashSkipPressed")
+        )
+        assertTrue(
+            "the cold floor is initial-cold-arm only and never a restored or picked arm",
+            activity.contains("val splashColdFloor = coldLaunch &&") &&
+                activity.contains("splashArmKey == 0") &&
+                activity.contains("splashMode == LaunchSplashMode.ANIMATED_COLD")
         )
         assertTrue(
             "a profile pick re-arms it, or choosing a profile shows the skeleton " +
@@ -325,9 +375,9 @@ class LaunchSplashWiringContractTest {
         )
         assertTrue(
             "the first Compose frame is icon-only, then settles into the lockup",
-            splash.contains("if (!settled)") &&
+            splash.contains("if (animate && !started)") &&
                 splash.contains("withFrameNanos { }") &&
-                splash.contains("Row(")
+                splash.contains("fun LockupRow(")
         )
     }
 
@@ -357,8 +407,9 @@ class LaunchSplashWiringContractTest {
             emit > transitionClose
         )
         assertTrue(
-            "and it is the composable the theme half hands over to",
-            activity.contains("LaunchSplash()")
+            "and it is the composable the theme half hands over to, in the arm's mode",
+            activity.contains("LaunchSplash(") &&
+                activity.contains("mode = splashMode")
         )
     }
 }

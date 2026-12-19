@@ -8,12 +8,12 @@ import org.junit.Test
 /**
  * When the launch splash is allowed to be on screen.
  *
- * The rule is the whole point of the splash being "quick": it is dismissed by
- * content becoming ready and never by a clock, so every row below is a beat a
- * viewer would otherwise sit through — a picker that has no profiles yet, rails
- * that have not landed — plus the one case that is deliberately NOT a beat: a
- * load that never finishes, where holding the logo would trap the viewer with no
- * way forward.
+ * The rule is the whole point of the splash being "quick": readiness is the
+ * normal exit, and every row below is a beat a viewer would otherwise sit
+ * through — a picker that has no profiles yet, rails that have not landed —
+ * plus the deliberate cold-open brand floor and the failsafe for a load that
+ * never finishes. The floor is the only timer exception and applies only to
+ * the initial cold arm with animation enabled.
  *
  * The stale-rail rows are the profile-switch half. A pick re-arms the splash
  * while the PREVIOUS profile's rails are still on screen and nothing is loading
@@ -273,6 +273,117 @@ class LaunchSplashRulesTest {
     @Test
     fun `the failsafe is the documented eight seconds`() {
         assertEquals(8_000L, LAUNCH_SPLASH_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `the cold floor holds a ready beat for 700ms then releases it`() {
+        fun visibleAt(elapsedMs: Long, readyBeforeFloor: Boolean = true) = launchSplashVisible(
+            target = LaunchSplashTarget.HOME,
+            profilesEmitted = true,
+            homeLoading = false,
+            railsPresent = true,
+            elapsedMs = elapsedMs,
+            coldFloor = true,
+            readyBeforeFloor = readyBeforeFloor
+        )
+        assertTrue("holds at 300ms while animation is still running", visibleAt(300))
+        assertTrue("holds just before the floor deadline", visibleAt(699))
+        assertFalse("releases at the floor deadline", visibleAt(LAUNCH_SPLASH_COLD_FLOOR_MS))
+        assertEquals(
+            "a dismiss at the floor edge reports floor when readiness was already true",
+            LaunchSplashDismissReason.FLOOR,
+            launchSplashDecision(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = false,
+                railsPresent = true,
+                elapsedMs = LAUNCH_SPLASH_COLD_FLOOR_MS,
+                coldFloor = true,
+                readyBeforeFloor = true
+            ).dismissReason
+        )
+        assertEquals(
+            "readiness arriving after the floor is a ready dismissal",
+            LaunchSplashDismissReason.READY,
+            launchSplashDecision(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = false,
+                railsPresent = true,
+                elapsedMs = 900,
+                coldFloor = true,
+                readyBeforeFloor = false
+            ).dismissReason
+        )
+    }
+
+    @Test
+    fun `the cold floor never applies to profile, restore or reduced-motion arms`() {
+        assertFalse(
+            "a profile/warm/restore arm passes coldFloor=false and releases on readiness",
+            launchSplashVisible(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = false,
+                railsPresent = true,
+                elapsedMs = 300,
+                coldFloor = false
+            )
+        )
+        assertFalse(
+            "reduced motion gets a static lockup with no added wait",
+            launchSplashVisible(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = false,
+                railsPresent = true,
+                elapsedMs = 300,
+                coldFloor = true,
+                reducedMotion = true
+            )
+        )
+    }
+
+    @Test
+    fun `skip releases the cold floor immediately and reports skip`() {
+        val decision = launchSplashDecision(
+            target = LaunchSplashTarget.HOME,
+            profilesEmitted = true,
+            homeLoading = false,
+            railsPresent = true,
+            elapsedMs = 300,
+            coldFloor = true,
+            skipPressed = true
+        )
+        assertFalse("one skip press ends the cold floor early", decision.visible)
+        assertEquals(LaunchSplashDismissReason.SKIP, decision.dismissReason)
+        assertTrue(
+            "skipping the floor does not reveal a content beat that is not ready",
+            launchSplashVisible(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = true,
+                railsPresent = false,
+                elapsedMs = 300,
+                coldFloor = true,
+                skipPressed = true
+            )
+        )
+    }
+
+    @Test
+    fun `the failsafe outranks the cold floor`() {
+        val decision = launchSplashDecision(
+            target = LaunchSplashTarget.HOME,
+            profilesEmitted = true,
+            homeLoading = false,
+            railsPresent = true,
+            elapsedMs = LAUNCH_SPLASH_TIMEOUT_MS,
+            coldFloor = true,
+            readyBeforeFloor = true
+        )
+        assertFalse(decision.visible)
+        assertEquals(LaunchSplashDismissReason.CAP, decision.dismissReason)
     }
 
     /**
