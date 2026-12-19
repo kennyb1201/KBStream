@@ -4,6 +4,7 @@ import com.kennyb1201.kbstream.ui.theme.KBHairline
 import androidx.compose.foundation.border
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -1303,6 +1304,52 @@ fun DetailScreenMobile(
         // ---- long-press subjects ----
         var episodeMenu by remember { mutableStateOf<EpisodeMenuTarget?>(null) }
         var seasonMenu by remember { mutableStateOf<SeasonMenuTarget?>(null) }
+        // A Ratings long-press in an unloaded season waits for that season's
+        // listing here, then opens the menu for the exact cell pressed.
+        var ratingsPendingMenu by remember(type, id) {
+            mutableStateOf<Pair<Int, Int>?>(null)
+        }
+        fun openRatingEpisodeMenu(targetSeason: Int, episodeNumber: Int) {
+            val resolved = ratingsEpisodesBySeason[targetSeason]
+                ?.firstOrNull { it.episodeNumber == episodeNumber }
+            if (resolved != null) {
+                ratingsPendingMenu = null
+                episodeMenu = EpisodeMenuTarget(
+                    episode = resolved,
+                    season = targetSeason,
+                    fromRatingsGrid = true
+                )
+            } else {
+                ratingsPendingMenu = targetSeason to episodeNumber
+                viewModel.loadRatingsSeasonEpisodes(targetSeason)
+            }
+        }
+        LaunchedEffect(
+            ratingsPendingMenu,
+            ratingsEpisodesBySeason,
+            activeTab,
+            today
+        ) {
+            val pending = ratingsPendingMenu ?: return@LaunchedEffect
+            if (activeTab != DetailTab.RATINGS) {
+                ratingsPendingMenu = null
+                return@LaunchedEffect
+            }
+            val listing = ratingsEpisodesBySeason[pending.first]
+                ?: return@LaunchedEffect
+            ratingsPendingMenu = null
+            val episode = listing.firstOrNull {
+                it.episodeNumber == pending.second
+            } ?: return@LaunchedEffect
+            episodeMenu = EpisodeMenuTarget(
+                episode = episode,
+                season = pending.first,
+                fromRatingsGrid = true
+            )
+        }
+        BackHandler(enabled = ratingsPendingMenu != null) {
+            ratingsPendingMenu = null
+        }
 
         // ---- the episode area's layout ----
         // Device-local screen geometry (see AppPreferences.getDetailEpisodeRail):
@@ -2619,9 +2666,10 @@ fun DetailScreenMobile(
                             watchedEpisodeKeys = watchedEpisodeKeys,
                             simklWatchedEpisodes = simklWatchedEpisodes,
                             startedStreamIds = startedStreamIds,
-                            onActivate = { seasonNumber, episode ->
-                                jumpToRatingEpisode(seasonNumber, episode)
-                            }
+                            onLongPress = { seasonNumber, episodeNumber ->
+                                openRatingEpisodeMenu(seasonNumber, episodeNumber)
+                            },
+                            onSelectionMoved = { ratingsPendingMenu = null }
                         )
                     }
                     if (!ratingsHasScores) {
@@ -3719,6 +3767,58 @@ fun DetailScreenMobile(
                         " · E" +
                         episode.shownEpisode(target.season).toString().padStart(2, '0'),
                     actions = buildList {
+                        if (target.fromRatingsGrid) {
+                            add(
+                                PosterContextAction(
+                                    label = "Go to episode card"
+                                ) {
+                                    episodeMenu = null
+                                    jumpToRatingEpisode(
+                                        target.season,
+                                        episode.episodeNumber
+                                    )
+                                }
+                            )
+                        }
+                        if (
+                            !target.fromRatingsGrid ||
+                            !isEpisodeUnavailable(episode.airDate, today)
+                        ) {
+                        if (target.fromRatingsGrid) {
+                            add(
+                                PosterContextAction(label = "Play") {
+                                    val selected = episode
+                                    episodeMenu = null
+                                    openEpisode(selected, target.season)
+                                }
+                            )
+                            add(
+                                PosterContextAction(label = "Play Manually") {
+                                    val selected = episode
+                                    episodeMenu = null
+                                    openEpisode(
+                                        selected,
+                                        target.season,
+                                        manual = true
+                                    )
+                                }
+                            )
+                            add(
+                                PosterContextAction(
+                                    label = "Play from Beginning",
+                                    description =
+                                        "Start this episode over from the beginning"
+                                ) {
+                                    val selected = episode
+                                    episodeMenu = null
+                                    openEpisode(
+                                        selected,
+                                        target.season,
+                                        fromStart = true
+                                    )
+                                }
+                            )
+                        }
                         add(
                             PosterContextAction(
                                 label = if (isEpisodeWatched) {
@@ -3815,6 +3915,7 @@ fun DetailScreenMobile(
                                 }
                             }
                         )
+                        if (!target.fromRatingsGrid) {
                         add(
                             PosterContextAction(
                                 label = "Play from Beginning",
@@ -3839,8 +3940,11 @@ fun DetailScreenMobile(
                                 openEpisode(selected, target.season)
                             }
                         )
+                        }
+                        }
                     },
-                    onDismiss = { episodeMenu = null }
+                    onDismiss = { episodeMenu = null },
+                    preserveActionOrder = target.fromRatingsGrid
                 )
             }
 
@@ -4872,7 +4976,8 @@ private data class SeasonMenuTarget(
 /** One episode row's long-press subject. */
 private data class EpisodeMenuTarget(
     val episode: ResolvedEpisode,
-    val season: Int
+    val season: Int,
+    val fromRatingsGrid: Boolean = false
 )
 
 /**

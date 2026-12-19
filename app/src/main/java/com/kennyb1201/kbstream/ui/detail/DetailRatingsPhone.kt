@@ -1,9 +1,10 @@
 package com.kennyb1201.kbstream.ui.detail
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +50,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 private val PHONE_RATINGS_CELL_WIDTH = 56.dp
 private val PHONE_RATINGS_CELL_HEIGHT = 48.dp
@@ -53,8 +58,9 @@ private val PHONE_RATINGS_GAP = 6.dp
 private val PHONE_RATINGS_GUTTER = 40.dp
 
 /**
- * Phone Ratings tab (Batch B): same grid, horizontally scrollable, info panel
- * below. Tap a cell to jump to that episode's card on the Episodes tab.
+ * Phone Ratings tab: same grid, horizontally scrollable, info panel below. Tap
+ * selects the cell and brings the panel into view; long-press opens the episode
+ * menu.
  */
 @Composable
 internal fun DetailRatingsPhone(
@@ -72,7 +78,8 @@ internal fun DetailRatingsPhone(
     watchedEpisodeKeys: Set<String>,
     simklWatchedEpisodes: Set<Pair<Int, Int>>,
     startedStreamIds: Set<String>,
-    onActivate: (season: Int, episode: Int) -> Unit,
+    onLongPress: (season: Int, episode: Int) -> Unit,
+    onSelectionMoved: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ratings = remember(source, imdbRatings, malRatings) {
@@ -80,6 +87,8 @@ internal fun DetailRatingsPhone(
     }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
     val hScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val panelAnchor = remember { BringIntoViewRequester() }
     val watchedCells = remember(
         parentId,
         columns,
@@ -203,7 +212,23 @@ internal fun DetailRatingsPhone(
                                         )
                                         selected = next
                                         DetailRatingsMemory.record(detailKey, next)
-                                        onActivate(column.seasonNumber, episodeNumber)
+                                        onSelectionMoved()
+                                        scope.launch {
+                                            runCatching { panelAnchor.bringIntoView() }
+                                        }
+                                    },
+                                    onLongClick = {
+                                        val next = RatingsGridFocusState(
+                                            seasonIndex = columnIndex,
+                                            episode = episodeNumber
+                                        )
+                                        selected = next
+                                        DetailRatingsMemory.record(detailKey, next)
+                                        onSelectionMoved()
+                                        onLongPress(
+                                            column.seasonNumber,
+                                            episodeNumber
+                                        )
                                     }
                                 )
                             } else {
@@ -219,7 +244,13 @@ internal fun DetailRatingsPhone(
             }
         }
         RatingHeatLegend(modifier = Modifier.padding(top = 4.dp))
-        // Info panel below the grid.
+        // Info panel below the grid. The wrapper is the bring-into-view anchor
+        // a tap scrolls to; it stays stable while the selected content changes.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(panelAnchor)
+        ) {
         selectedColumn?.let { column ->
             key(column.seasonNumber, selected.episode) {
                 val episodeNumber = selected.episode.coerceIn(1, column.episodeCount)
@@ -304,15 +335,18 @@ internal fun DetailRatingsPhone(
                 }
             }
         }
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RatingPhoneCell(
     score: Double?,
     watched: Boolean,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val step = ratingHeatStep(score)
     val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
@@ -331,7 +365,7 @@ private fun RatingPhoneCell(
                     Modifier.border(BorderStroke(1.dp, KBHairline), shape)
                 }
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(2.dp),
         contentAlignment = Alignment.Center
     ) {

@@ -81,7 +81,9 @@ fun PosterContextMenu(
     onDismiss: () -> Unit,
     hideTarget: HideTarget? = null,
     libraryTarget: LibraryAddTarget? = null,
-    onBeforeHide: (() -> Unit)? = null
+    onBeforeHide: (() -> Unit)? = null,
+    /** Keeps the caller's row order instead of the canonical section sort. */
+    preserveActionOrder: Boolean = false
 ) {
     val context = LocalContext.current
 
@@ -235,7 +237,13 @@ fun PosterContextMenu(
                 }
             )
         }
-    }.sortedBy { contextMenuSectionRank(it) }
+    }.let { rows ->
+        if (preserveActionOrder) {
+            rows
+        } else {
+            rows.sortedBy { contextMenuSectionRank(it) }
+        }
+    }
 
     val rowOccurrences = mutableMapOf<String, Int>()
     val keyedRows = rows.map { action ->

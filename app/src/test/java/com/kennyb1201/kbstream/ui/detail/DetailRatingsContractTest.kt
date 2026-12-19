@@ -270,22 +270,51 @@ class DetailRatingsContractTest {
         assertTrue(phone.contains("DetailRatingsPhone("))
         assertTrue(
             phone.contains(
-                "onActivate = { seasonNumber, episode -> jumpToRatingEpisode(seasonNumber, episode) }"
+                "onLongPress = { seasonNumber, episodeNumber -> " +
+                    "openRatingEpisodeMenu(seasonNumber, episodeNumber) }"
             )
         )
+        assertTrue("selection move cancels a pending menu", phone.contains("onSelectionMoved = { ratingsPendingMenu = null }"))
         val jump = phone.substringAfter("fun jumpToRatingEpisode(")
             .substringBefore("val ratingsColumns")
         assertTrue(jump.contains("activeTab = DetailTab.EPISODES"))
         assertTrue(jump.contains("DetailTabMemory.record(detailKey, DetailTab.EPISODES)"))
         assertTrue(jump.contains("season = targetSeason"))
         assertTrue(jump.contains("viewModel.loadEpisodesForSeason(targetSeason)"))
+        assertTrue(
+            "Go to episode card is the sole phone jump caller",
+            Regex(Regex.escape("jumpToRatingEpisode(")).findAll(phone).count() == 2
+        )
+        assertTrue(phone.contains("label = \"Go to episode card\""))
+        assertTrue(phone.contains("label = \"Play\""))
+        assertTrue(phone.contains("label = \"Play Manually\""))
+        assertTrue(phone.contains("label = \"Play from Beginning\""))
+        assertTrue(phone.contains("manual = true"))
+        assertTrue(
+            "grid-origin unaired cells offer only Go to episode card",
+            phone.contains("!target.fromRatingsGrid || !isEpisodeUnavailable(episode.airDate, today)")
+        )
+        assertTrue(phone.contains("preserveActionOrder = target.fromRatingsGrid"))
+        assertTrue(phone.contains("fun openRatingEpisodeMenu(targetSeason: Int, episodeNumber: Int)"))
+        assertTrue(phone.contains("ratingsPendingMenu = targetSeason to episodeNumber"))
+        assertTrue(phone.contains("viewModel.loadRatingsSeasonEpisodes(targetSeason)"))
+        assertTrue(phone.contains("fromRatingsGrid = true"))
+        assertTrue(phone.contains("ratingsEpisodesBySeason[pending.first]"))
+        assertTrue(phone.contains("BackHandler(enabled = ratingsPendingMenu != null)"))
         assertTrue(phone.contains("viewModel.ensureRatingsLoaded()"))
         assertTrue(phone.contains("spoilerFree = spoilerFreeEnabled"))
 
         val grid = normalized(read("DetailRatingsPhone.kt"))
         assertTrue(grid.contains("horizontalScroll(hScroll)"))
         assertTrue(grid.contains("DetailRatingsMemory.read(detailKey)"))
-        assertTrue(grid.contains("onActivate(column.seasonNumber, episodeNumber)"))
+        assertTrue("long-press menu is wired", grid.contains("combinedClickable(onClick = onClick, onLongClick = onLongClick)"))
+        assertTrue(grid.contains("onLongPress( column.seasonNumber, episodeNumber )"))
+        assertTrue("tap and long-press cancel a pending menu", Regex(Regex.escape("onSelectionMoved()")).findAll(grid).count() == 2)
+        assertTrue("panel anchor exists", grid.contains("BringIntoViewRequester"))
+        assertTrue("tap brings the panel into view", grid.contains("panelAnchor.bringIntoView()"))
+        assertTrue("panel bring-into-view modifier", grid.contains("bringIntoViewRequester(panelAnchor)"))
+        assertFalse("the phone grid has no old onActivate callback", grid.contains("onActivate"))
+        assertFalse("tap never jumps from the grid", grid.contains("jumpToRatingEpisode"))
         assertTrue(grid.contains("ratingCellScore("))
         assertTrue(grid.contains("SpoilerFree.hidesIdentity("))
         assertTrue(grid.contains("KBSurfaceRaised"))
