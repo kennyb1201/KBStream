@@ -26,11 +26,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -86,7 +88,7 @@ fun KBStatusMessage(
     // hidden" card offers MANAGE RAILS - and a second copy of the
     // focus-grabbing card below would be the thing that drifts. The callback
     // keeps its onRetry name so retry-only call sites need no change.
-    actionLabel: String = "RETRY",
+    actionLabel: String? = null,
     modifier: Modifier = Modifier.fillMaxSize()
 ) {
     val retryRequester = remember { FocusRequester() }
@@ -206,7 +208,7 @@ fun KBStatusMessage(
                         .padding(top = 14.dp)
                         .focusRequester(retryRequester)
                 ) {
-                    Text(actionLabel)
+                    Text(actionLabel ?: stringResource(R.string.action_retry))
                 }
             }
         }

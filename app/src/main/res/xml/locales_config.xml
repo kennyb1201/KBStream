@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Batch O2 scaffold: per-app language locales offered by the system picker.
+     English remains the only shipped translation; de, ar (RTL) and ja are the
+     scaffolded locale folders for future translations. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="de" />
+    <locale android:name="ar" />
+    <locale android:name="ja" />
+</locale-config>

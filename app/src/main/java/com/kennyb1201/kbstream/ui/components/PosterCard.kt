@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
@@ -35,6 +36,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -65,6 +67,7 @@ fun WatchedCheckBadge(
     // whatever colour was active when this file first loaded, so the watch
     // markers stopped matching after a profile switch or an accent change.
     val accent = KBAccent
+    val watchedLabel = stringResource(R.string.badge_watched)
     Box(
         modifier = modifier
             .size(diameter)
@@ -77,7 +80,7 @@ fun WatchedCheckBadge(
             // The badge is the only place this state is stated, so it needs a
             // spoken label: without it a screen reader announces the bare
             // "✓" glyph (or nothing) beside the poster's title.
-            .clearAndSetSemantics { contentDescription = "Watched" },
+            .clearAndSetSemantics { contentDescription = watchedLabel },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -117,7 +120,7 @@ fun WatchedEyeBadge(
     ) {
         Icon(
             imageVector = Icons.Filled.Visibility,
-            contentDescription = "Started, not finished",
+            contentDescription = stringResource(R.string.badge_started),
             tint = accent,
             modifier = Modifier.size(diameter * (15f / 26f))
         )
@@ -343,7 +346,7 @@ fun PosterCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = contentDescription ?: "No Image",
+                        text = contentDescription ?: stringResource(R.string.poster_no_image),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 3

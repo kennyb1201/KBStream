@@ -37,4 +37,21 @@
     <string name="shortcut_search_long">Search KBStream</string>
     <string name="shortcut_library_short">Library</string>
     <string name="shortcut_library_long">Open your Library</string>
+
+    <!-- Batch O2 (fifth sweep finish-partials): shared UI strings extracted
+         from inline Kotlin. English remains the only shipped translation. -->
+    <string name="poster_no_image">No Image</string>
+    <string name="badge_watched">Watched</string>
+    <string name="badge_started">Started, not finished</string>
+    <string name="action_retry">RETRY</string>
+    <string name="action_close">CLOSE</string>
+    <string name="guide_watch_now">WATCH NOW</string>
+    <string name="guide_dismiss">DISMISS</string>
+    <string name="actor_movies">MOVIES</string>
+    <string name="actor_tv_shows">TV SHOWS</string>
+    <string name="actor_directing_writing">DIRECTING &amp; WRITING</string>
+    <string name="actor_no_credits">No credits to show for this person.</string>
+    <string name="search_hint">Search titles, people, collections, studios, keywords…</string>
+    <string name="search_field_label">Search</string>
+    <string name="filter_titles_label">Filter titles</string>
 </resources>

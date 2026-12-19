@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -48,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -418,8 +420,8 @@ fun SearchScreenMobile(
                             KBTextField(
                                 value = query,
                                 onValueChange = viewModel::onQueryChanged,
-                                placeholder = "Search titles, people, collections, studios, keywords…",
-                                semanticsLabel = "Search",
+                                placeholder = stringResource(R.string.search_hint),
+                                semanticsLabel = stringResource(R.string.search_field_label),
                                 focusRequester = fieldFocus,
                                 modifier = Modifier
                                     .weight(1f)
@@ -700,7 +702,7 @@ fun SearchScreenMobile(
                                             onValueChange = { browseFilter = it },
                                             placeholder = "Filter " +
                                                 browseCategoryNounPlural(category.key),
-                                            semanticsLabel = "Filter titles",
+                                            semanticsLabel = stringResource(R.string.filter_titles_label),
                                             modifier = Modifier.weight(1f)
                                         )
                                     }

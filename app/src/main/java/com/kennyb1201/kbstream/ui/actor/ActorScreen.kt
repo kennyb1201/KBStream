@@ -47,6 +47,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +84,7 @@ import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
@@ -1226,7 +1228,7 @@ fun ActorScreen(
                             if (movies.isNotEmpty()) {
                                 item(key = "moviesheader") {
                                     Text(
-                                        "MOVIES",
+                                        stringResource(R.string.actor_movies),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = KBTextLo,
                                         modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
@@ -1271,7 +1273,7 @@ fun ActorScreen(
                             if (tvShows.isNotEmpty()) {
                                 item(key = "tvheader") {
                                     Text(
-                                        "TV SHOWS",
+                                        stringResource(R.string.actor_tv_shows),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = KBTextLo,
                                         modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
@@ -1319,7 +1321,7 @@ fun ActorScreen(
                             if (crewCredits.isNotEmpty()) {
                                 item(key = "crewheader") {
                                     Text(
-                                        "DIRECTING & WRITING",
+                                        stringResource(R.string.actor_directing_writing),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = KBTextLo,
                                         modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
@@ -1375,7 +1377,7 @@ fun ActorScreen(
                             if (movies.isEmpty() && tvShows.isEmpty() && crewCredits.isEmpty()) {
                                 item(key = "emptycredits") {
                                     Text(
-                                        "No credits to show for this person.",
+                                        stringResource(R.string.actor_no_credits),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.padding(

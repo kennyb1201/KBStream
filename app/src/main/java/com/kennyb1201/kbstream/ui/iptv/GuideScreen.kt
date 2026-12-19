@@ -78,6 +78,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -123,6 +124,7 @@ import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.mobile.GuideScreenMobile
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
@@ -2573,7 +2575,7 @@ Spacer(modifier = Modifier.height(14.dp))
                                 shape = KBShapePill
                             ) {
                                 Text(
-                                    "WATCH NOW",
+                                    stringResource(R.string.guide_watch_now),
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -2584,7 +2586,7 @@ Spacer(modifier = Modifier.height(14.dp))
                                 shape = KBShapePill
                             ) {
                                 Text(
-                                    "DISMISS",
+                                    stringResource(R.string.guide_dismiss),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -4456,7 +4458,7 @@ private fun CatchupDialog(
             }
 
             KBCard(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text("CLOSE", color = KBTextLo, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                Text(stringResource(R.string.action_close), color = KBTextLo, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
         }
     }
