@@ -1334,6 +1334,11 @@ class MpvPlayerView @JvmOverloads constructor(
      * instance exists: reading a property off a handle that is not there yet is
      * a native call, not a Kotlin one, and runCatching cannot catch that.
      */
+    /** The decoded video's pixel size, or 0 while nothing is open. */
+    fun videoWidth(): Int = if (!initialized) 0 else getPropertyIntOrNull("video-params/w") ?: 0
+
+    fun videoHeight(): Int = if (!initialized) 0 else getPropertyIntOrNull("video-params/h") ?: 0
+
     fun diagnostics(): String {
         if (!initialized) return ""
         val width = getPropertyIntOrNull("video-params/w") ?: 0

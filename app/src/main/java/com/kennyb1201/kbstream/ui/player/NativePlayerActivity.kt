@@ -27,6 +27,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import android.content.BroadcastReceiver
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -1596,6 +1597,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private var isInPiPMode = false
+    private var pipActionReceiver: BroadcastReceiver? = null
     private var showSettingsPanel = false
 
     // The sleep timer's rows, appended to the settings panel's own column the
@@ -6531,6 +6533,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
         when (keyCode) {
+            KeyEvent.KEYCODE_MENU -> {
+                if ((event?.repeatCount ?: 0) == 0) toggleSettingsPanel()
+                return true
+            }
             KeyEvent.KEYCODE_CAPTIONS -> {
                 if ((event?.repeatCount ?: 0) == 0) onChromeOpenSubtitlePicker()
                 return true
@@ -18692,12 +18698,63 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // is ExoPlayer's; zero on an engine state that has none, and the helper
         // keeps 16:9 for that.
         val size = exoPlayer?.videoSize
+        val playing = exoPlayer?.isPlaying == true && !playbackEndedHandled
+        val skipAvailable = ::btnSkipIntro.isInitialized &&
+            btnSkipIntro.visibility == View.VISIBLE
+        if (pipActionReceiver == null) {
+            pipActionReceiver = registerPipActionReceiver(this) { action ->
+                onPipAction(action)
+            }
+        }
+        val actions = if (playing) {
+            pipRemoteActions(
+                context = this,
+                playing = true,
+                nextAvailable = !isLiveChannel && season != null && episode != null,
+                skipIntroAvailable = skipAvailable
+            )
+        } else {
+            emptyList()
+        }
         enterPipMode(
             this,
             handingOver = mpvHandoffStarted || externalHandoffStarted || nextEpisodeHandoffStarted,
             videoWidth = size?.width ?: 0,
-            videoHeight = size?.height ?: 0
+            videoHeight = size?.height ?: 0,
+            playing = playing,
+            actions = actions,
+            title = itemPipTitle()
         )
+    }
+
+    private fun itemPipTitle(): String = when {
+        !episodeTitle.isNullOrBlank() -> episodeTitle.orEmpty()
+        itemName.isNotBlank() -> itemName
+        else -> "Playback"
+    }
+
+    private fun onPipAction(action: String) {
+        when (action) {
+            PIP_ACTION_PLAY_PAUSE -> {
+                if (!playbackEndedHandled) togglePlayPause()
+            }
+            PIP_ACTION_NEXT -> advanceToNextEpisode()
+            PIP_ACTION_SKIP_INTRO -> {
+                if (::btnSkipIntro.isInitialized &&
+                    btnSkipIntro.visibility == View.VISIBLE
+                ) {
+                    btnSkipIntro.performClick()
+                }
+            }
+            PIP_ACTION_SEEK_BACK -> seekPipBy(-PIP_SEEK_STEP_MS)
+            PIP_ACTION_SEEK_FORWARD -> seekPipBy(PIP_SEEK_STEP_MS)
+        }
+    }
+
+    private fun seekPipBy(deltaMs: Long) {
+        if (playbackEndedHandled) return
+        val player = exoPlayer ?: return
+        player.seekTo((player.currentPosition + deltaMs).coerceAtLeast(0L))
     }
 
 
@@ -18936,6 +18993,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onDestroy() {
+        pipActionReceiver?.let { runCatching { unregisterReceiver(it) } }
+        pipActionReceiver = null
         // Back to browsing, in whatever orientation the phone is now held.
         // Released before the superclass tears the window down, while the
         // activity can still take the request.

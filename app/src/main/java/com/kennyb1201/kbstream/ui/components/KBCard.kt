@@ -324,6 +324,18 @@ fun KBCard(
                 onMoreActions = onLongClick
             )
             .onPreviewKeyEvent { event ->
+            // Remote MENU key opens the focused item's context menu, identical
+            // to a long press on Select.
+            if (onLongClick != null &&
+                event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_MENU
+            ) {
+                if (event.type == KeyEventType.KeyDown &&
+                    event.nativeKeyEvent.repeatCount == 0
+                ) {
+                    onLongClick()
+                }
+                return@onPreviewKeyEvent event.type != KeyEventType.KeyUp
+            }
             val isSelectKey =
                 event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
                     event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_ENTER
@@ -392,6 +404,16 @@ fun rememberLongPressModifier(onLongClick: (() -> Unit)?): Modifier {
     var pressStartTime by remember { mutableLongStateOf(0L) }
 
     return Modifier.onPreviewKeyEvent { event ->
+        if (onLongClick != null &&
+            event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_MENU
+        ) {
+            if (event.type == KeyEventType.KeyDown &&
+                event.nativeKeyEvent.repeatCount == 0
+            ) {
+                onLongClick()
+            }
+            return@onPreviewKeyEvent event.type != KeyEventType.KeyUp
+        }
         val isSelectKey =
             event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
                 event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_ENTER

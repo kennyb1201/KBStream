@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -382,6 +383,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // True between PiP entry and exit: the window is in the corner and playback
     // is deliberately still running (see the PiP block near onDestroy).
     private var isInPiPMode = false
+    private var pipActionReceiver: BroadcastReceiver? = null
 
     // --- Picker: the same side panel the main player opens -------------------
     private var pickerContainer: View? = null
@@ -9331,6 +9333,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // device-tested change, tracked with the API-36 behavior pass.
     @SuppressLint("RestrictedApi", "GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // MENU opens/closes the player menu (the settings side panel), the same
+        // key meaning it has in the main player.
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (settingsOpen) hideSettingsPanel() else showSettingsPanel()
+            return true
+        }
         // The settings panel is a side panel, not a takeover: while it is up the
         // focus system owns the D-pad (BACK still reaches the activity, which
         // closes the panel), exactly as it does in the main player.
@@ -9476,6 +9484,30 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         if (event.action == KeyEvent.ACTION_DOWN && errorContainer?.visibility != View.VISIBLE) {
             when (event.keyCode) {
+                KeyEvent.KEYCODE_INFO -> {
+                    toggleInfoPanel()
+                    return true
+                }
+
+                KeyEvent.KEYCODE_GUIDE -> {
+                    if (parentType.equals("series", ignoreCase = true)) {
+                        showEpisodePicker()
+                    } else {
+                        showControls()
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_CHANNEL_UP -> {
+                    onChromeNext()
+                    return true
+                }
+
+                KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    previousEpisodeOrRestart()
+                    return true
+                }
+
                 KeyEvent.KEYCODE_CAPTIONS -> {
                     showPicker(PickerMode.SUBTITLE)
                     return true
@@ -10075,6 +10107,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onDestroy() {
+        pipActionReceiver?.let { runCatching { unregisterReceiver(it) } }
+        pipActionReceiver = null
         // Back to browsing, in whatever orientation the phone is now held.
         // Released before the superclass tears the window down, while the
         // activity can still take the request.
@@ -10292,7 +10326,56 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the surface release the successor's decoder needs (see PipSupport).
         // `nextEpisodeHandoffStarted` owns the same shape: that path finishes
         // this activity after filing the episode.
-        enterPipMode(this, handingOver = playerSwitchStarted || nextEpisodeHandoffStarted)
+        val playing = surface?.isPaused() == false &&
+            !endedHandled &&
+            sessionHasPlayed() &&
+            errorContainer?.visibility != View.VISIBLE
+        if (pipActionReceiver == null) {
+            pipActionReceiver = registerPipActionReceiver(this) { action ->
+                onPipAction(action)
+            }
+        }
+        val skipAvailable = chrome?.isSkipIntroVisible == true
+        val actions = if (playing) {
+            pipRemoteActions(
+                context = this,
+                playing = true,
+                nextAvailable = parentType != "channel" &&
+                    parentType.equals("series", ignoreCase = true) &&
+                    season != null && episode != null,
+                skipIntroAvailable = skipAvailable
+            )
+        } else {
+            emptyList()
+        }
+        enterPipMode(
+            this,
+            handingOver = playerSwitchStarted || nextEpisodeHandoffStarted,
+            videoWidth = surface?.videoWidth() ?: 0,
+            videoHeight = surface?.videoHeight() ?: 0,
+            playing = playing,
+            actions = actions,
+            title = itemTitle()
+        )
+    }
+
+    private fun onPipAction(action: String) {
+        when (action) {
+            PIP_ACTION_PLAY_PAUSE -> {
+                if (!endedHandled) togglePlayPauseFromControls()
+            }
+            PIP_ACTION_NEXT -> onChromeNext()
+            PIP_ACTION_SKIP_INTRO -> {
+                if (chrome?.isSkipIntroVisible == true) performSkip()
+            }
+            PIP_ACTION_SEEK_BACK -> seekPipBy(-PIP_SEEK_STEP_MS)
+            PIP_ACTION_SEEK_FORWARD -> seekPipBy(PIP_SEEK_STEP_MS)
+        }
+    }
+
+    private fun seekPipBy(deltaMs: Long) {
+        if (endedHandled) return
+        surface?.seekBy(deltaMs)
     }
 
     private fun exitPlayer() {

@@ -3801,6 +3801,16 @@ fun AppRoot(
             // returns Up to its pills, each in its own handler) consumes it and
             // this never runs - what reaches here is a press nobody wanted.
             .onKeyEvent { event ->
+                // Remote SEARCH key summons global search from any screen;
+                // from the Search screen it stays put (summon-fix behavior).
+                if (event.type == KeyEventType.KeyDown &&
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_SEARCH
+                ) {
+                    if (screen !is Screen.Search) {
+                        screen = Screen.Search
+                    }
+                    return@onKeyEvent true
+                }
                 if (!appTopBarArmed || event.type != KeyEventType.KeyDown) {
                     return@onKeyEvent false
                 }
