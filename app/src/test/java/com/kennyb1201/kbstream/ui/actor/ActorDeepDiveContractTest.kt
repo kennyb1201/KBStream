@@ -70,7 +70,7 @@ class ActorDeepDiveContractTest {
         val tvSource = tv()
         assertTrue(
             "the TV page must paint a crew rail",
-            tvSource.contains("\"DIRECTING & WRITING\"") &&
+            tvSource.contains("stringResource(R.string.actor_directing_writing)") &&
                 tvSource.contains("item(key = ACTOR_CREW_RAIL)") &&
                 tvSource.contains("viewModel.sortedCrewCredits(p)")
         )
@@ -192,7 +192,7 @@ class ActorDeepDiveContractTest {
     fun `the TV page names the empty filmography the phone already named`() {
         assertTrue(
             "a loaded person with every credit hidden drew the bio and nothing else",
-            tv().contains("\"No credits to show for this person.\"") &&
+            tv().contains("stringResource(R.string.actor_no_credits)") &&
                 tv().contains("if (movies.isEmpty() && tvShows.isEmpty() && crewCredits.isEmpty()) {")
         )
         assertTrue(

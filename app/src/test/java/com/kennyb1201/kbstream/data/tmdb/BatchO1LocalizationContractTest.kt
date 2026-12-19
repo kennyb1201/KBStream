@@ -85,7 +85,7 @@ class BatchO1LocalizationContractTest {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             prefixes.forEach { prefix ->
-                val candidate = File(dir, "${prefix}src/main/java")
+                val candidate = File(dir, "${prefix}src/main/java/com/kennyb1201/kbstream")
                 if (candidate.isDirectory) return candidate
             }
             dir = dir.parentFile

@@ -712,7 +712,7 @@ class SettingsScreenMobileContractTest {
         assertTrue(
             "centred and muted, as on the TV",
             about.contains("textAlign = TextAlign.Center") &&
-                about.contains("KBTextLo.copy(alpha = 0.7f)")
+                about.contains("color = KBTextLo")
         )
         assertTrue(
             "and the TV pane must keep the same line, so the two cannot drift",

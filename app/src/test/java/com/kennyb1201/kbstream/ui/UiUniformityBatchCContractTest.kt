@@ -93,7 +93,9 @@ class UiUniformityBatchCContractTest {
             "the status card's action is a button, so its default label is " +
                 "written like one",
             source("ui/components/KBStatusMessage.kt")
-                .contains("actionLabel: String = \"RETRY\",")
+                .contains("actionLabel: String? = null,") &&
+                source("ui/components/KBStatusMessage.kt")
+                    .contains("stringResource(R.string.action_retry)")
         )
         assertTrue(
             "and Home's non-retry action is too",

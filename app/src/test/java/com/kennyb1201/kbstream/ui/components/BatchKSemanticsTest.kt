@@ -67,11 +67,11 @@ class BatchKSemanticsTest {
     fun `text fields keep persistent labels and link error semantics`() {
         val field = read("ui/components/KBTextField.kt")
         assertTrue(field.contains("semanticsLabel: String? = null"))
-        assertTrue(field.contains("contentDescription = semanticsLabel"))
-        assertTrue(field.contains("error(errorText)"))
+        assertTrue(field.contains("semanticsLabel?.takeIf { it.isNotBlank() }?.let { contentDescription = it }"))
+        assertTrue(field.contains("errorText?.takeIf { it.isNotBlank() }?.let { error(it) }"))
         val search = read("ui/mobile/SearchScreenMobile.kt")
-        assertTrue(search.contains("semanticsLabel = \"Search\""))
-        assertTrue(search.contains("semanticsLabel = \"Filter titles\""))
+        assertTrue(search.contains("semanticsLabel = stringResource(R.string.search_field_label)"))
+        assertTrue(search.contains("semanticsLabel = stringResource(R.string.filter_titles_label)"))
     }
 
     private fun read(relative: String): String {
@@ -90,7 +90,7 @@ class BatchKSemanticsTest {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             prefixes.forEach { prefix ->
-                val candidate = File(dir, "${prefix}src/main/java")
+                val candidate = File(dir, "${prefix}src/main/java/com/kennyb1201/kbstream")
                 if (candidate.isDirectory) return candidate
             }
             dir = dir.parentFile

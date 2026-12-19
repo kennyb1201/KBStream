@@ -119,11 +119,12 @@ class AllRailsHiddenCardContractTest {
         assertTrue(
             "the label is overridable, with the retry action as the default, in " +
                 "the app's button casing",
-            card.contains("actionLabel: String = \"RETRY\"")
+            card.contains("actionLabel: String? = null") &&
+                card.contains("stringResource(R.string.action_retry)")
         )
         assertTrue(
             "and the card renders the label it was handed",
-            card.contains("Text(actionLabel)")
+            card.contains("Text(actionLabel ?: stringResource(R.string.action_retry))")
         )
         assertFalse(
             "the hardcoded label must be gone, or MANAGE RAILS would read as a retry",

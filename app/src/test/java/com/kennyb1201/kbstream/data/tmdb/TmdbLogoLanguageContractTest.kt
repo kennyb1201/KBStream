@@ -48,7 +48,7 @@ class TmdbLogoLanguageContractTest {
             "the two detail endpoints and the collection images endpoint must " +
                 "each carry the image-language filter",
             3,
-            Regex("include_image_language\"\\) imageLanguage: String = \"en,null\"")
+            Regex("include_image_language\"\\) imageLanguage: String = TmdbLanguage\\.imageLanguage\\(\\)")
                 .findAll(apiService)
                 .count()
         )
@@ -60,7 +60,7 @@ class TmdbLogoLanguageContractTest {
                 "$endpoint must carry the filter in its own signature, not " +
                     "only somewhere in this file",
                 signature.contains(
-                    "include_image_language\") imageLanguage: String = \"en,null\""
+                    "include_image_language\") imageLanguage: String = TmdbLanguage.imageLanguage()"
                 )
             )
         }

@@ -68,7 +68,7 @@ class CollectionTileArtworkContractTest {
         )
         assertTrue(
             source(TMDB_API_SERVICE).contains(
-                "@Query(\"include_image_language\") imageLanguage: String = \"en,null\""
+                "@Query(\"include_image_language\") imageLanguage: String = TmdbLanguage.imageLanguage()"
             )
         )
         assertTrue(

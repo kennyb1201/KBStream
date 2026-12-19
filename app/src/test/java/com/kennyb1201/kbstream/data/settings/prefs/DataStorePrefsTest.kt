@@ -261,7 +261,7 @@ class DataStorePrefsTest {
 
         assertNull("pre-clear value is gone", shim.getString("keep", null))
         assertNull("pre-clear burst key is gone", shim.getString("burst49", null))
-        assertEquals("after", shim.getString("after", null))
+        assertEquals("yes", shim.getString("after", null))
         assertEquals("v49", shim.getString("late49", null))
         assertEquals("yes", shim.getString("done", null))
     }

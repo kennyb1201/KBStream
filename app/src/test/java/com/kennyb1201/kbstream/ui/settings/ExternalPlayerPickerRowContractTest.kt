@@ -77,7 +77,7 @@ class ExternalPlayerPickerRowContractTest {
         assertTrue("the picker row must still be there", row.contains("KBFocusRowInset"))
         assertTrue(
             "each entry is a KBCard wrapping a PillChip",
-            row.contains("KBCard(onClick = {") &&
+            row.contains("SettingsPillCard(onClick = {") &&
                 row.contains("PillChip(") &&
                 row.contains("externalPackage == player.packageName")
         )
@@ -86,7 +86,7 @@ class ExternalPlayerPickerRowContractTest {
         // stop in the row the D-pad could not land on.
         assertTrue(
             "and the hand-picked entry is one more KBCard in the same row",
-            row.contains("KBCard(onClick = { showCustomPlayerPicker = true })")
+            row.contains("SettingsPillCard(onClick = { showCustomPlayerPicker = true })")
         )
     }
 

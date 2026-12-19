@@ -40,7 +40,7 @@ class ModernizeContractTest {
         val theme = source("com/kennyb1201/kbstream/ui/theme/Theme.kt")
         assertTrue(
             "B1: the focus ring token must stay a getter so it reads the live accent",
-            theme.contains("val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccent)") &&
+            theme.contains("val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccentFocus)") &&
                 theme.contains(
                     "val KBFocusBorderSelected: BorderStroke get() = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))"
                 )
