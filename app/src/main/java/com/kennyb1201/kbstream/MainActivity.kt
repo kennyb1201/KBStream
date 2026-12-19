@@ -688,6 +688,9 @@ internal fun shouldRetireDetailAttempt(
     destination: Screen
 ): Boolean = attempt != null && !detailAttemptMatches(attempt, destination)
 
+/** Whether retiring an arrival for [reason] must suppress its delivery forever. */
+internal fun retireSuppressesDelivery(reason: String): Boolean = reason != "navigate"
+
 /** The cover predicate for one taken Detail arrival, independent of the current screen. */
 internal fun detailPrephaseCoverWanted(
     attempt: Screen.Detail,
@@ -1981,7 +1984,11 @@ fun AppRoot(
 
     fun retireDetailAttempt(reason: String) {
         val attempt = detailArrivalAttempt ?: return
-        cancelledDetailAttempt = attempt
+        // Suppression is reserved for the user/time verdicts (Back, profile
+        // switch). A navigate-retire is bookkeeping: if it ever races entry
+        // again, the worst case must be a re-deliverable press, never a
+        // silently eaten one.
+        if (retireSuppressesDelivery(reason)) cancelledDetailAttempt = attempt
         detailArrivalAttempt = null
         HandoffMemory.forgetArrival()
         lastDetailPrephaseGate = null

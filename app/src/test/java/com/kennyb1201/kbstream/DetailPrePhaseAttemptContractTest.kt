@@ -243,6 +243,33 @@ class DetailPrePhaseAttemptContractTest {
     }
 
     @Test
+    fun `navigate-retire never suppresses a live press while Back and profile still do`() {
+        assertFalse(
+            "a navigate-retire only means the attempt is no longer on screen",
+            retireSuppressesDelivery("navigate")
+        )
+        assertTrue("Back cancels delivery", retireSuppressesDelivery("back"))
+        assertTrue(
+            "profile switch keeps its current suppressing intent",
+            retireSuppressesDelivery("profile")
+        )
+        val retire = main.substringAfter("fun retireDetailAttempt(reason: String) {")
+            .substringBefore("fun clearDetailAttemptDelivered()")
+        assertTrue(
+            "the retire helper only sets cancelledDetailAttempt for a suppressing reason",
+            retire.contains(
+                "if (retireSuppressesDelivery(reason)) cancelledDetailAttempt = attempt"
+            )
+        )
+        val watchdog = main.substringAfter("// The pre-phase cover has the same cap")
+            .substringBefore("// One routing table for launch-intent extras")
+        assertTrue(
+            "timeout still cancels delivery by arrival identity",
+            watchdog.contains("cancelledDetailAttempt = attempt")
+        )
+    }
+
+    @Test
     fun `the retire judge is at shell level and renderScreen never judges the attempt`() {
         val renderStart = main.indexOf("val renderScreen:")
         val renderEnd = main.indexOf("} // closes renderScreen( current )")
