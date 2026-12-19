@@ -36,7 +36,7 @@ class BatchO2StringsContractTest {
         }
         assertFalse("no Nuvio in user-visible strings", strings.contains("Nuvio"))
         // Extracted strings are referenced through stringResource in the tree.
-        val main = File(findMainRoot())
+        val main = findMainRoot()
         val source = main.walkTopDown().filter { it.isFile && it.extension == "kt" }
             .joinToString("\n") { it.readText() }
         expected.forEach { (name, _) ->
@@ -61,7 +61,7 @@ class BatchO2StringsContractTest {
         assertEquals(
             "English remains the only resource translation folder with strings",
             listOf("values", "values-v31"),
-            File(res).listFiles { file ->
+            res.listFiles { file ->
                 file.isDirectory && file.name.startsWith("values") &&
                     file.listFiles()?.any { it.name.endsWith(".xml") } == true
             }?.map { it.name }?.sorted()

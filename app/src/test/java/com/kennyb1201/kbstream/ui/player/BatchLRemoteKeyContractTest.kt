@@ -74,7 +74,7 @@ class BatchLRemoteKeyContractTest {
         assertTrue(mpv.contains("KeyEvent.KEYCODE_CHANNEL_DOWN"))
 
         // Unassigned colour keys stay unassigned: no dead keys, no toast.
-        val allMain = File(findSourceRoot()).walkTopDown()
+        val allMain = findSourceRoot().walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .joinToString("\n") { it.readText() }
         assertFalse(allMain.contains("KEYCODE_PROG_RED"))
