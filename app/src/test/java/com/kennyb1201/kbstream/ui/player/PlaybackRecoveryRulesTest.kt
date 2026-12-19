@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.player
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
+import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -303,5 +304,40 @@ class PlaybackRecoveryRulesTest {
         // it is a slideshow; the card has to stay reachable.
         assertTrue(PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES <= 4)
         assertTrue(PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES >= 2)
+    }
+
+    @Test
+    fun `the recovery rules file is side-effect-free`() {
+        val rules = findRulesSource()
+        val text = rules.readText()
+        assertFalse(
+            "a predicate must not write to the engine trace as a side effect",
+            text.contains("PlaybackEngineTrace")
+        )
+        assertFalse(
+            "a predicate must not log as a side effect",
+            text.contains("Log.") || text.contains("import android.util.Log")
+        )
+        assertTrue(
+            "missing-decoder details stay available without side effects",
+            text.contains("fun missingDecoderDetails(")
+        )
+        assertTrue(
+            "exhaustion details stay available without side effects",
+            text.contains("fun decoderResourceExhaustionDetails(")
+        )
+    }
+
+    private fun findRulesSource(): File {
+        val relative = "src/main/java/com/kennyb1201/kbstream/ui/player/PlaybackRecoveryRules.kt"
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, prefix + relative)
+                if (candidate.isFile) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("PlaybackRecoveryRules.kt not found walking up from " + System.getProperty("user.dir"))
     }
 }

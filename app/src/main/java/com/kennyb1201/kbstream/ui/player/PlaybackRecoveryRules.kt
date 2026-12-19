@@ -1,11 +1,9 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.media.MediaCodec
-import android.util.Log
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
-import com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace
 
 /**
  * The platform's own "no decoder resources available" code
@@ -88,9 +86,16 @@ internal object PlaybackRecoveryRules {
      * platform for. MediaCodecUtil then answers with the device's own decoder
      * list - the same list Media3's selector uses - and a query failure counts
      * as "a decoder exists", because the conservative side is to keep the
-     * pre-existing ladder.
+     * pre-existing ladder. [missingDecoderDetails] carries the same findings
+     * for the error site's log/trace without writing either as a side effect.
      */
-    fun isMissingDecoderFailure(error: Throwable?): Boolean {
+    data class MissingDecoderDetails(
+        val mime: String?,
+        val candidate: String?,
+        val decoderExists: Boolean
+    )
+
+    fun missingDecoderDetails(error: Throwable?): MissingDecoderDetails? {
         var cause: Throwable? = error
         while (cause != null) {
             if (cause is MediaCodecRenderer.DecoderInitializationException) {
@@ -102,30 +107,20 @@ internal object PlaybackRecoveryRules {
                         MediaCodecUtil.getDecoderInfos(mime, false, false).isNotEmpty()
                     }.getOrDefault(true)
                 }
-                Log.w(
-                    "PLAYER_RETRY",
-                    "decoder init failed mime=${mime ?: "unknown"} " +
-                        "candidate=${cause.codecInfo?.name ?: "none"} " +
-                        "decoderExists=$decoderExists"
+                return MissingDecoderDetails(
+                    mime = mime,
+                    candidate = cause.codecInfo?.name,
+                    decoderExists = decoderExists
                 )
-                // Only the "no decoder at all" verdict is worth a report line:
-                // a decoder that exists but failed init is retried by the
-                // ladder, while a missing one is what sends the session
-                // to the backup engine.
-                if (!decoderExists) {
-                    PlaybackEngineTrace.note(
-                        PlaybackEngineTrace.describe(
-                            cause = "no decoder for this format",
-                            detail = "mime=${mime ?: "unknown"}"
-                        )
-                    )
-                }
-                return !decoderExists
             }
             cause = cause.cause
         }
-        return false
+        return null
     }
+
+    /** True when this box has NO decoder for the codec that just failed. */
+    fun isMissingDecoderFailure(error: Throwable?): Boolean =
+        missingDecoderDetails(error)?.decoderExists == false
 
     /**
      * True when the decoder failed because the box could not give it
@@ -133,42 +128,39 @@ internal object PlaybackRecoveryRules {
      * matters: a bad bitstream is worth retrying differently, while
      * OMX_ErrorInsufficientResources means no decoder on this process will
      * succeed, so the only useful move is a different (smaller) source.
+     * [decoderResourceExhaustionDetails] carries the same findings for the
+     * error site's log/trace without writing either as a side effect.
      */
-    fun isDecoderResourceExhausted(error: Throwable?): Boolean {
+    data class DecoderResourceExhaustionDetails(
+        val recoverable: Boolean?,
+        val transient: Boolean?
+    )
+
+    fun decoderResourceExhaustionDetails(error: Throwable?): DecoderResourceExhaustionDetails? {
         var cause = error
         while (cause != null) {
             if (cause is MediaCodec.CodecException &&
                 cause.errorCode == OMX_ERROR_INSUFFICIENT_RESOURCES
             ) {
-                Log.w(
-                    "PLAYER_RETRY",
-                    "Decoder resource exhaustion (0x80001000, recoverable=" +
-                        "${cause.isRecoverable} transient=${cause.isTransient})"
+                return DecoderResourceExhaustionDetails(
+                    recoverable = cause.isRecoverable,
+                    transient = cause.isTransient
                 )
-                // The report line for the unresolved "this TV is out of decoder
-                // sources" symptom: without this the diagnostics dump said
-                // nothing about decoders at all, so a capture could not tell
-                // resource exhaustion from a format verdict (see
-                // PlaybackEngineTrace).
-                PlaybackEngineTrace.note(
-                    PlaybackEngineTrace.describe(
-                        cause = "decoder resources exhausted (0x80001000)",
-                        detail = "recoverable=${cause.isRecoverable} " +
-                            "transient=${cause.isTransient}"
-                    )
-                )
-                return true
             }
             // Media3 wraps the platform error and minified builds can bury the
             // concrete type, so the platform's own code in the message chain
             // is the reliable fallback.
             if (cause.message?.contains("0x80001000", ignoreCase = true) == true) {
-                return true
+                return DecoderResourceExhaustionDetails(recoverable = null, transient = null)
             }
             cause = cause.cause
         }
-        return false
+        return null
     }
+
+    /** True when the decoder failed because the box could not give it resources. */
+    fun isDecoderResourceExhausted(error: Throwable?): Boolean =
+        decoderResourceExhaustionDetails(error) != null
 
     /**
      * True when the source never opened at all: the connection could not be

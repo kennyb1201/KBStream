@@ -8900,7 +8900,27 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // Resource exhaustion is a different animal from "this box can't
             // decode Dolby Vision", and both the recovery and the persisted
             // verdict below depend on telling them apart.
-            val resourceExhausted = PlaybackRecoveryRules.isDecoderResourceExhausted(error)
+            val exhaustionDetails = PlaybackRecoveryRules.decoderResourceExhaustionDetails(error)
+            val resourceExhausted = exhaustionDetails != null
+            if (exhaustionDetails != null) {
+                val recoverable = exhaustionDetails.recoverable?.toString() ?: "unknown"
+                val transient = exhaustionDetails.transient?.toString() ?: "unknown"
+                Log.w(
+                    "PLAYER_RETRY",
+                    "Decoder resource exhaustion (0x80001000, recoverable=" +
+                        "$recoverable transient=$transient)"
+                )
+                // The report line for the unresolved "this TV is out of decoder
+                // sources" symptom: noted once here, at the error site, so one
+                // error produces one decoders-ring event instead of one per
+                // failureCauseKey/predicate call.
+                PlaybackEngineTrace.note(
+                    PlaybackEngineTrace.describe(
+                        cause = "decoder resources exhausted (0x80001000)",
+                        detail = "recoverable=$recoverable transient=$transient"
+                    )
+                )
+            }
             val decoderFailure = PlaybackRecoveryRules.isDecoderError(error.errorCode)
             val declaredDvCodec = streamDeclaredDvCodec ?: streamCodec
             // A DV passthrough session whose DV decoder refuses the first frame
@@ -9200,8 +9220,29 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // handOffToMpv still refuses live TV, a DRM session, a device
             // without libmpv, and an "ExoPlayer only" engine setting; those
             // fall through to the ladder below exactly as before.
+            val missingDecoder = PlaybackRecoveryRules.missingDecoderDetails(error)
+            if (missingDecoder != null) {
+                Log.w(
+                    "PLAYER_RETRY",
+                    "decoder init failed mime=${missingDecoder.mime ?: "unknown"} " +
+                        "candidate=${missingDecoder.candidate ?: "none"} " +
+                        "decoderExists=${missingDecoder.decoderExists}"
+                )
+                // Only the "no decoder at all" verdict is worth a report line:
+                // a decoder that exists but failed init is retried by the
+                // ladder, while a missing one sends the session to the backup
+                // engine.
+                if (!missingDecoder.decoderExists) {
+                    PlaybackEngineTrace.note(
+                        PlaybackEngineTrace.describe(
+                            cause = "no decoder for this format",
+                            detail = "mime=${missingDecoder.mime ?: "unknown"}"
+                        )
+                    )
+                }
+            }
             if (
-                PlaybackRecoveryRules.isMissingDecoderFailure(error) &&
+                missingDecoder?.decoderExists == false &&
                 handOffToMpv(MpvPlayerActivity.FALLBACK_REASON_DECODER)
             ) {
                 return
