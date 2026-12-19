@@ -45,7 +45,7 @@ class SourceRecoveryTraceContractTest {
         assertTrue(
             "the walk that moves to the next source writes the decision",
             native.contains("private fun tryNextSource(") &&
-                native.contains("noteRecoveryChoice(index, nextStream, tab)")
+                native.contains("noteRecoveryChoice(index, nextStream, tab, downshiftFrom)")
         )
         assertTrue(
             "with the position in the list",

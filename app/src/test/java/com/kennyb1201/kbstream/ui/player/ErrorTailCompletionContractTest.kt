@@ -87,8 +87,9 @@ class ErrorTailCompletionContractTest {
         val at = native.indexOf("override fun onPlayerError(error: PlaybackException) {")
         assertTrue("onPlayerError is what this fix hangs on", at >= 0)
         // A bounded window: the handler is ~24k characters, and everything the
-        // ordering is about sits in its first few thousand.
-        val handler = native.substring(at, minOf(native.length, at + 6_000))
+        // ordering is about sits in its first few thousand (the decoder error-site
+        // note added ~2k near the top, so the window is 8k).
+        val handler = native.substring(at, minOf(native.length, at + 8_000))
         val decided = handler.indexOf("fileErrorTailCompletion()")
         assertTrue(
             "a source error has to consult the completion threshold at all: " +

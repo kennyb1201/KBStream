@@ -100,7 +100,8 @@ class PlayerDeepDiveContractTest {
             "private fun tryNextSource(\n" +
                 "        delayMs: Long = 0L,\n" +
                 "        statusText: String? = null,\n" +
-                "        tab: String? = null\n" +
+                "        tab: String? = null,\n" +
+                "        downshiftFrom: Stream? = null\n" +
                 "    ): Boolean {"
         )
         assertTrue(

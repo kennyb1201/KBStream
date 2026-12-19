@@ -324,7 +324,7 @@ class DecoderPoolSurvivalContractTest {
         }
         val activeBranchAt = switch.indexOf("} else if (obligationActive) {")
         assertTrue("an active obligation takes its own settle branch", activeBranchAt >= 0)
-        val activeBranch = switch.substring(activeBranchAt, switch.indexOf("}", activeBranchAt))
+        val activeBranch = switch.substring(activeBranchAt, switch.indexOf("}", activeBranchAt + 1))
         assertTrue(
             "the VOD switch inherits the full window, never the 6s downgrade",
             activeBranch.contains("recreatePlayer(settleMs = DECODER_FULL_WINDOW_MS)")
