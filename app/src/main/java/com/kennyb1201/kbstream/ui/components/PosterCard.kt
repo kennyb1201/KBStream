@@ -201,8 +201,8 @@ fun PosterCard(
      */
     requestWidthPx: Int = 0,
     requestHeightPx: Int = 0,
-    overlayContent: (@Composable BoxScope.() -> Unit)? = null,
-    semanticsActions: List<KBCustomAction> = emptyList()
+    semanticsActions: List<KBCustomAction> = emptyList(),
+    overlayContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     // Walk diagnostics: the number of CARD bodies a walk runs, which is what a
     // rail walk multiplies anything a card does by (see ComposeChurn).

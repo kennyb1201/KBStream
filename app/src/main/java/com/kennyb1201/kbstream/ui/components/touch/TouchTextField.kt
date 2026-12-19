@@ -25,6 +25,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
@@ -95,6 +98,7 @@ fun KBTextField(
      * the parser's business (see GuideFiles), not this component's.
      */
     multiline: Boolean = false,
+    semanticsLabel: String? = null,
     isError: Boolean = false,
     errorText: String? = null
 ) {
@@ -164,6 +168,18 @@ fun KBTextField(
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester)
                 else Modifier
+            )
+            .then(
+                if (!semanticsLabel.isNullOrBlank()) {
+                    Modifier.semantics {
+                        semanticsLabel?.takeIf { it.isNotBlank() }?.let {
+                            contentDescription = it
+                        }
+                        if (isError) errorText?.takeIf { it.isNotBlank() }?.let { error(it) }
+                    }
+                } else {
+                    Modifier
+                }
             )
             .onFocusChanged { onFocusChanged?.invoke(it.isFocused) }
     )

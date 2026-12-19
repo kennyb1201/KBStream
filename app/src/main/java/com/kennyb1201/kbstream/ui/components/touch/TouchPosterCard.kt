@@ -70,8 +70,8 @@ fun PosterCard(
      * title (Continue Watching) passed it twice. See the TV twin's doc.
      */
     showFallbackText: Boolean = true,
-    overlayContent: (@Composable BoxScope.() -> Unit)? = null,
-    semanticsActions: List<KBCustomAction> = emptyList()
+    semanticsActions: List<KBCustomAction> = emptyList(),
+    overlayContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var hasError by remember(posterUrl) { mutableStateOf(false) }
