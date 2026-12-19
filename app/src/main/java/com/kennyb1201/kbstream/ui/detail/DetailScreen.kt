@@ -113,7 +113,6 @@ import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import kotlinx.coroutines.android.awaitFrame
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -8124,6 +8123,9 @@ fun DetailScreen(
                                 var overviewOverflows by remember(overviewText) {
                                     mutableStateOf(false)
                                 }
+                                var overviewToggleFocused by remember {
+                                    mutableStateOf(false)
+                                }
                                 // The chain's OVERVIEW stop. Written from an
                                 // effect so the presence the presses read and
                                 // the toggle actually drawn cannot disagree: an
@@ -8193,8 +8195,8 @@ fun DetailScreen(
                                                 )
                                             ),
                                             glow = ClickableSurfaceDefaults.glow(
-                                                focusedGlow = Glow(
-                                                    elevationColor = KBAccent,
+                                                focusedGlow = rememberSettledGlow(
+                                                    focused = overviewToggleFocused,
                                                     elevation = KBFocusGlowSmall
                                                 )
                                             ),
@@ -8213,6 +8215,8 @@ fun DetailScreen(
                                                 )
                                                 .focusRequester(overviewToggleRequester)
                                                 .onFocusChanged {
+                                                    overviewToggleFocused =
+                                                        it.isFocused || it.hasFocus
                                                     if (it.isFocused) {
                                                         DetailTrace.note(
                                                             "detail toggle took the focus"
@@ -11447,8 +11451,8 @@ private fun CastCard(
                 )
             ),
             glow = ClickableSurfaceDefaults.glow(
-                focusedGlow = Glow(
-                    elevationColor = KBAccent,
+                focusedGlow = rememberSettledGlow(
+                    focused = isFocused,
                     elevation = KBFocusGlowSmall
                 )
             ),
@@ -13064,6 +13068,7 @@ private fun DetailTabPill(
     // whether the pill EVER held the focus or whether the request itself was
     // dropped. Kept per pill, so a focus move between pills is a LOST/GAIN pair.
     var pillHadFocus by remember(tab) { mutableStateOf(false) }
+    var pillFocused by remember(tab) { mutableStateOf(false) }
     // A pill recomposes on every focus move along the strip - that IS the strip
     // - so its chrome is remembered rather than rebuilt per step (perf spec
     // 2026-11-22, item 4). The rest border is still the only one that depends
@@ -13094,14 +13099,6 @@ private fun DetailTabPill(
             shape = KBShapePill
         )
     }
-    val pillGlow = remember(KBAccent) {
-        ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                elevation = KBFocusGlowSmall
-            )
-        )
-    }
     Surface(
         onClick = { onSelect(tab) },
         shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
@@ -13118,10 +13115,17 @@ private fun DetailTabPill(
             border = pillBorder,
             focusedBorder = pillFocusedBorder
         ),
-        glow = pillGlow,
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = rememberSettledGlow(
+                focused = pillFocused,
+                elevation = KBFocusGlowSmall,
+                color = KBAccent
+            )
+        ),
         modifier = Modifier
             .focusRequester(requester)
             .onFocusChanged { state ->
+                pillFocused = state.isFocused || state.hasFocus
                 if (state.isFocused && !pillHadFocus) {
                     DetailTrace.note("detail pill GAIN ${tab.name}")
                 } else if (!state.isFocused && pillHadFocus) {

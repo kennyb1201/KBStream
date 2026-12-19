@@ -66,7 +66,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -86,6 +85,7 @@ import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
@@ -1043,8 +1043,8 @@ fun ActorScreen(
                                                 // this tall (see
                                                 // UiUniformityBatchDContractTest).
                                                 glow = ClickableSurfaceDefaults.glow(
-                                                    focusedGlow = Glow(
-                                                        elevationColor = KBAccent,
+                                                    focusedGlow = rememberSettledGlow(
+                                                        focused = pillFocused,
                                                         elevation = KBFocusGlowSmall
                                                     )
                                                 ),

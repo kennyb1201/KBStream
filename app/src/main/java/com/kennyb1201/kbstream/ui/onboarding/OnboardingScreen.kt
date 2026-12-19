@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
@@ -53,6 +53,7 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
@@ -301,6 +302,7 @@ fun OnboardingScreen(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
+                var startBrowsingFocused by remember { mutableStateOf(false) }
                 androidx.tv.material3.Surface(
                     onClick = onFinish,
                     shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
@@ -317,7 +319,10 @@ fun OnboardingScreen(
                         pressedScale = KBFocusPressed
                     ),
                     glow = ClickableSurfaceDefaults.glow(
-                        focusedGlow = Glow(elevationColor = KBAccent, elevation = KBFocusGlowSmall)
+                        focusedGlow = rememberSettledGlow(
+                            focused = startBrowsingFocused,
+                            elevation = KBFocusGlowSmall
+                        )
                     ),
                     // Where focus is re-aimed when a sign-in finishes and the
                     // account form it was inside is replaced (see
@@ -325,6 +330,9 @@ fun OnboardingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(startBrowsingFocusRequester)
+                        .onFocusChanged {
+                            startBrowsingFocused = it.isFocused || it.hasFocus
+                        }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -718,6 +726,7 @@ private fun OnboardingSourceRow(
     // opens instead of landing on the account form.
     focusRequester: FocusRequester? = null
 ) {
+    var rowFocused by remember { mutableStateOf(false) }
     androidx.tv.material3.Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
@@ -747,10 +756,14 @@ private fun OnboardingSourceRow(
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(elevationColor = KBAccent, elevation = KBFocusGlowSmall)
+            focusedGlow = rememberSettledGlow(
+                focused = rowFocused,
+                elevation = KBFocusGlowSmall
+            )
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )

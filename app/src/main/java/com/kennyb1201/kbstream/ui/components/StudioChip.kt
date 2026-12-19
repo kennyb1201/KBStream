@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -20,7 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -80,14 +83,13 @@ fun StudioChip(
             shape = cardShape
         )
     }
-    val chipGlow = remember(KBAccent) {
-        ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                elevation = KBFocusGlow
-            )
+    var chipFocused by remember { mutableStateOf(false) }
+    val chipGlow = ClickableSurfaceDefaults.glow(
+        focusedGlow = rememberSettledGlow(
+            focused = chipFocused,
+            elevation = KBFocusGlow
         )
-    }
+    )
 
     Surface(
         onClick = onClick,
@@ -112,6 +114,7 @@ fun StudioChip(
             .width(120.dp)
             .height(54.dp)
             .then(rememberLongPressModifier(onLongClick))
+            .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
             .padding(end = 8.dp)
     ) {
         Box(

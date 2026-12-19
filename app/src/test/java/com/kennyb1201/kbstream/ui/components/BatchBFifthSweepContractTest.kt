@@ -37,5 +37,46 @@ class BatchBFifthSweepContractTest {
         assertTrue(profile.contains("rememberSettledGlow("))
         assertTrue(genre.contains("rememberSettledGlow("))
         assertTrue(picker.contains("rememberSettledGlow("))
+        listOf(
+            "ui/detail/DetailScreen.kt",
+            "ui/actor/ActorScreen.kt",
+            "ui/components/VoiceSearch.kt",
+            "ui/components/StudioChip.kt",
+            "ui/addons/CatalogBuilderScreen.kt",
+            "ui/addons/AddonsComponents.kt",
+            "ui/onboarding/OnboardingScreen.kt"
+        ).forEach { path ->
+            assertTrue(
+                "$path must route its focus glow through rememberSettledGlow",
+                read("com/kennyb1201/kbstream/$path").contains("rememberSettledGlow(")
+            )
+        }
+    }
+
+    @Test
+    fun `no direct Glow remains outside KBCard`() {
+        val root = sourceRoot()
+        val offenders = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .map { it to it.readText() }
+            .filter { (file, text) ->
+                file.name != "KBCard.kt" && Regex("\\bGlow\\(").containsMatchIn(text)
+            }
+            .map { (file, _) -> file.relativeTo(root).invariantSeparatorsPath }
+            .toList()
+        assertTrue("raw Glow sites left: $offenders", offenders.isEmpty())
+    }
+
+    private fun sourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            for (prefix in prefixes) {
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("main source root not found")
     }
 }

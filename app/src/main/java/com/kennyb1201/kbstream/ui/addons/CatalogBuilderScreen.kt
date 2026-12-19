@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +65,7 @@ import com.kennyb1201.kbstream.data.catalogs.MAX_CUSTOM_CATALOGS
 import com.kennyb1201.kbstream.data.catalogs.splitCodes
 import com.kennyb1201.kbstream.data.catalogs.splitIds
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
@@ -1200,8 +1202,12 @@ private fun BuilderChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    var chipFocused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
+        modifier = Modifier.onFocusChanged {
+            chipFocused = it.isFocused || it.hasFocus
+        },
         shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) {
@@ -1249,8 +1255,8 @@ private fun BuilderChip(
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = androidx.tv.material3.Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = chipFocused,
                 elevation = KBFocusGlowSmall
             )
         )

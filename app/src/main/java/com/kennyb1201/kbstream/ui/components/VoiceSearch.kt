@@ -14,14 +14,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -189,14 +192,13 @@ internal fun VoiceSearchChip(
             shape = KBShapeChip
         )
     }
-    val chipGlow = remember(KBAccent) {
-        ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                elevation = KBFocusGlowSmall
-            )
+    var chipFocused by remember { mutableStateOf(false) }
+    val chipGlow = ClickableSurfaceDefaults.glow(
+        focusedGlow = rememberSettledGlow(
+            focused = chipFocused,
+            elevation = KBFocusGlowSmall
         )
-    }
+    )
 
     Surface(
         onClick = {
@@ -222,7 +224,9 @@ internal fun VoiceSearchChip(
             focusedBorder = chipFocusedBorder
         ),
         glow = chipGlow,
-        modifier = modifier
+        modifier = modifier.onFocusChanged {
+            chipFocused = it.isFocused || it.hasFocus
+        }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

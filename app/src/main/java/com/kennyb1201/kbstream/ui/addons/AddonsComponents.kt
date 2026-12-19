@@ -31,12 +31,16 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -57,12 +61,12 @@ import com.kennyb1201.kbstream.ui.components.logoArt
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -97,6 +101,7 @@ internal fun AddonListCard(
     health: AddonsViewModel.AddonHealth? = null,
     onRight: (() -> Unit)? = null
 ) {
+    var cardFocused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
@@ -126,10 +131,14 @@ internal fun AddonListCard(
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(elevationColor = KBAccent, elevation = KBFocusGlowSmall)
+            focusedGlow = rememberSettledGlow(
+                focused = cardFocused,
+                elevation = KBFocusGlowSmall
+            )
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
             .then(
                 if (onRight != null) {
                     Modifier.onPreviewKeyEvent { event ->
