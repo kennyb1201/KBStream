@@ -127,6 +127,7 @@ import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
@@ -306,6 +307,37 @@ data class StreamsTarget(
     /** The add-on the previous stream came from; the reuse tier's context. */
     val bingeAddonName: String? = null
 )
+
+/**
+ * The one episode-card click target builder, shared by the episode card and the
+ * Ratings grid's autoplay-on press. [season] and [totalEpisodesInSeason] are
+ * the target season's own values so a grid press in another season counts that
+ * season, not the selected one.
+ */
+internal fun episodeStreamsTarget(
+    episode: ResolvedEpisode,
+    season: Int,
+    resume: WatchHistoryEntity?,
+    totalEpisodesInSeason: Int?,
+    displayName: String
+): StreamsTarget {
+    val epSuffix = episode.name?.let { " • $it" } ?: ""
+    return StreamsTarget(
+        contentType = "series",
+        streamId = episode.streamId,
+        title = "$displayName S$season E${episode.episodeNumber}$epSuffix",
+        displayName = displayName,
+        season = season,
+        episode = episode.episodeNumber,
+        resumePositionMs = resume?.positionMs ?: 0L,
+        totalEpisodesInSeason = totalEpisodesInSeason,
+        runtimeMinutes = resume?.durationMs
+            ?.div(60_000L)
+            ?.toInt()
+            ?.takeIf { it > 0 }
+            ?: episode.runtimeMinutes?.takeIf { it > 0 }
+    )
+}
 
 private sealed interface PeopleRowItem {
     data class Person(val member: TmdbCastMember) : PeopleRowItem
@@ -1697,6 +1729,10 @@ fun DetailScreen(
     // Episodes tab. Remembered until the card takes focus (or the season row
     // does when the card cannot be focused).
     var ratingsJumpEpisode by remember(type, id) { mutableStateOf<Pair<Int, Int>?>(null) }
+    // A Ratings press with autoplay on in an unloaded season waits here for
+    // that season's listing, then plays the exact cell clicked. A focus move,
+    // Back, or leaving the tab clears it.
+    var ratingsPendingPlay by remember(type, id) { mutableStateOf<Pair<Int, Int>?>(null) }
 
     // A NETWORK / PRODUCTION chip opens its screen on a press, so its
     // long-press menu is where the Search browse chips' "keep this on Home"
@@ -8275,6 +8311,85 @@ fun DetailScreen(
                         )
                     }
 
+                    // A Ratings press with autoplay on resumes from the same
+                    // per-episode history row the episode card reads, and
+                    // counts the target season's aired episodes.
+                    fun playRatingEpisode(episode: ResolvedEpisode, season: Int) {
+                        val resumeRow = inProgressByStreamId[episode.streamId]
+                            ?: resumeInfo?.takeIf {
+                                it.episodeStreamId == episode.streamId
+                            }
+                        val target = episodeStreamsTarget(
+                            episode = episode,
+                            season = season,
+                            resume = resumeRow,
+                            totalEpisodesInSeason = seasonEpisodeNumbersFor(season)?.size,
+                            displayName = displayName
+                        )
+                        onNavigateStreams(
+                            target,
+                            id,
+                            type,
+                            m.poster,
+                            backdropUrl,
+                            clearLogoUrl,
+                            episode.overview ?: m.description,
+                            tmdbDetail?.credits?.cast.orEmpty()
+                        )
+                    }
+
+                    fun pressRatingCell(season: Int, episode: Int) {
+                        val autoPlay = AppPreferences.getAutoSelectStream(context)
+                        val resolved = ratingsEpisodesBySeason[season]
+                            ?.firstOrNull { it.episodeNumber == episode }
+                        if (
+                            autoPlay &&
+                            resolved != null &&
+                            !isEpisodeUnavailable(resolved.airDate, today)
+                        ) {
+                            ratingsPendingPlay = null
+                            playRatingEpisode(resolved, season)
+                            return
+                        }
+                        if (autoPlay && resolved == null) {
+                            ratingsPendingPlay = season to episode
+                            viewModel.loadRatingsSeasonEpisodes(season)
+                            return
+                        }
+                        ratingsPendingPlay = null
+                        jumpToRatingEpisode(season, episode)
+                    }
+
+                    LaunchedEffect(
+                        ratingsPendingPlay,
+                        ratingsEpisodesBySeason,
+                        activeTab,
+                        today
+                    ) {
+                        val pending = ratingsPendingPlay ?: return@LaunchedEffect
+                        if (activeTab != DetailTab.RATINGS) {
+                            ratingsPendingPlay = null
+                            return@LaunchedEffect
+                        }
+                        val listing = ratingsEpisodesBySeason[pending.first]
+                            ?: return@LaunchedEffect
+                        ratingsPendingPlay = null
+                        val episode = listing.firstOrNull {
+                            it.episodeNumber == pending.second
+                        } ?: return@LaunchedEffect
+                        if (isEpisodeUnavailable(episode.airDate, today)) {
+                            jumpToRatingEpisode(pending.first, pending.second)
+                        } else {
+                            playRatingEpisode(episode, pending.first)
+                        }
+                    }
+
+                    LaunchedEffect(activeTab) {
+                        if (activeTab == DetailTab.RATINGS) {
+                            runCatching { detailListState.scrollToItem(0, 0) }
+                        }
+                    }
+
                     LazyColumn(
                         state = detailListState,
                         // Dig four: Detail had no pre-composition either, so the
@@ -8295,7 +8410,7 @@ fun DetailScreen(
                             // inside them.
                             .focusGroup(),
                         contentPadding = PaddingValues(
-                            top = 6.dp
+                            top = if (activeTab == DetailTab.RATINGS) 0.dp else 6.dp
                         )
                     ) {
                         if (activeTab == DetailTab.RATINGS) {
@@ -8320,14 +8435,21 @@ fun DetailScreen(
                                     watchedEpisodeKeys = watchedEpisodeKeys,
                                     simklWatchedEpisodes = simklWatchedEpisodes,
                                     startedStreamIds = startedStreamIds,
-                                    onActivate = { season, episode ->
-                                        jumpToRatingEpisode(season, episode)
+                                    onCellPress = { season, episode ->
+                                        pressRatingCell(season, episode)
                                     },
+                                    onFocusMoved = { ratingsPendingPlay = null },
                                     onExitToStrip = {
+                                        ratingsPendingPlay = null
                                         scope.launch { focusTabStrip() }
                                     },
                                     gridFocusRequester = ratingsGridFocusRequester,
+                                    // The grid takes the list viewport's height
+                                    // (content padding is 0 on this tab), so
+                                    // the inner rows scroll against the real
+                                    // visible height.
                                     modifier = Modifier
+                                        .fillParentMaxHeight()
                                         .then(traceRowFocus(DetailRow.RATINGS_GRID))
                                 )
                             }
@@ -9153,42 +9275,13 @@ fun DetailScreen(
                                                                                 ep.streamId
                                                                         }
 
-                                                            val epSuffix =
-                                                                ep.name?.let {
-                                                                    " • $it"
-                                                                } ?: ""
-
                                                             val target =
-                                                                StreamsTarget(
-                                                                    contentType =
-                                                                        "series",
-                                                                    streamId =
-                                                                        ep.streamId,
-                                                                    title =
-                                                                        "$displayName S${effectiveSeason ?: 1} E${ep.episodeNumber}$epSuffix",
-                                                                    displayName =
-                                                                        displayName,
-                                                                    season =
-                                                                        effectiveSeason,
-                                                                    episode =
-                                                                        ep.episodeNumber,
-                                                                    resumePositionMs =
-                                                                        resumeRow
-                                                                            ?.positionMs
-                                                                            ?: 0L,
+                                                                episodeStreamsTarget(
+                                                                    episode = ep,
+                                                                    season = effectiveSeason ?: 1,
+                                                                    resume = resumeRow,
                                                                     totalEpisodesInSeason = airedEpisodesInSeason,
-                                                                    runtimeMinutes =
-                                                                        resumeRow
-                                                                            ?.durationMs
-                                                                            ?.div(60_000L)
-                                                                            ?.toInt()
-                                                                            ?.takeIf {
-                                                                                it > 0
-                                                                            }
-                                                                            ?: ep.runtimeMinutes
-                                                                                ?.takeIf {
-                                                                                    it > 0
-                                                                                }
+                                                                    displayName = displayName
                                                                 )
 
                                                             onNavigateStreams(

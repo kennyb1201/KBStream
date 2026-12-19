@@ -161,9 +161,49 @@ class DetailRatingsContractTest {
     }
 
     @Test
-    fun `click jumps to Episodes card without autoplay and falls back to season row`() {
+    fun `TV cell press branches on auto-select at press time and never uses long press`() {
         val screen = normalized(read("DetailScreen.kt"))
-        assertTrue(screen.contains("onActivate = { season, episode -> jumpToRatingEpisode(season, episode) }"))
+        val grid = read("DetailRatingsGrid.kt")
+        assertTrue(
+            screen.contains("onCellPress = { season, episode -> pressRatingCell(season, episode) }")
+        )
+        assertTrue(
+            "the shared episode-card target builder exists once",
+            screen.contains("internal fun episodeStreamsTarget(")
+        )
+        assertTrue(
+            "the card click uses the shared builder",
+            screen.contains(
+                "episodeStreamsTarget( episode = ep, season = effectiveSeason ?: 1, " +
+                    "resume = resumeRow, totalEpisodesInSeason = airedEpisodesInSeason"
+            )
+        )
+        val press = screen.substringAfter("fun pressRatingCell(")
+            .substringBefore("LaunchedEffect( ratingsPendingPlay")
+        assertTrue(press.contains("AppPreferences.getAutoSelectStream(context)"))
+        assertTrue(press.contains("playRatingEpisode(resolved, season)"))
+        assertTrue(press.contains("jumpToRatingEpisode(season, episode)"))
+        assertTrue(press.contains("viewModel.loadRatingsSeasonEpisodes(season)"))
+        assertTrue(press.contains("ratingsPendingPlay = season to episode"))
+        assertTrue(press.contains("isEpisodeUnavailable(resolved.airDate, today)"))
+        val play = screen.substringAfter("fun playRatingEpisode(")
+            .substringBefore("fun pressRatingCell(")
+        assertTrue(play.contains("episodeStreamsTarget("))
+        assertTrue(
+            "the grid play counts the target season's aired episodes",
+            play.contains("totalEpisodesInSeason = seasonEpisodeNumbersFor(season)?.size")
+        )
+        assertTrue(play.contains("onNavigateStreams("))
+        assertTrue(screen.contains("ratingsPendingPlay,"))
+        assertTrue(screen.contains("ratingsEpisodesBySeason[pending.first]"))
+        assertTrue(screen.contains("playRatingEpisode(episode, pending.first)"))
+        assertTrue(screen.contains("jumpToRatingEpisode(pending.first, pending.second)"))
+        assertTrue("focus move cancels the pending play", screen.contains("onFocusMoved = { ratingsPendingPlay = null }"))
+        assertTrue("the grid reports focus moves", grid.contains("onFocusMoved()"))
+        assertTrue("Back cancels the pending play", screen.contains("ratingsPendingPlay = null scope.launch { focusTabStrip() }"))
+        assertFalse("no TV long press on the ratings grid", grid.contains("rememberLongPressModifier"))
+        assertFalse("no TV long press on the ratings grid", grid.contains("combinedClickable"))
+
         val jump = screen.substringAfter("fun jumpToRatingEpisode(")
             .substringBefore("suspend fun focusMediaStrip")
         assertTrue(jump.contains("activeTab = DetailTab.EPISODES"))
@@ -179,6 +219,25 @@ class DetailRatingsContractTest {
         assertTrue(effect.contains("focusEpisodeCard()"))
         assertTrue(effect.contains("focusSeasonChip(season) || focusSeasonOrEpisode()"))
         assertTrue(effect.contains("ratingsJumpEpisode = null"))
+    }
+
+    @Test
+    fun `TV grid fits the available height and panel has no dead scroll`() {
+        val rawGrid = read("DetailRatingsGrid.kt")
+        val grid = normalized(rawGrid)
+        val screen = normalized(read("DetailScreen.kt"))
+        assertFalse("no fixed 430dp grid height", rawGrid.contains("430.dp"))
+        assertTrue("grid takes the list viewport height", screen.contains("fillParentMaxHeight()"))
+        assertTrue(
+            "ratings tab has no top content padding offset",
+            screen.contains("top = if (activeTab == DetailTab.RATINGS) 0.dp else 6.dp")
+        )
+        assertTrue("entering Ratings scrolls the outer list to the grid", screen.contains("if (activeTab == DetailTab.RATINGS) { runCatching { detailListState.scrollToItem(0, 0) } }"))
+        assertFalse("panel has no dead vertical scroll", grid.contains("verticalScroll"))
+        assertTrue("panel still is height-capped", grid.contains("RATINGS_PANEL_STILL_HEIGHT"))
+        assertTrue("panel still has a bounded crop height", grid.contains(".height(RATINGS_PANEL_STILL_HEIGHT)"))
+        assertTrue("still width/height aspect box is gone", !grid.contains("aspectRatio(16f / 9f)"))
+        assertTrue("overview ellipsizes within its line budget", grid.contains("maxLines = 2, overflow = TextOverflow.Ellipsis"))
     }
 
     @Test

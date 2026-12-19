@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +67,7 @@ private val RATINGS_CELL_WIDTH = 72.dp
 private val RATINGS_CELL_HEIGHT = 42.dp
 private val RATINGS_CELL_GAP = 8.dp
 private val RATINGS_GUTTER_WIDTH = 48.dp
+private val RATINGS_PANEL_STILL_HEIGHT = 96.dp
 private const val RATINGS_PANEL_WIDTH_DP = 304
 
 /**
@@ -91,7 +90,8 @@ internal fun DetailRatingsTab(
     watchedEpisodeKeys: Set<String>,
     simklWatchedEpisodes: Set<Pair<Int, Int>>,
     startedStreamIds: Set<String>,
-    onActivate: (season: Int, episode: Int) -> Unit,
+    onCellPress: (season: Int, episode: Int) -> Unit,
+    onFocusMoved: () -> Unit,
     onExitToStrip: () -> Unit,
     gridFocusRequester: FocusRequester,
     modifier: Modifier = Modifier
@@ -209,7 +209,10 @@ internal fun DetailRatingsTab(
 
     fun move(direction: RatingsGridDirection) {
         val result = moveRatingsGridFocus(focus, direction, counts)
-        if (result.moved) record(result.state)
+        if (result.moved) {
+            onFocusMoved()
+            record(result.state)
+        }
     }
 
     fun handleKey(event: KeyEvent): Boolean {
@@ -239,7 +242,7 @@ internal fun DetailRatingsTab(
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 val column = columns.getOrNull(focus.seasonIndex)
                 if (column != null && focus.episode in 1..column.episodeCount) {
-                    onActivate(column.seasonNumber, focus.episode)
+                    onCellPress(column.seasonNumber, focus.episode)
                 }
                 true
             }
@@ -252,16 +255,15 @@ internal fun DetailRatingsTab(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 8.dp)
-            .height(430.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Info panel: fixed width on the left.
+        // Info panel: fixed width on the left, content budgeted to fit the
+        // height the page gives the tab.
         Column(
             modifier = Modifier
                 .width(RATINGS_PANEL_WIDTH_DP.dp)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -291,19 +293,27 @@ internal fun DetailRatingsTab(
                             started = started
                         )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "S${column.seasonNumber} · E$episodeNumber",
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = ratingCellDisplay(score) +
-                                if (score != null) " · ${source.label}" else "",
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "S${column.seasonNumber} · E$episodeNumber",
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = ratingCellDisplay(score) +
+                                    if (score != null) " · ${source.label}" else "",
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         if (episode != null) {
                             if (!hideSpoilers) {
                                 Text(
@@ -312,7 +322,7 @@ internal fun DetailRatingsTab(
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -326,7 +336,9 @@ internal fun DetailRatingsTab(
                                 Text(
                                     text = meta,
                                     color = KBTextLo,
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (!hideSpoilers && !episode.thumbnail.isNullOrBlank()) {
@@ -336,7 +348,7 @@ internal fun DetailRatingsTab(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .aspectRatio(16f / 9f)
+                                        .height(RATINGS_PANEL_STILL_HEIGHT)
                                         .clip(KBShapeSmall)
                                         .background(KBSurface)
                                 )
@@ -346,7 +358,7 @@ internal fun DetailRatingsTab(
                                     text = episode.overview,
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 5,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -380,7 +392,9 @@ internal fun DetailRatingsTab(
                 ) {
                     Spacer(modifier = Modifier.width(RATINGS_GUTTER_WIDTH))
                     Row(
-                        modifier = Modifier.horizontalScroll(hScroll),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(hScroll),
                         horizontalArrangement = Arrangement.spacedBy(RATINGS_CELL_GAP)
                     ) {
                         columns.forEach { column ->
@@ -438,7 +452,9 @@ internal fun DetailRatingsTab(
                                 )
                             }
                             Row(
-                                modifier = Modifier.horizontalScroll(hScroll),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(hScroll),
                                 horizontalArrangement = Arrangement.spacedBy(RATINGS_CELL_GAP)
                             ) {
                                 columns.forEachIndexed { columnIndex, column ->
