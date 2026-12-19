@@ -528,6 +528,10 @@ object Diagnostics {
         // last Detail open - counts, source/completeness and flags only, never
         // keyword names. Absent until a Detail page has opened.
         DetailTagsDiagnostics.line()?.let { report.appendLine(it) }
+        // Batch C (spec 2026-12-19): one bounded `detail.ratings:` line for the
+        // last Ratings tab view - counts, source and focused S/E only, never
+        // titles. Absent until the Ratings tab has been opened.
+        DetailRatingsDiagnostics.line()?.let { report.appendLine(it) }
         // The TVDB episode-order picker's own lines (spec 2026-12-14, F0;
         // printed in the paste 2026-12-15): one `tvdb.orders configured=...
         // reason=...` per Detail open and one `tvdb key=... fallback=...

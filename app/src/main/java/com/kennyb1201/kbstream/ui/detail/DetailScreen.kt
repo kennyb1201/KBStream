@@ -5838,6 +5838,25 @@ fun DetailScreen(
             LaunchedEffect(activeTab, tmdbDetail?.id) {
                 if (activeTab == DetailTab.RATINGS) viewModel.ensureRatingsLoaded()
             }
+            LaunchedEffect(
+                activeTab,
+                ratingsSource,
+                ratingsColumns,
+                ratingsEpisodesBySeason,
+                today
+            ) {
+                if (activeTab == DetailTab.RATINGS) {
+                    recordDetailRatingsDiagnostics(
+                        detailKey = detailKey,
+                        columns = ratingsColumns,
+                        source = ratingsSource,
+                        imdbRatings = episodeRatings,
+                        malRatings = episodeMalRatings,
+                        episodesBySeason = ratingsEpisodesBySeason,
+                        today = today
+                    )
+                }
+            }
             // Watch-provider cluster in the fixed hero header: filtered for kids
             // (no Rent/Buy) and shown as soon as the answer lands, with no list
             // insertion and no focus involvement (spec 2026-12-17, F1/F3).

@@ -267,6 +267,69 @@ class DetailRatingsRulesTest {
     }
 
     @Test
+    fun `legend entries match the pure scale steps and boundaries`() {
+        val entries = ratingHeatLegendEntries()
+        assertEquals(
+            listOf(
+                RatingHeatStep.BRIGHT_GREEN,
+                RatingHeatStep.GREEN,
+                RatingHeatStep.YELLOW,
+                RatingHeatStep.ORANGE,
+                RatingHeatStep.RED
+            ),
+            entries.map { it.step }
+        )
+        assertEquals(
+            listOf("9.0+", "8.0–8.9", "7.0–7.9", "6.0–6.9", "< 6.0"),
+            entries.map { it.range }
+        )
+        assertEquals(entries[0].step, ratingHeatStep(9.0))
+        assertEquals(entries[1].step, ratingHeatStep(8.0))
+        assertEquals(entries[2].step, ratingHeatStep(7.0))
+        assertEquals(entries[3].step, ratingHeatStep(6.0))
+        assertEquals(entries[4].step, ratingHeatStep(5.99))
+    }
+
+    @Test
+    fun `grid counts include cells and exclude unaired scored cells`() {
+        val columns = listOf(RatingSeasonColumn(1, 2, "2026-01-01"))
+        val episodes = mapOf(
+            1 to listOf(
+                ResolvedEpisode(
+                    streamId = "s1e1",
+                    episodeNumber = 1,
+                    name = null,
+                    overview = null,
+                    thumbnail = null,
+                    runtimeMinutes = null,
+                    airDate = "2026-01-01",
+                    voteAverage = null
+                ),
+                ResolvedEpisode(
+                    streamId = "s1e2",
+                    episodeNumber = 2,
+                    name = null,
+                    overview = null,
+                    thumbnail = null,
+                    runtimeMinutes = null,
+                    airDate = "2027-01-01",
+                    voteAverage = null
+                )
+            )
+        )
+        val (cells, scored) = ratingsGridCounts(
+            columns = columns,
+            source = RatingsSource.IMDB,
+            imdbRatings = mapOf(1 to mapOf(1 to 8.4, 2 to 9.2)),
+            malRatings = emptyMap(),
+            episodesBySeason = episodes,
+            today = LocalDate.of(2026, 12, 19)
+        )
+        assertEquals(2, cells)
+        assertEquals(1, scored)
+    }
+
+    @Test
     fun `focused cell memory is per title and can be reset`() {
         DetailRatingsMemory.reset()
         DetailRatingsMemory.record("tv:1", RatingsGridFocusState(2, 5))

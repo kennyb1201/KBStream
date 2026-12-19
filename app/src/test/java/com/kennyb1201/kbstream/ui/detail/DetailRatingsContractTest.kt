@@ -238,6 +238,47 @@ class DetailRatingsContractTest {
         )
     }
 
+    @Test
+    fun `legend matches the pure scale and is painted under the grid`() {
+        val grid = normalized(read("DetailRatingsGrid.kt"))
+        assertTrue(grid.contains("RatingHeatLegend("))
+        assertTrue(grid.contains("ratingHeatLegendEntries()"))
+        assertTrue(grid.contains("entry.step.backgroundArgb"))
+        assertTrue(grid.contains("entry.range"))
+        assertTrue(
+            "legend is painted under the grid rows",
+            grid.indexOf("RatingHeatLegend(modifier = Modifier.padding(top = 8.dp))") >
+                grid.indexOf("LazyColumn(")
+        )
+        val phone = normalized(read("DetailRatingsPhone.kt"))
+        assertTrue(phone.contains("RatingHeatLegend("))
+
+        val entries = ratingHeatLegendEntries()
+        assertEquals(5, entries.size)
+        assertEquals(
+            listOf("9.0+", "8.0–8.9", "7.0–7.9", "6.0–6.9", "< 6.0"),
+            entries.map { it.range }
+        )
+        assertEquals(entries[0].step, ratingHeatStep(9.0))
+        assertEquals(entries[1].step, ratingHeatStep(8.0))
+        assertEquals(entries[2].step, ratingHeatStep(7.0))
+        assertEquals(entries[3].step, ratingHeatStep(6.0))
+        assertEquals(entries[4].step, ratingHeatStep(5.99))
+    }
+
+    @Test
+    fun `diagnostics record on tab entry and source resolution, not per focus move`() {
+        val screen = normalized(read("DetailScreen.kt"))
+        assertTrue(screen.contains("if (activeTab == DetailTab.RATINGS) { recordDetailRatingsDiagnostics("))
+        assertTrue(screen.contains("recordDetailRatingsDiagnostics( detailKey = detailKey"))
+        val phone = normalized(readMobile("DetailScreenMobile.kt"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.RATINGS) { recordDetailRatingsDiagnostics("))
+        val grid = normalized(read("DetailRatingsGrid.kt"))
+        assertFalse("grid focus path never records diagnostics", grid.contains("Diagnostics"))
+        assertFalse("grid focus path never records diagnostics", grid.contains("recordDetailRatings"))
+        assertTrue("phone empty wording uses the shared placeholder", phone.contains("DetailTab.RATINGS, isLoading || episodesLoading"))
+    }
+
     private fun findMainSourceRoot(): File {
         val prefixes = listOf("", "app/")
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

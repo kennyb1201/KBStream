@@ -218,6 +218,7 @@ internal fun DetailRatingsPhone(
                 }
             }
         }
+        RatingHeatLegend(modifier = Modifier.padding(top = 4.dp))
         // Info panel below the grid.
         selectedColumn?.let { column ->
             key(column.seasonNumber, selected.episode) {

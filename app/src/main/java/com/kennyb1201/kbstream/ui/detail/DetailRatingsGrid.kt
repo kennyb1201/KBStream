@@ -358,10 +358,15 @@ internal fun DetailRatingsTab(
 
         // The grid: sticky season header, sticky episode gutter, lazy rows,
         // fixed cell size (short grids sit top-left at natural size).
-        Box(
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
                 .focusRequester(gridFocusRequester)
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
@@ -471,6 +476,39 @@ internal fun DetailRatingsTab(
                         }
                     }
                 }
+            }
+        }
+            RatingHeatLegend(modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+/** The legend row: same five semantic steps and ranges as [ratingHeatStep]. */
+@Composable
+internal fun RatingHeatLegend(modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    Row(
+        modifier = modifier.horizontalScroll(scroll),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ratingHeatLegendEntries().forEach { entry ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(14.dp)
+                        .height(14.dp)
+                        .clip(KBShapeSmall)
+                        .background(Color(entry.step.backgroundArgb))
+                )
+                Text(
+                    text = entry.range,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
         }
     }

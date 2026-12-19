@@ -162,6 +162,7 @@ import com.kennyb1201.kbstream.ui.detail.DetailTabChain
 import com.kennyb1201.kbstream.ui.detail.DetailTabMemory
 import com.kennyb1201.kbstream.ui.detail.DetailTab
 import com.kennyb1201.kbstream.ui.detail.ratingSeasonColumns
+import com.kennyb1201.kbstream.ui.detail.recordDetailRatingsDiagnostics
 import com.kennyb1201.kbstream.ui.detail.ratingsSource
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
@@ -872,6 +873,25 @@ fun DetailScreenMobile(
         }
         LaunchedEffect(activeTab, tmdbDetail?.id) {
             if (activeTab == DetailTab.RATINGS) viewModel.ensureRatingsLoaded()
+        }
+        LaunchedEffect(
+            activeTab,
+            ratingsSource,
+            ratingsColumns,
+            ratingsEpisodesBySeason,
+            today
+        ) {
+            if (activeTab == DetailTab.RATINGS) {
+                recordDetailRatingsDiagnostics(
+                    detailKey = detailKey,
+                    columns = ratingsColumns,
+                    source = ratingsSource,
+                    imdbRatings = episodeRatings,
+                    malRatings = episodeMalRatings,
+                    episodesBySeason = ratingsEpisodesBySeason,
+                    today = today
+                )
+            }
         }
 
         // The season poster row's resolver (spec 2026-11-15, the poster season

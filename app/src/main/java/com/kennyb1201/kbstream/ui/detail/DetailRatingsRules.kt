@@ -27,6 +27,25 @@ internal enum class RatingHeatStep(
     RED(0xFFDC2626, 0xFFFFFFFF)
 }
 
+/** One legend row entry: the semantic step and its printed range. */
+internal data class RatingHeatLegendEntry(
+    val step: RatingHeatStep,
+    val range: String
+)
+
+/**
+ * The legend row under the grid. It is built from the same five steps as
+ * [ratingHeatStep] so the words and the colors cannot drift apart.
+ */
+internal fun ratingHeatLegendEntries(): List<RatingHeatLegendEntry> =
+    listOf(
+        RatingHeatLegendEntry(RatingHeatStep.BRIGHT_GREEN, "9.0+"),
+        RatingHeatLegendEntry(RatingHeatStep.GREEN, "8.0–8.9"),
+        RatingHeatLegendEntry(RatingHeatStep.YELLOW, "7.0–7.9"),
+        RatingHeatLegendEntry(RatingHeatStep.ORANGE, "6.0–6.9"),
+        RatingHeatLegendEntry(RatingHeatStep.RED, "< 6.0")
+    )
+
 /**
  * The step for a raw score, or null when there is no score.
  *
@@ -263,6 +282,37 @@ internal fun initialRatingsGridFocus(
         }
     }
     return RatingsGridFocusState(seasonIndex = 0, episode = 1)
+}
+
+/**
+ * Counts the grid's cells (every existing episode in every shown column) and
+ * the scored cells (the cells that actually print a score after missing,
+ * zero/negative and unaired suppression).
+ */
+internal fun ratingsGridCounts(
+    columns: List<RatingSeasonColumn>,
+    source: RatingsSource,
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    today: LocalDate
+): Pair<Int, Int> {
+    val ratings = ratingsMapFor(source, imdbRatings, malRatings)
+    var cells = 0
+    var scored = 0
+    columns.forEach { column ->
+        val episodes = episodesBySeason[column.seasonNumber].orEmpty()
+        for (episode in 1..column.episodeCount) {
+            cells++
+            val airDate = episodes
+                .firstOrNull { it.episodeNumber == episode }
+                ?.airDate
+            if (ratingCellScore(column, episode, ratings, airDate, today) != null) {
+                scored++
+            }
+        }
+    }
+    return cells to scored
 }
 
 /**
