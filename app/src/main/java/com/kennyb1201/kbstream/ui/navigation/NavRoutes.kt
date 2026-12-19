@@ -232,6 +232,8 @@ internal data class CatalogGridRoute(
     val addonName: String,
     val catalogId: String? = null,
     val type: String? = null,
+    val pinSource: String? = null,
+    val pinId: String? = null,
     val returnRoute: String? = null
 )
 
@@ -473,6 +475,8 @@ internal object NavRoutes {
             addonName = screen.addonName,
             catalogId = screen.catalogId,
             type = screen.type,
+            pinSource = screen.pinSource,
+            pinId = screen.pinId,
             returnRoute = returnOf(screen.returnTo)
         )
         is Screen.KBFolder -> KBFolderRoute(
@@ -702,6 +706,8 @@ internal object NavRoutes {
             addonName = route.addonName,
             catalogId = route.catalogId,
             type = route.type,
+            pinSource = route.pinSource,
+            pinId = route.pinId,
             returnTo = decoded(route.returnRoute) ?: Screen.Home
         )
         is KBFolderRoute -> Screen.KBFolder(

@@ -514,6 +514,14 @@ sealed class Screen {
          */
         val catalogId: String? = null,
         val type: String? = null,
+        /**
+         * The pinned Library list this grid shows, when it is not a catalog:
+         * [pinSource] and [pinId] rebuild the pin on restore and the grid
+         * re-reads the list through the pinned loader (filters included). Null
+         * for a normal catalog grid.
+         */
+        val pinSource: String? = null,
+        val pinId: String? = null,
         val returnTo: Screen = Home
     ) : Screen()
 
@@ -4311,6 +4319,20 @@ fun AppRoot(
                     )
                 },
 
+                onOpenPinnedListGrid = { rail ->
+                    // Seed from the rail before routing: the items are already
+                    // filtered for this profile, and the route's reopen arm
+                    // keeps the seeded grid because its identity is pin.key.
+                    shellHomeVmRef[0]?.openPinnedListInGrid(rail)
+                    screen = Screen.CatalogGrid(
+                        title = rail.pin.name,
+                        addonName = "",
+                        pinSource = rail.pin.source,
+                        pinId = rail.pin.id,
+                        returnTo = Screen.Home
+                    )
+                },
+
                 // "Manage rails" on Home's all-hidden card (HD-P2-5): the
                 // manager is the Add-ons screen's dialog, so navigate there and
                 // leave the one-shot request for it to pick up on arrival.
@@ -4556,6 +4578,8 @@ fun AppRoot(
                     addonName = current.addonName,
                     catalogId = current.catalogId,
                     type = current.type,
+                    pinSource = current.pinSource,
+                    pinId = current.pinId,
                     onItemClick = openGridItem,
                     onBack = closeGrid
                 )
@@ -4565,6 +4589,8 @@ fun AppRoot(
                     addonName = current.addonName,
                     catalogId = current.catalogId,
                     type = current.type,
+                    pinSource = current.pinSource,
+                    pinId = current.pinId,
                     onItemClick = openGridItem,
                     onBack = closeGrid
                 )

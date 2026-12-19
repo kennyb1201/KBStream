@@ -106,11 +106,11 @@ class BrowseSearchMinorsContractTest {
     fun `both grids key their scroll state by title, addon name AND catalog id`() {
         assertTrue(
             "F2: the TV grid keys all three",
-            tvGrid.contains("val gridState = key(title, addonName, catalogId) { remember")
+            tvGrid.contains("val gridState = key(title, addonName, catalogId, pinSource, pinId) {")
         )
         assertTrue(
             "F2: and so does the phone's",
-            phoneGrid.contains("val gridState = key(title, addonName, catalogId) { remember")
+            phoneGrid.contains("val gridState = key(title, addonName, catalogId, pinSource, pinId) {")
         )
         assertTrue(
             "F2: the pair-only key is gone from both - it is the shape that collided",
@@ -140,7 +140,7 @@ class BrowseSearchMinorsContractTest {
             "F2: the state is still hoisted above the loading branch (the `KBStatusMessage(" +
                 "loading = true` frame of the TV grid), which is what keeps the offset across " +
                 "an un-seeded frame",
-            tvGrid.indexOf("key(title, addonName, catalogId)") <
+            tvGrid.indexOf("key(title, addonName, catalogId, pinSource, pinId)") <
                 tvGrid.indexOf("KBStatusMessage(loading = true")
         )
     }

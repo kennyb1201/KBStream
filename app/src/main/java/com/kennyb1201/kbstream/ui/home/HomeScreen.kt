@@ -5766,6 +5766,7 @@ fun HomeScreen(
     onOpenKBFolder: (String) -> Unit = {},
     onOpenBrowseShortcut: (com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut) -> Unit = {},
     onOpenCatalogGrid: (Rail) -> Unit = {},
+    onOpenPinnedListGrid: (LibraryHomeRailUi) -> Unit = {},
     // Opens the home rail manager (the Add-ons screen's dialog). Home cannot
     // raise that dialog itself - it is wired to the Add-ons view model - so the
     // press navigates there with a one-shot request behind it.
@@ -5825,6 +5826,7 @@ fun HomeScreen(
             // on the four screens Home does not own). The TV header keeps the
             // chip this callback draws there.
             onOpenCatalogGrid = onOpenCatalogGrid,
+            onOpenPinnedListGrid = onOpenPinnedListGrid,
             onOpenKBFolder = onOpenKBFolder,
             onOpenBrowseShortcut = onOpenBrowseShortcut,
             onManageRails = onManageRails,

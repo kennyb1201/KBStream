@@ -38,7 +38,10 @@ import com.kennyb1201.kbstream.data.history.toCompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.home.PinnedRailsSpec
 import com.kennyb1201.kbstream.data.home.PinnedTopToday
+import com.kennyb1201.kbstream.data.library.LibraryHomeRailItems
+import com.kennyb1201.kbstream.data.library.LibraryHomeRailPin
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
+import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.data.widget.CwWidgetPublisher
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.library.isDisliked
@@ -9917,6 +9920,86 @@ Log.d(
                     )
                 }.flow.cachedIn(gridScope)
             }
+    }
+
+    /**
+     * Route-based pinned-list variant: reopens a pinned Library list in the
+     * same grid (process restoration, Detail round trip). The pin's list is
+     * re-read through the pinned loader and the shared kids/digital passes,
+     * never around them; a null or empty read seeds an empty grid rather than
+     * falling back to a catalog lookup.
+     */
+    suspend fun openPinnedListInGrid(
+        title: String,
+        pinSource: String,
+        pinId: String
+    ) {
+        val pin = LibraryHomeRailPin(
+            source = pinSource,
+            id = pinId,
+            name = title
+        )
+
+        // Already showing this pin: keep the loaded pages and the viewer's
+        // place, the same rule the catalog route arm follows.
+        if (_catalogGridHeader.value?.identity == pin.key) {
+            return
+        }
+
+        val items = withContext(Dispatchers.IO) {
+            val rows = runCatchingCancellable {
+                LibraryHomeRailItems.loadOrNull(getApplication(), pin)
+            }.getOrNull().orEmpty()
+            val metas = rows.mapNotNull { it.homeRailMeta() }
+            if (metas.isEmpty()) {
+                emptyList()
+            } else {
+                runCatchingCancellable {
+                    filtered(metas, tmdbRepository).items
+                }.getOrDefault(emptyList())
+            }
+        }
+
+        openPinnedListInGrid(
+            LibraryHomeRailUi(
+                pin = pin,
+                items = items
+            )
+        )
+    }
+
+    /**
+     * Opens a pinned Library list as a poster grid, seeded from the items the
+     * rail already holds. No fetch: the rail's items are already filtered for
+     * this profile, and the grid shows exactly those items in rail order.
+     */
+    fun openPinnedListInGrid(rail: LibraryHomeRailUi) {
+
+        val pinKey = rail.pin.key
+
+        _catalogGridHeader.value =
+            CatalogGridHeader(
+                title = rail.pin.name,
+                addonName = "",
+                identity = pinKey
+            )
+
+        catalogGridScrollIdentity = null
+        catalogGridScrollIndex = 0
+        _catalogGridServedItems.value =
+            rail.items.isNotEmpty()
+
+        catalogGridScope?.cancel()
+        val gridScope =
+            CoroutineScope(
+                viewModelScope.coroutineContext +
+                    SupervisorJob(viewModelScope.coroutineContext[Job])
+            )
+        catalogGridScope = gridScope
+
+        _catalogGridPaging.value =
+            flowOf(PagingData.from(rail.items))
+                .cachedIn(gridScope)
     }
 
     fun closeCatalogGrid() {

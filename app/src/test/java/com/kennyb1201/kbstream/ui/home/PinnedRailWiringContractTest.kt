@@ -146,7 +146,7 @@ class PinnedRailWiringContractTest {
     fun `held rows still pass the kids ceiling and the digital filter`() {
         assertTrue(
             "the held pass runs the same two filters as the fresh one",
-            loader.contains("private suspend fun filtered(") &&
+            loader.contains("internal suspend fun filtered(") &&
                 loader.contains("tmdb.kidsFilterMetas(") &&
                 loader.contains("filterByHomeAvailabilityById(")
         )

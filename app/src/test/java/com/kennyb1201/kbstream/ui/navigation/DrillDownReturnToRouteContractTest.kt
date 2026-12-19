@@ -90,6 +90,7 @@ class DrillDownReturnToRouteContractTest {
                     composable<StudioRoute> { }
                     composable<ActorRoute> { }
                     composable<TagRoute> { }
+                    composable<CatalogGridRoute> { }
                 },
                 null
             )
@@ -216,5 +217,32 @@ class DrillDownReturnToRouteContractTest {
         )
         assertEquals("catalogGrid", grid.optString("type"))
         assertEquals("movie", grid.optString("mediaType"))
+    }
+
+    @Test
+    fun `a pinned list grid carries its pin through the route and the saved state`() {
+        val grid = Screen.CatalogGrid(
+            title = "Weekend Movies",
+            addonName = "",
+            pinSource = "TRAKT_LIST",
+            pinId = "weekend",
+            returnTo = Screen.Home
+        )
+
+        val entry = navigateTo(grid)
+        assertEquals(
+            "the type-safe route keeps the pin identity",
+            grid,
+            NavRoutes.screenOfEntry(entry)
+        )
+
+        val saved = encodeScreen(grid)
+        assertEquals("TRAKT_LIST", saved.optString("pinSource"))
+        assertEquals("weekend", saved.optString("pinId"))
+        assertEquals(
+            "a restore reopens the same pinned list, not the catalog fallback",
+            grid,
+            decodeScreen(saved)
+        )
     }
 }

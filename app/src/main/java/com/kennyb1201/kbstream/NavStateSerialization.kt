@@ -276,6 +276,10 @@ internal fun encodeScreen(
             // overwrite the screen kind (spec 2026-11-30, production-chip
             // Back).
             screen.type?.let { put("mediaType", it) }
+            // A pinned Library list's route identity, so a restore reopens the
+            // same list through the pinned loader rather than the catalog arm.
+            screen.pinSource?.let { put("pinSource", it) }
+            screen.pinId?.let { put("pinId", it) }
             if (depth < MAX_RETURN_DEPTH) {
                 put("returnTo", encodeScreen(screen.returnTo, depth + 1))
             }
@@ -432,6 +436,8 @@ internal fun decodeScreen(
                 addonName = json.optString("addonName"),
                 catalogId = json.optNullableString("catalogId"),
                 type = json.optNullableString("mediaType"),
+                pinSource = json.optNullableString("pinSource"),
+                pinId = json.optNullableString("pinId"),
                 returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
             )
             "profilePicker" -> Screen.ProfilePicker(

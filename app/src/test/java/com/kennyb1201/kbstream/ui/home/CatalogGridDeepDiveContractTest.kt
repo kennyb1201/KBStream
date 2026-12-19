@@ -342,8 +342,8 @@ class CatalogGridDeepDiveContractTest {
                 "fixed this and the TV grid carried the unfixed shape (I1)",
             // The factory is the idle-window one on both now (see
             // rememberIdleLazyGridState); what matters is the keying.
-            tv.contains("val gridState = key(title, addonName, catalogId) { remember") &&
-                phone.contains("val gridState = key(title, addonName, catalogId) { remember")
+            tv.contains("val gridState = key(title, addonName, catalogId, pinSource, pinId) {") &&
+                phone.contains("val gridState = key(title, addonName, catalogId, pinSource, pinId) {")
         )
         assertTrue(
             "and all THREE identity keys: a name pair can collide (the route carries " +

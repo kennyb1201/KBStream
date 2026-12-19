@@ -301,6 +301,7 @@ fun HomeScreenMobile(
     // the same manual-selection marker and never auto-selects a source.
     onOpenStreams: (MetaPreview, StreamsTarget, String?) -> Unit,
     onOpenCatalogGrid: (Rail) -> Unit,
+    onOpenPinnedListGrid: (LibraryHomeRailUi) -> Unit,
     onOpenKBFolder: (String) -> Unit = {},
     onOpenBrowseShortcut: (BrowseHomeShortcut) -> Unit = {},
     // Opens the rail manager (Add-ons' dialog, through the one-shot request).
@@ -1225,7 +1226,8 @@ fun HomeScreenMobile(
                                             viewModel.watchedKey(meta.id, meta.type) in
                                                 partialWatchedKeys
                                         },
-                                        onOpen = onItemClick
+                                        onOpen = onItemClick,
+                                        onSeeAll = { onOpenPinnedListGrid(pinnedRail) }
                                     )
                                 }
                             }
@@ -4533,7 +4535,8 @@ private fun MobileLibraryListRail(
     overridePaths: Map<String, String>,
     isWatched: (MetaPreview) -> Boolean,
     isPartiallyWatched: (MetaPreview) -> Boolean,
-    onOpen: (MetaPreview) -> Unit
+    onOpen: (MetaPreview) -> Unit,
+    onSeeAll: () -> Unit
 ) {
     // The pin's stored name, plus what the loaded items ARE: a pinned list can
     // be all films, all shows or a mix, and the heading is the only place this
@@ -4541,7 +4544,8 @@ private fun MobileLibraryListRail(
     // rail's heading carries, from the same rule. Display only: the pin keeps
     // the name the rename owns.
     MobileSection(
-        title = rail.pin.name + libraryRailTypeSuffix(rail.items.map { it.type })
+        title = rail.pin.name + libraryRailTypeSuffix(rail.items.map { it.type }),
+        onSeeAll = onSeeAll
     ) {
         LazyRow(
             // This rail had no state at all, so every fling paid the landing

@@ -124,6 +124,8 @@ fun CatalogGridScreen(
     // the name pair.
     catalogId: String? = null,
     type: String? = null,
+    pinSource: String? = null,
+    pinId: String? = null,
     viewModel: HomeViewModel =
         hiltViewModel(),
     onItemClick: (MetaPreview) -> Unit,
@@ -222,7 +224,11 @@ fun CatalogGridScreen(
     // frame still fires after the open effect has successfully seeded the
     // grid — the grid flashed for one frame and dumped the user back on
     // Home with focus dropped on Continue Watching.
-    LaunchedEffect(title, addonName, catalogId, type) {
+    LaunchedEffect(title, addonName, catalogId, type, pinSource, pinId) {
+        if (pinSource != null && pinId != null) {
+            viewModel.openPinnedListInGrid(title, pinSource, pinId)
+            return@LaunchedEffect
+        }
         // The wait is on the RAILS, not on a clock. On a cold process restore
         // (or after a profile switch) the rails are still being built, and the
         // fixed five seconds this used to allow was shorter than a slow add-on
@@ -301,7 +307,9 @@ fun CatalogGridScreen(
     // scroll on the pair alone opened B at A's offset. A null catalogId is the
     // route saying the pair already identifies the catalog, and keeps the old
     // behaviour.
-    val gridState = key(title, addonName, catalogId) { rememberIdleLazyGridState() }
+    val gridState = key(title, addonName, catalogId, pinSource, pinId) {
+        rememberIdleLazyGridState()
+    }
 
     // Leaving the grid: a trip to a title page keeps its pager and its place,
     // any other way out drops them.
@@ -334,7 +342,7 @@ fun CatalogGridScreen(
     // pages again - which, with them cached, is the first pass in practice.
     var returnRestored by remember { mutableStateOf(false) }
     var scrollSettled by remember { mutableStateOf(false) }
-    LaunchedEffect(title, addonName, lazyItems) {
+    LaunchedEffect(title, addonName, pinSource, pinId, lazyItems) {
         if (returnRestored) return@LaunchedEffect
         returnRestored = true
         val restored = viewModel.catalogGridReturnIndex()

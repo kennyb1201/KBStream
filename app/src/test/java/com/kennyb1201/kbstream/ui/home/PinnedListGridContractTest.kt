@@ -1,0 +1,214 @@
+package com.kennyb1201.kbstream.ui.home
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * SEE ALL on pinned Library list rails, phone first and TV parity.
+ *
+ * The pill was catalog-only because [com.kennyb1201.kbstream.ui.mobile.MobileSection]
+ * took an optional `onSeeAll` and only the add-on rail passed it. A pinned rail
+ * is already fully loaded and filtered, so the grid reuses the existing
+ * seed-only CatalogGrid pager instead of reading around the loader or building
+ * a second grid screen.
+ */
+class PinnedListGridContractTest {
+
+    private val sourceRoot: File by lazy { findSourceRoot() }
+
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
+
+    private fun source(path: String): String {
+        val file = File(sourceRoot, path)
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText().replace(Regex("\\s+"), " ")
+    }
+
+    private fun window(text: String, start: String, end: String): String {
+        val from = text.indexOf(start)
+        assertTrue("missing start marker: $start", from >= 0)
+        val to = text.indexOf(end, from + start.length)
+        assertTrue("missing end marker: $end after $start", to > from)
+        return text.substring(from, to)
+    }
+
+    private fun count(text: String, needle: String): Int =
+        Regex(Regex.escape(needle)).findAll(text).count()
+
+    private val mobileHome =
+        source("com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt")
+    private val tvHome =
+        source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")
+    private val activity =
+        source("com/kennyb1201/kbstream/MainActivity.kt")
+    private val viewModel =
+        source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
+    private val loader =
+        source("com/kennyb1201/kbstream/ui/home/LibraryHomeRailLoader.kt")
+    private val navRoutes =
+        source("com/kennyb1201/kbstream/ui/navigation/NavRoutes.kt")
+    private val navGraph =
+        source("com/kennyb1201/kbstream/ui/navigation/NavHostGraph.kt")
+    private val serialization =
+        source("com/kennyb1201/kbstream/NavStateSerialization.kt")
+    private val tvGrid =
+        source("com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt")
+    private val phoneGrid =
+        source("com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt")
+
+    @Test
+    fun `the pinned rail is wired to the same SEE ALL pill as catalogs`() {
+        assertTrue(
+            "the phone Home takes the pinned grid callback beside the catalog one",
+            mobileHome.contains("onOpenCatalogGrid: (Rail) -> Unit,") &&
+                mobileHome.contains("onOpenPinnedListGrid: (LibraryHomeRailUi) -> Unit,")
+        )
+        val rail = window(
+            mobileHome,
+            "private fun MobileLibraryListRail(",
+            "A Continue Watching card, in the television rail's own design."
+        )
+        assertTrue(
+            "the pinned rail takes onSeeAll and hands it to MobileSection",
+            rail.contains("onSeeAll: () -> Unit") &&
+                rail.contains("onSeeAll = onSeeAll")
+        )
+        assertTrue(
+            "the merged-order pinned call site passes the pill callback with the rail",
+            mobileHome.contains(
+                "onSeeAll = { onOpenPinnedListGrid(pinnedRail) }"
+            )
+        )
+        assertTrue(
+            "the TV Home threads the callback too (for its long-press door)",
+            tvHome.contains("onOpenPinnedListGrid: (LibraryHomeRailUi) -> Unit = {}") &&
+                tvHome.contains("onOpenPinnedListGrid = onOpenPinnedListGrid")
+        )
+    }
+
+    @Test
+    fun `the grid route carries the pin identity and the shell seeds it`() {
+        val route = window(activity, "data class CatalogGrid(", ") : Screen()")
+        assertTrue(
+            "the route gains nullable pin fields with defaults for old state",
+            route.contains("val pinSource: String? = null,") &&
+                route.contains("val pinId: String? = null,")
+        )
+        assertTrue(
+            "the shell seeds from the rail and routes the pin, title and blank addon",
+            activity.contains("onOpenPinnedListGrid = { rail ->") &&
+                activity.contains("shellHomeVmRef[0]?.openPinnedListInGrid(rail)") &&
+                activity.contains("title = rail.pin.name,") &&
+                activity.contains("addonName = \"\",") &&
+                activity.contains("pinSource = rail.pin.source,") &&
+                activity.contains("pinId = rail.pin.id,")
+        )
+        assertTrue(
+            "both grid screens receive the pin fields from the route",
+            count(activity, "pinSource = current.pinSource,") >= 2 &&
+                count(activity, "pinId = current.pinId,") >= 2
+        )
+        assertTrue(
+            "NavRoutes maps the fields both ways and NavHostGraph keeps them",
+            navRoutes.contains("val pinSource: String? = null,") &&
+                navRoutes.contains("val pinId: String? = null,") &&
+                navRoutes.contains("pinSource = screen.pinSource,") &&
+                navRoutes.contains("pinId = screen.pinId,") &&
+                navRoutes.contains("pinSource = route.pinSource,") &&
+                navRoutes.contains("pinId = route.pinId,") &&
+                navGraph.contains("pinSource = route.pinSource,") &&
+                navGraph.contains("pinId = route.pinId,")
+        )
+        assertTrue(
+            "the saved state keeps the pin fields, not the catalog fallback",
+            serialization.contains("screen.pinSource?.let { put(\"pinSource\", it) }") &&
+                serialization.contains("screen.pinId?.let { put(\"pinId\", it) }") &&
+                serialization.contains("pinSource = json.optNullableString(\"pinSource\"),") &&
+                serialization.contains("pinId = json.optNullableString(\"pinId\"),")
+        )
+        assertEquals(
+            "still one CatalogGrid route - no second grid destination",
+            1,
+            count(navRoutes, "@SerialName(\"catalog-grid\")")
+        )
+    }
+
+    @Test
+    fun `the pin grid seeds from the rail and restores through the shared loader passes`() {
+        val press = window(
+            viewModel,
+            "fun openPinnedListInGrid(rail: LibraryHomeRailUi)",
+            "fun closeCatalogGrid()"
+        )
+        assertTrue(
+            "the press seed is identified by pin.key and seeds the rail's items",
+            press.contains("val pinKey = rail.pin.key") &&
+                press.contains("identity = pinKey") &&
+                press.contains("flowOf(PagingData.from(rail.items))") &&
+                press.contains(".cachedIn(gridScope)") &&
+                press.contains("_catalogGridServedItems.value = rail.items.isNotEmpty()") &&
+                press.contains("catalogGridScrollIdentity = null") &&
+                press.contains("catalogGridScrollIndex = 0")
+        )
+        val route = window(
+            viewModel,
+            "suspend fun openPinnedListInGrid(",
+            "fun openPinnedListInGrid(rail: LibraryHomeRailUi)"
+        )
+        assertTrue(
+            "restore rebuilds the pin and guards an already-open same-pin grid",
+            route.contains("LibraryHomeRailPin(") &&
+                route.contains("source = pinSource, id = pinId, name = title") &&
+                route.contains("if (_catalogGridHeader.value?.identity == pin.key) { return }")
+        )
+        assertTrue(
+            "restore reads and filters through the shared loader helpers, never copies",
+            route.contains("LibraryHomeRailItems.loadOrNull(getApplication(), pin)") &&
+                route.contains("rows.mapNotNull { it.homeRailMeta() }") &&
+                route.contains("filtered(metas, tmdbRepository)")
+        )
+        assertTrue(
+            "a null or empty restore seeds an empty grid, never a catalog lookup",
+            route.contains("runCatchingCancellable") &&
+                route.contains(".getOrNull().orEmpty()") &&
+                !route.contains("openCatalogInGrid")
+        )
+        assertTrue(
+            "the conversion and filter passes are shared internal helpers",
+            loader.contains("internal fun LibraryItem.homeRailMeta(): MetaPreview?") &&
+                loader.contains("internal suspend fun filtered(") &&
+                loader.contains("internal data class RailPass(")
+        )
+        assertTrue(
+            "both grid screens take the pin arm and reopen with the pin identity",
+            tvGrid.contains("pinSource: String? = null,") &&
+                tvGrid.contains("pinId: String? = null,") &&
+                tvGrid.contains("viewModel.openPinnedListInGrid(title, pinSource, pinId)") &&
+                phoneGrid.contains("pinSource: String? = null,") &&
+                phoneGrid.contains("pinId: String? = null,") &&
+                phoneGrid.contains("viewModel.openPinnedListInGrid(title, pinSource, pinId)") &&
+                !tvGrid.contains("openPinnedListInGrid(rail)") &&
+                !phoneGrid.contains("openPinnedListInGrid(rail)")
+        )
+        assertFalse(
+            "the catalog seed-only pager is reused, not replaced by a second grid screen",
+            activity.contains("data class PinnedListGrid")
+        )
+    }
+}

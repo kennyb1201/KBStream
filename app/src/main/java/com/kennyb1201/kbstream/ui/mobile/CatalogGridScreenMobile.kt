@@ -118,6 +118,8 @@ fun CatalogGridScreenMobile(
     // catalog name under one add-on cannot open each other's grid (grid S2).
     catalogId: String? = null,
     type: String? = null,
+    pinSource: String? = null,
+    pinId: String? = null,
     onItemClick: (MetaPreview) -> Unit,
     onBack: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
@@ -188,7 +190,11 @@ fun CatalogGridScreenMobile(
         // while the rail list is still landing, and gives up once the list has
         // been still for CATALOG_GRID_OPEN_SETTLE_MS without this catalog in it
         // - or at the CATALOG_GRID_OPEN_MAX_MS ceiling.
-        LaunchedEffect(title, addonName, catalogId, type) {
+        LaunchedEffect(title, addonName, catalogId, type, pinSource, pinId) {
+            if (pinSource != null && pinId != null) {
+                viewModel.openPinnedListInGrid(title, pinSource, pinId)
+                return@LaunchedEffect
+            }
             var elapsedMs = 0L
             var settledMs = 0L
             var lastRailCount = -1
@@ -228,7 +234,9 @@ fun CatalogGridScreenMobile(
         // Keying all three puts the scroll on the same identity as the content
         // (seeded by catalogId), so a same-name replacement starts at the top
         // while reopening a catalog still restores its own offset.
-        val gridState = key(title, addonName, catalogId) { rememberIdleLazyGridState() }
+        val gridState = key(title, addonName, catalogId, pinSource, pinId) {
+            rememberIdleLazyGridState()
+        }
         TrackScrollFrames(label = "catalog", state = gridState)
 
         // Leaving the grid: a trip to a title page keeps its pager and its
@@ -259,7 +267,7 @@ fun CatalogGridScreenMobile(
         // indexed those pages again - which, with them cached, is the first
         // pass in practice.
         var returnRestored by remember { mutableStateOf(false) }
-        LaunchedEffect(title, addonName, lazyItems) {
+        LaunchedEffect(title, addonName, pinSource, pinId, lazyItems) {
             if (returnRestored) return@LaunchedEffect
             returnRestored = true
             val restored = viewModel.catalogGridReturnIndex()

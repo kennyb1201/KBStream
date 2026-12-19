@@ -360,6 +360,8 @@ internal fun NavHostGraph(
                 addonName = route.addonName,
                 catalogId = route.catalogId,
                 type = route.type,
+                pinSource = route.pinSource,
+                pinId = route.pinId,
                 returnTo = NavRoutes.decoded(route.returnRoute) ?: Screen.Home
             )
             val openGridItem: (com.kennyb1201.kbstream.data.addon.MetaPreview) -> Unit = { meta ->
@@ -372,6 +374,8 @@ internal fun NavHostGraph(
                     addonName = route.addonName,
                     catalogId = route.catalogId,
                     type = route.type,
+                    pinSource = route.pinSource,
+                    pinId = route.pinId,
                     viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                     onItemClick = openGridItem,
                     onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) }
@@ -382,6 +386,8 @@ internal fun NavHostGraph(
                     addonName = route.addonName,
                     catalogId = route.catalogId,
                     type = route.type,
+                    pinSource = route.pinSource,
+                    pinId = route.pinId,
                     // Home's own ViewModel: the grid reads the rails the app just
                     // drew, which live in that instance.
                     viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),

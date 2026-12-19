@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
  * rail draws what it last drew instead of going blank. [outcome] is the word the
  * diagnostics report prints, so a paste can name which of those it was.
  */
-internal data class LibraryHomeRailUi(
+data class LibraryHomeRailUi(
     val pin: LibraryHomeRailPin,
     val items: List<MetaPreview>,
     val held: Boolean = false,
@@ -416,7 +416,7 @@ private suspend fun heldOrNothing(
 }
 
 /** What the two passes left, and which one emptied it when they did. */
-private data class RailPass(val items: List<MetaPreview>, val reason: String? = null)
+internal data class RailPass(val items: List<MetaPreview>, val reason: String? = null)
 
 /**
  * Kids ceiling and digital filter, the two passes a pinned rail already had.
@@ -425,7 +425,7 @@ private data class RailPass(val items: List<MetaPreview>, val reason: String? = 
  * the hold store may carry cards read under other settings, and the ceiling is a
  * promise about the PROFILE, not about when the rows arrived (spec F3).
  */
-private suspend fun filtered(metas: List<MetaPreview>, tmdb: TmdbRepository): RailPass {
+internal suspend fun filtered(metas: List<MetaPreview>, tmdb: TmdbRepository): RailPass {
     if (metas.isEmpty()) return RailPass(metas, PinnedRailTrace.REASON_EMPTY)
     val ceilinged = tmdb.kidsFilterMetas(metas)
     if (ceilinged.isEmpty()) return RailPass(emptyList(), PinnedRailTrace.REASON_KIDS)
@@ -530,7 +530,7 @@ internal fun rememberBingeCatReconnectNotice(): Boolean {
  * tracker prefer it), otherwise `tmdb:<id>`. A row with neither cannot be
  * opened, so it is dropped rather than drawn as a dead card.
  */
-private fun LibraryItem.homeRailMeta(): MetaPreview? {
+internal fun LibraryItem.homeRailMeta(): MetaPreview? {
     val imdb = imdbId?.takeIf { it.isNotBlank() }
     val tmdb = tmdbId?.takeIf { it > 0 }?.let { "tmdb:$it" }
     val id = imdb ?: tmdb ?: return null
