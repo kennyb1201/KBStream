@@ -285,15 +285,63 @@ class DecoderPoolSurvivalContractTest {
     }
 
     @Test
-    fun `the retry is per source, reset with the other one-shot decoder flags`() {
+    fun `the full-window obligation is session-scoped and retained across a switch`() {
         val switch = region(
             native,
             "fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {",
             "private fun lightSwitchLiveChannel()"
         )
         assertTrue(
-            "a new source has not spent its retry",
-            switch.contains("decoderFullWindowRetryDone = false")
+            "the obligation timestamp field exists",
+            native.contains("private var decoderFullWindowObligationUntilMs: Long = 0L")
+        )
+        val f2 = region(exhaustionBranch, "val waitedMs = recreatePlayer(settleMs = DECODER_FULL_WINDOW_MS)", "PlaybackEngineTrace.note(")
+        assertTrue(
+            "arming F2 records the window from the original player release",
+            f2.contains("decoderFullWindowObligationUntilMs = playerReleasedAtMs + DECODER_FULL_WINDOW_MS")
+        )
+        val activeAt = switch.indexOf("val obligationActive =")
+        assertTrue("the switch computes whether the obligation is active", activeAt >= 0)
+        val obligationCalc = switch.substring(activeAt, switch.indexOf("decoderFailureRetried = false", activeAt))
+        assertTrue(obligationCalc.contains("decoderFullWindowRetryDone &&"))
+        assertTrue(obligationCalc.contains("!decoderFullWindowRetryRecovered &&"))
+        assertTrue(obligationCalc.contains("System.currentTimeMillis() < decoderFullWindowObligationUntilMs"))
+        val resetAt = switch.indexOf("if (!obligationActive) {")
+        assertTrue("the reset is conditional on the obligation being over", resetAt >= 0)
+        assertTrue("no unconditional reset may precede the conditional one", switch.indexOf("decoderFullWindowRetryDone = false") > resetAt)
+        val resetBranch = switch.substring(resetAt, switch.indexOf("}", resetAt))
+        listOf(
+            "decoderResourceFallbackDone = false",
+            "decoderFullWindowRetryDone = false",
+            "decoderFullWindowRetryRecovered = false"
+        ).forEach { reset ->
+            assertTrue("the expired branch resets $reset", resetBranch.contains(reset))
+            assertEquals(
+                "$reset must appear only in the expired branch",
+                1,
+                switch.split(reset).size - 1
+            )
+        }
+        val activeBranchAt = switch.indexOf("} else if (obligationActive) {")
+        assertTrue("an active obligation takes its own settle branch", activeBranchAt >= 0)
+        val activeBranch = switch.substring(activeBranchAt, switch.indexOf("}", activeBranchAt))
+        assertTrue(
+            "the VOD switch inherits the full window, never the 6s downgrade",
+            activeBranch.contains("recreatePlayer(settleMs = DECODER_FULL_WINDOW_MS)")
+        )
+        assertTrue(
+            "the switch notes the inherited wait once",
+            switch.contains("decoder obligation inherited on switch: waiting")
+        )
+        val firstFrame = region(
+            native,
+            "private fun markFirstFrameRendered() {",
+            "private fun scheduleP5PrimeRebuild() {"
+        )
+        assertTrue(
+            "a recovered first frame clears the obligation",
+            firstFrame.contains("decoderFullWindowRetryRecovered = true") &&
+                firstFrame.contains("decoderFullWindowObligationUntilMs = 0L")
         )
         assertEquals(
             "only one place may spend it",

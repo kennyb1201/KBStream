@@ -2004,6 +2004,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * [markFirstFrameRendered]). Reset with [decoderFullWindowRetryDone].
      */
     private var decoderFullWindowRetryRecovered = false
+
+    /**
+     * Wall-clock end of the session-scoped full-window obligation (F2).
+     *
+     * Pool exhaustion is process-wide state (see DecoderPoolHealth), not a
+     * verdict on one source: a switch during the F2 wait must inherit the wait,
+     * not reset the retry flags and downgrade the settle to 6s. The timestamp is
+     * the source of truth because it measures the remaining vendor window from
+     * the original release (rebuildSettleRemainingMs). Zero unless an F2 retry
+     * is armed; cleared when a first frame proves recovery or the window ends.
+     */
+    private var decoderFullWindowObligationUntilMs: Long = 0L
     /**
      * True once a decoder failure has had the ladder's one meaningful retry,
      * the raw-extractor probe (see [RAW_EXTRACTOR_PROBE_ATTEMPT]).
@@ -9111,6 +9123,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         hideBufferingSpinner()
                         reconnectingText.text = "Reconnecting…"
                         val waitedMs = recreatePlayer(settleMs = DECODER_FULL_WINDOW_MS)
+                        decoderFullWindowObligationUntilMs = playerReleasedAtMs + DECODER_FULL_WINDOW_MS
                         PlaybackEngineTrace.note(
                             PlaybackEngineTrace.describe(
                                 cause = "decoder pool still wedged after a settled " +
@@ -9795,6 +9808,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // and a dead one look the same.
         if (decoderFullWindowRetryDone && !decoderFullWindowRetryRecovered) {
             decoderFullWindowRetryRecovered = true
+            decoderFullWindowObligationUntilMs = 0L
             PlaybackEngineTrace.note(
                 PlaybackEngineTrace.describe(
                     cause = "full-window retry recovered",
@@ -19280,6 +19294,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "index=$currentSourceIndex/${sources.size} auto=$isAutoRecovery " +
                 "label=$currentSourceLabel"
         )
+        if (obligationActive) {
+            val remainingMs =
+                (decoderFullWindowObligationUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            PlaybackSessionTrace.note(
+                "decoder obligation inherited on switch: waiting ${remainingMs}ms of full window " +
+                    "(source index=$currentSourceIndex)"
+            )
+        }
         // The downshift window is per source: the one just left cannot make the
         // next one look like it is already stalling, and a source switch is a
         // fresh start for a ladder that had been given up on (see
@@ -19304,10 +19326,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // generation is bumped), so its mark would otherwise survive into this
         // source's first build and deprive IT of the surface stage.
         blackVideoLadderRebuild = false
-        decoderResourceFallbackDone = false
+        // The full-window obligation is session-scoped, not per source: the
+        // pool (DecoderPoolHealth) is process-wide, so a switch during the F2
+        // wait inherits the wait and keeps the retry flags spent. Only an
+        // expired window or a proven recovery resets them as before.
+        val obligationActive = decoderFullWindowRetryDone &&
+            !decoderFullWindowRetryRecovered &&
+            System.currentTimeMillis() < decoderFullWindowObligationUntilMs
         decoderFailureRetried = false
-        decoderFullWindowRetryDone = false
-        decoderFullWindowRetryRecovered = false
+        if (!obligationActive) {
+            decoderResourceFallbackDone = false
+            decoderFullWindowRetryDone = false
+            decoderFullWindowRetryRecovered = false
+            decoderFullWindowObligationUntilMs = 0L
+        }
         // Per source too: left set by a previous container-parse failure, the
         // NEXT source's own parse failure skipped its one raw-extractor probe
         // and went straight to the MPV handoff.
@@ -19382,6 +19414,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // error ladders still rebuild.
         if (isLiveChannel && exoPlayer != null) {
             lightSwitchLiveChannel()
+        } else if (obligationActive) {
+            // Wait out the true remainder of the vendor window from the
+            // original release; a 6s settle here would build inside it.
+            recreatePlayer(settleMs = DECODER_FULL_WINDOW_MS)
         } else {
             recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
         }
