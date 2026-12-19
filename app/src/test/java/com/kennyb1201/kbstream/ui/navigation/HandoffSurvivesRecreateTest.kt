@@ -76,6 +76,29 @@ class HandoffSurvivesRecreateTest {
     }
 
     @Test
+    fun `the pre-phase attempt is held, republished and marked as a re-create`() {
+        assertTrue(
+            "the taken arrival is held in HandoffMemory and the attempt republishes it",
+            main.contains("publishDetailAttempt(arrival, recreatedArrival)") &&
+                main.contains("HandoffMemory.hold(arrival)")
+        )
+        assertTrue(
+            "the re-taken fallback is visible in the trace",
+            main.contains("val recreatedArrival = arrival != null && HandoffMemory.arrival === arrival") &&
+                main.contains("if (recreated) \" recreate=true\" else \"\"")
+        )
+        assertTrue(
+            "a retired or delivered arrival is cleared without touching pending",
+            main.contains("fun forgetArrival() {") &&
+                main.contains("HandoffMemory.forgetArrival()")
+        )
+        assertFalse(
+            "the attempt is not rememberSaveable: process death never re-fires it",
+            main.contains("rememberSaveable { mutableStateOf<Screen.Detail?>(null) }")
+        )
+    }
+
+    @Test
     fun `a deep link that had not delivered is taken again on arrival`() {
         assertTrue(
             "the seam's slot dies with the re-create; the store is the fallback, " +

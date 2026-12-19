@@ -161,6 +161,42 @@ class AutoPlaySplashBackContractTest {
         )
     }
 
+    @Test
+    fun `T2c the deep-link cover is derived from the shell attempt`() {
+        assertTrue(
+            "the cover reads the taken arrival in the shell, not the route's " +
+                "stripped one-shot",
+            activity.contains("val detailAutoPlay = detailPrephaseCover(") &&
+                activity.contains("attempt = detailArrivalAttempt") &&
+                activity.contains("current = current")
+        )
+        assertFalse(
+            "the old always-null route derivation is gone",
+            activity.contains("val detailAutoPlay = (current as? Screen.Detail)?.takeIf")
+        )
+        assertTrue(
+            "delivery clears the attempt before pending is set, keeping " +
+                "splashBackConsumes(true, false) for the pending phase",
+            activity.contains("clearDetailAttemptDelivered()") &&
+                activity.substringAfter("onNavigateStreams = {")
+                    .substringBefore("is Screen.Actor -> {")
+                    .let { callback ->
+                        callback.indexOf("clearDetailAttemptDelivered()") in
+                            0 until callback.indexOf("pendingAutoPlay = PendingPlay(")
+                    }
+        )
+        assertTrue(
+            "Back during the pre-phase retires the attempt before navigating away",
+            activity.contains("retireDetailAttempt(\"back\")") &&
+                activity.contains("if (!detailAttemptMatches(attempt, current)) {")
+        )
+        assertTrue(
+            "timeout expiry cancels delivery by arrival identity",
+            activity.contains("cancelledDetailAttempt = attempt") &&
+                activity.contains("arrival != null && cancelledDetailAttempt === arrival")
+        )
+    }
+
     // ── T3: no splash, no handler ─────────────────────────────────────────
 
     @Test

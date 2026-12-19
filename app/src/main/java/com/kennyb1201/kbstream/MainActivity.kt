@@ -664,11 +664,46 @@ private object HandoffMemory {
         arrival = null
     }
 
+    /** Phase one is retired or handed over without touching phase two. */
+    fun forgetArrival() {
+        arrival = null
+    }
+
     /** Nothing is waiting for a player any more: played, cancelled or failed. */
     fun forget() {
         pending = null
         arrival = null
     }
+}
+
+/** Whether a shell-owned Detail pre-phase attempt is on the matching Detail page. */
+internal fun detailAttemptMatches(attempt: Screen.Detail, current: Screen): Boolean {
+    val detail = current as? Screen.Detail ?: return false
+    return detail.type == attempt.type && detail.id == attempt.id
+}
+
+/** The cover predicate for one taken Detail arrival, independent of the current screen. */
+internal fun detailPrephaseCoverWanted(
+    attempt: Screen.Detail,
+    autoSelect: Boolean
+): Boolean {
+    if (!autoSelect) return false
+    if (attempt.autoPlay) return true
+    val pending = attempt.pendingTarget ?: return false
+    return attempt.type == "series" ||
+        pending.startFromBeginning ||
+        pending.resumePositionMs > 0L
+}
+
+/** The Detail arrival whose pre-phase cover is live right now, or null. */
+internal fun detailPrephaseCover(
+    attempt: Screen.Detail?,
+    current: Screen,
+    autoSelect: Boolean
+): Screen.Detail? {
+    val detail = attempt ?: return null
+    if (!detailAttemptMatches(detail, current)) return null
+    return detail.takeIf { detailPrephaseCoverWanted(it, autoSelect) }
 }
 
 // A playback request whose sources are resolved in the background when
@@ -1913,6 +1948,55 @@ fun AppRoot(
     // Every consumer calls getInstance itself, and the repository now builds its
     // reflection-heavy half on IO (see TmdbRepository.warmUpReflectionStack).
     val streamsViewModel: StreamsViewModel = hiltViewModel()
+
+    // ── Detail pre-phase attempt (CW splash fix, Batch A) ──────────────────
+    // The route deliberately drops Detail's one-shot arrival, so the shell owns
+    // the taken attempt beside HandoffMemory. Cover lookup, watchdog expiry,
+    // delivery suppression and re-create all read this one state.
+    var detailArrivalAttempt by remember { mutableStateOf<Screen.Detail?>(null) }
+    var cancelledDetailAttempt by remember { mutableStateOf<Screen.Detail?>(null) }
+    var detailAttemptStartedAtMs by remember { mutableStateOf(0L) }
+    var lastDetailPrephaseGate by remember { mutableStateOf<String?>(null) }
+
+    fun publishDetailAttempt(arrival: Screen.Detail, recreated: Boolean) {
+        detailArrivalAttempt = arrival
+        cancelledDetailAttempt = null
+        lastDetailPrephaseGate = null
+        detailAttemptStartedAtMs = System.currentTimeMillis()
+        HandoffMemory.hold(arrival)
+        val target = arrival.pendingTarget
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "prephase: arrival type=${arrival.type} id=${arrival.id} " +
+                "s=${target?.season ?: "-"} e=${target?.episode ?: "-"} " +
+                "autoPlay=${arrival.autoPlay}" +
+                if (recreated) " recreate=true" else ""
+        )
+    }
+
+    fun retireDetailAttempt(reason: String) {
+        val attempt = detailArrivalAttempt ?: return
+        cancelledDetailAttempt = attempt
+        detailArrivalAttempt = null
+        HandoffMemory.forgetArrival()
+        lastDetailPrephaseGate = null
+        detailAttemptStartedAtMs = 0L
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "prephase: retired reason=$reason"
+        )
+    }
+
+    fun clearDetailAttemptDelivered() {
+        if (detailArrivalAttempt == null) return
+        val ms = (System.currentTimeMillis() - detailAttemptStartedAtMs).coerceAtLeast(0L)
+        detailArrivalAttempt = null
+        HandoffMemory.forgetArrival()
+        lastDetailPrephaseGate = null
+        detailAttemptStartedAtMs = 0L
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "prephase: delivered ms=$ms"
+        )
+    }
+
     // The picker's state must not survive a profile switch. The ViewModel is
     // activity-scoped and shared by both pickers, so profile 1's target, sources
     // and remembered request were still there for profile 2 - which is how a
@@ -1928,7 +2012,10 @@ fun AppRoot(
             .map { it?.id }
             .distinctUntilChanged()
             .drop(1)
-            .collect { streamsViewModel.resetForProfileChange() }
+            .collect {
+                retireDetailAttempt("profile")
+                streamsViewModel.resetForProfileChange()
+            }
     }
 
     // Activity-scoped search state, referenced by the BackHandler so exiting
@@ -2825,6 +2912,58 @@ fun AppRoot(
         handoffStages.forget(pending)
     }
 
+    // The pre-phase cover has the same cap and the same instance-identity rule,
+    // armed only while the cover predicate holds (auto-select OFF never yanks a
+    // viewer reading Detail). Expiry cancels delivery for this arrival forever
+    // and lands on the exact target's picker (auto-select suppressed), or on
+    // the billboard's Detail with its one-shot cancelled.
+    LaunchedEffect(detailArrivalAttempt) {
+        val attempt = detailArrivalAttempt ?: return@LaunchedEffect
+        if (!detailPrephaseCoverWanted(attempt, AppPreferences.getAutoSelectStream(context))) {
+            return@LaunchedEffect
+        }
+        val capMs = NextEpisodeHandoffRules.splashCapMs(
+            AppPreferences.getAutoPlayWaitMs(context)
+        )
+        delay(capMs)
+        if (!NextEpisodeHandoffRules.watchdogOwnsPending(attempt, detailArrivalAttempt)) {
+            return@LaunchedEffect
+        }
+        if (pendingAutoPlay != null) return@LaunchedEffect
+        val onDetail = screen as? Screen.Detail ?: return@LaunchedEffect
+        if (!detailAttemptMatches(attempt, onDetail)) return@LaunchedEffect
+        if (!detailPrephaseCoverWanted(attempt, AppPreferences.getAutoSelectStream(context))) {
+            return@LaunchedEffect
+        }
+        val lastGate = lastDetailPrephaseGate ?: "none"
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "prephase: timeout gate=$lastGate capMs=$capMs"
+        )
+        cancelledDetailAttempt = attempt
+        detailArrivalAttempt = null
+        HandoffMemory.forgetArrival()
+        lastDetailPrephaseGate = null
+        detailAttemptStartedAtMs = 0L
+        val target = attempt.pendingTarget
+        if (target != null) {
+            autoPlayedStreamKeys =
+                (autoPlayedStreamKeys + streamNavigationKey(
+                    target.contentType,
+                    target.streamId
+                )).distinct()
+            screen = Screen.Streams(
+                target = target,
+                parentId = attempt.id,
+                returnTo = attempt.copy(pendingTarget = null, autoPlay = false),
+                parentType = attempt.type,
+                itemPoster = attempt.itemPoster,
+                backdropUrl = attempt.itemBackdrop,
+                clearLogoUrl = attempt.itemClearLogo,
+                overview = attempt.itemOverview
+            )
+        }
+    }
+
     // One routing table for launch-intent extras, shared by the cold launch
     // below and by a warm one ([incomingIntent], see MainActivity.onNewIntent).
     // Living in one place is the fix: the extras used to be read inline in a
@@ -3682,6 +3821,14 @@ fun AppRoot(
     // hero flight below binds `visibilityScope = this` - the scope of the screen
     // being drawn, which is exactly what sharedElement expects per destination.
     val renderScreen: @Composable AnimatedContentScope.(Screen) -> Unit = { current ->
+    // A pre-phase attempt whose Detail is no longer the destination is retired
+    // at once: it must never paint over Home or deliver behind another screen.
+    LaunchedEffect(current, detailArrivalAttempt) {
+        val attempt = detailArrivalAttempt ?: return@LaunchedEffect
+        if (!detailAttemptMatches(attempt, current)) {
+            retireDetailAttempt("navigate")
+        }
+    }
     // See KBHeroTransition: this lambda is the only place where the shared
     // registry and the animated-visibility scope are both in hand — and it is
     // also the per-screen boundary, so the scope is published here as an
@@ -4594,15 +4741,40 @@ fun AppRoot(
                         it.type == current.type && it.id == current.id
                     }
             }
+            var publishedArrival by remember(current.type, current.id) {
+                mutableStateOf<Screen.Detail?>(null)
+            }
+            val recreatedArrival = arrival != null && HandoffMemory.arrival === arrival
+            if (
+                arrival != null &&
+                (arrival.pendingTarget != null || arrival.autoPlay) &&
+                publishedArrival !== arrival
+            ) {
+                publishedArrival = arrival
+                publishDetailAttempt(arrival, recreatedArrival)
+            }
+            val arrivalSuppressed =
+                arrival != null && cancelledDetailAttempt === arrival
 
             DetailScreen(
                 type = current.type,
                 id = current.id,
-                initialTarget = arrival?.pendingTarget ?: current.pendingTarget,
+                initialTarget = if (arrivalSuppressed) {
+                    null
+                } else {
+                    arrival?.pendingTarget ?: current.pendingTarget
+                },
                 // F1/F3: the billboard's Play press rides the route, so Return
                 // from the player lands on this same Detail without re-firing
                 // it (see stableReturnTo above).
-                autoPlay = arrival?.autoPlay ?: current.autoPlay,
+                autoPlay = if (arrivalSuppressed) {
+                    false
+                } else {
+                    arrival?.autoPlay ?: current.autoPlay
+                },
+                onPrephaseWaitingGate = { gate ->
+                    lastDetailPrephaseGate = gate
+                },
                 initialPoster = current.itemPoster,
                 initialBackdrop = current.itemBackdrop,
                 initialClearLogo = current.itemClearLogo,
@@ -4621,20 +4793,23 @@ fun AppRoot(
                 // destination - so Back from it lands on the title the reviewer
                 // was reading, and the tile repaints connected.
                 onOpenTrakt = {
+                    retireDetailAttempt("navigate")
                     screen = Screen.Trakt(returnTo = current)
                 },
 
                 onNavigateDetail = {
                         type,
-                        id ->                        screen = Screen.Detail(
-                            type,
-                            id,
-                            returnTo = current
-                        )
+                        id ->
+                    retireDetailAttempt("navigate")
+                    screen = Screen.Detail(
+                        type,
+                        id,
+                        returnTo = current
+                    )
                 },
 
                 onNavigateActor = { personId ->
-
+                    retireDetailAttempt("navigate")
                     screen = Screen.Actor(personId, stableReturnTo)
                 },
 
@@ -4642,7 +4817,7 @@ fun AppRoot(
                         id,
                         name,
                         isNetwork ->
-
+                    retireDetailAttempt("navigate")
                     screen = Screen.Studio(
                         id,
                         name,
@@ -4656,7 +4831,7 @@ fun AppRoot(
                         id,
                         name,
                         isKeyword ->
-
+                    retireDetailAttempt("navigate")
                     screen = Screen.Tag(
                         id,
                         name,
@@ -4675,6 +4850,9 @@ fun AppRoot(
                         overview,
                         cast ->
 
+                    // Delivery clears the pre-phase attempt BEFORE pending is set,
+                    // so the two splash/Back arms never coexist.
+                    clearDetailAttemptDelivered()
                     val manualSourceSelection =
                         ManualSourceSelection.consume()
 
@@ -5884,16 +6062,11 @@ fun AppRoot(
     //
     // Both render the same AutoPlayLoadSplash, so the tap reads as one
     // unbroken tap -> splash -> playback.
-    val detailAutoPlay = (current as? Screen.Detail)?.takeIf { detail ->
-        val pending = detail.pendingTarget
-        pending != null &&
-            AppPreferences.getAutoSelectStream(context) &&
-            (
-                detail.type == "series" ||
-                    pending.startFromBeginning ||
-                    pending.resumePositionMs > 0L
-                )
-    }
+    val detailAutoPlay = detailPrephaseCover(
+        attempt = detailArrivalAttempt,
+        current = current,
+        autoSelect = AppPreferences.getAutoSelectStream(context)
+    )
     val pending = pendingAutoPlay
     val playerSplash = current as? Screen.Player
 
@@ -5935,6 +6108,9 @@ fun AppRoot(
         when {
             detailAutoPlay != null -> HandoffMemory.hold(detailAutoPlay)
             pending != null -> HandoffMemory.hold(pending)
+            // Auto-select OFF still keeps the taken arrival across a re-create
+            // even though no cover paints.
+            detailArrivalAttempt != null -> HandoffMemory.hold(detailArrivalAttempt!!)
             else -> HandoffMemory.forget()
         }
         val token = when {
@@ -6172,7 +6348,18 @@ fun AppRoot(
         startDestination = com.kennyb1201.kbstream.ui.navigation.NavRoutes.of(launchEntry)!!,
         transitionMs = transitionMs,
         renderScreen = renderScreen,
-        onNavigate = { navSeam.navigateTo(it) },
+        onNavigate = { destination ->
+            val attempt = detailArrivalAttempt
+            if (
+                attempt != null &&
+                (destination as? Screen.Detail)?.let {
+                    detailAttemptMatches(attempt, it)
+                } != true
+            ) {
+                retireDetailAttempt("back")
+            }
+            navSeam.navigateTo(destination)
+        },
         viewModelOwner = this@MainActivity,
         onHomeBack = {
             // An overlay's autoplay is cancelled first; only then is Home's own

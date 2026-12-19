@@ -1172,6 +1172,12 @@ private fun Key.isWalkDirectionKey(): Boolean =
  * or a re-create needs lives here; the page itself only reads the answer.
  */
 @Composable
+private fun rememberDetailPrephaseGateTrace(
+    type: String,
+    id: String
+): DetailPrephaseGateTrace = remember(type, id) { DetailPrephaseGateTrace() }
+
+@Composable
 private fun rememberMovieResumeWaitExpired(
     type: String,
     id: String,
@@ -1239,6 +1245,9 @@ fun DetailScreen(
     // real backdrop is reported - never [backdropUrl]'s poster fallback, which
     // is a portrait and would read as a zoomed, wrong still across the splash.
     onBackdropResolved: (String) -> Unit = {},
+    // Reports the delivery effect's holding gate to the shell (CW splash fix,
+    // Batch A), so the pre-phase watchdog can name the last gate it expired on.
+    onPrephaseWaitingGate: (String) -> Unit = {},
     // The Trakt connect page (spec 2026-11-29, E2/F5).
     //
     // The review tile is the page's first entry point that can need an account
@@ -6556,6 +6565,7 @@ fun DetailScreen(
             }
 
             var autoPlayed by remember { mutableStateOf(false) }
+            val prephaseGateTrace = rememberDetailPrephaseGateTrace(type, id)
             // The movie deep link's own bound (see MOVIE_RESUME_WAIT_MS), read
             // from its own composable so this page's method stays under the
             // JVM's limit: started only for a movie with a deep-linked target.
@@ -6589,11 +6599,7 @@ fun DetailScreen(
                 // of parking on its splash forever.
                 resumeWaitExpired
             ) {
-                if (
-                    autoPlayed ||
-                    isLoading ||
-                    meta == null
-                ) return@LaunchedEffect
+                if (autoPlayed) return@LaunchedEffect
                 if (
                     !manualPick &&
                     !startOver &&
@@ -6602,6 +6608,14 @@ fun DetailScreen(
                     // deliberately has no deep-linked episode to wait for.
                     !autoPlay
                 ) return@LaunchedEffect
+                if (isLoading) {
+                    prephaseGateTrace.note("loading", onPrephaseWaitingGate)
+                    return@LaunchedEffect
+                }
+                if (meta == null) {
+                    prephaseGateTrace.note("meta", onPrephaseWaitingGate)
+                    return@LaunchedEffect
+                }
                 // The episode list: a press waits for it while it is LOADING -
                 // the target is the season's next episode, and the list is what
                 // names it - but never on an empty one. `playTargetFor` builds
@@ -6632,7 +6646,10 @@ fun DetailScreen(
                 if (
                     normalizedType == "series" &&
                     waitingForEpisodes
-                ) return@LaunchedEffect
+                ) {
+                    prephaseGateTrace.note("episodes", onPrephaseWaitingGate)
+                    return@LaunchedEffect
+                }
                 // A manual pick and a "play from the beginning" are both
                 // fresh starts: unlike the Continue Watching deep link they
                 // have no progress to wait for, so a movie does not need
@@ -6649,7 +6666,10 @@ fun DetailScreen(
                     // ...but not forever: a history read that never publishes
                     // must not hold the splash up with no player behind it.
                     !resumeWaitExpired
-                ) return@LaunchedEffect
+                ) {
+                    prephaseGateTrace.note("resume", onPrephaseWaitingGate)
+                    return@LaunchedEffect
+                }
 
                 // Wait for the resolved root id before the request is named.
                 // This effect fires as soon as the target is ready, and for a
@@ -6670,8 +6690,12 @@ fun DetailScreen(
                 // no later press could revive it. Latched after the wait, a
                 // cancelled run delivers nothing and the restart delivers the
                 // press.
+                if (vmStreamRootId.isBlank()) {
+                    prephaseGateTrace.note("root-id", onPrephaseWaitingGate)
+                }
                 val autoPlayTarget =
                     playTargetFor(viewModel.awaitStreamRootId(id))
+                prephaseGateTrace.reset()
                 autoPlayed = true
                 Log.d(
                     DETAIL_PLAY_TAG,

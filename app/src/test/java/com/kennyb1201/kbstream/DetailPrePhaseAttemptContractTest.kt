@@ -1,0 +1,319 @@
+package com.kennyb1201.kbstream
+
+import com.kennyb1201.kbstream.ui.detail.DetailPrephaseGateTrace
+import com.kennyb1201.kbstream.ui.detail.StreamsTarget
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The CW pre-phase is a real shell-owned state (CW splash fix, Batch A).
+ *
+ * The old cover derivation read `current.pendingTarget`, but DetailRoute has
+ * dropped both one-shots since NavCompose - that branch was dead. These tests
+ * pin the replacement: the taken arrival is published, held for re-create,
+ * covered and watched from the shell; delivery clears it before pending; Back,
+ * navigation and profile switch retire it; expiry cancels delivery permanently
+ * and lands on the exact target's picker (or the billboard Detail).
+ */
+class DetailPrePhaseAttemptContractTest {
+
+    private val main by lazy { read("com/kennyb1201/kbstream/MainActivity.kt") }
+    private val detail by lazy { read("com/kennyb1201/kbstream/ui/detail/DetailScreen.kt") }
+
+    // ── pure cover derivation ───────────────────────────────────────────────
+
+    private fun target(
+        contentType: String = "series",
+        resumePositionMs: Long = 0L,
+        startFromBeginning: Boolean = false
+    ) = StreamsTarget(
+        contentType = contentType,
+        streamId = "tt1",
+        title = "Show",
+        displayName = "Show",
+        season = 1,
+        episode = 2,
+        resumePositionMs = resumePositionMs,
+        startFromBeginning = startFromBeginning
+    )
+
+    @Test
+    fun `cover predicate matches the CW, resume and billboard shapes`() {
+        val series = Screen.Detail("series", "tt1", pendingTarget = target())
+        assertTrue(detailPrephaseCoverWanted(series, autoSelect = true))
+        assertFalse(detailPrephaseCoverWanted(series, autoSelect = false))
+
+        val movieNoResume = Screen.Detail("movie", "tt2", pendingTarget = target("movie"))
+        assertFalse(detailPrephaseCoverWanted(movieNoResume, autoSelect = true))
+
+        val movieResume = Screen.Detail(
+            "movie",
+            "tt2",
+            pendingTarget = target("movie", resumePositionMs = 42_000L)
+        )
+        assertTrue(detailPrephaseCoverWanted(movieResume, autoSelect = true))
+
+        val movieStartOver = Screen.Detail(
+            "movie",
+            "tt2",
+            pendingTarget = target("movie", startFromBeginning = true)
+        )
+        assertTrue(detailPrephaseCoverWanted(movieStartOver, autoSelect = true))
+
+        val billboard = Screen.Detail("movie", "tt3", autoPlay = true)
+        assertTrue(detailPrephaseCoverWanted(billboard, autoSelect = true))
+        assertFalse(detailPrephaseCoverWanted(billboard, autoSelect = false))
+    }
+
+    @Test
+    fun `cover only paints on the matching Detail page`() {
+        val attempt = Screen.Detail("series", "tt1", pendingTarget = target())
+        val matching = Screen.Detail("series", "tt1")
+        assertTrue(detailAttemptMatches(attempt, matching))
+        assertEquals(attempt, detailPrephaseCover(attempt, matching, autoSelect = true))
+
+        assertNull(detailPrephaseCover(attempt, Screen.Home, autoSelect = true))
+        assertNull(
+            detailPrephaseCover(
+                attempt,
+                Screen.Detail("series", "other"),
+                autoSelect = true
+            )
+        )
+        assertNull(
+            detailPrephaseCover(
+                attempt,
+                Screen.Detail("movie", "tt1"),
+                autoSelect = true
+            )
+        )
+        assertNull(detailPrephaseCover(attempt, matching, autoSelect = false))
+    }
+
+    @Test
+    fun `the shell derives the cover from the attempt, not the route`() {
+        assertTrue(
+            "the cover is attempt-derived and screen-matched",
+            main.contains("val detailAutoPlay = detailPrephaseCover(") &&
+                main.contains("attempt = detailArrivalAttempt") &&
+                main.contains("current = current") &&
+                main.contains("autoSelect = AppPreferences.getAutoSelectStream(context)")
+        )
+        assertFalse(
+            "the dead route-derived cover must stay gone",
+            main.contains("val detailAutoPlay = (current as? Screen.Detail)?.takeIf")
+        )
+    }
+
+    // ── attempt publish and re-create ───────────────────────────────────────
+
+    @Test
+    fun `the taken one-shot arrival is published and held for re-create`() {
+        assertTrue(
+            "attempt state lives in the shell beside HandoffMemory",
+            main.contains(
+                "var detailArrivalAttempt by remember { mutableStateOf<Screen.Detail?>(null) }"
+            ) &&
+                main.contains(
+                    "var cancelledDetailAttempt by remember { mutableStateOf<Screen.Detail?>(null) }"
+                )
+        )
+        val arm = main.substringAfter("is Screen.Detail -> {").substringBefore("is Screen.Actor -> {")
+        assertTrue(
+            "only a one-shot arrival publishes",
+            arm.contains("(arrival.pendingTarget != null || arrival.autoPlay)") &&
+                arm.contains("publishedArrival !== arrival") &&
+                arm.contains("publishDetailAttempt(arrival, recreatedArrival)")
+        )
+        assertTrue(
+            "publishing holds the arrival for a re-create and writes the re-create marker",
+            main.contains("HandoffMemory.hold(arrival)") &&
+                main.contains("\"prephase: arrival type=\${arrival.type} id=\${arrival.id} \"") &&
+                main.contains("\"autoPlay=\${arrival.autoPlay}\" +") &&
+                main.contains("if (recreated) \" recreate=true\" else \"\"") &&
+                main.contains("val recreatedArrival = arrival != null && HandoffMemory.arrival === arrival")
+        )
+        assertTrue(
+            "the fallback the re-create reads is still the seam's taken arrival",
+            arm.contains("?: HandoffMemory.arrival?.takeIf {") &&
+                arm.contains("it.type == current.type && it.id == current.id")
+        )
+        assertTrue(
+            "a clearance only drops phase one",
+            main.contains("fun forgetArrival() {") &&
+                main.contains("HandoffMemory.forgetArrival()")
+        )
+    }
+
+    // ── delivery clears before pending ─────────────────────────────────────
+
+    @Test
+    fun `delivery clears the attempt before pending is set`() {
+        val callback = main.substringAfter("onNavigateStreams = {")
+            .substringBefore("is Screen.Actor -> {")
+        val clearAt = callback.indexOf("clearDetailAttemptDelivered()")
+        val pendingAt = callback.indexOf("pendingAutoPlay = PendingPlay(")
+        val pickerAt = callback.indexOf("screen = Screen.Streams(")
+        assertTrue("the callback clears the attempt first", clearAt >= 0)
+        assertTrue("the pending branch exists after it", pendingAt > clearAt)
+        assertTrue("the picker branch exists after it", pickerAt > clearAt)
+        assertTrue(
+            "the delivered trace is written on delivery with the elapsed milliseconds",
+            main.contains("\"prephase: delivered ms=\$ms\"")
+        )
+    }
+
+    // ── watchdog expiry, suppression and landing ───────────────────────────
+
+    @Test
+    fun `expiry is identity guarded and cancels delivery permanently`() {
+        val watchdog = main.substringAfter("// The pre-phase cover has the same cap")
+            .substringBefore("// One routing table for launch-intent extras")
+        assertTrue(
+            "armed only when the cover predicate holds",
+            watchdog.contains(
+                "if (!detailPrephaseCoverWanted(attempt, AppPreferences.getAutoSelectStream(context))) {"
+            ) &&
+                watchdog.contains(
+                    "val capMs = NextEpisodeHandoffRules.splashCapMs(\n" +
+                        "            AppPreferences.getAutoPlayWaitMs(context)\n" +
+                        "        )"
+                )
+        )
+        assertTrue(
+            "expiry is guarded by same instance, no pending, matching Detail",
+            watchdog.contains("watchdogOwnsPending(attempt, detailArrivalAttempt)") &&
+                watchdog.contains("if (pendingAutoPlay != null) return@LaunchedEffect") &&
+                watchdog.contains("val onDetail = screen as? Screen.Detail ?: return@LaunchedEffect") &&
+                watchdog.contains("detailAttemptMatches(attempt, onDetail)")
+        )
+        assertTrue(
+            "the timeout trace names the last gate and cap",
+            watchdog.contains("\"prephase: timeout gate=\$lastGate capMs=\$capMs\"")
+        )
+        assertTrue(
+            "expiry cancels this arrival identity and clears the shell/HandoffMemory state",
+            watchdog.contains("cancelledDetailAttempt = attempt") &&
+                watchdog.contains("detailArrivalAttempt = null") &&
+                watchdog.contains("HandoffMemory.forgetArrival()")
+        )
+        assertTrue(
+            "the Detail arm passes null and false for the cancelled identity",
+            main.contains("val arrivalSuppressed =") &&
+                main.contains("arrival != null && cancelledDetailAttempt === arrival") &&
+                main.contains("initialTarget = if (arrivalSuppressed) {") &&
+                main.contains("autoPlay = if (arrivalSuppressed) {")
+        )
+        assertTrue(
+            "the target landing opens Streams with suppression and stable Detail return",
+            watchdog.contains("autoPlayedStreamKeys =") &&
+                watchdog.contains("streamNavigationKey(") &&
+                watchdog.contains("returnTo = attempt.copy(pendingTarget = null, autoPlay = false)") &&
+                watchdog.contains("parentType = attempt.type")
+        )
+        assertTrue(
+            "the pending watchdog and its cap rule are untouched",
+            main.contains("\"handoff: timeout stage=\$last capMs=\$capMs\"") &&
+                main.contains("handoff: picker reason=timeout")
+        )
+    }
+
+    // ── navigation-away retirement and Back ─────────────────────────────────
+
+    @Test
+    fun `navigation away retires the attempt with the right reason`() {
+        assertTrue(
+            "profile switch",
+            main.contains("retireDetailAttempt(\"profile\")")
+        )
+        assertTrue(
+            "screen away from the matching Detail",
+            main.contains("if (!detailAttemptMatches(attempt, current)) {\n            retireDetailAttempt(\"navigate\")")
+        )
+        assertTrue(
+            "Back retires before the navigation is handed to the seam",
+            main.contains("retireDetailAttempt(\"back\")") &&
+                main.contains("\"prephase: retired reason=\$reason\"")
+        )
+        val onNavigate = main.substringAfter("onNavigate = { destination ->")
+            .substringBefore("viewModelOwner =")
+        assertTrue(
+            "the Back retirement precedes navSeam.navigateTo",
+            onNavigate.indexOf("retireDetailAttempt(\"back\")") in
+                0 until onNavigate.indexOf("navSeam.navigateTo(destination)")
+        )
+    }
+
+    // ── gate trace dedupe ───────────────────────────────────────────────────
+
+    @Test
+    fun `waiting gates are deduped and named`() {
+        val lines = mutableListOf<String>()
+        val gates = mutableListOf<String>()
+        val trace = DetailPrephaseGateTrace { lines += it }
+        trace.note("loading") { gates += it }
+        trace.note("loading") { gates += it }
+        trace.note("meta") { gates += it }
+        trace.note("meta") { gates += it }
+        trace.note("episodes") { gates += it }
+        trace.note("resume") { gates += it }
+        trace.note("root-id") { gates += it }
+        assertEquals(
+            listOf(
+                "prephase: waiting gate=loading",
+                "prephase: waiting gate=meta",
+                "prephase: waiting gate=episodes",
+                "prephase: waiting gate=resume",
+                "prephase: waiting gate=root-id"
+            ),
+            lines
+        )
+        assertEquals(listOf("loading", "meta", "episodes", "resume", "root-id"), gates)
+        trace.reset()
+        trace.note("episodes") { gates += it }
+        assertEquals("prephase: waiting gate=episodes", lines.last())
+    }
+
+    @Test
+    fun `Detail's delivery effect reports every holding gate`() {
+        assertTrue(
+            detail.contains("val prephaseGateTrace = rememberDetailPrephaseGateTrace(type, id)")
+        )
+        listOf("loading", "meta", "episodes", "resume", "root-id").forEach { gate ->
+            assertTrue(
+                "gate $gate must be traced",
+                detail.contains("prephaseGateTrace.note(\"$gate\", onPrephaseWaitingGate)")
+            )
+        }
+        assertTrue(
+            "the shell receives the last gate for timeout",
+            main.contains("onPrephaseWaitingGate = { gate ->") &&
+                main.contains("lastDetailPrephaseGate = gate")
+        )
+    }
+
+    private fun read(path: String): String {
+        val file = File(findSourceRoot(), path)
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText()
+    }
+
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
+}
