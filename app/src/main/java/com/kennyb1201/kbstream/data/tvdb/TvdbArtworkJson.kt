@@ -5,6 +5,23 @@ import org.json.JSONObject
 
 /** JSON codecs for TVDB artwork gap-fill (spec 2026-12-14, F4). */
 
+private fun readSeasonId(row: JSONObject): Int? {
+    val direct = row.optInt("seasonId", 0)
+    if (direct > 0) return direct
+    return row.optString("seasonId").trim().toIntOrNull()?.takeIf { it > 0 }
+}
+
+private fun readSeasonNumber(row: JSONObject): Int? {
+    for (key in listOf("seasonNumber", "season")) {
+        if (!row.has(key)) continue
+        val direct = row.optInt(key, -1)
+        if (direct >= 0) return direct
+        val parsed = row.optString(key).trim().toIntOrNull()
+        if (parsed != null && parsed >= 0) return parsed
+    }
+    return null
+}
+
 /** Parses the `data` object of `GET /series/{id}/artworks`. Never throws. */
 internal fun parseTvdbArtworks(data: JSONObject?): List<TvdbArtwork> {
     val rows = data?.optJSONArray("artworks") ?: return emptyList()
@@ -19,7 +36,9 @@ internal fun parseTvdbArtworks(data: JSONObject?): List<TvdbArtwork> {
             language = row.optString("language").trim().takeIf { it.isNotEmpty() },
             type = row.optInt("type", 0),
             score = row.optInt("score", 0),
-            includesText = if (row.has("includesText")) row.optBoolean("includesText") else null
+            includesText = if (row.has("includesText")) row.optBoolean("includesText") else null,
+            seasonId = readSeasonId(row),
+            seasonNumber = readSeasonNumber(row)
         )
     }
     return out
@@ -36,6 +55,8 @@ internal fun encodeTvdbArtworks(artworks: List<TvdbArtwork>): String {
                 .put("type", art.type)
                 .put("score", art.score)
                 .put("includesText", art.includesText ?: false)
+                .put("seasonId", art.seasonId ?: 0)
+                .put("seasonNumber", art.seasonNumber ?: -1)
         )
     }
     return JSONObject().put("artworks", rows).toString()
@@ -57,7 +78,9 @@ internal fun decodeTvdbArtworks(raw: String?): List<TvdbArtwork>? {
                 language = row.optString("language").trim().takeIf { it.isNotEmpty() },
                 type = row.optInt("type", 0),
                 score = row.optInt("score", 0),
-                includesText = if (row.has("includesText")) row.optBoolean("includesText") else null
+                includesText = if (row.has("includesText")) row.optBoolean("includesText") else null,
+                seasonId = readSeasonId(row),
+                seasonNumber = readSeasonNumber(row)
             )
         }
         out

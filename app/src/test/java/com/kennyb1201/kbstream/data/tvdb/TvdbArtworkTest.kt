@@ -1,7 +1,10 @@
 package com.kennyb1201.kbstream.data.tvdb
 
+import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -112,5 +115,142 @@ class TvdbArtworkTest {
         assertEquals("jpn", tvdbArtLanguage("ja"))
         assertEquals("eng", tvdbArtLanguage("eng"))
         assertNull(tvdbArtLanguage(""))
+    }
+
+    @Test
+    fun `tvdb season posters with a proven language draw and foreign ones drop`() {
+        val images = mapOf(1 to "https://tvdb/s1.png")
+        val ids = mapOf(1 to 501)
+        val allowed = listOf(
+            TvdbArtwork(
+                image = "https://tvdb/s1-eng.png",
+                language = "eng",
+                type = TVDB_ART_SEASON_POSTER,
+                seasonId = 501
+            )
+        )
+        assertEquals(
+            mapOf(1 to "https://tvdb/s1-eng.png"),
+            allowedTvdbSeasonPosters(images, allowed, preferred = "eng", seasonIds = ids)
+        )
+        val foreign = listOf(
+            TvdbArtwork(
+                image = "https://tvdb/s1-ger.png",
+                language = "ger",
+                type = TVDB_ART_SEASON_POSTER,
+                seasonId = 501
+            )
+        )
+        assertTrue(
+            "foreign TVDB season art drops even for a non-kids profile",
+            allowedTvdbSeasonPosters(images, foreign, preferred = "eng", seasonIds = ids)
+                .isEmpty()
+        )
+        val ranked = listOf(
+            TvdbArtwork("https://tvdb/ger.png", language = "ger", type = TVDB_ART_SEASON_POSTER, seasonId = 501),
+            TvdbArtwork("https://tvdb/eng.png", language = "eng", type = TVDB_ART_SEASON_POSTER, seasonId = 501),
+            TvdbArtwork("https://tvdb/none.png", language = null, type = TVDB_ART_SEASON_POSTER, seasonId = 501),
+            TvdbArtwork("https://tvdb/spa.png", language = "spa", type = TVDB_ART_SEASON_POSTER, seasonId = 501)
+        )
+        assertEquals(
+            mapOf(1 to "https://tvdb/spa.png"),
+            allowedTvdbSeasonPosters(images, ranked, preferred = "spa", seasonIds = ids)
+        )
+        assertTrue(
+            "an empty artwork list proves nothing, so every season drops",
+            allowedTvdbSeasonPosters(images, emptyList(), preferred = "eng").isEmpty()
+        )
+    }
+
+    @Test
+    fun `tvdb season image url join proves allowed art and drops foreign or unmatched`() {
+        val images = mapOf(
+            0 to "https://tvdb/s0.png",
+            1 to "https://tvdb/s1.png",
+            2 to "https://tvdb/s2.png",
+            3 to "https://tvdb/s3.png"
+        )
+        val artworks = listOf(
+            TvdbArtwork("https://tvdb/s0.png", language = "eng", type = TVDB_ART_SEASON_POSTER),
+            TvdbArtwork("https://tvdb/s1.png", language = "ger", type = TVDB_ART_SEASON_POSTER),
+            TvdbArtwork("https://tvdb/s3.png", language = null, type = TVDB_ART_SEASON_POSTER),
+            TvdbArtwork("https://tvdb/other.png", language = "eng", type = TVDB_ART_SEASON_POSTER)
+        )
+        val allowed = allowedTvdbSeasonPosters(images, artworks, preferred = "eng")
+        assertEquals(mapOf(0 to "https://tvdb/s0.png", 3 to "https://tvdb/s3.png"), allowed)
+        assertTrue("foreign match drops", !allowed.containsKey(1))
+        assertTrue("unmatched season image drops", !allowed.containsKey(2))
+        assertTrue(
+            "foreign art drops even at season 0",
+            allowedTvdbSeasonPosters(
+                mapOf(0 to "https://tvdb/s0.png"),
+                listOf(TvdbArtwork("https://tvdb/s0.png", language = "ger", type = TVDB_ART_SEASON_POSTER)),
+                preferred = "eng"
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun `season artwork JSON carries season ids and numbers into the filter`() {
+        val data = JSONObject(
+            """
+            {
+              "id": 100,
+              "seasons": [
+                {"id": 501, "number": 0, "image": "https://tvdb/s0.png"},
+                {"id": 502, "number": 1, "image": "https://tvdb/s1.png"}
+              ],
+              "artworks": [
+                {"image": "https://tvdb/s0.png", "language": "eng", "type": 7, "seasonId": 501},
+                {"image": "https://tvdb/s1.png", "language": "ger", "type": 7, "seasonId": 502}
+              ]
+            }
+            """
+        )
+        val extras = parseTvdbSeriesExtras(data, "series") ?: error("extras missing")
+        assertEquals(mapOf(0 to 501, 1 to 502), extras.seasonIds)
+        assertEquals(501, extras.artworks.first().seasonId)
+        assertEquals(
+            mapOf(0 to "https://tvdb/s0.png"),
+            allowedTvdbSeasonPosters(
+                seasonImages = extras.seasonImages,
+                artworks = extras.artworks,
+                preferred = "eng",
+                seasonIds = extras.seasonIds
+            )
+        )
+        val direct = parseTvdbArtworks(
+            JSONObject(
+                """{"artworks":[{"image":"https://tvdb/s2.png","language":"eng","type":7,"seasonNumber":2}]}"""
+            )
+        )
+        assertEquals(2, direct.first().seasonNumber)
+    }
+
+    @Test
+    fun `season poster filter is applied once in the view model and adds no TVDB call`() {
+        val detailVm = source("com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt")
+        assertTrue(detailVm.contains("import com.kennyb1201.kbstream.data.tvdb.allowedTvdbSeasonPosters"))
+        assertTrue(detailVm.contains("_tvdbSeasonPosters.value = allowedTvdbSeasonPosters("))
+        assertTrue(detailVm.contains("preferred = tvdbArtLanguage(language)"))
+        assertTrue(detailVm.contains("seasonIds = extras.seasonIds"))
+        val client = source("com/kennyb1201/kbstream/data/tvdb/TvdbApiClient.kt")
+        assertTrue(
+            "no per-season extended artwork request was added",
+            !client.contains("\"/seasons/\$id/extended\"") &&
+                !client.contains("/seasons/\$id/extended")
+        )
+    }
+
+    private fun source(relative: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java/$relative")
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("source missing: $relative")
     }
 }

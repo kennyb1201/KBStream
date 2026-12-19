@@ -52,6 +52,7 @@ internal fun parseTvdbSeriesExtras(
         trailers = parseTvdbTrailers(obj.optJSONArray("trailers")),
         characters = parseTvdbCharacters(obj.optJSONArray("characters")),
         seasonImages = parseTvdbSeasonImages(obj.optJSONArray("seasons")),
+        seasonIds = parseTvdbSeasonIds(obj.optJSONArray("seasons")),
         translations = parseTvdbTranslations(obj.optJSONObject("translations")),
         remoteTmdbId = parseTvdbRemoteTmdb(obj.optJSONArray("remoteIds")),
         remoteImdbId = parseTvdbRemoteImdb(obj.optJSONArray("remoteIds")),
@@ -256,6 +257,18 @@ private fun parseTvdbSeasonImages(rows: JSONArray?): Map<Int, String> {
         val number = row.optInt("number", -1)
         val image = row.optString("image").trim()
         if (number >= 0 && image.isNotEmpty()) out.putIfAbsent(number, image)
+    }
+    return out
+}
+
+private fun parseTvdbSeasonIds(rows: JSONArray?): Map<Int, Int> {
+    if (rows == null) return emptyMap()
+    val out = LinkedHashMap<Int, Int>()
+    for (index in 0 until rows.length()) {
+        val row = rows.optJSONObject(index) ?: continue
+        val number = row.optInt("number", -1)
+        val id = row.optInt("id", 0)
+        if (number >= 0 && id > 0) out.putIfAbsent(number, id)
     }
     return out
 }

@@ -70,6 +70,7 @@ import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphScores
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.tvdb.TvdbArt
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
+import com.kennyb1201.kbstream.data.tvdb.allowedTvdbSeasonPosters
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbContentRating
 import com.kennyb1201.kbstream.data.tvdb.TvdbEpisodeGapRepository
@@ -79,6 +80,7 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbOrderRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbBingeEpisode
 import com.kennyb1201.kbstream.data.tvdb.TvdbSeriesExtras
 import com.kennyb1201.kbstream.data.tvdb.applyTvdbExtrasToDetail
+import com.kennyb1201.kbstream.data.tvdb.tvdbArtLanguage
 import com.kennyb1201.kbstream.data.tvdb.tvdbBingeLabelFor
 import com.kennyb1201.kbstream.data.tvdb.tvdbDetailScore
 import com.kennyb1201.kbstream.data.tvdb.tvdbStrictestRating
@@ -4141,7 +4143,12 @@ for ((metaAddon, response, error) in probeResults) {
             }.getOrNull() ?: return@launch
             if (_tmdbDetail.value?.id != tmdbId) return@launch
             _tvdbExtras.value = extras
-            _tvdbSeasonPosters.value = extras.seasonImages
+            _tvdbSeasonPosters.value = allowedTvdbSeasonPosters(
+                seasonImages = extras.seasonImages,
+                artworks = extras.artworks,
+                preferred = tvdbArtLanguage(language),
+                seasonIds = extras.seasonIds
+            )
             _tvdbScore.value = tvdbDetailScore(extras)
             // F16/F17: artwork rows carried by the extended record fill the
             // same last-rung slot (movies have no separate series-art read).

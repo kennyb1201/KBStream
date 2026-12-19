@@ -90,6 +90,8 @@ internal data class TvdbSeriesExtras(
     val trailers: List<TvdbTrailerLink> = emptyList(),
     val characters: List<TvdbCharacterCredit> = emptyList(),
     val seasonImages: Map<Int, String> = emptyMap(),
+    /** Season number -> TVDB season id, for joining type-7 artwork rows. */
+    val seasonIds: Map<Int, Int> = emptyMap(),
     val translations: List<TvdbTranslation> = emptyList(),
     val remoteTmdbId: Int? = null,
     val remoteImdbId: String? = null,
