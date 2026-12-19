@@ -510,10 +510,13 @@ class LaunchSplashWiringContractTest {
             splash.contains("if (rememberReducedMotion())") &&
                 splash.contains("progress = { StillProgress }")
         )
+        val mainBody = splash.substringBefore("private fun LockupRow(")
+        val lockupCall = mainBody.indexOf("LockupRow(")
+        val spacer = mainBody.indexOf("Spacer(Modifier.height(SpinnerGap))")
         assertTrue(
             "the progress track comes after the horizontal lockup",
-            splash.indexOf("Spacer(Modifier.height(SpinnerGap))") >
-                splash.indexOf("text = \"KBSTREAM\"")
+            lockupCall >= 0 && spacer > lockupCall &&
+                mainBody.indexOf("SplashProgress(") > spacer
         )
         assertTrue(
             "the first Compose frame is icon-only, then settles into the lockup",
