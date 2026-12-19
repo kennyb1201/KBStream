@@ -64,6 +64,7 @@ internal object TmdbLegMeter {
 
     private val counts = ConcurrentHashMap<String, AtomicInteger>()
     private val joins = ConcurrentHashMap<String, AtomicInteger>()
+    private val joinTimeouts = ConcurrentHashMap<String, AtomicInteger>()
     private val findsByCaller = ConcurrentHashMap<String, AtomicInteger>()
     private val negativeHits = AtomicInteger()
 
@@ -74,6 +75,11 @@ internal object TmdbLegMeter {
     /** B8: one duplicate in-flight join by caller kind. */
     fun recordJoin(kind: String) {
         joins.getOrPut(kind) { AtomicInteger() }.incrementAndGet()
+    }
+
+    /** Batch B: one canonical join that hit CANONICAL_JOIN_TIMEOUT_MS. */
+    fun recordJoinTimeout(kind: String) {
+        joinTimeouts.getOrPut(kind) { AtomicInteger() }.incrementAndGet()
     }
 
     /** B8: one `/find` call by caller leg. */
@@ -87,6 +93,8 @@ internal object TmdbLegMeter {
     }
 
     internal fun joinCountForTest() = joins.values.sumOf { it.get() }
+    internal fun joinTimeoutCountForTest(kind: String? = null): Int =
+        if (kind == null) joinTimeouts.values.sumOf { it.get() } else joinTimeouts[kind]?.get() ?: 0
     fun negativeHitCount(): Int = negativeHits.get()
 
     /** Records the leg one request belongs to, from its URL path. */
@@ -103,6 +111,7 @@ internal object TmdbLegMeter {
     fun line(): String =
         "calls-tmdb-legs: " + LEGS.joinToString(" ") { leg -> "$leg=${countOf(leg)}" } +
             " joins=" + (joins.entries.sortedBy { it.key }.joinToString(",") { (k, v) -> "$k:${v.get()}" }.ifEmpty { "0" }) +
+            " joinTimeouts=" + (joinTimeouts.entries.sortedBy { it.key }.joinToString(",") { (k, v) -> "$k:${v.get()}" }.ifEmpty { "0" }) +
             " findByCaller=" + (findsByCaller.entries.sortedBy { it.key }.joinToString(",") { (k, v) -> "$k:${v.get()}" }.ifEmpty { "0" }) +
             " negHits=${negativeHits.get()}"
 
@@ -110,6 +119,7 @@ internal object TmdbLegMeter {
     fun resetForTest() {
         counts.clear()
         joins.clear()
+        joinTimeouts.clear()
         findsByCaller.clear()
         negativeHits.set(0)
     }

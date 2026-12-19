@@ -1,7 +1,12 @@
 package com.kennyb1201.kbstream.data.tmdb
 
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -218,9 +223,13 @@ class TmdbDetailInFlightContractTest {
     @Test
     fun `a slim fetch never enters the full-detail cache`() {
         val body = enrichedBody()
+        val flat = body.replace(Regex("\\s+"), " ")
         assertTrue(
             "only a full response may answer a later full caller",
-            body.contains("if (full) {\n                detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)\n            }")
+            flat.contains(
+                "if (full) { detailCache[key] = " +
+                    "CachedDetail(now, result, DetailCompleteness.FULL) }"
+            )
         )
         assertTrue(
             "the slimmer append set reaches the wire",
@@ -229,6 +238,132 @@ class TmdbDetailInFlightContractTest {
                 repository.contains("if (full) TmdbAppend.TV_FULL else TmdbAppend.TV_SLIM") &&
                 repository.contains("if (full) TmdbAppend.MOVIE_FULL else TmdbAppend.MOVIE_SLIM")
         )
+    }
+
+    @Test
+    fun `canonical joins use the 30s cap and owners clean up in finally`() {
+        val src = repository
+        assertTrue(
+            "the canonical join cap is 30 seconds",
+            src.contains("CANONICAL_JOIN_TIMEOUT_MS = 30_000L")
+        )
+        assertTrue("canonical joins use the timeout wrapper", src.contains("withTimeoutOrNull(cap)"))
+        assertTrue(
+            "a join timeout is traced",
+            src.contains("TmdbLegMeter.recordJoinTimeout(kind)")
+        )
+        assertTrue(
+            "a timed-out join removes only its own canonical entry",
+            src.contains("map.remove(key, pending)")
+        )
+        assertEquals(
+            "all three canonical owners complete their deferred in a finally",
+            3,
+            Regex("if \\(!canonicalDeferred\\.isCompleted\\) canonicalDeferred\\.complete\\(null\\)")
+                .findAll(src).count()
+        )
+        assertTrue(
+            "all three canonical owners remove their identity-guarded entry in finally",
+            Regex("finally \\{").findAll(src).count() >= 3 &&
+                Regex("canonicalDetailInFlight\\.remove\\(canonicalKey, canonicalDeferred\\)")
+                    .findAll(src).count() >= 3
+        )
+        listOf("enriched", "detailTmdb", "detailExternal", "heroProjection").forEach { kind ->
+            assertTrue(
+                "the join timeout carries its kind: $kind",
+                src.contains("kind = \"$kind\"")
+            )
+        }
+        assertTrue(
+            "hero joins are traced under their own kind",
+            src.contains("TmdbLegMeter.recordJoin(\"heroProjection\")")
+        )
+    }
+
+    @Test
+    fun `a timed-out canonical join returns null records timeout and unpoisons`() = runBlocking {
+        TmdbLegMeter.resetForTest()
+        try {
+            val map = ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>()
+            val key = "series:tmdb:42|full"
+            val pending = CompletableDeferred<TmdbDetail?>()
+            map[key] = pending
+
+            val result = awaitCanonicalDetailJoin(
+                map = map,
+                key = key,
+                pending = pending,
+                kind = "detailTmdb",
+                timeoutMs = 40L
+            )
+
+            assertNull("a timeout is a miss, not a detail", result)
+            assertFalse("the poison entry is removed", map.containsKey(key))
+            assertFalse("the joiner must not complete another owner's pending", pending.isCompleted)
+            assertEquals(1, TmdbLegMeter.joinTimeoutCountForTest("detailTmdb"))
+            assertTrue(
+                "the diagnostics line names the timed-out kind",
+                TmdbLegMeter.line().contains(" joinTimeouts=detailTmdb:1")
+            )
+        } finally {
+            TmdbLegMeter.resetForTest()
+        }
+    }
+
+    @Test
+    fun `a healthy canonical join returns the shared detail without a timeout`() = runBlocking {
+        TmdbLegMeter.resetForTest()
+        try {
+            val map = ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>()
+            val key = "series:tmdb:43|full"
+            val pending = CompletableDeferred<TmdbDetail?>()
+            map[key] = pending
+            val detail = TmdbDetail(id = 43)
+            pending.complete(detail)
+
+            val result = awaitCanonicalDetailJoin(
+                map = map,
+                key = key,
+                pending = pending,
+                kind = "detailTmdb",
+                timeoutMs = 1_000L
+            )
+
+            assertEquals("a healthy join returns the owner's shared detail", detail, result)
+            assertEquals(0, TmdbLegMeter.joinTimeoutCountForTest())
+        } finally {
+            TmdbLegMeter.resetForTest()
+        }
+    }
+
+    @Test
+    fun `a timed-out join leaves a newer canonical entry untouched`() = runBlocking {
+        TmdbLegMeter.resetForTest()
+        try {
+            val map = ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>()
+            val key = "series:tmdb:44|full"
+            val old = CompletableDeferred<TmdbDetail?>()
+            val newer = CompletableDeferred<TmdbDetail?>()
+            map[key] = newer
+
+            val result = awaitCanonicalDetailJoin(
+                map = map,
+                key = key,
+                pending = old,
+                kind = "detailTmdb",
+                timeoutMs = 30L
+            )
+
+            assertNull(result)
+            assertEquals(
+                "identity-guarded removal must not drop a newer entry",
+                newer,
+                map[key]
+            )
+            newer.complete(null)
+        } finally {
+            TmdbLegMeter.resetForTest()
+        }
     }
 
     @Test

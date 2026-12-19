@@ -94,6 +94,42 @@ private typealias DetailNetworkGate = suspend (suspend () -> TmdbDetail?) -> Tmd
 
 private typealias LookupNetworkGate = suspend (suspend () -> TmdbDetailLookup) -> TmdbDetailLookup?
 
+/**
+ * Batch B (2026-12-18 detail deadlock backstop): the longest any canonical
+ * in-flight join may wait. A healthy owner finishes well inside this; a joiner
+ * that reaches the cap returns its usual miss, records the timeout and drops
+ * the unresponsive entry so the next caller fetches fresh.
+ */
+internal const val CANONICAL_JOIN_TIMEOUT_MS = 30_000L
+
+/**
+ * Awaits [pending] under the canonical join cap and unpoisons the map on a
+ * timeout. The timed-out joiner never completes [pending] (a slow owner may
+ * still finish for other joiners) and removes only its own identity-guarded
+ * entry. A normal completion with null is not a timeout.
+ */
+internal suspend fun awaitCanonicalDetailJoin(
+    map: ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>,
+    key: String,
+    pending: CompletableDeferred<TmdbDetail?>,
+    kind: String,
+    timeoutMs: Long = CANONICAL_JOIN_TIMEOUT_MS,
+    callerTimeoutMs: Long? = null
+): TmdbDetail? {
+    val cap = if (callerTimeoutMs != null) minOf(callerTimeoutMs, timeoutMs) else timeoutMs
+    var completed = false
+    val result = withTimeoutOrNull(cap) {
+        val value = pending.await()
+        completed = true
+        value
+    }
+    if (!completed) {
+        TmdbLegMeter.recordJoinTimeout(kind)
+        map.remove(key, pending)
+    }
+    return result
+}
+
 data class StudioItem(val item: TmdbDiscoverItem, val mediaType: String)
 @androidx.compose.runtime.Immutable
 data class StudioSection(val title: String, val items: List<StudioItem>)
@@ -2078,7 +2114,13 @@ class TmdbRepository private constructor(context: Context) :
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("enriched")
             onCompleteness?.invoke(if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL)
-            return awaitShared(pending)
+            return awaitCanonicalDetailJoin(
+                map = canonicalDetailInFlight,
+                key = canonicalKey,
+                pending = pending,
+                kind = "enriched",
+                callerTimeoutMs = awaitTimeoutMs
+            )
         }
         if (enrichedFetchInFlight[fetchKey] != null) onSource?.invoke("shared")
         enrichedFetchInFlight[fetchKey]?.let { pending ->
@@ -2095,7 +2137,13 @@ class TmdbRepository private constructor(context: Context) :
         val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
         canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
             enrichedFetchInFlight.remove(fetchKey, deferred)
-            val shared = awaitShared(pending)
+            val shared = awaitCanonicalDetailJoin(
+                map = canonicalDetailInFlight,
+                key = canonicalKey,
+                pending = pending,
+                kind = "enriched",
+                callerTimeoutMs = awaitTimeoutMs
+            )
             if (shared == null && awaitTimeoutMs != null) {
                 deferred.complete(null)
             } else {
@@ -2108,96 +2156,97 @@ class TmdbRepository private constructor(context: Context) :
         }
         onSource?.invoke("net")
 
-        val result = try {
-            runCatchingCancellable {
-                val fetch: suspend () -> TmdbDetail? = {
-                    fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
+        try {
+            val result = try {
+                runCatchingCancellable {
+                    val fetch: suspend () -> TmdbDetail? = {
+                        fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
+                    }
+                    if (networkGate != null) networkGate(fetch) else fetch()
+                }.getOrNull()
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            }
+            // A MISS is deliberately not cached. A transient TMDB failure (or an
+            // add-on-only title with no TMDB record) used to pin a null in the 12h
+            // memory cache, after which every caller - the Detail screen included -
+            // got "no TMDB metadata" for the rest of the session and could never
+            // retry. Only a real answer is remembered, in memory and on disk.
+            detailFetches.incrementAndGet()
+            if (result != null) {
+                // Only a FULL response may enter the full map. A slim response is
+                // already the projection; putting it in detailCache would let the
+                // next Detail (or hero) caller reuse it as if it had the bulk.
+                if (full) {
+                    detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)
                 }
-                if (networkGate != null) networkGate(fetch) else fetch()
-            }.getOrNull()
-        } catch (cancellation: kotlinx.coroutines.CancellationException) {
-            enrichedFetchInFlight.remove(fetchKey)
-            canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
-            // Unblock anyone sharing this fetch with a miss rather than a
-            // cancellation they did not ask for.
-            deferred.complete(null)
-            canonicalDeferred.complete(null)
-            throw cancellation
-        }
-        // A MISS is deliberately not cached. A transient TMDB failure (or an
-        // add-on-only title with no TMDB record) used to pin a null in the 12h
-        // memory cache, after which every caller - the Detail screen included -
-        // got "no TMDB metadata" for the rest of the session and could never
-        // retry. Only a real answer is remembered, in memory and on disk.
-        detailFetches.incrementAndGet()
-        if (result != null) {
-            // Only a FULL response may enter the full map. A slim response is
-            // already the projection; putting it in detailCache would let the
-            // next Detail (or hero) caller reuse it as if it had the bulk.
-            if (full) {
-                detailCache[key] = CachedDetail(now, result, DetailCompleteness.FULL)
-            }
-            // The slim memory entry holds the PROJECTION, not the response:
-            // rails never read the bulk, and keeping a full copy in both maps
-            // would double this class's retained heap for no gain. (The disk
-            // row is already the projection in the slim case.)
-            railDetailCache[key] = CachedDetail(
-                now,
-                result.railProjection(),
-                DetailCompleteness.RAIL
-            )
-            // A full answer fetched by IMDb id is also filed under its TMDB
-            // key. The two id spaces used to miss each other, so the same title
-            // fetched by an add-on row and then by a TMDB rail paid /find +
-            // detail twice and wrote two disk rows. Only a FULL response may
-            // take the TMDB key: the slim projection cannot answer a full
-            // caller, and lookupDetailByTmdbId reads the rail map as a full
-            // hit. The disk alias is written for the same reason - it survives
-            // the memory entry being evicted.
-            val tmdbAlias = if (full && result.id > 0) {
-                "${normalizeType(type)}:tmdb:${result.id}"
-            } else {
-                null
-            }
-            if (tmdbAlias != null && tmdbAlias != key) {
-                detailCache[tmdbAlias] = CachedDetail(now, result, DetailCompleteness.FULL)
-            }
-            if (full) {
-                val fullJson = serializeDetailJson(result)
-                cacheJson(diskKey, fullJson, now)
-                if (tmdbAlias != null && tmdbAlias != key) {
-                    cacheJson(detailDiskKey(tmdbAlias), fullJson, now)
-                }
-                slimSeedCache.remove(key)
-                tmdbAlias?.let { slimSeedCache.remove(it) }
-            } else {
-                val projection = result.railProjection()
-                slimSeedCache[key] = CachedDetail(
+                // The slim memory entry holds the PROJECTION, not the response:
+                // rails never read the bulk, and keeping a full copy in both maps
+                // would double this class's retained heap for no gain. (The disk
+                // row is already the projection in the slim case.)
+                railDetailCache[key] = CachedDetail(
                     now,
-                    projection,
+                    result.railProjection(),
                     DetailCompleteness.RAIL
                 )
-                if (result.id > 0) {
-                    slimSeedCache["${normalizeType(type)}:tmdb:${result.id}"] =
-                        CachedDetail(now, projection, DetailCompleteness.RAIL)
+                // A full answer fetched by IMDb id is also filed under its TMDB
+                // key. The two id spaces used to miss each other, so the same title
+                // fetched by an add-on row and then by a TMDB rail paid /find +
+                // detail twice and wrote two disk rows. Only a FULL response may
+                // take the TMDB key: the slim projection cannot answer a full
+                // caller, and lookupDetailByTmdbId reads the rail map as a full
+                // hit. The disk alias is written for the same reason - it survives
+                // the memory entry being evicted.
+                val tmdbAlias = if (full && result.id > 0) {
+                    "${normalizeType(type)}:tmdb:${result.id}"
+                } else {
+                    null
                 }
-                cacheJson(
-                    railDetailKey(key),
-                    serializeDetailJson(projection),
-                    now
+                if (tmdbAlias != null && tmdbAlias != key) {
+                    detailCache[tmdbAlias] = CachedDetail(now, result, DetailCompleteness.FULL)
+                }
+                if (full) {
+                    val fullJson = serializeDetailJson(result)
+                    cacheJson(diskKey, fullJson, now)
+                    if (tmdbAlias != null && tmdbAlias != key) {
+                        cacheJson(detailDiskKey(tmdbAlias), fullJson, now)
+                    }
+                    slimSeedCache.remove(key)
+                    tmdbAlias?.let { slimSeedCache.remove(it) }
+                } else {
+                    val projection = result.railProjection()
+                    slimSeedCache[key] = CachedDetail(
+                        now,
+                        projection,
+                        DetailCompleteness.RAIL
+                    )
+                    if (result.id > 0) {
+                        slimSeedCache["${normalizeType(type)}:tmdb:${result.id}"] =
+                            CachedDetail(now, projection, DetailCompleteness.RAIL)
+                    }
+                    cacheJson(
+                        railDetailKey(key),
+                        serializeDetailJson(projection),
+                        now
+                    )
+                }
+                onCompleteness?.invoke(
+                    if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL
                 )
             }
-            onCompleteness?.invoke(
-                if (full) DetailCompleteness.FULL else DetailCompleteness.RAIL
-            )
+            // Complete before dropping the in-flight marker, so a caller that
+            // arrives between the two sees the cache and never double-fetches.
+            deferred.complete(result)
+            canonicalDeferred.complete(result)
+            return result
+        } finally {
+            // Batch B: every exit completes and removes the entry. Joiners get
+            // the miss value, never a cancellation or a permanently dead entry.
+            if (!deferred.isCompleted) deferred.complete(null)
+            if (!canonicalDeferred.isCompleted) canonicalDeferred.complete(null)
+            enrichedFetchInFlight.remove(fetchKey)
+            canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
         }
-        // Complete before dropping the in-flight marker, so a caller that
-        // arrives between the two sees the cache and never double-fetches.
-        deferred.complete(result)
-        canonicalDeferred.complete(result)
-        enrichedFetchInFlight.remove(fetchKey)
-        canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
-        return result
     }
 
     suspend fun resolveImdbId(tmdbId: Int, type: String): String? {
@@ -4265,13 +4314,60 @@ class TmdbRepository private constructor(context: Context) :
             },
             joinFullInFlight = {
                 detailFetchInFlight[key]?.let { pending ->
+                    TmdbLegMeter.recordJoin("heroProjection")
                     (pending.await() as? TmdbDetailLookup.Found)?.detail
-                } ?: canonicalDetailInFlight["$key|full"]?.await()
-                    ?: enrichedFetchInFlight["$key|full"]?.await()
+                } ?: run {
+                    val fullKey = "$key|full"
+                    val canonical = canonicalDetailInFlight[fullKey]
+                    if (canonical != null) {
+                        TmdbLegMeter.recordJoin("heroProjection")
+                        val joined = awaitCanonicalDetailJoin(
+                            map = canonicalDetailInFlight,
+                            key = fullKey,
+                            pending = canonical,
+                            kind = "heroProjection"
+                        )
+                        if (!canonical.isCompleted) {
+                            null
+                        } else {
+                            joined ?: enrichedFetchInFlight[fullKey]?.let { pending ->
+                                TmdbLegMeter.recordJoin("heroProjection")
+                                pending.await()
+                            }
+                        }
+                    } else {
+                        enrichedFetchInFlight[fullKey]?.let { pending ->
+                            TmdbLegMeter.recordJoin("heroProjection")
+                            pending.await()
+                        }
+                    }
+                }
             },
             joinSlimInFlight = {
-                canonicalDetailInFlight["$key|slim"]?.await()
-                    ?: enrichedFetchInFlight["$key|slim"]?.await()
+                val slimKey = "$key|slim"
+                val canonical = canonicalDetailInFlight[slimKey]
+                if (canonical != null) {
+                    TmdbLegMeter.recordJoin("heroProjection")
+                    val joined = awaitCanonicalDetailJoin(
+                        map = canonicalDetailInFlight,
+                        key = slimKey,
+                        pending = canonical,
+                        kind = "heroProjection"
+                    )
+                    if (!canonical.isCompleted) {
+                        null
+                    } else {
+                        joined ?: enrichedFetchInFlight[slimKey]?.let { pending ->
+                            TmdbLegMeter.recordJoin("heroProjection")
+                            pending.await()
+                        }
+                    }
+                } else {
+                    enrichedFetchInFlight[slimKey]?.let { pending ->
+                        TmdbLegMeter.recordJoin("heroProjection")
+                        pending.await()
+                    }
+                }
             },
             parked = parked,
             network = {
@@ -4444,7 +4540,12 @@ class TmdbRepository private constructor(context: Context) :
         canonicalDetailInFlight[canonicalKey]?.let { pending ->
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("detailTmdb")
-            val shared = pending.await()
+            val shared = awaitCanonicalDetailJoin(
+                map = canonicalDetailInFlight,
+                key = canonicalKey,
+                pending = pending,
+                kind = "detailTmdb"
+            )
             return shared?.let { detail -> TmdbDetailLookup.Found(detail) }
                 ?: TmdbDetailLookup.Transient
         }
@@ -4467,7 +4568,12 @@ class TmdbRepository private constructor(context: Context) :
         val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
         canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
             detailFetchInFlight.remove(key, deferred)
-            val shared = pending.await()
+            val shared = awaitCanonicalDetailJoin(
+                map = canonicalDetailInFlight,
+                key = canonicalKey,
+                pending = pending,
+                kind = "detailTmdb"
+            )
             val sharedLookup = shared?.let { detail -> TmdbDetailLookup.Found(detail) }
                 ?: TmdbDetailLookup.Transient
             deferred.complete(sharedLookup)
@@ -4477,63 +4583,64 @@ class TmdbRepository private constructor(context: Context) :
         }
 
         onSource?.invoke("net")
-        val result =
-            try {
-                val fetch: suspend () -> TmdbDetailLookup = {
-                    runCatchingCancellable {
-                        if (normalizeType(type) == "series") {
-                            api.getTv(tmdbId, apiKey)
-                        } else {
-                            api.getMovie(tmdbId, apiKey)
-                        }
-                    }.fold(
-                        onSuccess = { detail -> TmdbDetailLookup.Found(detail) },
-                        onFailure = { error ->
-                            if (isDefinitiveMiss(error)) {
-                                TmdbDetailLookup.NotFound
+        try {
+            val result =
+                try {
+                    val fetch: suspend () -> TmdbDetailLookup = {
+                        runCatchingCancellable {
+                            if (normalizeType(type) == "series") {
+                                api.getTv(tmdbId, apiKey)
                             } else {
-                                TmdbDetailLookup.Transient
+                                api.getMovie(tmdbId, apiKey)
                             }
-                        }
-                    )
+                        }.fold(
+                            onSuccess = { detail -> TmdbDetailLookup.Found(detail) },
+                            onFailure = { error ->
+                                if (isDefinitiveMiss(error)) {
+                                    TmdbDetailLookup.NotFound
+                                } else {
+                                    TmdbDetailLookup.Transient
+                                }
+                            }
+                        )
+                    }
+                    if (networkGate != null) {
+                        networkGate(fetch) ?: TmdbDetailLookup.Transient
+                    } else {
+                        fetch()
+                    }
+                } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                    throw cancellation
                 }
-                if (networkGate != null) {
-                    networkGate(fetch) ?: TmdbDetailLookup.Transient
-                } else {
-                    fetch()
-                }
-            } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                detailFetchInFlight.remove(key)
-                canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
-                // Unblock anyone sharing this fetch with "no answer" rather than
-                // a cancellation they did not ask for.
-                deferred.complete(TmdbDetailLookup.Transient)
-                canonicalDeferred.complete(null)
-                throw cancellation
-            }
 
-        // A MISS is deliberately not cached, here exactly as in
-        // fetchEnrichedMetaCached above: one transient failure (500 / 429 /
-        // timeout) used to pin a null in the 12h memory cache, after which every
-        // caller - Detail, Home, the watched-state preload - was told this title
-        // has no metadata, with no way to retry inside the TTL. Only the disk
-        // write was guarded; the memory map was not. The same rule now covers
-        // the miss KIND: a cached NotFound would keep a card dropped after the
-        // id was fixed, so only a record is stored.
-        val detail = (result as? TmdbDetailLookup.Found)?.detail
-        if (detail != null) {
-            detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)
-            TmdbHeroArtworkRepository.seedFromDetail(normalizeType(type), tmdbId, detail.images)
-            slimSeedCache.remove(key)
-            cacheJson(diskKey, serializeDetailJson(detail), now)
+            // A MISS is deliberately not cached, here exactly as in
+            // fetchEnrichedMetaCached above: one transient failure (500 / 429 /
+            // timeout) used to pin a null in the 12h memory cache, after which every
+            // caller - Detail, Home, the watched-state preload - was told this title
+            // has no metadata, with no way to retry inside the TTL. Only the disk
+            // write was guarded; the memory map was not. The same rule now covers
+            // the miss KIND: a cached NotFound would keep a card dropped after the
+            // id was fixed, so only a record is stored.
+            val detail = (result as? TmdbDetailLookup.Found)?.detail
+            if (detail != null) {
+                detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)
+                TmdbHeroArtworkRepository.seedFromDetail(normalizeType(type), tmdbId, detail.images)
+                slimSeedCache.remove(key)
+                cacheJson(diskKey, serializeDetailJson(detail), now)
+            }
+            // Complete before dropping the in-flight marker, so a caller that
+            // arrives between the two sees the cache and never double-fetches.
+            deferred.complete(result)
+            canonicalDeferred.complete(detail)
+            return result
+        } finally {
+            // Batch B: every exit completes and removes the entry. Joiners get
+            // Transient, never a cancellation or a permanently dead entry.
+            if (!deferred.isCompleted) deferred.complete(TmdbDetailLookup.Transient)
+            if (!canonicalDeferred.isCompleted) canonicalDeferred.complete(null)
+            detailFetchInFlight.remove(key)
+            canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
         }
-        // Complete before dropping the in-flight marker, so a caller that
-        // arrives between the two sees the cache and never double-fetches.
-        deferred.complete(result)
-        canonicalDeferred.complete(detail)
-        detailFetchInFlight.remove(key)
-        canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
-        return result
     }
 
     /**
@@ -4686,7 +4793,12 @@ class TmdbRepository private constructor(context: Context) :
         canonicalDetailInFlight[canonicalKey]?.let { pending ->
             onSource?.invoke("shared")
             TmdbLegMeter.recordJoin("detailExternal")
-            val shared = pending.await()
+            val shared = awaitCanonicalDetailJoin(
+                map = canonicalDetailInFlight,
+                key = canonicalKey,
+                pending = pending,
+                kind = "detailExternal"
+            )
             return shared?.let { detail -> TmdbDetailLookup.Found(detail) }
                 ?: TmdbDetailLookup.Transient
         }
@@ -4704,7 +4816,12 @@ class TmdbRepository private constructor(context: Context) :
         val canonicalDeferred = CompletableDeferred<TmdbDetail?>()
         canonicalDetailInFlight.putIfAbsent(canonicalKey, canonicalDeferred)?.let { pending ->
             detailFetchInFlight.remove(key, deferred)
-            val shared = pending.await()
+            val shared = awaitCanonicalDetailJoin(
+                map = canonicalDetailInFlight,
+                key = canonicalKey,
+                pending = pending,
+                kind = "detailExternal"
+            )
             val sharedLookup = shared?.let { detail -> TmdbDetailLookup.Found(detail) }
                 ?: TmdbDetailLookup.Transient
             deferred.complete(sharedLookup)
@@ -4714,37 +4831,38 @@ class TmdbRepository private constructor(context: Context) :
         }
 
         onSource?.invoke("net")
-        val result =
-            try {
-                fetchDetailByExternalId(id, externalSource, normalizedType)
-            } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                detailFetchInFlight.remove(key)
-                canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
-                // Unblock anyone sharing this fetch with "no answer" rather than
-                // a cancellation they did not ask for.
-                deferred.complete(TmdbDetailLookup.Transient)
-                canonicalDeferred.complete(null)
-                throw cancellation
-            }
+        try {
+            val result =
+                try {
+                    fetchDetailByExternalId(id, externalSource, normalizedType)
+                } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                    throw cancellation
+                }
 
-        val detail = (result as? TmdbDetailLookup.Found)?.detail
-        if (detail != null) {
-            detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)
-            railDetailCache[key] = CachedDetail(
-                now,
-                detail.railProjection(),
-                DetailCompleteness.RAIL
-            )
-            slimSeedCache.remove(key)
-            cacheJson(diskKey, serializeDetailJson(detail), now)
+            val detail = (result as? TmdbDetailLookup.Found)?.detail
+            if (detail != null) {
+                detailCache[key] = CachedDetail(now, detail, DetailCompleteness.FULL)
+                railDetailCache[key] = CachedDetail(
+                    now,
+                    detail.railProjection(),
+                    DetailCompleteness.RAIL
+                )
+                slimSeedCache.remove(key)
+                cacheJson(diskKey, serializeDetailJson(detail), now)
+            }
+            // Complete before dropping the in-flight marker, so a caller that
+            // arrives between the two sees the cache and never double-fetches.
+            deferred.complete(result)
+            canonicalDeferred.complete(detail)
+            return result
+        } finally {
+            // Batch B: every exit completes and removes the entry. Joiners get
+            // Transient, never a cancellation or a permanently dead entry.
+            if (!deferred.isCompleted) deferred.complete(TmdbDetailLookup.Transient)
+            if (!canonicalDeferred.isCompleted) canonicalDeferred.complete(null)
+            detailFetchInFlight.remove(key)
+            canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
         }
-        // Complete before dropping the in-flight marker, so a caller that
-        // arrives between the two sees the cache and never double-fetches.
-        deferred.complete(result)
-        canonicalDeferred.complete(detail)
-        detailFetchInFlight.remove(key)
-        canonicalDetailInFlight.remove(canonicalKey, canonicalDeferred)
-        return result
     }
 
     /**

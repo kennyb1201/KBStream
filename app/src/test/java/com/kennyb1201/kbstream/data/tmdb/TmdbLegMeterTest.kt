@@ -86,6 +86,20 @@ class TmdbLegMeterTest {
     }
 
     @Test
+    fun `canonical join timeouts are traced beside joins`() {
+        TmdbLegMeter.recordJoin("detailTmdb")
+        TmdbLegMeter.recordJoinTimeout("detailTmdb")
+        val line = TmdbLegMeter.line()
+
+        assertTrue("joins are still counted", line.contains(" joins=detailTmdb:1"))
+        assertTrue(
+            "the timeout count is named by kind beside joins",
+            line.contains(" joinTimeouts=detailTmdb:1")
+        )
+        assertEquals(1, TmdbLegMeter.joinTimeoutCountForTest("detailTmdb"))
+    }
+
+    @Test
     fun `the diagnostics line names every leg and renders beside calls`() {
         TmdbLegMeter.recordRequest("/3/tv/1399/season/1")
         val line = TmdbLegMeter.line()
