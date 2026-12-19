@@ -2856,7 +2856,9 @@ fun DetailScreenMobile(
                                         name = network.name,
                                         logoPath = network.logoPath,
                                         onClick = {
-                                            onNavigateStudio(network.id, network.name, true)
+                                            if (network.id > 0) {
+                                                onNavigateStudio(network.id, network.name, true)
+                                            }
                                         }
                                     )
                                 }
@@ -2883,7 +2885,9 @@ fun DetailScreenMobile(
                                         name = company.name,
                                         logoPath = company.logoPath,
                                         onClick = {
-                                            onNavigateStudio(company.id, company.name, false)
+                                            if (company.id > 0) {
+                                                onNavigateStudio(company.id, company.name, false)
+                                            }
                                         }
                                     )
                                 }

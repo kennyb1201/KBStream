@@ -9431,16 +9431,18 @@ fun DetailScreen(
                                             name = n.name,
                                             logoPath = n.logoPath,
                                             onClick = {
-                                                rememberReturnTarget(
-                                                    NETWORK_ROW_KEY,
-                                                    chipKey,
-                                                    networkIndex
-                                                )
-                                                onNavigateStudio(
-                                                    n.id,
-                                                    n.name,
-                                                    true
-                                                )
+                                                if (n.id > 0) {
+                                                    rememberReturnTarget(
+                                                        NETWORK_ROW_KEY,
+                                                        chipKey,
+                                                        networkIndex
+                                                    )
+                                                    onNavigateStudio(
+                                                        n.id,
+                                                        n.name,
+                                                        true
+                                                    )
+                                                }
                                             },
                                             onLongClick = {
                                                 lastStudioChipFocusRequester =
@@ -9550,16 +9552,18 @@ fun DetailScreen(
                                             name = c.name,
                                             logoPath = c.logoPath,
                                             onClick = {
-                                                rememberReturnTarget(
-                                                    PRODUCTION_ROW_KEY,
-                                                    chipKey,
-                                                    companyIndex
-                                                )
-                                                onNavigateStudio(
-                                                    c.id,
-                                                    c.name,
-                                                    false
-                                                )
+                                                if (c.id > 0) {
+                                                    rememberReturnTarget(
+                                                        PRODUCTION_ROW_KEY,
+                                                        chipKey,
+                                                        companyIndex
+                                                    )
+                                                    onNavigateStudio(
+                                                        c.id,
+                                                        c.name,
+                                                        false
+                                                    )
+                                                }
                                             },
                                             onLongClick = {
                                                 lastStudioChipFocusRequester =

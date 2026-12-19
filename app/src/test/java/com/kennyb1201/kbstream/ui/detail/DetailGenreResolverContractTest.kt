@@ -75,6 +75,25 @@ class DetailGenreResolverContractTest {
     }
 
     @Test
+    fun `network and production twins never navigate non-positive ids`() {
+        val tvNorm = tv.replace(Regex("\\s+"), " ")
+        assertTrue(
+            tvNorm.contains(
+                "if (n.id > 0) { rememberReturnTarget( NETWORK_ROW_KEY, chipKey, networkIndex ) " +
+                    "onNavigateStudio( n.id, n.name, true ) }"
+            )
+        )
+        assertTrue(
+            tvNorm.contains(
+                "if (c.id > 0) { rememberReturnTarget( PRODUCTION_ROW_KEY, chipKey, companyIndex ) " +
+                    "onNavigateStudio( c.id, c.name, false ) }"
+            )
+        )
+        assertTrue(phone.contains("if (network.id > 0) {"))
+        assertTrue(phone.contains("if (company.id > 0) {"))
+    }
+
+    @Test
     fun `unresolved chips are not clickable on either form factor`() {
         assertTrue(tv.contains("GenreChipUnresolved("))
         assertTrue(phone.contains("semanticsLabel = if (genre.navigable)"))
