@@ -187,8 +187,10 @@ class AutoPlaySplashBackContractTest {
         assertTrue(
             "Back during the pre-phase retires the attempt before navigating away",
             activity.contains("retireDetailAttempt(\"back\")") &&
-                activity.contains("LaunchedEffect(mirrorDestination, detailArrivalAttempt)") &&
-                activity.contains("shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination)")
+                activity.contains("LaunchedEffect(mirrorDestination, detailAttemptForRetire)") &&
+                activity.contains(
+                    "shouldRetireDetailAttempt(detailAttemptForRetire, mirrorDestination)"
+                )
         )
         assertTrue(
             "timeout expiry cancels delivery by arrival identity",

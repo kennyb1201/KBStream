@@ -327,10 +327,10 @@ class DetailPrePhaseAttemptContractTest {
         val shellEffect = main.substringAfter("val mirrorDestination = navSeam.mirrorDestination")
             .substringBefore("// The pre-phase cover has the same cap")
         assertTrue(
-            "the one retire judge is a shell effect keyed on mirror + attempt",
-            shellEffect.contains("LaunchedEffect(mirrorDestination, detailArrivalAttempt)") &&
+            "the one retire judge is a shell effect keyed on the snapshot pair",
+            shellEffect.contains("LaunchedEffect(mirrorDestination, detailAttemptForRetire)") &&
                 shellEffect.contains(
-                    "if (shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination))"
+                    "if (shouldRetireDetailAttempt(detailAttemptForRetire, mirrorDestination))"
                 ) &&
                 shellEffect.contains("retireDetailAttempt(\"navigate\")")
         )
@@ -349,9 +349,9 @@ class DetailPrePhaseAttemptContractTest {
         )
         assertTrue(
             "the shell mirror away from the matching Detail retires it",
-            main.contains("LaunchedEffect(mirrorDestination, detailArrivalAttempt)") &&
+            main.contains("LaunchedEffect(mirrorDestination, detailAttemptForRetire)") &&
                 main.contains(
-                    "if (shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination)) {"
+                    "if (shouldRetireDetailAttempt(detailAttemptForRetire, mirrorDestination)) {"
                 )
         )
         assertTrue(

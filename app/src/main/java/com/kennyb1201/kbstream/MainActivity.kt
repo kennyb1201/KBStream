@@ -2942,8 +2942,9 @@ fun AppRoot(
     // exiting destination during a transition would otherwise judge the fresh
     // attempt against its own `current` and retire it.
     val mirrorDestination = navSeam.mirrorDestination
-    LaunchedEffect(mirrorDestination, detailArrivalAttempt) {
-        if (shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination)) {
+    val detailAttemptForRetire = detailArrivalAttempt
+    LaunchedEffect(mirrorDestination, detailAttemptForRetire) {
+        if (shouldRetireDetailAttempt(detailAttemptForRetire, mirrorDestination)) {
             retireDetailAttempt("navigate")
         }
     }
