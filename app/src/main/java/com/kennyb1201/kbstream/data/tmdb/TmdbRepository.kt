@@ -410,6 +410,10 @@ internal fun resolutionNegativeStillHeld(
 internal fun seasonNegativeStillHeld(stampedAtMs: Long, nowMs: Long): Boolean =
     stampedAtMs > 0L && nowMs - stampedAtMs < SEASON_NEGATIVE_TTL_MS
 
+/** Partitions a season poster memo by language; an answered none is cached too. */
+internal fun seasonPosterMemoKey(id: Int, number: Int, cacheTag: String): String =
+    "$id:$number:$cacheTag"
+
 class TmdbRepository private constructor(context: Context) :
     MemoryPressure.Releasable {
 
@@ -3931,10 +3935,6 @@ class TmdbRepository private constructor(context: Context) :
     // checked, and the memo key includes the language partition so a profile
     // language switch re-picks immediately.
     private val seasonPosterMemo = ConcurrentHashMap<String, Pair<Long, String?>>()
-
-    /** Partitions a season poster memo by language; an answered none is cached too. */
-    internal fun seasonPosterMemoKey(id: Int, number: Int, cacheTag: String): String =
-        "$id:$number:$cacheTag"
 
     /**
      * The season's own allowed poster URL, or null when TMDB holds none.
