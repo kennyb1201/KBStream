@@ -104,4 +104,84 @@ object DetailGenreResolver {
         if (input.names.isEmpty()) return DetailGenreResolution(emptyList(), "none")
         return DetailGenreResolution(resolveNames(input.names, vocabulary), input.source)
     }
+
+    /**
+     * Immediate paint shape before any vocabulary fetch: positive TMDB ids
+     * stay clickable, name-only inputs paint as honest unresolved chips, and
+     * empty inputs paint nothing.
+     */
+    fun immediateResolution(
+        detailGenres: List<TmdbGenre>,
+        metaGenres: List<String>
+    ): DetailGenreResolution {
+        positiveTags(detailGenres)?.let { tags ->
+            return DetailGenreResolution(tags, "tmdb")
+        }
+        val input = inputs(detailGenres, metaGenres)
+        if (input.names.isEmpty()) return DetailGenreResolution(emptyList(), "none")
+        return DetailGenreResolution(resolveNames(input.names, emptyList()), input.source)
+    }
+
+    private fun sourceRank(source: String): Int = when (source) {
+        "tmdb" -> 2
+        "meta", "tvdb" -> 1
+        else -> 0
+    }
+
+    /**
+     * Monotonic publish guard for the repeated refreshes in one Detail open.
+     * A later resolution may upgrade unresolved chips to navigable ones, add
+     * navigable chips, or upgrade the source; it may never shrink the row,
+     * replace a navigable chip with an unresolved one, or downgrade the source.
+     * Null means the new candidate is no improvement and the paint stays.
+     */
+    fun monotonicPublish(
+        currentTags: List<DetailGenreTag>,
+        currentSource: String,
+        candidate: DetailGenreResolution
+    ): DetailGenreResolution? {
+        if (candidate.tags.isEmpty()) return null
+        if (currentTags.isEmpty()) return candidate
+        val currentRank = sourceRank(currentSource)
+        val candidateRank = sourceRank(candidate.source)
+        if (candidateRank < currentRank) return null
+
+        val currentNavigable = currentTags.filter { it.navigable }
+        val candidateByName = candidate.tags.associateBy { normalizeName(it.name) }
+        val preservesNavigable = currentNavigable.all { existing ->
+            candidateByName[normalizeName(existing.name)]?.navigable == true
+        }
+        if (preservesNavigable &&
+            candidate.tags.size >= currentTags.size &&
+            candidate.tags.count { it.navigable } >= currentNavigable.size
+        ) {
+            return DetailGenreResolution(candidate.tags, candidate.source)
+        }
+
+        val merged = currentTags.toMutableList()
+        var changed = false
+        candidate.tags.forEach { incoming ->
+            val index = merged.indexOfFirst {
+                normalizeName(it.name) == normalizeName(incoming.name)
+            }
+            if (index >= 0) {
+                if (incoming.navigable && !merged[index].navigable) {
+                    merged[index] = incoming
+                    changed = true
+                }
+            } else if (incoming.navigable) {
+                merged += incoming
+                changed = true
+            }
+        }
+        val upgradedSource = if (candidateRank > currentRank) candidate.source else currentSource
+        if (!changed) {
+            return if (upgradedSource != currentSource) {
+                DetailGenreResolution(currentTags, upgradedSource)
+            } else {
+                null
+            }
+        }
+        return DetailGenreResolution(merged, upgradedSource)
+    }
 }

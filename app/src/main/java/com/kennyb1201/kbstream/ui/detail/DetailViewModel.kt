@@ -39,6 +39,8 @@ import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolution
+import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolver
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
 import com.kennyb1201.kbstream.data.tmdb.DetailCompleteness
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
@@ -131,6 +133,7 @@ import javax.inject.Inject
  * still paints.
  */
 private const val META_PROBE_CALL_TIMEOUT_MS = 10_000L
+private const val GENRE_VOCABULARY_TIMEOUT_MS = 10_000L
 
 /** Batch D (fifth sweep): stagger meta probes; at most two in flight at once. */
 private const val META_PROBE_MAX_CONCURRENT = 2
@@ -409,6 +412,8 @@ class DetailViewModel @Inject constructor(
     val genreSource: StateFlow<String> = _genreSource.asStateFlow()
     private var genreResolveGeneration = 0L
     private var genreResolveJob: Job? = null
+    private var lastGenreDetailCount = 0
+    private var lastGenreMetaCount = 0
     private var lastDetailSource = "none"
     private var lastDetailCompleteness: DetailCompleteness? = null
     private var lastDetailTab = "details"
@@ -2459,6 +2464,8 @@ class DetailViewModel @Inject constructor(
         genreResolveJob?.cancel()
         _genreTags.value = emptyList()
         _genreSource.value = "none"
+        lastGenreDetailCount = 0
+        lastGenreMetaCount = 0
         // The rail belongs to the title being left, like the detail itself.
         _recommendations.value = null
         _screensaverSimilar.value = emptyList()
@@ -3949,25 +3956,54 @@ for ((metaAddon, response, error) in probeResults) {
     private fun refreshGenreTags(detail: TmdbDetail?, meta: Meta?) {
         val detailGenres = detail?.genres.orEmpty()
         val metaGenres = meta?.genres.orEmpty()
+        val detailInputCount = detailGenres.count { it.name.isNotBlank() }
+        val metaInputCount = metaGenres.count { it.isNotBlank() }
         if (detailGenres.isEmpty() && metaGenres.isEmpty()) {
             genreResolveGeneration += 1
             genreResolveJob?.cancel()
-            _genreTags.value = emptyList()
-            _genreSource.value = "none"
+            if (_genreTags.value.isEmpty()) {
+                _genreSource.value = "none"
+                lastGenreDetailCount = 0
+                lastGenreMetaCount = 0
+            }
             recordDetailTagsDiagnostics()
             return
         }
         val generation = ++genreResolveGeneration
         genreResolveJob?.cancel()
-        genreResolveJob = viewModelScope.launch {
-            val resolved = runCatchingCancellable {
-                tmdbRepository.resolveDetailGenres(detailGenres, metaGenres)
-            }.getOrNull() ?: return@launch
-            if (generation != genreResolveGeneration) return@launch
-            _genreTags.value = resolved.tags
-            _genreSource.value = resolved.source
-            recordDetailTagsDiagnostics()
+        val immediate = DetailGenreResolver.immediateResolution(detailGenres, metaGenres)
+        if (immediate.tags.isNotEmpty()) {
+            publishGenreTags(immediate, detailInputCount, metaInputCount)
         }
+        // Positive TMDB ids are already clickable: no vocabulary leg needed.
+        if (DetailGenreResolver.positiveTags(detailGenres) != null) return
+        genreResolveJob = viewModelScope.launch {
+            val resolved = withTimeoutOrNull(GENRE_VOCABULARY_TIMEOUT_MS) {
+                runCatchingCancellable {
+                    tmdbRepository.resolveDetailGenres(detailGenres, metaGenres)
+                }.getOrNull()
+            } ?: return@launch
+            if (generation != genreResolveGeneration) return@launch
+            publishGenreTags(resolved, detailInputCount, metaInputCount)
+        }
+    }
+
+    private fun publishGenreTags(
+        candidate: DetailGenreResolution,
+        detailInputCount: Int,
+        metaInputCount: Int
+    ) {
+        val current = _genreTags.value
+        val published = if (current.isEmpty()) {
+            candidate.takeIf { it.tags.isNotEmpty() }
+        } else {
+            DetailGenreResolver.monotonicPublish(current, _genreSource.value, candidate)
+        } ?: return
+        _genreTags.value = published.tags
+        _genreSource.value = published.source
+        lastGenreDetailCount = detailInputCount
+        lastGenreMetaCount = metaInputCount
+        recordDetailTagsDiagnostics()
     }
 
     /** Batch D: the Detail screen names its active tab for the diagnostics line. */
@@ -4006,7 +4042,9 @@ for ((metaAddon, response, error) in probeResults) {
                 kids = kids,
                 parked = tmdbReadParked(),
                 synthetic = synthetic,
-                genreSrc = _genreSource.value
+                genreSrc = _genreSource.value,
+                detailGenres = lastGenreDetailCount,
+                metaGenres = lastGenreMetaCount
             )
         )
     }

@@ -24,7 +24,9 @@ class DetailTagsDiagnosticsTest {
         kids: Boolean = false,
         parked: Boolean = false,
         synthetic: Boolean = false,
-        genreSrc: String = "tmdb"
+        genreSrc: String = "tmdb",
+        detailGenres: Int = 3,
+        metaGenres: Int = 2
     ) = DetailTagsSnapshot(
         genres = genres,
         resolved = resolved,
@@ -36,7 +38,9 @@ class DetailTagsDiagnosticsTest {
         kids = kids,
         parked = parked,
         synthetic = synthetic,
-        genreSrc = genreSrc
+        genreSrc = genreSrc,
+        detailGenres = detailGenres,
+        metaGenres = metaGenres
     )
 
     @Test
@@ -52,7 +56,7 @@ class DetailTagsDiagnosticsTest {
         assertEquals(
             "detail.tags: genres=3 resolved=2 unresolved=1 keywords=4 " +
                 "source=mem completeness=full tab=episodes kids=false " +
-                "parked=false synthetic=false genreSrc=tmdb",
+                "parked=false synthetic=false genreSrc=tmdb detailGenres=3 metaGenres=2",
             DetailTagsDiagnostics.line()
         )
     }
@@ -91,7 +95,9 @@ class DetailTagsDiagnosticsTest {
                 source = "weird\nsource",
                 completeness = "not-a-tag",
                 tab = "bad\ntab",
-                genreSrc = "other"
+                genreSrc = "other",
+                detailGenres = 999_999_999,
+                metaGenres = Int.MAX_VALUE
             )
         )
         val line = DetailTagsDiagnostics.line()!!
@@ -103,7 +109,9 @@ class DetailTagsDiagnosticsTest {
         assertTrue(line.contains("completeness=none"))
         assertTrue(line.contains("tab=none"))
         assertTrue(line.contains("genreSrc=none"))
-        assertTrue("bounded length", line.length < 240)
+        assertTrue(line.contains("detailGenres=999999"))
+        assertTrue(line.contains("metaGenres=999999"))
+        assertTrue("bounded length", line.length < 260)
 
         DetailTagsDiagnostics.record(snap(tab = "details", source = "net"))
         val latest = DetailTagsDiagnostics.line()!!
@@ -128,6 +136,8 @@ class DetailTagsDiagnosticsTest {
         assertTrue(vm.contains("if (kids) {"))
         assertTrue(vm.contains("_tmdbDetail.value?.keywords?.list().orEmpty().distinctBy { it.id }.size"))
         assertTrue(vm.contains("genreSrc = _genreSource.value"))
+        assertTrue(vm.contains("detailGenres = lastGenreDetailCount"))
+        assertTrue(vm.contains("metaGenres = lastGenreMetaCount"))
         val recordBlock = vm
             .substringAfter("private fun recordDetailTagsDiagnostics() {")
             .substringBefore("private fun loadTvdbExtras(")

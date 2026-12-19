@@ -17,7 +17,9 @@ internal data class DetailTagsSnapshot(
     val kids: Boolean,
     val parked: Boolean,
     val synthetic: Boolean,
-    val genreSrc: String
+    val genreSrc: String,
+    val detailGenres: Int,
+    val metaGenres: Int
 )
 
 private val TAGS_SOURCES = setOf("mem", "disk", "net", "shared", "none")
@@ -45,7 +47,9 @@ internal fun formatDetailTagsLine(snapshot: DetailTagsSnapshot): String =
         " kids=${snapshot.kids}" +
         " parked=${snapshot.parked}" +
         " synthetic=${snapshot.synthetic}" +
-        " genreSrc=${safeTagsToken(snapshot.genreSrc, TAGS_GENRE_SOURCES, "none")}"
+        " genreSrc=${safeTagsToken(snapshot.genreSrc, TAGS_GENRE_SOURCES, "none")}" +
+        " detailGenres=${boundedCount(snapshot.detailGenres)}" +
+        " metaGenres=${boundedCount(snapshot.metaGenres)}"
 
 /**
  * The latest Detail open's tag state. Process-wide and overwritten per open so

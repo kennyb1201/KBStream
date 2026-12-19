@@ -47,6 +47,26 @@ class DetailGenreResolverContractTest {
     }
 
     @Test
+    fun `genre tags publish synchronously before the bounded vocabulary upgrade`() {
+        val body = viewModel.substringAfter("private fun refreshGenreTags(")
+            .substringBefore("private fun publishGenreTags(")
+        val immediate = body.indexOf("DetailGenreResolver.immediateResolution(")
+        val publish = body.indexOf("publishGenreTags(")
+        val launch = body.indexOf("viewModelScope.launch {")
+        assertTrue("immediate resolution exists", immediate >= 0)
+        assertTrue("synchronous publish follows immediate resolution", publish > immediate)
+        assertTrue("the async vocabulary upgrade runs after the immediate paint", launch > publish)
+        assertTrue("positive TMDB ids skip the upgrade", body.contains("positiveTags(detailGenres) != null"))
+        assertTrue("the vocabulary wait is bounded", body.contains("withTimeoutOrNull(GENRE_VOCABULARY_TIMEOUT_MS)"))
+        assertTrue(
+            "a later refresh cannot downgrade the painted chips",
+            viewModel.contains("DetailGenreResolver.monotonicPublish(current, _genreSource.value, candidate)")
+        )
+        assertTrue(viewModel.contains("detailGenres = lastGenreDetailCount"))
+        assertTrue(viewModel.contains("metaGenres = lastGenreMetaCount"))
+    }
+
+    @Test
     fun `TV uses resolved tags and deletes the plain comma fallback`() {
         assertTrue(tv.contains("val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()"))
         assertTrue(tv.contains("hasGenreRow = genreChips.any { it.navigable }"))
