@@ -28,6 +28,7 @@ import com.kennyb1201.kbstream.data.player.SourceAddonMemory
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.reporting.AutoplayGraceTrace
 import com.kennyb1201.kbstream.data.reporting.BadgeTrace
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
@@ -42,6 +43,7 @@ import com.kennyb1201.kbstream.domain.streamengine.RowMediaType
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamDedup
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -168,6 +170,16 @@ data class CachedOnlyState(
      */
     val keyMissing: Boolean = false
 )
+
+/**
+ * Whether a finished load or resolve may clear the picker's loading flag.
+ *
+ * Only the request still owning `stateGeneration` settles it. A superseded
+ * request and a cancelled one whose profile reset already bumped the generation
+ * must leave the newer request's loading state alone (CW splash fix, Batch B).
+ */
+internal fun streamsLoadingSettlesFor(generation: Int, stateGeneration: Int): Boolean =
+    generation == stateGeneration
 
 @HiltViewModel
 class StreamsViewModel @Inject constructor(
@@ -538,98 +550,113 @@ class StreamsViewModel @Inject constructor(
         val ticket = ++fetchGeneration
         loadJob = viewModelScope.launch {
             _isLoading.value = true
-            // Through the publish helpers, so a previous title's cached answer
-            // cannot act on this one's rows and the held raw rows are cleared
-            // with the visible ones.
-            // A new target's cloud rows belong to the OLD target until the new
-            // match lands, so they are dropped BEFORE the empty publish - dropped
-            // after it, they would still be merged into the cleared list and
-            // paint the previous episode's file on this one.
-            cloudMatches = emptyList()
-            cloudTargetKey = null
-            _cloudOffer.value = false
-            publishStreams(emptyList(), emptyList())
-            publishGroups(emptyList())
-            _debug.value = emptyList()
-
             val debugLines = mutableListOf<String>()
+            try {
+                // Through the publish helpers, so a previous title's cached answer
+                // cannot act on this one's rows and the held raw rows are cleared
+                // with the visible ones.
+                // A new target's cloud rows belong to the OLD target until the new
+                // match lands, so they are dropped BEFORE the empty publish - dropped
+                // after it, they would still be merged into the cleared list and
+                // paint the previous episode's file on this one.
+                cloudMatches = emptyList()
+                cloudTargetKey = null
+                _cloudOffer.value = false
+                publishStreams(emptyList(), emptyList())
+                publishGroups(emptyList())
+                _debug.value = emptyList()
 
-            // Streams appear as each addon answers, ranked as they arrive (see
-            // [publishProgressive]); the final ranked/badged list replaces that
-            // accumulation when every addon finished.
-            //
-            // The three inputs the progressive pass needs are read ONCE here:
-            // the ranker switch, this request's episode and the title's add-on
-            // memory are all fixed for the life of the load, and re-reading
-            // them per answer would make a burst of arrivals pay for the same
-            // disk reads six times.
-            val progressive = mutableListOf<AddonLanding>()
-            var progressiveArrivals = 0
-            // The tabs' own order, read once: the finished answer publishes the
-            // groups in the manager's settings order, and a progressive row set
-            // that appeared in REPLY order would reorder the chips under the
-            // viewer's focus the moment the last add-on landed (see
-            // [publishProgressive]).
-            val addonOrderNow = runCatching {
-                addonManager.getEnabledAddons()
-                    .filter { it.resources.contains("stream") }
-                    .map { it.name }
-            }.getOrDefault(emptyList())
-            val useRankerNow = AppPreferences.getUseStreamRanker(getApplication())
-            val requestedEpisodeNow = EpisodeMatch.requestedFrom(streamId)
-            val addonOutcomesNow = SourceAddonMemory.outcomes(getApplication(), streamId)
-            val debridAddonsNow = debridBackedAddons()
-            val resolved = fetch(
-                ticket = ticket,
-                contentType = contentType,
-                streamId = streamId,
-                debugLines = debugLines,
-                onAddonResult = { addonName, incoming ->
-                    if (generation == stateGeneration) {
-                        progressive += AddonLanding(addonName, incoming)
-                        // The pass suspends while it ranks, so a later answer can
-                        // finish first. The newest arrival is the one whose
-                        // snapshot is allowed to publish; an older pass that
-                        // resumes afterwards would otherwise paint the list
-                        // without the rows that arrived meanwhile.
-                        val thisArrival = ++progressiveArrivals
-                        publishProgressive(
-                            isLatest = { thisArrival == progressiveArrivals },
-                            landings = progressive,
-                            addonOrder = addonOrderNow,
-                            runtimeMinutes = runtimeMinutes,
-                            useRanker = useRankerNow,
-                            requestedEpisode = requestedEpisodeNow,
-                            addonOutcomes = addonOutcomesNow,
-                            debridAddons = debridAddonsNow
-                        )
-                    }
-                },
-                runtimeMinutes = runtimeMinutes,
-                bingeGroup = bingeGroup,
-                bingeAddonName = bingeAddonName
-            )
+                // Streams appear as each addon answers, ranked as they arrive (see
+                // [publishProgressive]); the final ranked/badged list replaces that
+                // accumulation when every addon finished.
+                //
+                // The three inputs the progressive pass needs are read ONCE here:
+                // the ranker switch, this request's episode and the title's add-on
+                // memory are all fixed for the life of the load, and re-reading
+                // them per answer would make a burst of arrivals pay for the same
+                // disk reads six times.
+                val progressive = mutableListOf<AddonLanding>()
+                var progressiveArrivals = 0
+                // The tabs' own order, read once: the finished answer publishes the
+                // groups in the manager's settings order, and a progressive row set
+                // that appeared in REPLY order would reorder the chips under the
+                // viewer's focus the moment the last add-on landed (see
+                // [publishProgressive]).
+                val addonOrderNow = runCatching {
+                    addonManager.getEnabledAddons()
+                        .filter { it.resources.contains("stream") }
+                        .map { it.name }
+                }.getOrDefault(emptyList())
+                val useRankerNow = AppPreferences.getUseStreamRanker(getApplication())
+                val requestedEpisodeNow = EpisodeMatch.requestedFrom(streamId)
+                val addonOutcomesNow = SourceAddonMemory.outcomes(getApplication(), streamId)
+                val debridAddonsNow = debridBackedAddons()
+                val resolved = fetch(
+                    ticket = ticket,
+                    contentType = contentType,
+                    streamId = streamId,
+                    debugLines = debugLines,
+                    onAddonResult = { addonName, incoming ->
+                        if (generation == stateGeneration) {
+                            progressive += AddonLanding(addonName, incoming)
+                            // The pass suspends while it ranks, so a later answer can
+                            // finish first. The newest arrival is the one whose
+                            // snapshot is allowed to publish; an older pass that
+                            // resumes afterwards would otherwise paint the list
+                            // without the rows that arrived meanwhile.
+                            val thisArrival = ++progressiveArrivals
+                            publishProgressive(
+                                isLatest = { thisArrival == progressiveArrivals },
+                                landings = progressive,
+                                addonOrder = addonOrderNow,
+                                runtimeMinutes = runtimeMinutes,
+                                useRanker = useRankerNow,
+                                requestedEpisode = requestedEpisodeNow,
+                                addonOutcomes = addonOutcomesNow,
+                                debridAddons = debridAddonsNow
+                            )
+                        }
+                    },
+                    runtimeMinutes = runtimeMinutes,
+                    bingeGroup = bingeGroup,
+                    bingeAddonName = bingeAddonName
+                )
 
-            // Cancellation alone does not cover this: there is no suspension
-            // between the fetch returning and these writes, so a superseded
-            // load could still publish over the newer one.
-            if (generation != stateGeneration) return@launch
-            _debug.value = debugLines
-            publishStreams(resolved.streams, resolved.addons)
-            _addonFailures.value = resolved.failedAddons
-            _droppedByTypeGuard.value = resolved.droppedByTypeGuard
-            _schemeResetOffer.value = resolved.schemeResetOffer
-            _loadedKey.value = "$contentType:$streamId"
-            _isLoading.value = false
-            // Beside the rows, never in front of them: the account is read from
-            // a 15-minute cache (or with one `mylist` call when it is stale), and
-            // whatever it answers merges in when it lands (spec F1d). The picker
-            // has already painted by then.
-            requestCloudRows(
-                contentType = contentType,
-                streamId = streamId,
-                displayTitle = displayTitle
-            )
+                // Cancellation alone does not cover this: there is no suspension
+                // between the fetch returning and these writes, so a superseded
+                // load could still publish over the newer one.
+                if (generation != stateGeneration) return@launch
+                _debug.value = debugLines
+                publishStreams(resolved.streams, resolved.addons)
+                _addonFailures.value = resolved.failedAddons
+                _droppedByTypeGuard.value = resolved.droppedByTypeGuard
+                _schemeResetOffer.value = resolved.schemeResetOffer
+                _loadedKey.value = "$contentType:$streamId"
+                // Beside the rows, never in front of them: the account is read from
+                // a 15-minute cache (or with one `mylist` call when it is stale), and
+                // whatever it answers merges in when it lands (spec F1d). The picker
+                // has already painted by then.
+                requestCloudRows(
+                    contentType = contentType,
+                    streamId = streamId,
+                    displayTitle = displayTitle
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val failureLine = "streams: load failed error=${error.javaClass.simpleName}"
+                debugLines += failureLine
+                if (generation == stateGeneration) {
+                    _debug.value = debugLines
+                    PlaybackSessionTrace.note(failureLine)
+                }
+            } finally {
+                // A superseded load or a late cancellation after a profile reset
+                // must not clear the newer load's loading state.
+                if (streamsLoadingSettlesFor(generation, stateGeneration)) {
+                    _isLoading.value = false
+                }
+            }
         }
     }
 
@@ -827,53 +854,60 @@ class StreamsViewModel @Inject constructor(
             seasonCount = seasonCount
         )
         val debugLines = mutableListOf<String>()
-        val resolved = fetch(
-            ticket = ticket,
-            contentType = contentType,
-            streamId = streamId,
-            debugLines = debugLines,
-            runtimeMinutes = runtimeMinutes,
-            // The press-of-Play path: this resolve is on the critical path to
-            // the first frame, so it stops collecting a grace after the first
-            // STRONG answer instead of waiting out the slowest add-on.
-            //
-            // The grace is the viewer's own setting (Settings > Stream Picks &
-            // Auto-play > Auto-play Wait), not a constant: it is the one number
-            // that decides how much of the list Play waits for, and a viewer
-            // whose add-ons are slow or whose list is deep is the one who knows
-            // whether 4 s or 30 s is right. One read per press, so a change made
-            // in Settings applies to the next Play without a restart.
-            firstResultGraceMs = AppPreferences.getAutoPlayWaitMs(getApplication()),
-            onPremintHead = onPremintHead
-        )
+        try {
+            val resolved = fetch(
+                ticket = ticket,
+                contentType = contentType,
+                streamId = streamId,
+                debugLines = debugLines,
+                runtimeMinutes = runtimeMinutes,
+                // The press-of-Play path: this resolve is on the critical path to
+                // the first frame, so it stops collecting a grace after the first
+                // STRONG answer instead of waiting out the slowest add-on.
+                //
+                // The grace is the viewer's own setting (Settings > Stream Picks &
+                // Auto-play > Auto-play Wait), not a constant: it is the one number
+                // that decides how much of the list Play waits for, and a viewer
+                // whose add-ons are slow or whose list is deep is the one who knows
+                // whether 4 s or 30 s is right. One read per press, so a change made
+                // in Settings applies to the next Play without a restart.
+                firstResultGraceMs = AppPreferences.getAutoPlayWaitMs(getApplication()),
+                onPremintHead = onPremintHead
+            )
 
-        // The result still goes back to the caller - auto-play needs it - but
-        // it only becomes the picker's state if this resolve is still the most
-        // recent request. A picker load that started meanwhile owns the state,
-        // and a profile switch has dropped it entirely ([resetForProfileChange]
-        // bumps both tickets for this check).
-        if (generation == stateGeneration && ticket == fetchGeneration) {
-            _debug.value = debugLines
-            publishStreams(resolved.streams, resolved.addons)
-            _addonFailures.value = resolved.failedAddons
-            _droppedByTypeGuard.value = resolved.droppedByTypeGuard
-            _schemeResetOffer.value = resolved.schemeResetOffer
-            // Only a COMPLETE collection may tell the picker this target is
-            // loaded: that stamp is the picker's licence to skip its own fetch
-            // (see MainActivity's Screen.Streams), so stamping a truncated
-            // answer is what froze one add-on's rows into the picker forever.
-            // A partial answer still paints - it is a real list - and the
-            // picker that opens on it loads in full.
-            //
-            // Spec 2026-12-11, F3: an answer that skipped the badge pack and
-            // the tabs is not the target's finished load either, for the same
-            // reason. The picker opens on it and runs its own load.
-            if (resolved.complete && resolved.badgesAwaited) {
-                _loadedKey.value = "$contentType:$streamId"
+            // The result still goes back to the caller - auto-play needs it - but
+            // it only becomes the picker's state if this resolve is still the most
+            // recent request. A picker load that started meanwhile owns the state,
+            // and a profile switch has dropped it entirely ([resetForProfileChange]
+            // bumps both tickets for this check).
+            if (generation == stateGeneration && ticket == fetchGeneration) {
+                _debug.value = debugLines
+                publishStreams(resolved.streams, resolved.addons)
+                _addonFailures.value = resolved.failedAddons
+                _droppedByTypeGuard.value = resolved.droppedByTypeGuard
+                _schemeResetOffer.value = resolved.schemeResetOffer
+                // Only a COMPLETE collection may tell the picker this target is
+                // loaded: that stamp is the picker's licence to skip its own fetch
+                // (see MainActivity's Screen.Streams), so stamping a truncated
+                // answer is what froze one add-on's rows into the picker forever.
+                // A partial answer still paints - it is a real list - and the
+                // picker that opens on it loads in full.
+                //
+                // Spec 2026-12-11, F3: an answer that skipped the badge pack and
+                // the tabs is not the target's finished load either, for the same
+                // reason. The picker opens on it and runs its own load.
+                if (resolved.complete && resolved.badgesAwaited) {
+                    _loadedKey.value = "$contentType:$streamId"
+                }
             }
-            _isLoading.value = false
+            return resolved
+        } finally {
+            // A superseded resolve or a late cancellation after a profile reset
+            // must not clear the newer request's loading state.
+            if (streamsLoadingSettlesFor(generation, stateGeneration)) {
+                _isLoading.value = false
+            }
         }
-        return resolved
     }
 
     /**
