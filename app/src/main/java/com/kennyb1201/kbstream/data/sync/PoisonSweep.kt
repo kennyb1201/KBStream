@@ -220,9 +220,7 @@ internal object PoisonSweep {
         var localMarkers = 0
         runCatchingCancellable {
             val dao = WatchHistoryDatabase.getInstanceScoped(context).watchedStatusDao()
-            val partial = dao.getAll().filter { it.isPartiallyWatched && !it.isWatched }
-            partial.forEach { dao.deleteByKey(it.key) }
-            localMarkers = partial.size
+            localMarkers = dao.deletePartiallyWatched()
         }.onFailure {
             Log.w(TAG, "in-progress reset: local marker clear failed: ${it.message}")
         }

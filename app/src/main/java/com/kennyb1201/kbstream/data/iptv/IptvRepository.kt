@@ -2702,11 +2702,14 @@ class IptvRepository(
 
         private const val CACHE_PAGE_SIZE = 500
         private const val CHANNEL_QUERY_BATCH_SIZE = 400
-        // F12b (2026-12-16): 24 channel ids per query cuts the per-entry query
-        // count to a third; the batch row cap is scaled with it so a full batch
-        // still keeps the same 12 programs per channel (192 -> 288), never
-        // silently truncating the lineup.
-        private const val PROGRAM_QUERY_BATCH_SIZE = 24
+        // Batch G (fifth sweep, 2026-12-19): 200 channel ids per query. An
+        // 18k-channel guide fill used to fan out ~750 queries at 24/query; at
+        // 200/query it is ~90 (one query per 200 ids, still one per visible
+        // grid request of 80). 200 ids + the query's other bindings stay well
+        // below SQLITE_MAX_QUERY_VARIABLES (900). The batch row cap scales with
+        // it so a full batch still keeps the same 12 programs per channel,
+        // never silently truncating the lineup.
+        private const val PROGRAM_QUERY_BATCH_SIZE = 200
         private const val PROGRAMS_PER_CHANNEL_TARGET = 12
         private const val MAX_PROGRAM_ROWS_PER_BATCH =
             PROGRAM_QUERY_BATCH_SIZE * PROGRAMS_PER_CHANNEL_TARGET

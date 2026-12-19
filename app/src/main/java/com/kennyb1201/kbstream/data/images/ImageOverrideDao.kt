@@ -28,6 +28,10 @@ interface ImageOverrideDao {
     @Query("SELECT * FROM image_overrides")
     suspend fun getAll(): List<ImageOverrideEntity>
 
+    /** One choice by its primary key - the sync applier's point lookup. */
+    @Query("SELECT * FROM image_overrides WHERE key = :key LIMIT 1")
+    suspend fun getByKey(key: String): ImageOverrideEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun set(override: ImageOverrideEntity)
 

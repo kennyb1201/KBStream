@@ -2,8 +2,12 @@ package com.kennyb1201.kbstream.data.settings.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -197,5 +201,97 @@ class DataStorePrefsTest {
         assertFalse("the file is gone", datastoreFile(name).exists())
         assertFalse("and so is the name", Prefs.names(context).contains(name))
         assertNull("a recreated store starts empty", store(name).getString("k", null))
+    }
+
+    @Test
+    fun `coalescing preserves later-wins and clear ordering`() {
+        val merged = PreferenceWriteMerge.coalesce(
+            listOf(
+                QueuedWriteBatch(mapOf("a" to 1, "b" to "old"), clear = false),
+                QueuedWriteBatch(mapOf("b" to "new", "c" to null), clear = false),
+                QueuedWriteBatch(mapOf("a" to 9), clear = true),
+                QueuedWriteBatch(mapOf("d" to true), clear = false)
+            )
+        )
+        assertTrue("a clear in the burst clears the merged edit", merged.clear)
+        assertEquals(
+            "a clear discards everything before it and later values still win",
+            mapOf("a" to 9, "d" to true),
+            merged.values
+        )
+
+        val noClear = PreferenceWriteMerge.coalesce(
+            listOf(
+                QueuedWriteBatch(mapOf("x" to 1, "y" to 2), clear = false),
+                QueuedWriteBatch(mapOf("y" to null, "z" to 3), clear = false),
+                QueuedWriteBatch(mapOf("x" to 4), clear = false)
+            )
+        )
+        assertFalse(noClear.clear)
+        assertEquals(mapOf("x" to 4, "y" to null, "z" to 3), noClear.values)
+    }
+
+    @Test
+    fun `a burst of queued applies collapses into one rewrite instead of N`() {
+        val name = "kbstream_shim_burst"
+        val shim = Prefs.instance(context, name)
+        assertTrue(shim.edit().putString("seed", "v").commit())
+        val before = shim.diskEditCount
+
+        repeat(200) { i -> shim.edit().putInt("burst", i).apply() }
+        // The commit is a barrier queued behind the burst: it returns only once
+        // the merged edit that contains it is on disk.
+        assertTrue(shim.edit().putString("done", "yes").commit())
+
+        val edits = shim.diskEditCount - before
+        assertTrue("200 applies should coalesce into a handful of edits, not 200 (got $edits)", edits in 1 until 50)
+        assertEquals(199, shim.getInt("burst", -1))
+        assertEquals("yes", shim.getString("done", null))
+    }
+
+    @Test
+    fun `a clear inside a burst discards earlier values and keeps later ones`() {
+        val shim = store("kbstream_shim_clear_burst")
+        shim.edit().putString("keep", "old").putString("drop", "old").commit()
+
+        repeat(50) { i -> shim.edit().putString("burst$i", "v$i").apply() }
+        shim.edit().clear().putString("after", "yes").apply()
+        repeat(50) { i -> shim.edit().putString("late$i", "v$i").apply() }
+        assertTrue(shim.edit().putString("done", "yes").commit())
+
+        assertNull("pre-clear value is gone", shim.getString("keep", null))
+        assertNull("pre-clear burst key is gone", shim.getString("burst49", null))
+        assertEquals("after", shim.getString("after", null))
+        assertEquals("v49", shim.getString("late49", null))
+        assertEquals("yes", shim.getString("done", null))
+    }
+
+    @Test
+    fun `a commit inside a burst is durable when it returns`() {
+        val name = "kbstream_shim_durable_burst"
+        val shim = Prefs.instance(context, name)
+        repeat(50) { i -> shim.edit().putInt("early", i).apply() }
+        assertTrue(shim.edit().putString("token", "committed").commit())
+        repeat(50) { i -> shim.edit().putInt("after", i).apply() }
+        assertTrue(shim.edit().putString("tail", "yes").commit())
+
+        // Simulated process death: close the shim (waits for the writer to
+        // release the file) and read the same DataStore file through a fresh
+        // instance with no memory of the old snapshot.
+        val file = datastoreFile(name)
+        shim.close()
+        val reopened = DataStorePrefs(
+            name = name,
+            parent = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        ) { child ->
+            PreferenceDataStoreFactory.create(scope = child, produceFile = { file })
+        }
+        try {
+            assertEquals("committed", reopened.getString("token", null))
+            assertEquals("yes", reopened.getString("tail", null))
+            assertEquals(49, reopened.getInt("after", -1))
+        } finally {
+            reopened.close()
+        }
     }
 }

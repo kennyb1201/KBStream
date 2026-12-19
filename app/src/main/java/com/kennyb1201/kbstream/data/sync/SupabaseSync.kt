@@ -3154,7 +3154,7 @@ object SupabaseSync {
                 val entries = com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
                     .getInstanceScoped(context, profileId)
                     .watchHistoryDao()
-                    .getAll()
+                    .getResumeRowsForLauncher()
                 com.kennyb1201.kbstream.data.tv.TvLauncherPublisher.sync(context, entries)
             }.onFailure { e ->
                 Log.w(TAG, "launcher republish failed: ${Redaction.text(e.message)}")
@@ -3475,7 +3475,7 @@ object SupabaseSync {
                 WatchedStatusRepository.invalidateAllCaches()
                 com.kennyb1201.kbstream.data.tv.TvLauncherPublisher.sync(
                     context,
-                    db.watchHistoryDao().getAll()
+                    db.watchHistoryDao().getResumeRowsForLauncher()
                 )
             }
             // This window is fully applied: remember how far the server has
@@ -5435,7 +5435,7 @@ object SupabaseSync {
             }
 
             val dao = db.imageOverrideDao()
-            val local = dao.getAll().firstOrNull { it.key == key }
+            val local = dao.getByKey(key)
 
             val deletedAt = ImageOverrideRowRules.deletedAt(remote)
             if (deletedAt != null) {

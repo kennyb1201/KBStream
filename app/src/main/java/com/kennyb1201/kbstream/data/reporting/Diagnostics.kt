@@ -1642,8 +1642,8 @@ object Diagnostics {
     private suspend fun localLine(context: Context): String = withContext(Dispatchers.IO) {
         val counts = runCatching {
             val db = WatchHistoryDatabase.getInstanceScoped(context)
-            "${db.watchedStatusDao().getAll().size} watched-cache / " +
-                "${db.watchHistoryDao().getAll().size} history"
+            "${db.watchedStatusDao().count()} watched-cache / " +
+                "${db.watchHistoryDao().count()} history"
         }.getOrElse { "unavailable (${it.message})" }
         "local: $counts"
     }

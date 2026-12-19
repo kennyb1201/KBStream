@@ -5519,7 +5519,7 @@ Log.d(
                 // the in-app removal (full reconcile is cheap and self-healing).
                 TvLauncherPublisher.sync(
                     getApplication(),
-                    watchHistoryRepository.getAll()
+                    watchHistoryRepository.getResumeRowsForLauncher()
                 )
 
                 // Same cache invalidation the mark path needs: a removal that
@@ -5687,7 +5687,7 @@ Log.d(
                 // (full reconcile is cheap and self-healing).
                 TvLauncherPublisher.sync(
                     getApplication(),
-                    watchHistoryRepository.getAll()
+                    watchHistoryRepository.getResumeRowsForLauncher()
                 )
 
                 // The watched-state caches hold the snapshot the rail was last

@@ -78,10 +78,36 @@ import kotlinx.coroutines.runBlocking
 
 private const val TAG = "PREF"
 
-/** Writes are queued in call order; one consumer applies them one at a time. */
-private class Write(
+/** One staged write batch, as the editor submitted it. */
+internal data class QueuedWriteBatch(
     val values: Map<String, Any?>,
     val clear: Boolean,
+)
+
+/**
+ * Coalesces write batches that queued while the writer was busy (Batch G, fifth
+ * sweep). The merged batch is the same transformation as applying the queued
+ * batches one after another: a `clear` discards everything before it, later
+ * values win per key, and a null value still means remove.
+ */
+internal object PreferenceWriteMerge {
+    fun coalesce(batches: List<QueuedWriteBatch>): QueuedWriteBatch {
+        var clear = false
+        val values = LinkedHashMap<String, Any?>()
+        batches.forEach { batch ->
+            if (batch.clear) {
+                clear = true
+                values.clear()
+            }
+            batch.values.forEach { (key, value) -> values[key] = value }
+        }
+        return QueuedWriteBatch(values = values, clear = clear)
+    }
+}
+
+/** Writes are queued in call order; one consumer applies them in merged batches. */
+private class Write(
+    val batch: QueuedWriteBatch,
     val done: CompletableDeferred<Boolean>?,
 )
 
@@ -114,6 +140,15 @@ internal class DataStorePrefs(
         CopyOnWriteArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
 
     private val writes = Channel<Write>(Channel.UNLIMITED)
+
+    /**
+     * How many `store.edit` calls this store has actually issued. Test hook for
+     * the coalescing contract: a burst of queued batches must collapse into one
+     * disk rewrite, not one per batch.
+     */
+    @Volatile
+    internal var diskEditCount: Int = 0
+        private set
 
     private val loaded = AtomicBoolean(false)
 
@@ -280,21 +315,36 @@ internal class DataStorePrefs(
             values.keys
         }
         if (clear) {
-            writes.trySend(Write(values, true, done))
+            writes.trySend(Write(QueuedWriteBatch(values, true), done))
             notifyListeners(snapshot.keys + values.keys)
             return
         }
-        writes.trySend(Write(values, false, done))
+        writes.trySend(Write(QueuedWriteBatch(values, false), done))
         notifyListeners(changed)
     }
 
-    /** Applies queued batches in order, one at a time. */
+    /**
+     * Applies queued batches in order, coalescing every batch already waiting
+     * when the drain wakes into ONE `store.edit` rewrite.
+     *
+     * Durability fence: a commit's `done` is completed only after the merged
+     * edit that contains it has landed (or failed, in which case every merged
+     * `done` gets false and memory reloads from disk). A durability write is
+     * never delayed behind a burst because the burst itself is one edit.
+     */
     private suspend fun drainWrites() {
-        for (write in writes) {
+        for (first in writes) {
+            val batch = ArrayList<Write>()
+            batch += first
+            while (true) {
+                batch += writes.tryReceive().getOrNull() ?: break
+            }
+            val merged = PreferenceWriteMerge.coalesce(batch.map { it.batch })
             val ok = try {
+                diskEditCount += 1
                 store.edit { prefs ->
-                    if (write.clear) prefs.clear()
-                    write.values.forEach { (key, value) ->
+                    if (merged.clear) prefs.clear()
+                    merged.values.forEach { (key, value) ->
                         if (value == null) {
                             remove(prefs, key)
                         } else {
@@ -304,10 +354,10 @@ internal class DataStorePrefs(
                 }
                 true
             } catch (cancellation: CancellationException) {
-                // [close] cancels this job; a caller already blocked in
-                // commit() must be released rather than wait for a writer that
-                // is never coming back.
-                write.done?.complete(false)
+                // [close] cancels this job; every caller merged into this edit
+                // must be released rather than wait for a writer that is never
+                // coming back.
+                batch.forEach { it.done?.complete(false) }
                 throw cancellation
             } catch (error: Exception) {
                 Log.w(TAG, "could not write '$name': ${error.message}")
@@ -317,7 +367,7 @@ internal class DataStorePrefs(
             // write failed, re-read the store so memory stops disagreeing with
             // disk instead of silently claiming a value that was never saved.
             if (!ok) reload()
-            write.done?.complete(ok)
+            batch.forEach { it.done?.complete(ok) }
         }
     }
 

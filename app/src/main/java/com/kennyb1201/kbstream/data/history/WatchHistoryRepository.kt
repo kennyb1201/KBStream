@@ -89,11 +89,19 @@ class WatchHistoryRepository(private val appContext: Context) {
         }
 
     /**
-     * Every row with a saved resume position - used to rebuild the TV
-     * launcher Continue Watching rail and for backup/restore.
+     * Every row with a saved resume position - used for backup/restore and
+     * viewing stats, which genuinely need the whole table.
      */
     suspend fun getAll(): List<WatchHistoryEntity> =
         WatchHistoryDatabase.withScopedDao(appContext) { it.getAll() }
+
+    /**
+     * The bounded resume window the TV launcher drawer reads (Batch G, fifth
+     * sweep): in-progress rows only, newest first, capped so a long-lived
+     * profile does not pull the whole resume table onto the launcher path.
+     */
+    suspend fun getResumeRowsForLauncher(): List<WatchHistoryEntity> =
+        WatchHistoryDatabase.withScopedDao(appContext) { it.getResumeRowsForLauncher() }
 
     /**
      * Wipes this profile's history, and its CLAIM on every title with it.

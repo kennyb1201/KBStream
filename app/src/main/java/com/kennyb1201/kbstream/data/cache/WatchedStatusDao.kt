@@ -47,6 +47,14 @@ interface WatchedStatusDao {
     @Query("DELETE FROM watched_status_cache WHERE key = :key")
     suspend fun deleteByKey(key: String)
 
+    /**
+     * Clears every partial-only marker in one statement (Batch G, fifth sweep):
+     * the in-progress reset used to pull the whole 26k-row cache just to filter
+     * and loop-delete these. Returns the number of markers cleared.
+     */
+    @Query("DELETE FROM watched_status_cache WHERE isWatched = 0 AND isPartiallyWatched = 1")
+    suspend fun deletePartiallyWatched(): Int
+
     // F2 (spec 2026-12-16): the 14-day prune never deletes a positive proof.
     // A positive row is lowered only by an answered clear (which overwrites it
     // with a negative) or an explicit unmark; age alone cannot blank a badge.

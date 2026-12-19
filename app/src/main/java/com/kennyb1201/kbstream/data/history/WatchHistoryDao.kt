@@ -371,6 +371,7 @@ interface WatchHistoryDao {
         WHERE positionMs > 0
           AND isCompleted = 0
         ORDER BY updatedAt DESC
+        LIMIT 100
         """
     )
     suspend fun getResumeRowsForLauncher(): List<WatchHistoryEntity>
@@ -395,6 +396,7 @@ interface WatchHistoryDao {
         WHERE isCompleted = 1
           AND lower(type) NOT IN ('movie', 'channel')
         ORDER BY completedAt DESC, updatedAt DESC
+        LIMIT 500
         """
     )
     suspend fun getCompletedSeriesRows(): List<CompletedSeriesRow>
