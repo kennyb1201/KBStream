@@ -61,11 +61,15 @@ class PlaybackMinorsContractTest {
             "F1: ONE request for every hash in the set",
             body.contains("TorBoxClient.checkCached(context, hashes)")
         )
+        val waveBody = torbox
+            .substringAfter("internal fun prefetchWave(")
+            .substringBefore("suspend fun prefetchCached(")
         assertTrue(
             "F1: only rows that have a hash, each hash once",
-            body.contains(".filter { isUnresolved(it) }") &&
-                body.contains(".mapNotNull { normalizedHash(it.infoHash) }") &&
-                body.contains(".distinct()")
+            body.contains("prefetchWave(streams)") &&
+                waveBody.contains(".filter { isUnresolved(it) }") &&
+                waveBody.contains(".mapNotNull { normalizedHash(it.infoHash) }") &&
+                waveBody.contains(".distinct()")
         )
         // SUPERSEDED (spec 2026-12-01, the splash's Back press): the prefetch is
         // still best-effort for a FAILURE - logged, never thrown into the walk -

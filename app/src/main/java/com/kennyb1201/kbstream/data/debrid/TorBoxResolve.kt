@@ -585,7 +585,41 @@ internal object TorBoxResolve {
     }
 
     /**
-     * Warms the cached-answer memo for a whole candidate list in ONE request
+     * The most hashes one prefetch warm asks for: one full concurrent wave.
+     *
+     * TorBoxClient splits a query into `BATCH_SIZE` (100) chunks at
+     * `BATCH_CONCURRENCY` (3) in flight, so 100 × 3 = 300 hashes is exactly one
+     * concurrent wave bounded by the client's 15s callTimeout. Hashes past the
+     * cap stay unmemoized and the walk's own per-row check asks for them on
+     * demand, exactly as before the prefetch existed.
+     */
+    internal const val PREFETCH_WAVE_HASHES =
+        TorBoxClient.BATCH_SIZE * TorBoxClient.BATCH_CONCURRENCY
+
+    /** The capped head of a prefetch's candidate hashes, and whether it was cut. */
+    data class PrefetchWave(val hashes: List<String>, val capped: Boolean)
+
+    /**
+     * Pure cap/order rule for [prefetchCached]: unresolved hashes in candidate
+     * (walk) order, distinct, cut to one wave. The badge pass's own full-list
+     * check is not affected.
+     */
+    internal fun prefetchWave(streams: List<Stream>): PrefetchWave {
+        val candidates = streams
+            .asSequence()
+            .filter { isUnresolved(it) }
+            .mapNotNull { normalizedHash(it.infoHash) }
+            .distinct()
+            .toList()
+        val capped = candidates.size > PREFETCH_WAVE_HASHES
+        return PrefetchWave(
+            hashes = if (capped) candidates.take(PREFETCH_WAVE_HASHES) else candidates,
+            capped = capped
+        )
+    }
+
+    /**
+     * Warms the cached-answer memo for a whole candidate list in ONE wave
      * (m19).
      *
      * The badge pass is fire-and-forget, so an autoplay launched straight from
@@ -600,12 +634,7 @@ internal object TorBoxResolve {
      * exactly as it was, and the per-row checks still ask.
      */
     suspend fun prefetchCached(context: Context, streams: List<Stream>) {
-        val hashes = streams
-            .asSequence()
-            .filter { isUnresolved(it) }
-            .mapNotNull { normalizedHash(it.infoHash) }
-            .distinct()
-            .toList()
+        val hashes = prefetchWave(streams).hashes
         // One hash is what the row itself asks for; batching it buys nothing.
         if (hashes.size < 2) return
         // One warm per landing (spec round 3, F2): a list the viewer has already

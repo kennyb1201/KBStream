@@ -2471,6 +2471,9 @@ fun AppRoot(
         // the walk spends its budget, and again before anything is handed over
         // (spec 2026-12-01, V4: a cancelled resolve must not launch a player).
         currentCoroutineContext().ensureActive()
+        // The local ordering leg between resolve-done and the prefetch: if the
+        // pending watchdog expires here, the timeout names `order`.
+        handoffStages.noteStage(pending, "order")
         // Binge continuation: when this auto-play is the next episode of a
         // show whose previous stream carried a Stremio bingeGroup, reorder
         // the sources so group/addon matches win (see BingeGroupResolver).
@@ -2647,11 +2650,19 @@ fun AppRoot(
         // exactly the per-row behaviour this had, rather than failing the walk;
         // the prefetch runs BEFORE the budget starts, so its own request is not
         // charged to the walk.
-        // Bounded: the HTTP client has a per-batch timeout, but this caps the
-        // whole warm so a large list cannot hold the splash before the walk.
+        // Bounded: the warm is one concurrent wave (see
+        // TorBoxResolve.PREFETCH_WAVE_HASHES), and this wrapper is the true
+        // ceiling around it so a large list cannot hold the splash forever.
+        handoffStages.noteStage(pending, "prefetch")
+        val prefetchWave = TorBoxResolve.prefetchWave(walkCandidates)
+        val prefetchStartedAt = System.currentTimeMillis()
         withTimeoutOrNull(HANDOFF_PREFETCH_TIMEOUT_MS) {
             TorBoxResolve.prefetchCached(context, walkCandidates)
         }
+        val prefetchMs = System.currentTimeMillis() - prefetchStartedAt
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: prefetch hashes=${prefetchWave.hashes.size} capped=${prefetchWave.capped} ms=$prefetchMs"
+        )
         // Cached Instant wins ties in the WALK (spec F5): the batch above has
         // just told the memo which hashes this account holds, and a held hash is
         // a link away while an equal neighbour is a torrent hunt. Promotion is
