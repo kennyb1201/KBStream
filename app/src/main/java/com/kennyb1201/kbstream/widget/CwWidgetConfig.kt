@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 
 /** Per-widget profile choice (Batch Q). Stored per appWidgetId. */
@@ -17,12 +18,10 @@ object CwWidgetConfig {
     private const val KEY_PREFIX = "profile_"
 
     fun profileFor(context: Context, appWidgetId: Int): String? =
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_PREFIX + appWidgetId, null)
+        Prefs.file(context, PREFS).getString(KEY_PREFIX + appWidgetId, null)
 
     fun setProfile(context: Context, appWidgetId: Int, profileId: String?) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = Prefs.file(context, PREFS)
         if (profileId.isNullOrBlank()) prefs.edit().remove(KEY_PREFIX + appWidgetId).apply()
         else prefs.edit().putString(KEY_PREFIX + appWidgetId, profileId).apply()
     }

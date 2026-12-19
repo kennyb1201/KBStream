@@ -244,7 +244,7 @@ class SearchKeywordsKidsFilterTest {
         )
         assertTrue(
             "its tag row is still gated on the two lists",
-            mobile.contains("if (tmdbGenres.isNotEmpty() || keywords.isNotEmpty()) {")
+            mobile.contains("if (genreChips.isNotEmpty() || keywords.isNotEmpty()) {")
         )
     }
 

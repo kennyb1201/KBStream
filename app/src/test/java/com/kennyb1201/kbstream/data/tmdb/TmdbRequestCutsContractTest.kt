@@ -141,7 +141,7 @@ class TmdbRequestCutsContractTest {
     fun `detail, season and hero answer their caches while parked`() {
         listOf(
             "(parked || now - cached.first < detailCacheTtlMs)",
-            "(parked || now - cachedAt < detailCacheTtlMs)",
+            "(parked || now - entry.first < detailCacheTtlMs)",
             "(parked || now - railCached.first < detailCacheTtlMs)",
             "(parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)",
             "(parked || now - railDiskCached.updatedAt < detailCacheDiskTtlMs)"

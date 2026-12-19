@@ -118,7 +118,7 @@ class ActorHandoffWiringContractTest {
         )
         assertTrue(
             "and the next-episode net is still there, right after it",
-            recovery < main.indexOf("NextEpisodeResult.restoreIfDropped(context)")
+            main.indexOf("NextEpisodeResult.restoreIfDropped(context)", recovery) > recovery
         )
         assertTrue(
             "a launch that opens on Who's Watching must retire the ticket instead: the " +

@@ -92,7 +92,9 @@ class AudioAutoSelectLanguageContractTest {
             "the automatic initial audio pick must canonicalize both sides (\"en\" vs " +
                 "\"eng\"), or a multi-language file opens on the muxer's first track " +
                 "however the Language setting reads",
-            body.contains("LanguageMatch.matches(preferredAudioLang, fmt.language)")
+            body.contains("preferredAudioIndex(") &&
+                body.contains("preferredLanguage = preferredAudioLang") &&
+                body.contains("LanguageMatch.matches(want, tag)")
         )
     }
 

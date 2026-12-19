@@ -153,9 +153,11 @@ class TmdbDetailInFlightContractTest {
             repository.contains("enrichedFetchInFlight")
         )
         val body = enrichedBody()
+        val join = body.indexOf("enrichedFetchInFlight[fetchKey]?.let { pending ->")
+        val net = body.indexOf("onSource?.invoke(\"net\")")
         assertTrue(
             "the map must be consulted before the network call",
-            body.contains("enrichedFetchInFlight[fetchKey]?.let { pending -> return awaitShared(pending) }")
+            join >= 0 && net > join && body.contains("return awaitShared(pending)")
         )
         assertTrue(
             "the check-then-register window must be closed with putIfAbsent",

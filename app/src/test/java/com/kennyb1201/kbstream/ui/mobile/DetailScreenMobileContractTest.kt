@@ -503,7 +503,7 @@ class DetailScreenMobileContractTest {
             "a keyword chip is the keyword page, and it keeps the TV chip's hash mark",
             mobile.contains("label = \"#\" + keyword.name") &&
                 mobile.contains(
-                    "onNavigateTag( keyword.id, keyword.name, true )"
+                    "onNavigateTag(keyword.id, keyword.name, true)"
                 )
         )
 

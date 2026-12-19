@@ -113,7 +113,7 @@ class BatchHIMNPQFifthSweepContractTest {
         assertTrue(main.contains("ShareTargetRules.extractQuery"))
         val config = read("app/src/main/java/com/kennyb1201/kbstream/widget/CwWidgetConfig.kt")
         assertTrue(config.contains("CwWidgetConfigureActivity"))
-        assertTrue(config.contains("profileFor(context, appWidgetId)"))
+        assertTrue(config.contains("fun profileFor(context: Context, appWidgetId: Int)"))
         val manifest = read("app/src/main/AndroidManifest.xml")
         assertTrue(manifest.contains("APPWIDGET_CONFIGURE"))
         assertTrue(manifest.contains("android.intent.action.SEND"))

@@ -39,7 +39,7 @@ internal object ExpandedSurfaceRules {
         hingeIsVertical: Boolean,
         minPaneWidthDp: Int = 320
     ): Boolean {
-        if (!hingeIsVertical || hingeWidthDp <= 0) return widthDp >= MobileAdaptiveRules.EXPANDED_MIN_WIDTH_DP
+        if (!hingeIsVertical || hingeWidthDp <= 0) return false
         val pane = (widthDp - hingeWidthDp) / 2
         return pane >= minPaneWidthDp
     }

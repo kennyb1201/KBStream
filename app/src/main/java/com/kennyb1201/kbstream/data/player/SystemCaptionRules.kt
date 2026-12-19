@@ -37,16 +37,16 @@ object SystemCaptionRules {
             tag != null && tag.equals(want, ignoreCase = true)
         }
     ): Int? {
-        if (languages.isEmpty()) return null
+        if (languages.isEmpty() || preferredLanguage.isBlank()) return null
         val langMatches = languages.indices.filter { i ->
             matches(languages[i], preferredLanguage)
         }
-        val pool = if (langMatches.isNotEmpty()) langMatches else languages.indices.toList()
+        if (langMatches.isEmpty()) return null
         if (preferDescriptive) {
-            val ad = pool.firstOrNull { i -> isDescriptiveLabel(labels.getOrNull(i)) }
+            val ad = langMatches.firstOrNull { i -> isDescriptiveLabel(labels.getOrNull(i)) }
             if (ad != null) return ad
         }
-        return pool.firstOrNull()
+        return langMatches.firstOrNull()
     }
 
     /** Labels that mark an audio-description track. */

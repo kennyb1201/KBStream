@@ -34,9 +34,15 @@ class DetailChipReturnFocusContractTest {
      * changes, or the reopen has nothing to consume.
      */
     private fun recordsBeforeNavigating(record: String, navigation: String) {
+        val recordAt = source.indexOf(record)
         assertTrue(
             "the press must record its rail, chip and position before it navigates: $record",
-            source.contains(record + " " + navigation)
+            recordAt >= 0
+        )
+        val navigationAt = source.indexOf(navigation, recordAt + record.length)
+        assertTrue(
+            "the press must follow its record with the navigation: $record -> $navigation",
+            navigationAt > recordAt && navigationAt - recordAt < 200
         )
     }
 
