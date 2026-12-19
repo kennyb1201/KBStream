@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.update
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,8 +20,10 @@ import org.junit.Test
  * The one form-factor branch in `data/update` is `PlayUpdater`'s, and it does
  * not break this rule: that object is not this artifact's updater. It is the
  * store flow for the Play build, deliberately phone-only, and it never touches
- * the release feed or its APK. The pins below stay on [AppUpdater], which must
- * keep answering the same way on every device the APK lands on.
+ * the release feed or its APK. The pins below stay on [AppUpdater]. Its only
+ * form-factor reads are the two cellular-saver exemptions: a television has no
+ * phone data saver row, so the refusal must never fire there. The feed, the
+ * download, and the install still answer the same way on every device.
  */
 class SingleArtifactUpdateContractTest {
 
@@ -45,14 +48,30 @@ class SingleArtifactUpdateContractTest {
     }
 
     @Test
-    fun `the updater never reads the form factor`() {
+    fun `the updater reads the form factor only for the TV cellular-saver exemption`() {
         val updater = File(
             projectFile("app/build.gradle.kts").parentFile,
             "src/main/java/com/kennyb1201/kbstream/data/update/AppUpdater.kt"
         ).readText()
 
-        assertFalse("no FormFactor import or read", updater.contains("FormFactor"))
-        assertFalse("no isTv branch", updater.contains("isTv"))
+        assertTrue(
+            "the import is the shared runtime form factor",
+            updater.contains("import com.kennyb1201.kbstream.FormFactor")
+        )
+        assertEquals(
+            "only the two cellular-saver checks read isTv",
+            2,
+            Regex("FormFactor\\.isTv").findAll(updater).count()
+        )
+        val guard = "if (!FormFactor.isTv &&\n" +
+            "            AppPreferences.getCellularDataSaver(context) &&\n" +
+            "            NetworkMetering.isMetered(context)\n" +
+            "        )"
+        assertEquals(
+            "both saver checks carry the TV exemption",
+            2,
+            Regex(Regex.escape(guard)).findAll(updater).count()
+        )
     }
 
     @Test
