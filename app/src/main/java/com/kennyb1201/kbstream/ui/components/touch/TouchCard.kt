@@ -18,7 +18,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.KB_PRESS_SPRING
+import com.kennyb1201.kbstream.ui.components.kbCardSemantics
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.CardShape
 import com.kennyb1201.kbstream.ui.theme.KBFocusCard
@@ -60,6 +62,8 @@ fun KBCard(
     onLongClick: (() -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER") focusedScale: Float = KBFocusCard,
     shape: Shape = CardShape,
+    semanticsActions: List<KBCustomAction> = emptyList(),
+    semanticsMoreActionsLabel: String = "More actions",
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -96,6 +100,11 @@ fun KBCard(
                 indication = indication,
                 onClick = onClick,
                 onLongClick = onLongClick
+            )
+            .kbCardSemantics(
+                actions = semanticsActions,
+                moreActionsLabel = semanticsMoreActionsLabel,
+                onMoreActions = onLongClick
             ),
         shape = shape,
         colors = CardDefaults.cardColors(

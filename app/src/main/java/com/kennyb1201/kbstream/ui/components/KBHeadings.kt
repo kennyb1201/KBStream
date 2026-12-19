@@ -38,7 +38,7 @@ fun KBPageTitle(
         color = color,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier
+        modifier = modifier.kbHeading()
     )
 }
 
@@ -63,6 +63,6 @@ fun KBSectionHeader(
         style = MaterialTheme.typography.titleMedium,
         color = color,
         fontWeight = FontWeight.SemiBold,
-        modifier = modifier.padding(bottom = 6.dp)
+        modifier = modifier.kbHeading().padding(bottom = 6.dp)
     )
 }

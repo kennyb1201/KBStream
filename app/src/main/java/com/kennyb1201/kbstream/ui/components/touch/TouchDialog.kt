@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.kbPaneTitle
 import com.kennyb1201.kbstream.ui.components.rememberEntranceProgress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
@@ -89,6 +91,7 @@ fun KBDialogPanel(
                 scaleX = scale
                 scaleY = scale
             }
+            .kbPaneTitle(title)
             .kbDialogPlate(),
         shape = KBShapeDialog,
         color = Color.Transparent,
@@ -369,14 +372,15 @@ fun KBPanelHeading(
     subtitle: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier) {
+    Column(modifier = modifier.kbPaneTitle(title)) {
         Text(
             text = title.uppercase(),
             color = KBAccent,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.kbHeading()
         )
         subtitle?.takeIf { it.isNotBlank() }?.let { text ->
             Text(

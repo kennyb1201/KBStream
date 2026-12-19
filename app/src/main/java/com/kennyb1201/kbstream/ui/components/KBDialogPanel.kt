@@ -73,6 +73,7 @@ fun KBDialogPanel(
             // is holding, which only a specific dialog can say, and swallowing
             // Up/Down blindly here would strand focus on the first row.
             .focusGroup()
+            .kbPaneTitle(title)
             .kbDialogPlate()
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -83,7 +84,8 @@ fun KBDialogPanel(
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.kbHeading()
         )
         subtitle?.takeIf { it.isNotBlank() }?.let { text ->
             Text(

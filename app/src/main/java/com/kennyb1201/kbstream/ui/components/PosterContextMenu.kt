@@ -67,6 +67,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -1214,6 +1216,7 @@ fun PosterContextMenu(
             // dimmed behind it. The picker is a dialog window of its own, so
             // nothing composed under here can take a press while it is up.
             .alpha(if (libraryPickTarget == null && ratingTarget == null) 1f else 0f)
+            .semantics { paneTitle = title }
             .focusGroup()
             .background(KBVoid.copy(alpha = 0.60f))
             .onPreviewKeyEvent { event ->

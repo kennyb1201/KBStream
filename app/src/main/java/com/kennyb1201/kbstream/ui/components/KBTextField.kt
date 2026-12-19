@@ -57,6 +57,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -232,6 +235,8 @@ fun KBTextField(
      * it steps focus or summons the bar. Editing restores caret Left in full.
      */
     summonTopBarOnDeadPress: Boolean = false,
+    /** Persistent TalkBack label; a placeholder is not a label. */
+    semanticsLabel: String? = null,
     /** Danger hairline and optional caption under the field. */
     isError: Boolean = false,
     errorText: String? = null
@@ -388,6 +393,16 @@ fun KBTextField(
         .then(
             if (focusRequester != null) Modifier.focusRequester(focusRequester)
             else Modifier
+        )
+        .then(
+            if (!semanticsLabel.isNullOrBlank() || (isError && !errorText.isNullOrBlank())) {
+                Modifier.semantics {
+                    semanticsLabel?.takeIf { it.isNotBlank() }?.let { contentDescription = it }
+                    if (isError) errorText?.takeIf { it.isNotBlank() }?.let { error(it) }
+                }
+            } else {
+                Modifier
+            }
         )
         .onFocusChanged {
             focused = it.isFocused

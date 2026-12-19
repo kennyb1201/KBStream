@@ -419,6 +419,7 @@ fun SearchScreenMobile(
                                 value = query,
                                 onValueChange = viewModel::onQueryChanged,
                                 placeholder = "Search titles, people, collections, studios, keywords…",
+                                semanticsLabel = "Search",
                                 focusRequester = fieldFocus,
                                 modifier = Modifier
                                     .weight(1f)
@@ -699,6 +700,7 @@ fun SearchScreenMobile(
                                             onValueChange = { browseFilter = it },
                                             placeholder = "Filter " +
                                                 browseCategoryNounPlural(category.key),
+                                            semanticsLabel = "Filter titles",
                                             modifier = Modifier.weight(1f)
                                         )
                                     }

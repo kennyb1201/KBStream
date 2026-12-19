@@ -21,6 +21,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
@@ -66,7 +67,8 @@ fun PosterCard(
      * title (Continue Watching) passed it twice. See the TV twin's doc.
      */
     showFallbackText: Boolean = true,
-    overlayContent: (@Composable BoxScope.() -> Unit)? = null
+    overlayContent: (@Composable BoxScope.() -> Unit)? = null,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val context = LocalContext.current
     var hasError by remember(posterUrl) { mutableStateOf(false) }
@@ -85,7 +87,8 @@ fun PosterCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,
-        shape = posterEdgeShape()
+        shape = posterEdgeShape(),
+        semanticsActions = semanticsActions
     ) {
         Box(
             modifier = Modifier

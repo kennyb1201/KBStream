@@ -181,6 +181,8 @@ fun KBCard(
     // the app's card shape; a poster tile passes the viewer's chosen edge
     // (see PosterEdge) so its artwork and its focus ring stay in step.
     shape: Shape = CardShape,
+    semanticsActions: List<KBCustomAction> = emptyList(),
+    semanticsMoreActionsLabel: String = "More actions",
     content: @Composable ColumnScope.() -> Unit
 ) {
     // Walk diagnostics: every focus surface in the app goes through this body,
@@ -316,6 +318,11 @@ fun KBCard(
             )
             .keepComposedWhileFocused()
             .onFocusChanged { focused = it.isFocused }
+            .kbCardSemantics(
+                actions = semanticsActions,
+                moreActionsLabel = semanticsMoreActionsLabel,
+                onMoreActions = onLongClick
+            )
             .onPreviewKeyEvent { event ->
             val isSelectKey =
                 event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||

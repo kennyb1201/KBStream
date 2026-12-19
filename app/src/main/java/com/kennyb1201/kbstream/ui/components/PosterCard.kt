@@ -198,7 +198,8 @@ fun PosterCard(
      */
     requestWidthPx: Int = 0,
     requestHeightPx: Int = 0,
-    overlayContent: (@Composable BoxScope.() -> Unit)? = null
+    overlayContent: (@Composable BoxScope.() -> Unit)? = null,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     // Walk diagnostics: the number of CARD bodies a walk runs, which is what a
     // rail walk multiplies anything a card does by (see ComposeChurn).
@@ -285,7 +286,8 @@ fun PosterCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.then(spotlightModifier),
-        shape = posterEdgeShape()
+        shape = posterEdgeShape(),
+        semanticsActions = semanticsActions
     ) {
         Box(
             modifier = Modifier
