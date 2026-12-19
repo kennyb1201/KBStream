@@ -3985,9 +3985,9 @@ private fun blendPickPreview(pick: BlendPick): MetaPreview =
  *
  * The cards are the Home cards - the same shapes, the same poster overrides,
  * the same focus registration - because a list the viewer pinned is a rail like
- * any other, not a second-class row. It has no long-press menu of its own: the
- * shared poster menu's actions are keyed on a title's ids, not on the list it
- * was seen in, and a second menu here would be a copy that could drift from it.
+ * any other, not a second-class row. Its cards open the shared poster menu on
+ * long-press with this rail attached, so "Open in Grid" can browse the whole
+ * list without a second menu that could drift from the common one.
  */
 // LocalBringIntoViewSpec is still experimental, the way every rail here is.
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -4002,6 +4002,7 @@ private fun LibraryListHomeRail(
     onFocusedCard: (key: String, requester: FocusRequester) -> Unit,
     onSelectHero: (MetaPreview) -> Unit,
     onOpen: (MetaPreview) -> Unit,
+    onLongPress: (MetaPreview, FocusRequester) -> Unit,
     /** The same watched badges every other rail card carries. */
     isWatched: (MetaPreview) -> Boolean,
     isPartiallyWatched: (MetaPreview) -> Boolean,
@@ -4204,7 +4205,11 @@ private fun LibraryListHomeRail(
                     // rememberUpdatedState so a new closure from the caller does
                     // not rebuild the card's own.
                     val currentOnOpen = rememberUpdatedState(onOpen)
+                    val currentOnLongPress = rememberUpdatedState(onLongPress)
                     val cardClick = remember(meta) { { currentOnOpen.value(meta) } }
+                    val cardLongClick = remember(meta, requester) {
+                        { currentOnLongPress.value(meta, requester) }
+                    }
                     // The failure callback writes through the delegate of the
                     // state it is remembered on, so it is keyed on that state's
                     // own key: a stale delegate would arm a resolver that no
@@ -4257,6 +4262,7 @@ private fun LibraryListHomeRail(
                                 isWatched = isWatched(meta),
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
+                                onLongClick = cardLongClick,
                                 modifier = cardModifier
                             )
                         } else {
@@ -4277,6 +4283,7 @@ private fun LibraryListHomeRail(
                                 airDate = meta.releaseInfo,
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
+                                onLongClick = cardLongClick,
                                 modifier = cardModifier
                             )
                         }
@@ -7821,6 +7828,10 @@ fun HomeScreen(
             },
             onSelectHero = { meta -> selectHero(meta) },
             onOpen = { meta -> onItemClick(meta) },
+            onLongPress = { meta, requester ->
+                lastPosterFocusRequester = requester
+                posterMenu = PosterMenuTarget(meta, pinnedRail = rail)
+            },
             isWatched = { meta ->
                 viewModel.watchedKey(meta.id, meta.type) in watchedKeys
             },
@@ -9349,6 +9360,30 @@ fun HomeScreen(
             // an add-on rail still shows "In Library ✓" here.
             val railIds = LibraryIds.split(target.meta.id)
 
+            // Exactly one grid door when the menu was opened from a rail that
+            // has one: a pinned list browses its list, a catalog browses its
+            // catalog, and Top Picks (neither) omits the row altogether.
+            val openInGridAction =
+                when {
+                    target.pinnedRail != null ->
+                        PosterContextAction(
+                            label = "Open in Grid",
+                            description = "Browse this whole list as a poster grid"
+                        ) {
+                            posterMenu = null
+                            target.pinnedRail?.let(onOpenPinnedListGrid)
+                        }
+                    target.rail != null ->
+                        PosterContextAction(
+                            label = "Open in Grid",
+                            description = "Browse this whole catalog as a poster grid"
+                        ) {
+                            posterMenu = null
+                            target.rail?.let(onOpenCatalogGrid)
+                        }
+                    else -> null
+                }
+
             PosterContextMenu(
                 title = target.meta.name,
                 // The same id pair the poster's own "In Library ✓" badge is
@@ -9373,14 +9408,8 @@ fun HomeScreen(
                     ),
                     year = target.meta.yearOrNull
                 ),
-                actions = listOf(
-                    PosterContextAction(
-                        label = "Open in Grid",
-                        description = "Browse this whole catalog as a poster grid"
-                    ) {
-                        posterMenu = null
-                        target.rail?.let(onOpenCatalogGrid)
-                    },
+                actions = listOfNotNull(
+                    openInGridAction,
                     PosterContextAction(
                         label = "Go to Details",
                         description = "Open this title's detail page"
@@ -9678,7 +9707,8 @@ private fun Rail.withoutItems(drop: (MetaPreview) -> Boolean): Rail? {
  */
 private data class PosterMenuTarget(
     val meta: MetaPreview,
-    val rail: Rail? = null
+    val rail: Rail? = null,
+    val pinnedRail: LibraryHomeRailUi? = null
 )
 
 /**

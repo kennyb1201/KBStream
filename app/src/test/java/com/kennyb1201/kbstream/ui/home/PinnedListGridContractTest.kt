@@ -150,6 +150,73 @@ class PinnedListGridContractTest {
     }
 
     @Test
+    fun `TV pinned card long-press reaches the shared menu and one grid door`() {
+        assertTrue(
+            "the poster menu target carries the pinned rail beside the catalog rail",
+            tvHome.contains(
+                "val pinnedRail: LibraryHomeRailUi? = null"
+            )
+        )
+        val pinnedRailBlock = window(
+            tvHome,
+            "fun PinnedLibraryRail(",
+            "/** The loaded rail behind one merged pin entry"
+        )
+        assertTrue(
+            "the TV pinned rail opens the standard poster menu and remembers its card",
+            pinnedRailBlock.contains("onLongPress = { meta, requester ->") &&
+                pinnedRailBlock.contains("lastPosterFocusRequester = requester") &&
+                pinnedRailBlock.contains(
+                    "posterMenu = PosterMenuTarget(meta, pinnedRail = rail)"
+                )
+        )
+        val tvRail = window(
+            tvHome,
+            "private fun LibraryListHomeRail(",
+            "private fun BuiltinTopPicksRail("
+        )
+        assertTrue(
+            "the TV pinned rail cards take long-press and pass it to both card shapes",
+            tvRail.contains("onLongPress: (MetaPreview, FocusRequester) -> Unit") &&
+                tvRail.contains("val cardLongClick = remember(meta, requester)") &&
+                count(tvRail, "onLongClick = cardLongClick") >= 2
+        )
+        val menu = window(
+            tvHome,
+            "posterMenu?.let { target ->",
+            "// Long-press menu for a tile on a Browse rail"
+        )
+        assertTrue(
+            "the menu has exactly one conditional grid door: pinned list or catalog",
+            menu.contains("val openInGridAction =") &&
+                menu.contains("target.pinnedRail != null ->") &&
+                menu.contains("target.rail != null ->") &&
+                menu.contains("else -> null") &&
+                menu.contains("listOfNotNull(") &&
+                menu.contains("openInGridAction,") &&
+                count(menu, "label = \"Open in Grid\"") == 2
+        )
+        assertTrue(
+            "pinned copy speaks of the list and calls the pinned grid callback",
+            menu.contains("description = \"Browse this whole list as a poster grid\"") &&
+                menu.contains("target.pinnedRail?.let(onOpenPinnedListGrid)")
+        )
+        assertTrue(
+            "catalog copy and callback are unchanged",
+            menu.contains("description = \"Browse this whole catalog as a poster grid\"") &&
+                menu.contains("target.rail?.let(onOpenCatalogGrid)")
+        )
+        assertTrue(
+            "Top Picks has neither rail nor pin, so the conditional row is omitted",
+            tvHome.contains("posterMenu = PosterMenuTarget(meta)")
+        )
+        assertTrue(
+            "TV headings get no SEE ALL pill: long-press is the TV door",
+            !tvHome.contains("onSeeAll")
+        )
+    }
+
+    @Test
     fun `the pin grid seeds from the rail and restores through the shared loader passes`() {
         val press = window(
             viewModel,
