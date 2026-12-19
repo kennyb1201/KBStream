@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.settings.AppPreferences
-import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -51,7 +50,7 @@ internal fun ScreensaverTimeoutRow(
         modifier = Modifier.alpha(dim)
     ) {
         AppPreferences.SCREENSAVER_TIMEOUT_OPTIONS_MINUTES.forEach { minutes ->
-            KBCard(onClick = { if (enabled) onPick(minutes) }) {
+            SettingsPillCard(onClick = { if (enabled) onPick(minutes) }) {
                 chip(
                     AppPreferences.screensaverTimeoutLabel(minutes),
                     enabled && selectedMinutes == minutes

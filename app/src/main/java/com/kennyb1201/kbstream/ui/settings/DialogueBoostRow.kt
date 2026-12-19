@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -52,9 +51,8 @@ internal fun DialogueBoostRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (level > 0) {
-            KBCard(
-                onClick = { onLevelChange((level - 1).coerceAtLeast(0)) },
-                shape = com.kennyb1201.kbstream.ui.theme.KBShapePill
+            SettingsPillCard(
+                onClick = { onLevelChange((level - 1).coerceAtLeast(0)) }
             ) {
                 chip("-", false)
             }
@@ -69,11 +67,10 @@ internal fun DialogueBoostRow(
             modifier = Modifier.width(96.dp)
         )
         if (level < PlayerAudioTuning.DIALOGUE_MAX) {
-            KBCard(
+            SettingsPillCard(
                 onClick = {
                     onLevelChange((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
-                },
-                shape = com.kennyb1201.kbstream.ui.theme.KBShapePill
+                }
             ) {
                 chip("+", false)
             }

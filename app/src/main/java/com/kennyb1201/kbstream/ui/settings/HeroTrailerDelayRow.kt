@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.settings.AppPreferences
-import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -53,7 +52,7 @@ internal fun HeroTrailerDelayRow(
     ) {
         AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach { ms ->
             if (enabled) {
-                KBCard(onClick = { onPick(ms) }) {
+                SettingsPillCard(onClick = { onPick(ms) }) {
                     chip(AppPreferences.heroTrailerDelayLabel(ms), selectedMs == ms)
                 }
             } else {

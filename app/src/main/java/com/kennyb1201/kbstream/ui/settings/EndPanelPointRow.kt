@@ -13,7 +13,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.settings.AppPreferences
-import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -64,7 +63,7 @@ internal fun EndPanelPointRow(
         AppPreferences.END_PANEL_PERCENT_OPTIONS.forEach { percent ->
             val tenths = percent * 10
             if (enabled) {
-                KBCard(onClick = { onPick(tenths) }) {
+                SettingsPillCard(onClick = { onPick(tenths) }) {
                     chip("${percent}%", selected == tenths)
                 }
             } else {
@@ -82,7 +81,7 @@ internal fun EndPanelPointRow(
             .alpha(dim)
     ) {
         if (enabled && selected > AppPreferences.MIN_END_PANEL_POINT_TENTHS) {
-            KBCard(onClick = {
+            SettingsPillCard(onClick = {
                 onPick(AppPreferences.stepEndPanelPoint(selected, -1))
             }) {
                 chip("-0.5", false)
@@ -100,7 +99,7 @@ internal fun EndPanelPointRow(
             modifier = Modifier.width(64.dp)
         )
         if (enabled && selected < AppPreferences.MAX_END_PANEL_POINT_TENTHS) {
-            KBCard(onClick = {
+            SettingsPillCard(onClick = {
                 onPick(AppPreferences.stepEndPanelPoint(selected, 1))
             }) {
                 chip("+0.5", false)

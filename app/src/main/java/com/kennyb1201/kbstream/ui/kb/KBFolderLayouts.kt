@@ -171,7 +171,7 @@ private fun TabChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    KBCard(onClick = onClick) {
+    KBCard(onClick = onClick, shape = KBShapePill) {
         Box(
             modifier = Modifier
                 .background(

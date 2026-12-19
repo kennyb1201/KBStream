@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
-import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -41,7 +40,7 @@ internal fun ResumeAuthorityRow(
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ResumeAuthority.entries.forEach { authority ->
-            KBCard(onClick = { onPick(authority) }) {
+            SettingsPillCard(onClick = { onPick(authority) }) {
                 chip(authority.label, authority == selected)
             }
         }

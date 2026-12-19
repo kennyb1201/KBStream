@@ -3316,7 +3316,7 @@ fun SettingsScreen(
                             kidsProfile && value == AppPreferences.PLAYER_ENGINE_EXTERNAL
                         }
                         .forEach { (value, label) ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             playerEngine = value
                             AppPreferences.setPlayerEngine(context, value)
                             // Picking this engine IS picking a player, so ask
@@ -3470,7 +3470,7 @@ fun SettingsScreen(
                             AppPreferences.MPV_VO_MEDIACODEC_EMBED to "MediaCodec",
                             AppPreferences.MPV_VO_GPU_VULKAN to "Vulkan"
                         ).forEach { (value, label) ->
-                            KBCard(onClick = {
+                            SettingsPillCard(onClick = {
                                 mpvVoMode = value
                                 AppPreferences.setMpvVoMode(context, value)
                             }) {
@@ -3543,7 +3543,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         externalPlayers.forEach { player ->
-                            KBCard(onClick = {
+                            SettingsPillCard(onClick = {
                                 externalPackage = player.packageName
                                 // A hand-picked app outranks the probe (see
                                 // ExternalPlayer.target), so touching a detected
@@ -3576,7 +3576,7 @@ fun SettingsScreen(
                         // "which app plays this" - and because a viewer who
                         // cannot find their player among these chips has to be
                         // able to see what to do about it.
-                        KBCard(onClick = { showCustomPlayerPicker = true }) {
+                        SettingsPillCard(onClick = { showCustomPlayerPicker = true }) {
                             PillChip(
                                 label = customExternalLabel ?: "Choose custom app…",
                                 selected = customExternalPackage != null
@@ -3662,7 +3662,7 @@ fun SettingsScreen(
                         AppPreferences.DV_COMPAT_OFF to "None",
                         AppPreferences.DV_COMPAT_ALL to "Strip All"
                     ).forEach { (value, label) ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             dvCompatMode = value
                             AppPreferences.setDvCompatMode(context, value)
                         }) {
@@ -3909,7 +3909,7 @@ fun SettingsScreen(
                             (autoPlayWaitSec + delta).coerceIn(waitRange)
                         AppPreferences.setAutoPlayWaitSec(context, autoPlayWaitSec)
                     }
-                    KBCard(onClick = { nudgeWait(-1) }) { PillChip("\u2212", false) }
+                    SettingsPillCard(onClick = { nudgeWait(-1) }) { PillChip("\u2212", false) }
                     Text(
                         text = "${autoPlayWaitSec}s",
                         color = KBTextHi,
@@ -3919,9 +3919,9 @@ fun SettingsScreen(
                             .background(KBSurfaceRaised, KBShapeSmall)
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                     )
-                    KBCard(onClick = { nudgeWait(1) }) { PillChip("+", false) }
+                    SettingsPillCard(onClick = { nudgeWait(1) }) { PillChip("+", false) }
                     AppPreferences.AUTO_PLAY_WAIT_SEC_QUICK_PICKS.forEach { seconds ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             autoPlayWaitSec = seconds
                             AppPreferences.setAutoPlayWaitSec(context, seconds)
                         }) {
@@ -3964,7 +3964,7 @@ fun SettingsScreen(
                         "1080p" to AutoPlayQuality.CAP_1080,
                         "720p" to AutoPlayQuality.CAP_720
                     ).forEach { (label, cap) ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             maxAutoPlayQuality = cap
                             AppPreferences.setMaxAutoPlayQuality(context, cap)
                         }) {
@@ -4111,10 +4111,10 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val countChipModifier = if (stillTherePrompt) Modifier else Modifier.alpha(0.4f)
                     listOf(2L, 3L, 5L, 8L).forEach { count ->
-                        KBCard(
+                        SettingsPillCard(
                             modifier = countChipModifier,
                             onClick = {
-                                if (!stillTherePrompt) return@KBCard
+                                if (!stillTherePrompt) return@SettingsPillCard
                                 stillThereEpisodes = count
                                 AppPreferences.setStillThereEpisodes(context, count)
                             }
@@ -4786,7 +4786,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Small", "Medium", "Large").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             posterSizeIdx = index
                             AppPreferences.setPosterSize(context, index.toLong())
                         }) {
@@ -4822,7 +4822,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HomeLayout.entries.forEach { layout ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             homeLayoutChoice = layout
                             AppPreferences.setHomeLayout(context, layout.stored)
                         }) {
@@ -4859,7 +4859,7 @@ fun SettingsScreen(
                 HomeExpandDelay.OPTIONS_MS.chunked(6).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { option ->
-                            KBCard(onClick = {
+                            SettingsPillCard(onClick = {
                                 expandDelayChoice = option
                                 AppPreferences.setHomeCardExpandMs(context, option)
                             }) {
@@ -4897,7 +4897,7 @@ fun SettingsScreen(
                     com.kennyb1201.kbstream.ui.components.PosterBorder.entries.forEachIndexed {
                             index,
                             option ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             posterBorderIdx = index
                             AppPreferences.setPosterBorderStrength(context, index)
                         }) {
@@ -4924,7 +4924,7 @@ fun SettingsScreen(
                     com.kennyb1201.kbstream.ui.components.PosterEdge.entries.forEachIndexed {
                             index,
                             option ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             posterEdgeIdx = index
                             AppPreferences.setPosterEdge(context, index)
                         }) {
@@ -5039,7 +5039,7 @@ fun SettingsScreen(
                         "Prefer device decoders",
                         "Prefer app decoders (FFmpeg)"
                     ).forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             audioDecoder = index
                             AppPreferences.setAudioDecoder(context, index)
                         }) {
@@ -5189,7 +5189,7 @@ fun SettingsScreen(
                 val selectedBufferIndex = bufferPrefToIndex.getOrElse(bufferMode) { 0 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Auto", "Balanced (4K-ready)", "Low Latency").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             bufferMode = bufferIndexToPref[index]
                             AppPreferences.setDefaultBufferMode(context, bufferMode)
                         }) {
@@ -5318,7 +5318,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Fit", "Zoom", "Fill", "16:9", "4:3").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             aspectRatio = index
                             AppPreferences.setDefaultAspectRatio(context, index)
                         }) {
@@ -5409,7 +5409,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubtitleModeRules.OPTIONS.forEach { (label, value) ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             subtitleMode = value
                             AppPreferences.setSubtitleMode(context, value)
                         }) {
@@ -5441,7 +5441,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Off", "On").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             cleanSdh = index == 1
                             AppPreferences.setCleanSdhCaptions(context, index == 1)
                         }) {
@@ -5473,7 +5473,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Small", "Normal", "Large").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             subtitleSize = index
                             AppPreferences.setDefaultSubtitleSize(context, index)
                         }) {
@@ -5494,7 +5494,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("None", "Semi", "Solid", "Text").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             subtitleBg = index
                             AppPreferences.setDefaultSubtitleBackground(context, index)
                         }) {
@@ -5515,7 +5515,7 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Low", "Mid", "High").forEachIndexed { index, label ->
-                        KBCard(onClick = {
+                        SettingsPillCard(onClick = {
                             subtitlePosition = index
                             AppPreferences.setDefaultSubtitlePosition(context, index)
                         }) {
@@ -7539,7 +7539,7 @@ private fun AudioTuningRow(
     options.chunked(4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (name, value) ->
-                KBCard(onClick = { onSelect(value) }) {
+                SettingsPillCard(onClick = { onSelect(value) }) {
                     PillChip(name, selected == value)
                 }
             }
@@ -7697,7 +7697,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(false, true).forEach { value ->
-            KBCard(onClick = {
+            SettingsPillCard(onClick = {
                 billboardOn = value
                 AppPreferences.setHomeBillboardEnabled(context, value)
             }) {
@@ -7809,7 +7809,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppPreferences.BILLBOARD_CYCLE_OPTIONS_MS.forEach { option ->
-                KBCard(
+                SettingsPillCard(
                     onClick = {
                         if (billboardOn) {
                             cycleMs = option
@@ -7845,7 +7845,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.kennyb1201.kbstream.data.settings.BillboardTrailerMode.entries.forEach { mode ->
-                KBCard(
+                SettingsPillCard(
                     onClick = {
                         if (billboardOn) {
                             trailerMode = mode
@@ -7879,7 +7879,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
             modifier = Modifier.alpha(if (delayEnabled) 1f else 0.35f)
         ) {
             AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach { ms ->
-                KBCard(
+                SettingsPillCard(
                     onClick = {
                         if (delayEnabled) {
                             trailerDelayMs = ms
@@ -8017,7 +8017,7 @@ private fun LanguageChipGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PlayerTrackBridge.LANGUAGE_OPTIONS.forEach { (label, code) ->
-            KBCard(onClick = { onSelect(code) }) {
+            SettingsPillCard(onClick = { onSelect(code) }) {
                 PillChip(label, selected == code)
             }
         }
