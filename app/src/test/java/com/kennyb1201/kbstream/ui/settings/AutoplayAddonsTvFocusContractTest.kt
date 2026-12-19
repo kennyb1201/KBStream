@@ -124,7 +124,7 @@ class AutoplayAddonsTvFocusContractTest {
         assertTrue(
             "the shell is the artwork every row shares",
             shell.contains("KBSurfaceRaised") &&
-                shell.contains("KBShapeSmall") &&
+                shell.contains("KBShapeCard") &&
                 shell.contains(".padding(horizontal = 14.dp, vertical = 10.dp)") &&
                 shell.contains("MaterialTheme.typography.bodySmall") &&
                 shell.contains("MaterialTheme.typography.labelSmall")

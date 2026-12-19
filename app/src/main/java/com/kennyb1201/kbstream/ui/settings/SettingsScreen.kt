@@ -1719,7 +1719,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -1902,7 +1902,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -2013,7 +2013,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -2134,7 +2134,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -2247,7 +2247,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -2379,7 +2379,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -2622,7 +2622,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -2922,7 +2922,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .background(
                                 if (torboxResyncReady) KBSurfaceRaised else KBSurface,
-                                KBShapeSmall
+                                KBShapeCard
                             )
                             .alpha(if (torboxResyncReady) 1f else 0.45f)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -2959,7 +2959,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(KBSurfaceRaised, KBShapeSmall)
+                                .background(KBSurfaceRaised, KBShapeCard)
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -4216,7 +4216,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -5220,7 +5220,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeSmall)
+                            .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -5276,7 +5276,7 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(KBSurfaceRaised, KBShapeSmall)
+                                .background(KBSurfaceRaised, KBShapeCard)
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -6221,7 +6221,7 @@ private fun SettingsSearchResults(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -6562,7 +6562,7 @@ private fun AboutSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6823,7 +6823,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6877,7 +6877,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6916,7 +6916,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6964,7 +6964,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -7142,7 +7142,7 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .background(KBSurfaceRaised, KBShapeCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -8424,7 +8424,7 @@ private fun SettingsRowContent(
             .fillMaxWidth()
             .background(
                 if (flashing) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
-                KBShapeSmall
+                KBShapeCard
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -8517,7 +8517,7 @@ private fun TvdbKeyFieldCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeSmall)
+                .background(KBSurfaceRaised, KBShapeCard)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
@@ -8784,7 +8784,7 @@ private fun NavigationRow(
                 .fillMaxWidth()
                 .background(
                     if (flashing) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
-                    KBShapeSmall
+                    KBShapeCard
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -8888,7 +8888,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeSmall)
+                        .background(KBSurfaceRaised, KBShapeCard)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -9173,7 +9173,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeSmall)
+                        .background(KBSurfaceRaised, KBShapeCard)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -9247,7 +9247,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeSmall)
+                        .background(KBSurfaceRaised, KBShapeCard)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(
