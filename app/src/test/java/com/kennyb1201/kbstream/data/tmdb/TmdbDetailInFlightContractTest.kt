@@ -182,6 +182,39 @@ class TmdbDetailInFlightContractTest {
         )
     }
 
+    private fun projectionBody(): String {
+        val src = repository
+        val start = src.indexOf("private suspend fun fetchEnrichedMetaProjection(")
+        assertTrue("fetchEnrichedMetaProjection must exist", start >= 0)
+        val end = src.indexOf("private suspend fun cachedTmdbId(", start)
+        assertTrue("the body must be bounded by the next function", end > start)
+        return src.substring(start, end)
+    }
+
+    @Test
+    fun `the projection fetch leg never re-enters a coalescing lookup`() {
+        val body = projectionBody()
+        assertFalse(
+            "a projection leg registered in canonicalDetailInFlight must not join " +
+                "itself by calling lookupDetailByTmdbId (2026-12-18 deadlock)",
+            body.contains("lookupDetailByTmdbId(")
+        )
+        assertTrue(
+            "the full tt-known arm must check the full cache directly first",
+            body.contains("cachedDetailByTmdbId(knownTmdbId, normalizedType)")
+        )
+        assertTrue(
+            "and then fetch the detail directly, never through a coalescing lookup",
+            body.contains("fetchDetailByTmdbId(knownTmdbId, normalizedType, full = true)")
+        )
+        val direct = body.indexOf("fetchDetailByTmdbId(knownTmdbId, normalizedType, full = true)")
+        val find = body.indexOf("findAndFetch(", direct)
+        assertTrue(
+            "the /find fallback stays after the direct detail fetch",
+            direct >= 0 && find > direct
+        )
+    }
+
     @Test
     fun `a slim fetch never enters the full-detail cache`() {
         val body = enrichedBody()

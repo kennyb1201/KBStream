@@ -560,6 +560,12 @@ class TmdbRepository private constructor(context: Context) :
      * enriched, detail-by-imdb and detail-by-tmdb paths. The key carries the
      * normalized type and the tmdb id once resolved; movie 123 and series 123
      * are different entries. In-flight only: removed as soon as it settles.
+     *
+     * Deadlock rule (2026-12-18): a fetch leg registered in this map must never
+     * call a coalescing lookup (`lookupDetailByTmdbId`,
+     * `lookupDetailByExternalId`, `fetchEnrichedMetaCached`) for its own
+     * canonical identity. Legs use direct cache/network calls only. A lookup
+     * here re-enters this map, joins its own deferred and hangs forever.
      */
     private val canonicalDetailInFlight =
         ConcurrentHashMap<String, CompletableDeferred<TmdbDetail?>>()
@@ -1682,8 +1688,8 @@ class TmdbRepository private constructor(context: Context) :
                     // lookup: that would fetch the bulk back and defeat the
                     // projection.
                     if (full) {
-                        (lookupDetailByTmdbId(knownTmdbId, normalizedType) as? TmdbDetailLookup.Found)
-                            ?.detail
+                        cachedDetailByTmdbId(knownTmdbId, normalizedType)
+                            ?: fetchDetailByTmdbId(knownTmdbId, normalizedType, full = true)
                             ?: findAndFetch(
                                 imdbId,
                                 "imdb_id",
