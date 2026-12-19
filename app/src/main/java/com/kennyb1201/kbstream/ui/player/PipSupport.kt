@@ -79,7 +79,9 @@ internal fun enterPipMode(
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(pipAspectRatio(videoWidth, videoHeight))
         if (actions.isNotEmpty()) builder.setActions(actions)
-        if (!title.isNullOrBlank()) builder.setTitle(title)
+        if (!title.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            builder.setTitle(title)
+        }
         activity.enterPictureInPictureMode(builder.build())
     }.onFailure { error ->
         // A convenience surface, never a reason for playback to fail: the
