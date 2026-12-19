@@ -9157,19 +9157,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 // A fresh pool refused the first configure: this file may
                 // genuinely exceed the box (or a concurrent holder has the
-                // decoder), so one smaller source is legitimate. Bounded to the
+                // decoder), so another source is legitimate. Bounded to the
                 // one attempt by decoderResourceFallbackDone above.
                 Log.w(
                     "PLAYER_RETRY",
                     "Decoder resources exhausted on a pool that has never decoded " +
-                        "in this process — trying one smaller source"
+                        "in this process — trying another source"
                 )
                 val switching = tryNextSource(
                     delayMs = DECODER_RESOURCE_RETRY_DELAY_MS,
                     statusText = "This TV is out of video decoder resources — " +
-                        "trying a smaller source…",
+                        "trying another source…",
                     // Automatic recovery: the merged walk, across add-ons.
-                    tab = null
+                    tab = null,
+                    downshiftFrom = sources.getOrNull(currentSourceIndex)
                 )
                 if (switching) return
                 Log.w(
@@ -19581,7 +19582,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val switching = tryNextSource(
             statusText = "This source keeps stalling — trying the next one…",
             // Automatic recovery: the merged walk, across add-ons.
-            tab = null
+            tab = null,
+            downshiftFrom = sources.getOrNull(currentSourceIndex)
         )
         // The window is spent either way: a switch starts the next source
         // fresh, and with no rung left there is nothing more to reach for, so
@@ -19679,7 +19681,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun tryNextSource(
         delayMs: Long = 0L,
         statusText: String? = null,
-        tab: String? = null
+        tab: String? = null,
+        downshiftFrom: Stream? = null
     ): Boolean {
         if (autoSourceSwitchCount >= MAX_AUTO_SOURCE_SWITCHES) return false
         // Which source is next, not how many tries are allowed: the first
@@ -19713,6 +19716,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 !url.isNullOrBlank()
             }
         } else {
+            val downshiftReference = downshiftFrom
+            val prefer: (Int) -> Boolean = if (downshiftReference == null) {
+                { true }
+            } else {
+                { i ->
+                    sources.getOrNull(i)?.let {
+                        SourceAddonSession.isGenuineStepDown(it, downshiftReference)
+                    } ?: true
+                }
+            }
             while (true) {
                 val candidate = SourceAddonSession.nextIndex(
                     addons = sourceAddons,
@@ -19723,7 +19736,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // addendum; see SourceAddonSession.nextIndex).
                     sunk = { i ->
                         sources.getOrNull(i)?.let { StreamRanker.isKnownBadStream(it) } ?: false
-                    }
+                    },
+                    prefer = prefer
                 ) ?: break
                 if (!sources[candidate].url.isNullOrBlank()) {
                     nextIndex = candidate
@@ -19743,7 +19757,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             "PLAYER_VIDEO",
             "Auto-switching to next source: ${nextStream.displayLabel()} (index=$index/${sources.size})"
         )
-        noteRecoveryChoice(index, nextStream, tab)
+        noteRecoveryChoice(index, nextStream, tab, downshiftFrom)
         reconnectingContainer.visibility = View.VISIBLE
         hideBufferingSpinner()
         reconnectingText.text = statusText ?: "Trying next source: ${nextStream.displayLabel()}…"
@@ -19778,12 +19792,27 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * ended on a Polish-only copy has to show that rather than look like a
      * ranking mistake.
      */
-    private fun noteRecoveryChoice(index: Int, picked: Stream, tab: String?) {
+    private fun noteRecoveryChoice(
+        index: Int,
+        picked: Stream,
+        tab: String?,
+        downshiftFrom: Stream? = null
+    ) {
         // A tab-scoped advance only walks that add-on's rows, so "the rows above"
         // in the merged list were not this walk's to pass. Only the merged walk
         // reports them - and it now describes them from the walk itself
         // (SourceAddonSession.passedAbove), so a sunk row and a dead-addon row
         // are told apart instead of both reading "skipped".
+        val downshiftReference = downshiftFrom
+        val prefer: (Int) -> Boolean = if (downshiftReference == null) {
+            { true }
+        } else {
+            { i ->
+                sources.getOrNull(i)?.let {
+                    SourceAddonSession.isGenuineStepDown(it, downshiftReference)
+                } ?: true
+            }
+        }
         val passed = if (tab != null) {
             emptyList()
         } else {
@@ -19792,7 +19821,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 addons = sourceAddons,
                 dead = sessionDeadAddons,
                 fromIndex = currentSourceIndex + 1,
-                landed = index
+                landed = index,
+                prefer = prefer
             )
         }
         val crossing = StreamRanker.isKnownBadStream(picked)
@@ -19801,6 +19831,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (crossing) append("no honest source left, crossing to ") else append("pick ")
             append('#').append(index + 1).append('/').append(sources.size)
             append(" · ").append(StreamRanker.explain(picked))
+            if (downshiftReference != null) {
+                val fromRank = StreamRanker.resolutionRank(downshiftReference)
+                val toRank = StreamRanker.resolutionRank(picked)
+                if (fromRank > 0 && toRank > 0 && fromRank != toRank) {
+                    append(" · tier ")
+                        .append(SourceAddonSession.tierLabel(fromRank))
+                        .append("→")
+                        .append(SourceAddonSession.tierLabel(toRank))
+                }
+            }
             if (passed.isNotEmpty()) {
                 append(" · above: ").append(passed.joinToString(", "))
             }

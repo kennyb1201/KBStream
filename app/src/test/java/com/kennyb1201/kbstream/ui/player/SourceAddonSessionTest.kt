@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -92,6 +93,128 @@ class SourceAddonSessionTest {
         val addons = listOf<String?>("A", "B", "C")
         assertEquals(0, SourceAddonSession.nextIndex(addons, 0, emptySet()))
         assertEquals(2, SourceAddonSession.nextIndex(addons, 2, emptySet()))
+    }
+
+    // ── automatic recovery downshift preference ────────────────────
+
+    private fun row(title: String, url: String) = Stream(name = title, title = title, url = url)
+
+    private fun prefer(sources: List<Stream>, reference: Stream): (Int) -> Boolean =
+        { i -> SourceAddonSession.isGenuineStepDown(sources[i], reference) }
+
+    @Test
+    fun `an identical-encode run is stepped past to the genuine lower tier`() {
+        val reference = row("Show S01E10 2160p 7.68 GB", "u0")
+        val sameEncode = row("Show S01E10 2160p 7.68 GB", "u1")
+        val sameEncode2 = row("Show S01E10 2160p 7.60 GB", "u2")
+        val lower = row("Show S01E10 1080p 2.10 GB", "u3")
+        val sources = listOf(reference, sameEncode, sameEncode2, lower)
+        val addons = listOf("A", "A", "A", "B")
+        assertEquals(
+            3,
+            SourceAddonSession.nextIndex(
+                addons = addons,
+                fromIndex = 1,
+                dead = emptySet(),
+                prefer = prefer(sources, reference)
+            )
+        )
+    }
+
+    @Test
+    fun `same-encode only list falls back to today's pick`() {
+        val reference = row("Show S01E10 2160p 7.68 GB", "u0")
+        val sameEncode = row("Show S01E10 2160p 7.68 GB", "u1")
+        val sameEncode2 = row("Show S01E10 2160p 7.60 GB", "u2")
+        val sources = listOf(reference, sameEncode, sameEncode2)
+        val addons = listOf("A", "A", "B")
+        assertEquals(
+            1,
+            SourceAddonSession.nextIndex(
+                addons = addons,
+                fromIndex = 1,
+                dead = emptySet(),
+                prefer = prefer(sources, reference)
+            )
+        )
+    }
+
+    @Test
+    fun `unknown size or rank is never skipped on suspicion`() {
+        val reference = row("Show S01E10 2160p 7.68 GB", "u0")
+        val unknownSize = row("Show S01E10 2160p", "u1")
+        val lower = row("Show S01E10 1080p 2.10 GB", "u2")
+        val unknownSizeSources = listOf(reference, unknownSize, lower)
+        assertEquals(
+            1,
+            SourceAddonSession.nextIndex(
+                addons = listOf("A", "A", "B"),
+                fromIndex = 1,
+                dead = emptySet(),
+                prefer = prefer(unknownSizeSources, reference)
+            )
+        )
+        val unknownRank = row("Show S01E10 WEB-DL 7.68 GB", "u1")
+        val unknownRankSources = listOf(reference, unknownRank, lower)
+        assertEquals(
+            1,
+            SourceAddonSession.nextIndex(
+                addons = listOf("A", "A", "B"),
+                fromIndex = 1,
+                dead = emptySet(),
+                prefer = prefer(unknownRankSources, reference)
+            )
+        )
+    }
+
+    @Test
+    fun `dead-addon and sunk ordering stay intact inside the preference pass`() {
+        val reference = row("Show S01E10 2160p 7.68 GB", "u0")
+        val deadLower = row("Show S01E10 1080p 2.10 GB", "u1")
+        val liveLower = row("Show S01E10 1080p 2.20 GB", "u2")
+        val deadAddonSources = listOf(reference, deadLower, liveLower)
+        assertEquals(
+            2,
+            SourceAddonSession.nextIndex(
+                addons = listOf("A", "DeadAddon", "B"),
+                fromIndex = 1,
+                dead = deadOf("DeadAddon"),
+                prefer = prefer(deadAddonSources, reference)
+            )
+        )
+        val sameEncode = row("Show S01E10 2160p 7.68 GB", "u1")
+        val sunkLower = row("Show S01E10 1080p 2.10 GB CAM", "u2")
+        val sunkSources = listOf(reference, sameEncode, sunkLower)
+        assertEquals(
+            "an honest same-encode row still beats a sunk lower tier",
+            1,
+            SourceAddonSession.nextIndex(
+                addons = listOf("A", "B", "C"),
+                fromIndex = 1,
+                dead = emptySet(),
+                sunk = { i -> StreamRanker.isKnownBadStream(sunkSources[i]) },
+                prefer = prefer(sunkSources, reference)
+            )
+        )
+    }
+
+    @Test
+    fun `passedAbove names a same-encode row preferred past`() {
+        val reference = row("Show S01E10 2160p 7.68 GB", "u0")
+        val sameEncode = row("Show S01E10 2160p 7.68 GB", "u1")
+        val lower = row("Show S01E10 1080p 2.10 GB", "u2")
+        val sources = listOf(reference, sameEncode, lower)
+        val above = SourceAddonSession.passedAbove(
+            sources = sources,
+            addons = listOf("A", "B", "C"),
+            dead = emptySet(),
+            fromIndex = 1,
+            landed = 2,
+            prefer = prefer(sources, reference)
+        )
+        assertEquals(listOf("2 same-encode"), above)
+        assertEquals("2160p", SourceAddonSession.tierLabel(5))
+        assertEquals("1080p", SourceAddonSession.tierLabel(3))
     }
 
     // ── the tab-scoped advance ──────────────────────────────────────

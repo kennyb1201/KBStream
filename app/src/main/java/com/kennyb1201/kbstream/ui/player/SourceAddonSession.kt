@@ -96,15 +96,23 @@ internal object SourceAddonSession {
      *   foreign-only dub, a CAM, a 3D pair - [StreamRanker.isKnownBadStream]).
      *   Default false keeps the caller that has no streams to read (a tab walk)
      *   on the old plain order.
+     * @param prefer optional automatic-recovery preference, applied inside the
+     *   existing tiers: the first honest live row satisfying it wins, and when
+     *   none does the walk falls back to the plain order above unchanged.
+     *   Default `{ true }` keeps every existing caller byte-identical.
      * @return null when [fromIndex] is outside the list (nothing left to try).
      */
     fun nextIndex(
         addons: List<String?>,
         fromIndex: Int,
         dead: Set<String>,
-        sunk: (Int) -> Boolean = { false }
+        sunk: (Int) -> Boolean = { false },
+        prefer: (Int) -> Boolean = { true }
     ): Int? {
         if (fromIndex < 0 || fromIndex >= addons.size) return null
+        for (i in fromIndex until addons.size) {
+            if (!sunk(i) && !isDead(addons, i, dead) && prefer(i)) return i
+        }
         for (i in fromIndex until addons.size) {
             if (!sunk(i) && !isDead(addons, i, dead)) return i
         }
@@ -115,6 +123,36 @@ internal object SourceAddonSession {
             if (!isDead(addons, i, dead)) return i
         }
         return fromIndex
+    }
+
+    /**
+     * True when [candidate] is a genuine step down from [reference]: a lower
+     * resolution tier, or the same tier with a materially smaller file (<= 70%
+     * of the reference size). Same-tier rows that are not materially smaller -
+     * the identical 7.68 GB 2160p encode family in the field list - are stepped
+     * past by the automatic recovery preference. Missing metadata (rank 0 or no
+     * size) is never treated as a reason to skip a row.
+     */
+    fun isGenuineStepDown(candidate: Stream, reference: Stream): Boolean {
+        val candidateRank = StreamRanker.resolutionRank(candidate)
+        val referenceRank = StreamRanker.resolutionRank(reference)
+        if (candidateRank <= 0 || referenceRank <= 0) return true
+        if (candidateRank < referenceRank) return true
+        if (candidateRank > referenceRank) return false
+        val candidateSize = StreamRanker.sizeGb(candidate) ?: return true
+        val referenceSize = StreamRanker.sizeGb(reference) ?: return true
+        if (referenceSize <= 0.0) return true
+        return candidateSize <= referenceSize * 0.70
+    }
+
+    /** The resolution tier's label for a recovery trace, e.g. 5 -> "2160p". */
+    fun tierLabel(rank: Int): String = when (rank) {
+        5 -> "2160p"
+        4 -> "1440p"
+        3 -> "1080p"
+        2 -> "720p"
+        1 -> "480p"
+        else -> "unknown"
     }
 
     /**
@@ -132,7 +170,8 @@ internal object SourceAddonSession {
         addons: List<String?>,
         dead: Set<String>,
         fromIndex: Int,
-        landed: Int
+        landed: Int,
+        prefer: (Int) -> Boolean = { true }
     ): List<String> {
         if (landed <= fromIndex) return emptyList()
         return (fromIndex until landed).mapNotNull { position ->
@@ -141,6 +180,7 @@ internal object SourceAddonSession {
                 row.url.isNullOrBlank() -> "hash-row"
                 isDead(addons, position, dead) -> "dead-addon"
                 StreamRanker.isKnownBadStream(row) -> "sunk"
+                !prefer(position) -> "same-encode"
                 else -> "skipped"
             }
             "${position + 1} $reason"
