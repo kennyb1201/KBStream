@@ -5365,6 +5365,7 @@ private fun SyncStatRowMobile(label: String, value: String) {
 @Composable
 private fun AboutPaneMobile() {
     val context = LocalContext.current
+    val profileRowKey = rememberProfileRowKey()
     val state by AppUpdater.state.collectAsStateWithLifecycle()
     val changelog by AppUpdater.latestChangelog.collectAsStateWithLifecycle()
 
@@ -5422,7 +5423,7 @@ private fun AboutPaneMobile() {
         // permission, so the GitHub-release offer would be a dead end), and
         // every sideloaded install by the release feed. Two flows with
         // different state, so two rows rather than one branched row.
-        var allowMeteredUpdates by remember {
+        var allowMeteredUpdates by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getAllowMeteredUpdates(context))
         }
         SettingsToggleMobile(

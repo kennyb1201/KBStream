@@ -361,6 +361,7 @@ class TmdbDetailInFlightContractTest {
                 map[key]
             )
             newer.complete(null)
+            Unit
         } finally {
             TmdbLegMeter.resetForTest()
         }

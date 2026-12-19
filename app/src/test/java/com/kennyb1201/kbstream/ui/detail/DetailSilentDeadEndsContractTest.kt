@@ -145,11 +145,19 @@ class DetailSilentDeadEndsContractTest {
                 "if (manualPick || startOver) {\n                        episodesLoading"
             )
         )
+        val waitAt = autoPlay.indexOf("val waitingForEpisodes")
+        val guardAt = autoPlay.indexOf("waitingForEpisodes\n                ) {", waitAt)
+        val traceAt = autoPlay.indexOf(
+            "prephaseGateTrace.note(\"episodes\", onPrephaseWaitingGate)",
+            guardAt
+        )
+        val returnAt = autoPlay.indexOf("return@LaunchedEffect", guardAt)
+        val targetAt = autoPlay.indexOf("val autoPlayTarget", returnAt)
         assertTrue(
             "F2: and the wait still returns before the target is built, so a loaded-empty " +
                 "season keeps parking",
-            autoPlay.indexOf("val waitingForEpisodes") in 0 until
-                autoPlay.indexOf("waitingForEpisodes\n                ) return@LaunchedEffect")
+            waitAt >= 0 && guardAt > waitAt && traceAt > guardAt &&
+                returnAt > traceAt && targetAt > returnAt
         )
     }
 

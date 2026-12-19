@@ -228,9 +228,11 @@ class ShellIsTheRendererContractTest {
         assertTrue(
             "and hand it to the page as its initial target and billboard flag, " +
                 "falling back to the Screen's own fields - which the route builds " +
-                "empty by design",
-            arm.contains("initialTarget = arrival?.pendingTarget ?: current.pendingTarget") &&
-                arm.contains("autoPlay = arrival?.autoPlay ?: current.autoPlay")
+                "empty by design - unless a cancelled attempt suppresses the arrival",
+            arm.contains("initialTarget = if (arrivalSuppressed) {") &&
+                arm.contains("arrival?.pendingTarget ?: current.pendingTarget") &&
+                arm.contains("autoPlay = if (arrivalSuppressed) {") &&
+                arm.contains("arrival?.autoPlay ?: current.autoPlay")
         )
 
         // The route must keep dropping it: this fix is the reader, not a new

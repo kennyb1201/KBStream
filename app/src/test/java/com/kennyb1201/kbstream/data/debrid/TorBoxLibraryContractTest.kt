@@ -116,10 +116,16 @@ class TorBoxLibraryContractTest {
             source(SETTINGS).contains("TorBoxLibraryWorker")
         )
         assertTrue(
-            "startup must re-arm the round, and run one there too: only the " +
-                "periodic window used to be armed, so a launch after turning the " +
-                "switch on still showed an empty Library until that fired",
-            source(APP).contains("syncScheduleForPrefs(this, runImmediate = true)")
+            "startup must re-arm the round through the launch path",
+            source(APP).contains("TorBoxLibraryWorker.syncOnLaunch(this)") ||
+                source(APP).contains("syncScheduleForPrefs(this, runImmediate = true)")
+        )
+        assertTrue(
+            "the launch path arms the periodic round and runs one when due",
+            worker.contains("fun syncOnLaunch(context: Context)") &&
+                worker.contains(
+                    "syncSchedule(context, enabled = enabled, runImmediate = enabled && stale)"
+                )
         )
     }
 

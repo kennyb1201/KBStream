@@ -118,7 +118,7 @@ class TorBoxCloudPickerContractTest {
     fun `a new target drops the previous target's cloud rows before publishing`() {
         val model = source(VIEW_MODEL)
         val reset = model.substringAfter("fun load(")
-            .substringBefore("val debugLines")
+            .substringBefore("val progressive = mutableListOf")
         val cleared = reset.indexOf("cloudMatches = emptyList()")
         val published = reset.indexOf("publishStreams(emptyList(), emptyList())")
         assertTrue("both halves are cleared", cleared >= 0 && reset.contains("cloudTargetKey = null"))

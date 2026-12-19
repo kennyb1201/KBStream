@@ -259,8 +259,11 @@ class StaleDetailRefetchTest {
 
         assertTrue(
             "the write-back still happens on the normal path, under the normal key",
-            repo.contains("cacheJson(diskKey, serializeDetailJson(detail), now)") &&
-                repo.contains("cacheJson(\n                    railDetailKey(key),")
+            repo.contains(
+                "val fullJson = serializeDetailJson(result)\n" +
+                    "                    cacheJson(diskKey, fullJson, now)"
+            ) &&
+                repo.contains("cacheJson(\n                        railDetailKey(key),")
         )
 
         assertTrue(

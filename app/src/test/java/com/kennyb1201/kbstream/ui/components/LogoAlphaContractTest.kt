@@ -266,6 +266,13 @@ class LogoAlphaContractTest {
             call.contains("loadLogo(") ||
             call.contains("allowRgb565(false)")
 
+    /** A remembered request variable opted out in the builder passed to the draw. */
+    private fun requestBuilderOptsOut(text: String, from: Int, to: Int): Boolean {
+        if (from < 0 || to <= from) return false
+        val block = text.substring(from, to)
+        return block.contains("allowRgb565(false)") || block.contains("logoArt()")
+    }
+
     /**
      * The names alpha-bearing art answers to, not just "logo".
      *
@@ -292,10 +299,19 @@ class LogoAlphaContractTest {
     fun `a logo draw never decodes as 565`() {
         val violations = mutableListOf<String>()
         sources().forEach { file ->
-            imageCalls(code(read(file))).forEach { call ->
+            val text = code(read(file))
+            imageCalls(text).forEach { call ->
                 val model = modelExpression(call) ?: return@forEach
                 if (!isLogoArtName(model)) return@forEach
                 if (isOptedOut(call)) return@forEach
+                val at = text.indexOf(call)
+                val modelId = Regex("^[A-Za-z0-9_]+$").find(model)?.value
+                val optedOut = modelId != null &&
+                    Regex("(?:val|var)\\s+${Regex.escape(modelId)}\\s*=")
+                        .findAll(text.substring(0, at))
+                        .lastOrNull()
+                        ?.let { m -> requestBuilderOptsOut(text, m.range.first, at) } == true
+                if (optedOut) return@forEach
                 violations += "${relative(file)}: model = $model"
             }
         }
@@ -352,10 +368,10 @@ class LogoAlphaContractTest {
                 if (isOptedOut(call)) return@forEach
                 val model = modelExpression(call) ?: return@forEach
                 val at = text.indexOf(call)
-                val body = spans.filter { at in it.second..it.third }
+                val span = spans.filter { at in it.second..it.third }
                     .minByOrNull { it.third - it.second }
-                    ?.let { text.substring(it.second, it.third) }
                     ?: return@forEach
+                val body = text.substring(span.second, span.third)
                 // Every identifier the model feeds to `.data(...)`, plus a bare
                 // `model = name`.
                 val fed = Regex("\\.data\\(\\s*([A-Za-z0-9_]+)\\s*\\)")
@@ -364,7 +380,8 @@ class LogoAlphaContractTest {
                 val fromLogo = fed.any { name ->
                     assignment.findAll(body).any { m ->
                         m.groupValues[1] == name &&
-                            isLogoArtName(m.groupValues[2])
+                            isLogoArtName(m.groupValues[2]) &&
+                            !requestBuilderOptsOut(text, span.second + m.range.first, at)
                     }
                 }
                 if (fromLogo) {

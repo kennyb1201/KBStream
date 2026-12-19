@@ -93,19 +93,16 @@ class KeywordWaveTest {
     fun `the keyword hits publish as a Keywords rail of eight`() {
         val vm = viewModel()
 
+        val flat = vm.replace(Regex("\\s+"), " ")
         assertTrue(
             "the rail is published from the wave's own list - unvetted on an adult " +
                 "profile, and vetted by its titles on a kids one (spec 2026-11-18, F1); " +
                 "either way the cap runs AFTER the filter",
-            vm.contains(
-                "_keywordResults.value =\n" +
-                    "                    if (tmdbRepository.kidsMaxAge() == null) {\n" +
-                    "                        keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS)\n" +
-                    "                    } else {\n" +
-                    "                        tmdbRepository.kidsFilterKeywords(keywordResults)\n" +
-                    "                            .distinctBy { it.id }\n" +
-                    "                            .take(MAX_KEYWORD_RESULTS)\n" +
-                    "                    }"
+            flat.contains(
+                "_keywordResults.value = if (tmdbRepository.kidsMaxAge() == null) { " +
+                    "keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS) } else { " +
+                    "tmdbRepository.kidsFilterKeywords(keywordResults) " +
+                    ".distinctBy { it.id }.take(MAX_KEYWORD_RESULTS) }"
             )
         )
         assertTrue(

@@ -877,6 +877,13 @@ internal object SettingsSearchIndex {
             "clear reset resume position progress watched history continue watching"
         ),
 
+        SettingSearchEntry(
+            "about.allow-metered-updates",
+            SettingsPane.ABOUT,
+            "Updates on mobile data",
+            "metered mobile data updates guide refreshes downloads connection"
+        ),
+
         // ── Pane sections (no row of their own: anchored by key) ──────────────
         SettingSearchEntry(
             "${SECTION_KEY_PREFIX}sync-health",

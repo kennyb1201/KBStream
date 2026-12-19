@@ -6351,6 +6351,7 @@ private fun AboutSection(
     // bug reports (Diagnostics, Sentry), not for this pane: "0.5" is a version
     // a viewer reads, "0.5 (build 4631, 1a2b3c4)" is a log line.
     val versionLine = "KBStream ${com.kennyb1201.kbstream.BuildConfig.VERSION_NAME}"
+    val profileRowKey = rememberProfileRowKey()
     // The most recent release's changelog, on the same GitHub feed the update
     // row reads. Shown whichever build is current, so "what changed last" is
     // visible without waiting for an update to exist.
@@ -6402,7 +6403,7 @@ private fun AboutSection(
             UpdateRow(entryFocus = entryFocus)
         }
         val meteredContext = LocalContext.current
-        var allowMeteredUpdates by remember {
+        var allowMeteredUpdates by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getAllowMeteredUpdates(meteredContext))
         }
         Spacer(modifier = Modifier.height(10.dp))

@@ -144,7 +144,13 @@ class DetailPlayPressDeliveryContractTest {
         )
         assertTrue(
             "the qualified wait is what the guard reads",
-            body.contains("if (\nnormalizedType == \"series\" &&\nwaitingForEpisodes\n) return@LaunchedEffect")
+            body.contains(
+                "if (\nnormalizedType == \"series\" &&\nwaitingForEpisodes\n) {"
+            ) &&
+                body.contains(
+                    "prephaseGateTrace.note(\"episodes\", onPrephaseWaitingGate)\n" +
+                        "return@LaunchedEffect"
+                )
         )
     }
 
