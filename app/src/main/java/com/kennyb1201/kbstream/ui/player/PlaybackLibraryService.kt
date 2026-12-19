@@ -9,6 +9,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.collect.ImmutableList
@@ -79,7 +80,7 @@ class PlaybackLibraryService : MediaLibraryService() {
                         if (found != null) {
                             LibraryResult.ofItem(found, null)
                         } else {
-                            LibraryResult.ofError(ERROR_NOT_FOUND)
+                            LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                         }
                     )
                 }
@@ -143,6 +144,5 @@ class PlaybackLibraryService : MediaLibraryService() {
     private companion object {
         const val ROOT_ID = "kbstream:root"
         const val REQUEST_ACTIVITY = 0x4D50
-        const val ERROR_NOT_FOUND = -1
     }
 }
