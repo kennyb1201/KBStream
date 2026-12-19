@@ -38,21 +38,22 @@ class TmdbLogoLanguageContractTest {
         // The request half is what narrows the response before any client-side
         // pick: without it TMDB answers with every locale it holds.
         //
-        // Three endpoints serve card artwork, and the count is a pin rather
-        // than a census: the collection's own images endpoint joined the two
-        // detail ones when collection tiles stopped drawing the key art the
-        // search result happened to carry (see
-        // CollectionTileArtworkContractTest), and it has to ask for the same
-        // languages or the ranking it feeds is handed every locale TMDB holds.
+        // Four endpoints serve artwork, and the count is a pin rather than a
+        // census: the collection's own images endpoint joined the two detail
+        // ones when collection tiles stopped drawing the key art the search
+        // result happened to carry (see CollectionTileArtworkContractTest),
+        // and the season images endpoint joined them for never-foreign season
+        // posters. Each has to ask for the same languages or the ranking it
+        // feeds is handed every locale TMDB holds.
         assertEquals(
-            "the two detail endpoints and the collection images endpoint must " +
+            "the two detail endpoints, collection images and season images must " +
                 "each carry the image-language filter",
-            3,
+            4,
             Regex("include_image_language\"\\) imageLanguage: String = TmdbLanguage\\.imageLanguage\\(\\)")
                 .findAll(apiService)
                 .count()
         )
-        listOf("getMovie", "getTv", "getCollectionImages").forEach { endpoint ->
+        listOf("getMovie", "getTv", "getCollectionImages", "getSeasonImages").forEach { endpoint ->
             val signature = apiService
                 .substringAfter("suspend fun $endpoint(")
                 .substringBefore("): ")

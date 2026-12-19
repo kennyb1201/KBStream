@@ -514,11 +514,10 @@ data class TmdbEpisode(
 data class TmdbSeasonDetail(
     val episodes: List<TmdbEpisode> = emptyList(),
     /**
-     * The season's own poster, when TMDB holds one. Read as the SECOND step of
-     * the season-poster resolution - fanart's `seasonposter` answers first (see
-     * data/fanart/FanartArtRepository.seasonPoster), and this is what a show
-     * with no fanart season art draws instead. Absent means the season has no
-     * poster of its own, and the surface then draws none: the show's poster is
+     * TMDB's primary season poster path, kept parsed for model stability and
+     * other readers. Season posters no longer read this field: they ask
+     * `GET tv/{id}/season/{n}/images`, filter to allowed languages, and rank
+     * the list (see `TmdbRepository.seasonPosterAnswer`). The show's poster is
      * never substituted for a season.
      */
     @Json(name = "poster_path") val posterPath: String? = null
@@ -1120,6 +1119,50 @@ fun TmdbDetail.bestLogoPath(): String? =
         )
         ?.mapNotNull { it.filePath }
         ?.firstOrNull()
+
+/**
+ * The best season poster path from a TMDB season images list, or null when no
+ * allowed image exists.
+ *
+ * Never foreign: allowed art is the profile language, then English, then
+ * textless (null language), ranked by votes and then width. A non-English
+ * [preferredLanguage] adds its language ahead of English; blank/null/English
+ * keeps the English-only set.
+ */
+internal fun bestSeasonPosterPath(
+    posters: List<TmdbImageAsset>,
+    preferredLanguage: String? = null
+): String? {
+    val preferred = preferredLanguage
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { Locale.forLanguageTag(it).language.lowercase(Locale.ROOT) }
+        ?.takeIf { it.isNotEmpty() && it != "en" }
+    return posters
+        .asSequence()
+        .filter { !it.filePath.isNullOrBlank() }
+        .mapNotNull { asset ->
+            val language = asset.iso6391
+                ?.trim()
+                ?.lowercase(Locale.ROOT)
+                .orEmpty()
+                .substringBefore('-')
+            val rank = when {
+                language.isEmpty() -> 2
+                preferred != null && language == preferred -> 0
+                language == "en" -> 1
+                else -> null
+            }
+            rank?.let { asset to it }
+        }
+        .sortedWith(
+            compareBy<Pair<TmdbImageAsset, Int>> { it.second }
+                .thenByDescending { it.first.voteAverage ?: 0.0 }
+                .thenByDescending { it.first.width ?: 0 }
+        )
+        .mapNotNull { it.first.filePath?.takeIf(String::isNotBlank) }
+        .firstOrNull()
+}
 
 /**
  * Backdrop for rail/landscape cards: the best text-free (or English)

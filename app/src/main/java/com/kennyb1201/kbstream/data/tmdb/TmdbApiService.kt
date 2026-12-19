@@ -347,6 +347,21 @@ interface TmdbApiService {
         @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbSeasonDetail
 
+    /**
+     * A season's poster list, language-restricted the same way as show art.
+     *
+     * The primary `poster_path` on [getSeasonDetail] can be any language when
+     * TMDB has no English season poster, so season posters come from this list
+     * and are ranked by allowed language before votes and width.
+     */
+    @GET("tv/{id}/season/{season_number}/images")
+    suspend fun getSeasonImages(
+        @Path("id") id: Int,
+        @Path("season_number") seasonNumber: Int,
+        @Query("api_key") apiKey: String,
+        @Query("include_image_language") imageLanguage: String = TmdbLanguage.imageLanguage()
+    ): TmdbImagesResponse
+
     // ---- NEW: Search screen support (actors, studios/networks, genres) ----
 
     @GET("search/person")

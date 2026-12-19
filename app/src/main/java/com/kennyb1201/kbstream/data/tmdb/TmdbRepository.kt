@@ -3926,18 +3926,23 @@ class TmdbRepository private constructor(context: Context) :
 
     // Season posters, the TMDB half of the resolution (see
     // data/fanart/FanartArtRepository.seasonPoster): fanart's seasonposter is
-    // asked first, and this is what a show with no fanart season art answers.
-    // Small memo, one entry per season: a season's poster does not change.
+    // asked first, and this is what a show with no allowed fanart season art
+    // answers. The season images endpoint is language-filtered and client-
+    // checked, and the memo key includes the language partition so a profile
+    // language switch re-picks immediately.
     private val seasonPosterMemo = ConcurrentHashMap<String, Pair<Long, String?>>()
 
+    /** Partitions a season poster memo by language; an answered none is cached too. */
+    internal fun seasonPosterMemoKey(id: Int, number: Int, cacheTag: String): String =
+        "$id:$number:$cacheTag"
+
     /**
-     * The season's own poster URL, or null when TMDB holds none.
+     * The season's own allowed poster URL, or null when TMDB holds none.
      *
-     * One `/tv/{id}/season/{n}` request, memoised for the session - the same
-     * response the episode list already needs, so a screen that loads a season
-     * pays for it at most once. A failure is a null answer (never an exception):
-     * the season header then draws no poster, which is what it did before this
-     * existed.
+     * One `/tv/{id}/season/{n}/images` request, memoised for the session
+     * (12h) with the profile language in the key. A failed call is UNANSWERED
+     * and not memoised; an answered none is memoised. The season header then
+     * draws no poster when null, which is what it did before this existed.
      */
     suspend fun seasonPosterPath(tvId: Int?, season: Int?): String? =
         seasonPosterAnswer(tvId, season).url
@@ -3955,7 +3960,7 @@ class TmdbRepository private constructor(context: Context) :
         val number = season?.takeIf { it >= 0 } ?: return ArtAnswer(null, ArtSourceAnswer.NO_KEY)
         if (apiKey.isBlank()) return ArtAnswer(null, ArtSourceAnswer.NO_KEY)
 
-        val key = "$id:$number"
+        val key = seasonPosterMemoKey(id, number, TmdbLanguage.cacheTag())
         seasonPosterMemo[key]?.let { (at, url) ->
             if (System.currentTimeMillis() - at < SEASON_POSTER_TTL_MS) {
                 return if (url.isNullOrBlank()) {
@@ -3968,18 +3973,18 @@ class TmdbRepository private constructor(context: Context) :
         }
 
         val fetched = runCatchingCancellable {
-            api.getSeasonDetail(id, number, apiKey).posterPath
+            bestSeasonPosterPath(
+                api.getSeasonImages(id, number, apiKey).posters,
+                TmdbLanguage.currentLanguageTag()
+            )
         }
         if (fetched.isFailure) return ArtAnswer(null, ArtSourceAnswer.UNANSWERED)
         val path = fetched.getOrNull()
-            // TMDB answered, and the field is absent: no poster of its own.
-            ?: return ArtAnswer(null, ArtSourceAnswer.NONE)
 
-        // A blank path is still an answer (this season has no poster of its
-        // own) and is remembered; a failed call is not remembered at all, so the
-        // next open tries again.
+        // An answered none (including an empty allowed list) is remembered;
+        // a failed call is not remembered at all, so the next open tries again.
         seasonPosterMemo[key] = System.currentTimeMillis() to path
-        return if (path.isBlank()) {
+        return if (path.isNullOrBlank()) {
             ArtAnswer(null, ArtSourceAnswer.NONE)
         } else {
             ArtAnswer("$POSTER_BASE$path", ArtSourceAnswer.FOUND)
