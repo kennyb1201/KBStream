@@ -179,6 +179,8 @@ import com.kennyb1201.kbstream.data.cast.CastWatchSession
 import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
 import com.kennyb1201.kbstream.ui.player.MpvPlayerActivity
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
+import com.kennyb1201.kbstream.ui.player.NextEpisodeHandoffRules
+import com.kennyb1201.kbstream.ui.player.NextEpisodeHandoffStageTracker
 import com.kennyb1201.kbstream.ui.player.NextEpisodeResult
 import com.kennyb1201.kbstream.ui.playback.splashArtNeed
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -240,6 +242,7 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.screenTransitionMs
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -247,6 +250,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * How long after the first frame the app-start PO-token pre-warm waits.
@@ -259,6 +263,14 @@ import kotlinx.coroutines.launch
 
 /** Screen-level log tag for this activity (startup lines use TAG_STARTUP). */
 private const val TAG = "MAIN"
+
+/**
+ * Upper bound on the cached-check warm before the autoplay walk. The HTTP
+ * client has its own call timeout per batch, but a large candidate list can
+ * still stack batches; this keeps the wait bounded and lets a missed warm
+ * degrade to the walk's own per-row checks.
+ */
+private const val HANDOFF_PREFETCH_TIMEOUT_MS = 15_000L
 
 sealed class Screen {
 
@@ -1976,8 +1988,16 @@ fun AppRoot(
         carried?.takeIf { it.isNotBlank() }
             ?: resolvedDetailClearLogos["$parentType:$parentId"]
 
+    val handoffStages = remember { NextEpisodeHandoffStageTracker() }
+
     LaunchedEffect(pendingAutoPlay) {
         val pending = pendingAutoPlay ?: return@LaunchedEffect
+        handoffStages.begin(
+            pending,
+            "handoff: pending set s=${pending.target.season} e=${pending.target.episode} " +
+                "id=${pending.target.streamId} advance=${pending.isNextEpisodeAdvance}"
+        )
+        try {
         // This effect IS the wait that follows the Play press (spec 2026-11-15,
         // Play-to-first-frame F1): the add-on probes, the TorBox mint and the
         // "Finding sources" splash all run below, and none of it was inside any
@@ -2014,6 +2034,8 @@ fun AppRoot(
         // `autoplay.start` line at all, so the paste could not name it. A
         // remembered set that holds a debrid row replays as before, and an
         // install with no debrid add-on keeps its replay exactly as it was.
+        // Pre-resolve add-on reads are synchronous local cache reads, wrapped
+        // fail-soft: they cannot await a network response.
         val debridInstalled = runCatching {
             addonManager.getEnabledAddons().any { addon ->
                 DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
@@ -2151,6 +2173,10 @@ fun AppRoot(
                     replay.bingeGroup,
                     replayedAddon
                 )
+                handoffStages.noteStage(pending, "player-launched")
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "handoff: player launched"
+                )
                 pendingAutoPlay = null
                 // The names the resolve recorded travel with the cached rows,
                 // so a replay hands the player the same picture rather than an
@@ -2167,6 +2193,7 @@ fun AppRoot(
                         pending.clearLogoUrl
                     )
                 ).copy(linkCacheKey = pending.streamKey)
+                handoffStages.forget(pending)
                 return@LaunchedEffect
             }
             // Every cached source is taller than the ceiling: resolve afresh,
@@ -2180,6 +2207,11 @@ fun AppRoot(
             runtimeMinutes = pending.target.runtimeMinutes,
             parentId = pending.parentId
         )
+        handoffStages.noteStage(pending, "resolve")
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: resolve start"
+        )
+        val resolveStartedAt = System.currentTimeMillis()
         val resolved = streamsViewModel.resolve(
             pending.target.contentType,
             pending.target.streamId,
@@ -2195,6 +2227,12 @@ fun AppRoot(
             onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } },
             tmdbId = ImageOverrides.tmdbIdOf(pending.parentId),
             seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason
+        )
+        val resolveMs = System.currentTimeMillis() - resolveStartedAt
+        handoffStages.noteStage(pending, "resolve-done")
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: resolve done rows=${resolved.streams.size} " +
+                "complete=${resolved.complete && resolved.failedAddons.isEmpty()} ms=$resolveMs"
         )
         // A Back press cancels this effect - the splash's own BackHandler clears
         // `pendingAutoPlay`, which is this LaunchedEffect's key - but the
@@ -2240,6 +2278,8 @@ fun AppRoot(
         // must agree (spec C18). `complete` alone is the collection loop's own
         // word for "nobody was still fetching", not for "everybody answered".
         val completeAnswer = resolved.complete && resolved.failedAddons.isEmpty()
+        // BingeGroupResolver.orderedForNextEpisode is synchronous local list +
+        // preference filtering; it performs no suspending work and cannot hang.
         val orderedRaw =
             if (pending.bingeGroup.isNullOrBlank() &&
                 pending.addonName.isNullOrBlank() &&
@@ -2327,6 +2367,8 @@ fun AppRoot(
         var tappedStarted = false
         val pendingTmdbId = ImageOverrides.tmdbIdOf(pending.parentId)
         val pendingSeasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason
+        // episodeMatchContext reads only local scheme/order stores and parses
+        // stream names synchronously; it cannot await a network response.
         val pendingMatchContext = com.kennyb1201.kbstream.data.player.episodeMatchContext(
             context = context,
             streamId = pending.target.streamId,
@@ -2375,7 +2417,11 @@ fun AppRoot(
         // exactly the per-row behaviour this had, rather than failing the walk;
         // the prefetch runs BEFORE the budget starts, so its own request is not
         // charged to the walk.
-        TorBoxResolve.prefetchCached(context, walkCandidates)
+        // Bounded: the HTTP client has a per-batch timeout, but this caps the
+        // whole warm so a large list cannot hold the splash before the walk.
+        withTimeoutOrNull(HANDOFF_PREFETCH_TIMEOUT_MS) {
+            TorBoxResolve.prefetchCached(context, walkCandidates)
+        }
         // Cached Instant wins ties in the WALK (spec F5): the batch above has
         // just told the memo which hashes this account holds, and a held hash is
         // a link away while an equal neighbour is a torrent hunt. Promotion is
@@ -2396,6 +2442,14 @@ fun AppRoot(
         // as they are on each request, and this bounds their sum, so the worst
         // case is a picker rather than minutes of "Finding sources…".
         val walkStartedAt = System.currentTimeMillis()
+        handoffStages.noteStage(pending, "walk")
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: walk start candidates=${walkOrdered.size}"
+        )
+        // Each playableStream call here is inside AutoplayWalk's per-attempt
+        // withTimeoutOrNull(leftMs) (and its race runs under the same slice),
+        // with TorBoxResolve's HTTP call timeouts inside that; the total budget
+        // is AutoplayWalk.DEFAULT_BUDGET_MS.
         val start = AutoplayWalk.start(
             candidates = walkOrdered,
             pick = autoplayPick,
@@ -2429,6 +2483,10 @@ fun AppRoot(
         // acting on it would pull a player over the screen they went back to.
         // Nothing below this line runs for a cancelled press.
         currentCoroutineContext().ensureActive()
+        handoffStages.noteStage(pending, "walk-done")
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: walk done started=${start != null} ms=$walkSpentMs"
+        )
         // Spec F3.6: what became of the tapped file, in the words the rank
         // block and the session ring both use.
         val tappedNote = if (tappedRow == null) "" else when {
@@ -2490,6 +2548,17 @@ fun AppRoot(
                 } else {
                     "Some sources did not answer (${resolved.failedAddons.joinToString(", ")})"
                 }
+            )
+        }
+        if (start != null) {
+            handoffStages.noteStage(pending, "player-launched")
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: player launched"
+            )
+        } else {
+            handoffStages.noteStage(pending, "picker")
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: picker reason=no-start"
             )
         }
         pendingAutoPlay = null
@@ -2569,6 +2638,48 @@ fun AppRoot(
         } else {
             pending.toStreamsScreen()
         }
+        handoffStages.forget(pending)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val last = handoffStages.lastStage(pending)
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: resolve failed stage=$last error=${error.javaClass.simpleName}"
+            )
+            if (pendingAutoPlay === pending) {
+                pendingAutoPlay = null
+                screen = pending.toStreamsScreen()
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "handoff: picker reason=resolve-failed"
+                )
+                handoffStages.forget(pending)
+            }
+        }
+    }
+
+    // Sibling shell-owned watchdog for the splash: the cover must have a
+    // bounded lifetime even if the resolve leg never settles. Keyed on the same
+    // pending instance; Back clears pending, which disarms this effect too.
+    LaunchedEffect(pendingAutoPlay) {
+        val pending = pendingAutoPlay ?: return@LaunchedEffect
+        val capMs = NextEpisodeHandoffRules.splashCapMs(
+            AppPreferences.getAutoPlayWaitMs(context)
+        )
+        delay(capMs)
+        if (!NextEpisodeHandoffRules.watchdogOwnsPending(pending, pendingAutoPlay)) {
+            return@LaunchedEffect
+        }
+        val last = handoffStages.lastStage(pending)
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: timeout stage=$last capMs=$capMs"
+        )
+        handoffStages.noteStage(pending, "picker")
+        pendingAutoPlay = null
+        screen = pending.toStreamsScreen()
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: picker reason=timeout"
+        )
+        handoffStages.forget(pending)
     }
 
     // One routing table for launch-intent extras, shared by the cold launch
