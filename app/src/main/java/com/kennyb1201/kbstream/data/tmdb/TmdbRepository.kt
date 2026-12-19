@@ -658,7 +658,7 @@ class TmdbRepository private constructor(context: Context) :
      * all at once instead; the orphaned `detail:` rows age out of the shared
      * cache through the same cleanup that trims every other stale entry.
      */
-    private fun detailDiskKey(key: String): String = "detail_en:$key"
+    private fun detailDiskKey(key: String): String = "detail_${TmdbLanguage.cacheTag()}:$key"
 
     /**
      * Parses a cached detail row OFF the caller's thread.
@@ -707,10 +707,10 @@ class TmdbRepository private constructor(context: Context) :
      * prefix would make a slim row indistinguishable from a full one that
      * simply never had a cast list.
      */
-    private fun railDetailKey(key: String): String = "railenrich_en:$key"
+    private fun railDetailKey(key: String): String = "railenrich_${TmdbLanguage.cacheTag()}:$key"
 
     /** Disk key for a bounded hero-projection row (never the full detail key). */
-    private fun heroProjectionDiskKey(key: String): String = "heroproj_en:$key"
+    private fun heroProjectionDiskKey(key: String): String = "heroproj_${TmdbLanguage.cacheTag()}:$key"
 
     /**
      * Drops one title's cached enriched detail - memory and disk, parked or not
@@ -729,7 +729,7 @@ class TmdbRepository private constructor(context: Context) :
      * working set.
      */
     suspend fun invalidateDetail(tmdbId: Int, type: String) {
-        val key = "${normalizeType(type)}:tmdb:$tmdbId"
+        val key = "${TmdbLanguage.cacheTag()}:${normalizeType(type)}:tmdb:$tmdbId"
         detailCache.remove(key)
         railDetailCache.remove(key)
         heroProjectionCache.remove(key)
@@ -1102,6 +1102,7 @@ class TmdbRepository private constructor(context: Context) :
     private val jsonWriteMutex = Mutex()
 
     init {
+        TmdbLanguage.configure(appContext)
         pruneImdbCacheOnce()
         pruneJsonCacheOnce()
         // Registered so the system (or the player opening fullscreen) can take
@@ -4469,7 +4470,7 @@ class TmdbRepository private constructor(context: Context) :
     ): TmdbDetailLookup {
         if (apiKey.isBlank()) return TmdbDetailLookup.Transient
 
-        val key = "${normalizeType(type)}:tmdb:$tmdbId"
+        val key = "${TmdbLanguage.cacheTag()}:${normalizeType(type)}:tmdb:$tmdbId"
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
         // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
@@ -5048,7 +5049,7 @@ class TmdbRepository private constructor(context: Context) :
         tmdbId: Int,
         type: String
     ): TmdbDetail? {
-        val key = "${normalizeType(type)}:tmdb:$tmdbId"
+        val key = "${TmdbLanguage.cacheTag()}:${normalizeType(type)}:tmdb:$tmdbId"
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
 

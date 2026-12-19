@@ -64,7 +64,8 @@ interface TmdbApiService {
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
         @Query("append_to_response") append: String = TmdbAppend.MOVIE_FULL,
-        @Query("include_image_language") imageLanguage: String = "en,null"
+        @Query("include_image_language") imageLanguage: String = TmdbLanguage.imageLanguage(),
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbDetail
 
     /** See [getMovie]: the appended `images` are language-restricted the same way. */
@@ -73,7 +74,8 @@ interface TmdbApiService {
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
         @Query("append_to_response") append: String = TmdbAppend.TV_FULL,
-        @Query("include_image_language") imageLanguage: String = "en,null"
+        @Query("include_image_language") imageLanguage: String = TmdbLanguage.imageLanguage(),
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbDetail
 
     /** Per-title watch providers (all countries; the repository trims to one region). */
@@ -144,7 +146,8 @@ interface TmdbApiService {
     suspend fun getPerson(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
-        @Query("append_to_response") append: String = "combined_credits"
+        @Query("append_to_response") append: String = "combined_credits",
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbPersonDetail
 
     /**
@@ -174,7 +177,8 @@ interface TmdbApiService {
     @GET("collection/{id}")
     suspend fun getCollection(
         @Path("id") id: Int,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbCollectionDetail
 
     /**
@@ -196,7 +200,7 @@ interface TmdbApiService {
     suspend fun getCollectionImages(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
-        @Query("include_image_language") imageLanguage: String = "en,null"
+        @Query("include_image_language") imageLanguage: String = TmdbLanguage.imageLanguage()
     ): TmdbImagesResponse
 
     /**
@@ -339,7 +343,8 @@ interface TmdbApiService {
     suspend fun getSeasonDetail(
         @Path("id") id: Int,
         @Path("season_number") seasonNumber: Int,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbSeasonDetail
 
     // ---- NEW: Search screen support (actors, studios/networks, genres) ----
@@ -347,7 +352,8 @@ interface TmdbApiService {
     @GET("search/person")
     suspend fun searchPerson(
         @Query("query") query: String,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbSearchPersonResponse
 
     @GET("search/company")
@@ -401,14 +407,16 @@ suspend fun searchCollection(
     suspend fun searchMovie(
         @Query("query") query: String,
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbSearchTitleResponse
 
     @GET("search/tv")
     suspend fun searchTv(
         @Query("query") query: String,
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbSearchTitleResponse
 
     @GET("genre/movie/list")

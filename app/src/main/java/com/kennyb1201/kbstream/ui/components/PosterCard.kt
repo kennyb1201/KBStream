@@ -317,7 +317,7 @@ fun PosterCard(
                             }
                             .build()
                     },
-                    contentDescription = contentDescription,
+                    contentDescription = contentDescription?.let(::bidiSafeText),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     onSuccess = { posterPainted = true },

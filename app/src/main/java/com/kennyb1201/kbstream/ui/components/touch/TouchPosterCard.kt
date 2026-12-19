@@ -22,6 +22,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.bidiSafeText
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
@@ -104,7 +105,7 @@ fun PosterCard(
                             .crossfade(false)
                             .build()
                     },
-                    contentDescription = contentDescription,
+                    contentDescription = contentDescription?.let(::bidiSafeText),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     onSuccess = { posterPainted = true },

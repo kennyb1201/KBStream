@@ -79,6 +79,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
     }
 
     init {
+        TmdbLanguage.configure(context)
         warmUpReflectionStack()
     }
 
@@ -171,7 +172,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             return null
         }
 
-        val key = "$mediaType:$resolvedTmdbId"
+        val key = "${TmdbLanguage.cacheTag()}:$mediaType:$resolvedTmdbId"
         val now = System.currentTimeMillis()
         // F1.2 (spec 2026-11-30): while TMDB has told us to wait, a cached
         // answer serves however old it is - a hero must not go text-only because
@@ -406,7 +407,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
         // an unset-language wordmark and not a safe English one.
         val url = "https://api.themoviedb.org/3/$mediaType/$tmdbId/images" +
             "?api_key=${BuildConfig.TMDB_API_KEY}" +
-            "&include_image_language=en,null"
+            "&include_image_language=${TmdbLanguage.imageLanguage()}"
 
         val request = Request.Builder()
             .url(url)
@@ -555,7 +556,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             )
             val artwork = heroArtworkFromImages(nested)
             if (artwork.backdropUrl == null && artwork.logoUrl == null) return
-            val key = "${heroMediaType(type)}:$tmdbId"
+            val key = "${TmdbLanguage.cacheTag()}:${heroMediaType(type)}:$tmdbId"
             val now = System.currentTimeMillis()
             seededArtwork[key] = now to artwork
             evictOldest(seededArtwork, { it.first }, SEEDED_ARTWORK_MAX_ENTRIES)
