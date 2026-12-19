@@ -84,6 +84,9 @@ internal class NavSeam(
     operator fun getValue(thisRef: Any?, property: KProperty<*>): Screen =
         playerLaunch ?: mirror.value
 
+    /** The graph destination only, without substituting the player overlay. */
+    val mirrorDestination: Screen get() = mirror.value
+
     /** The one navigation entry point: every `screen = …` in the shell lands here. */
     operator fun setValue(thisRef: Any?, property: KProperty<*>, value: Screen) =
         navigateTo(value)

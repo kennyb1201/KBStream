@@ -682,6 +682,12 @@ internal fun detailAttemptMatches(attempt: Screen.Detail, current: Screen): Bool
     return detail.type == attempt.type && detail.id == attempt.id
 }
 
+/** Whether the shown destination says the shell-owned attempt has left its Detail. */
+internal fun shouldRetireDetailAttempt(
+    attempt: Screen.Detail?,
+    destination: Screen
+): Boolean = attempt != null && !detailAttemptMatches(attempt, destination)
+
 /** The cover predicate for one taken Detail arrival, independent of the current screen. */
 internal fun detailPrephaseCoverWanted(
     attempt: Screen.Detail,
@@ -2923,6 +2929,18 @@ fun AppRoot(
         handoffStages.forget(pending)
     }
 
+    // One judge for the shell-owned pre-phase attempt: the seam's graph
+    // destination, without the player overlay, decides whether the attempt is
+    // still on screen. This lives at shell level, not inside renderScreen: the
+    // exiting destination during a transition would otherwise judge the fresh
+    // attempt against its own `current` and retire it.
+    val mirrorDestination = navSeam.mirrorDestination
+    LaunchedEffect(mirrorDestination, detailArrivalAttempt) {
+        if (shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination)) {
+            retireDetailAttempt("navigate")
+        }
+    }
+
     // The pre-phase cover has the same cap and the same instance-identity rule,
     // armed only while the cover predicate holds (auto-select OFF never yanks a
     // viewer reading Detail). Expiry cancels delivery for this arrival forever
@@ -3842,14 +3860,6 @@ fun AppRoot(
     // hero flight below binds `visibilityScope = this` - the scope of the screen
     // being drawn, which is exactly what sharedElement expects per destination.
     val renderScreen: @Composable AnimatedContentScope.(Screen) -> Unit = { current ->
-    // A pre-phase attempt whose Detail is no longer the destination is retired
-    // at once: it must never paint over Home or deliver behind another screen.
-    LaunchedEffect(current, detailArrivalAttempt) {
-        val attempt = detailArrivalAttempt ?: return@LaunchedEffect
-        if (!detailAttemptMatches(attempt, current)) {
-            retireDetailAttempt("navigate")
-        }
-    }
     // See KBHeroTransition: this lambda is the only place where the shared
     // registry and the animated-visibility scope are both in hand — and it is
     // also the per-screen boundary, so the scope is published here as an

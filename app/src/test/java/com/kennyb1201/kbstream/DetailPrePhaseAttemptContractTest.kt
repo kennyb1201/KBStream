@@ -225,14 +225,66 @@ class DetailPrePhaseAttemptContractTest {
     // ── navigation-away retirement and Back ─────────────────────────────────
 
     @Test
+    fun `a retiring Home instance never eats a fresh Detail attempt`() {
+        val attempt = Screen.Detail("series", "tt1", pendingTarget = target())
+        val enteringDetail = Screen.Detail("series", "tt1")
+        assertFalse(
+            "the mirror is the entering Detail, so the fresh attempt stays alive",
+            shouldRetireDetailAttempt(attempt, enteringDetail)
+        )
+        assertTrue(
+            "the mirror showing Home still retires an attempt for another page",
+            shouldRetireDetailAttempt(attempt, Screen.Home)
+        )
+        assertFalse(
+            "no attempt means nothing to retire",
+            shouldRetireDetailAttempt(null, Screen.Home)
+        )
+    }
+
+    @Test
+    fun `the retire judge is at shell level and renderScreen never judges the attempt`() {
+        val renderStart = main.indexOf("val renderScreen:")
+        val renderEnd = main.indexOf("} // closes renderScreen( current )")
+        assertTrue("renderScreen exists", renderStart >= 0 && renderEnd > renderStart)
+        val renderBody = main.substring(renderStart, renderEnd)
+        assertFalse(
+            "no per-destination retire effect may run against its own current",
+            renderBody.contains("LaunchedEffect(current, detailArrivalAttempt)")
+        )
+        assertFalse(
+            "renderScreen must not judge the shell attempt against its own current",
+            renderBody.contains("if (!detailAttemptMatches(attempt, current))")
+        )
+        val shellEffect = main.substringAfter("val mirrorDestination = navSeam.mirrorDestination")
+            .substringBefore("// The pre-phase cover has the same cap")
+        assertTrue(
+            "the one retire judge is a shell effect keyed on mirror + attempt",
+            shellEffect.contains("LaunchedEffect(mirrorDestination, detailArrivalAttempt)") &&
+                shellEffect.contains(
+                    "if (shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination))"
+                ) &&
+                shellEffect.contains("retireDetailAttempt(\"navigate\")")
+        )
+        assertTrue(
+            "the mirror read does not substitute the player overlay",
+            read("com/kennyb1201/kbstream/ui/navigation/NavSeam.kt")
+                .contains("val mirrorDestination: Screen get() = mirror.value")
+        )
+    }
+
+    @Test
     fun `navigation away retires the attempt with the right reason`() {
         assertTrue(
             "profile switch",
             main.contains("retireDetailAttempt(\"profile\")")
         )
         assertTrue(
-            "screen away from the matching Detail",
-            main.contains("if (!detailAttemptMatches(attempt, current)) {\n            retireDetailAttempt(\"navigate\")")
+            "the shell mirror away from the matching Detail retires it",
+            main.contains("LaunchedEffect(mirrorDestination, detailArrivalAttempt)") &&
+                main.contains(
+                    "if (shouldRetireDetailAttempt(detailArrivalAttempt, mirrorDestination)) {"
+                )
         )
         assertTrue(
             "Back retires before the navigation is handed to the seam",
