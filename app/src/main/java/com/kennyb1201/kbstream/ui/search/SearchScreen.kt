@@ -690,7 +690,7 @@ fun SearchScreen(
                 }
             }
 
-            if (isLoading) {
+            if (isLoading && totalCount == 0) {
                 item(key = "loading") {
                     // Poster-shaped placeholders rather than the status card:
                     // loading is the one state whose shape is known in advance
@@ -757,7 +757,7 @@ fun SearchScreen(
             // `results` is in the gate too because it is what the PREVIOUS
             // query left on screen through the next search's debounce - the
             // loaded count has already been reset by then.
-            if (!isLoading && (results.isNotEmpty() || titlesAvailable > 0)) {
+            if (results.isNotEmpty() || titlesAvailable > 0) {
                 item(key = "titles_section") {
                     Column(modifier = Modifier.then(kbAnimateItem())) {
                         KBSectionHeader(title = "Titles")
@@ -1106,13 +1106,13 @@ fun SearchScreen(
 
             // Outside the rails' own `isNotEmpty` gate on purpose: the notice's
             // whole job is to speak when there is nothing beside it.
-            if (!isLoading && query.isNotBlank() && addonNotice != null) {
+            if (query.isNotBlank() && addonNotice != null) {
                 item(key = "addons_notice") {
                     SearchAddonNotice(text = addonNotice.orEmpty(), phone = false)
                 }
             }
 
-            if (!isLoading && query.isNotBlank() && addonResultGroups.isNotEmpty()) {
+            if (query.isNotBlank() && addonResultGroups.isNotEmpty()) {
                 addonResultGroups.forEach { group ->
                     // Identity key, never the position (LS-P2-3): the add-on
                     // rails publish as each add-on answers, so a slow one
@@ -1275,7 +1275,7 @@ fun SearchScreen(
             // studios name who made the results. The person rail is titled
             // "People" because the search has no department filter - its cards
             // carry directors and writers as well as actors.
-            if (!isLoading && collectionResults.isNotEmpty()) {
+            if (collectionResults.isNotEmpty()) {
                 item(key = "collections_rail") {
                     // And again for the collection page.
                     val railReturn = SearchReturnFocus.peek()
@@ -1356,7 +1356,7 @@ fun SearchScreen(
                 }
             }
 
-            if (!isLoading && keywordResults.isNotEmpty()) {
+            if (keywordResults.isNotEmpty()) {
                 item(key = "keywords_rail") {
                     // And again for the Tag page a keyword opens.
                     val railReturn = SearchReturnFocus.peek()
@@ -1424,7 +1424,7 @@ fun SearchScreen(
                 }
             }
 
-            if (!isLoading && actorResults.isNotEmpty()) {
+            if (actorResults.isNotEmpty()) {
                 item(key = "actors_rail") {
                     // Back from the person page puts this rail back on the
                     // card that was opened, exactly as the titles/add-on rails
@@ -1503,7 +1503,7 @@ fun SearchScreen(
                 }
             }
 
-            if (!isLoading && studioResults.isNotEmpty()) {
+            if (studioResults.isNotEmpty()) {
                 item(key = "studios_rail") {
                     // Same return target as the People rail above.
                     val railReturn = SearchReturnFocus.peek()

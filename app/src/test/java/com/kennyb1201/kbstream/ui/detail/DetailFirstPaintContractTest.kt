@@ -49,14 +49,15 @@ class DetailFirstPaintContractTest {
             "the old await sits in front of the episode start, which is the bug",
             load.contains("coroutineScope {\n                    val simklWatched")
         )
-        // Every leg is awaited inside that launch, so nothing is lost - it is
-        // only taken off the load's critical path.
+        // Every leg is awaited inside its own apply job in that launch, so a
+        // slow leg never holds another leg's answer.
         assertTrue(
-            "all four legs are still applied",
-            load.contains("simklWatched.await()") &&
-                load.contains("mdbListWatched.await()") &&
-                load.contains("traktWatched.await()") &&
-                load.contains("bingecatWatched.await()")
+            "all four legs still apply as soon as each answers",
+            load.contains("val simklApply = simklWatched?.let") &&
+                load.contains("val mdbListApply = mdbListWatched?.let") &&
+                load.contains("val traktApply = traktWatched?.let") &&
+                load.contains("val bingecatApply = bingecatWatched?.let") &&
+                load.contains("listOfNotNull(simklApply, mdbListApply, traktApply, bingecatApply)")
         )
         assertTrue(
             "a leg that throws is logged, not fatal to a page that has painted",

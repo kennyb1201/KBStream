@@ -1533,53 +1533,72 @@ class DetailViewModel @Inject constructor(
     ) {
         if (normalizedType != "series") return
 
-        if (simklRepository.isConfigured() && simklRepository.hasToken()) {
-            runCatchingCancellable {
-                simklRepository.getWatchedEpisodesForShowByImdb(
-                    imdbId = parentId,
-                    tmdbId = tmdbId
-                )
-            }.fold(
-                onSuccess = { episodes -> applySimklLeg(parentId, episodes) },
-                onFailure = { error -> applySimklLeg(parentId, null, error) }
-            )
-        }
-
-        if (MdbListClient.isConfigured(getApplication())) {
-            runCatchingCancellable {
-                MdbListClient.watchedEpisodesForShow(
-                    context = getApplication(),
-                    showKeys = localHistoryParentIds(parentId)
-                )
-            }.fold(
-                onSuccess = { episodes -> applyMdbListLeg(parentId, episodes) },
-                onFailure = { error -> applyMdbListLeg(parentId, null, error) }
-            )
-        }
-
-        if (traktRepository.isConfigured() && traktRepository.hasToken()) {
-            runCatchingCancellable {
-                traktRepository.watchedEpisodesForShow(
-                    showKeys = localHistoryParentIds(parentId)
-                )
-            }.fold(
-                onSuccess = { episodes -> applyTraktLeg(parentId, episodes) },
-                onFailure = { error -> applyTraktLeg(parentId, null, error) }
-            )
-        }
-
-        // BingeCat's leg, the fourth (spec 2026-11-29, audit G9 F1): the same
-        // bounded refresh door as the other three, so a mark made on another
-        // device lands on a revisit too. Guarded on `isReady` - an
-        // unconfigured install, or one whose grant lacks `history:read`, does
-        // no request at all.
-        if (bingecatRepository.isReady()) {
-            runCatchingCancellable {
-                readBingeCatWatchedEpisodes(parentId)
-            }.fold(
-                onSuccess = { episodes -> applyBingeCatLeg(parentId, episodes) },
-                onFailure = { error -> applyBingeCatLeg(parentId, null, error) }
-            )
+        // All configured legs run concurrently and each applies as soon as it
+        // lands, so a slow leg never delays the ticks another leg already
+        // answered. Every apply keeps the hold-don't-drop and unmark rules.
+        coroutineScope {
+            val simklLeg = if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+                async {
+                    runCatchingCancellable {
+                        simklRepository.getWatchedEpisodesForShowByImdb(
+                            imdbId = parentId,
+                            tmdbId = tmdbId
+                        )
+                    }.fold(
+                        onSuccess = { episodes -> applySimklLeg(parentId, episodes) },
+                        onFailure = { error -> applySimklLeg(parentId, null, error) }
+                    )
+                }
+            } else {
+                null
+            }
+            val mdbListLeg = if (MdbListClient.isConfigured(getApplication())) {
+                async {
+                    runCatchingCancellable {
+                        MdbListClient.watchedEpisodesForShow(
+                            context = getApplication(),
+                            showKeys = localHistoryParentIds(parentId)
+                        )
+                    }.fold(
+                        onSuccess = { episodes -> applyMdbListLeg(parentId, episodes) },
+                        onFailure = { error -> applyMdbListLeg(parentId, null, error) }
+                    )
+                }
+            } else {
+                null
+            }
+            val traktLeg = if (traktRepository.isConfigured() && traktRepository.hasToken()) {
+                async {
+                    runCatchingCancellable {
+                        traktRepository.watchedEpisodesForShow(
+                            showKeys = localHistoryParentIds(parentId)
+                        )
+                    }.fold(
+                        onSuccess = { episodes -> applyTraktLeg(parentId, episodes) },
+                        onFailure = { error -> applyTraktLeg(parentId, null, error) }
+                    )
+                }
+            } else {
+                null
+            }
+            // BingeCat's leg, the fourth (spec 2026-11-29, audit G9 F1): the same
+            // bounded refresh door as the other three, so a mark made on another
+            // device lands on a revisit too. Guarded on `isReady` - an
+            // unconfigured install, or one whose grant lacks `history:read`, does
+            // no request at all.
+            val bingecatLeg = if (bingecatRepository.isReady()) {
+                async {
+                    runCatchingCancellable {
+                        readBingeCatWatchedEpisodes(parentId)
+                    }.fold(
+                        onSuccess = { episodes -> applyBingeCatLeg(parentId, episodes) },
+                        onFailure = { error -> applyBingeCatLeg(parentId, null, error) }
+                    )
+                }
+            } else {
+                null
+            }
+            listOfNotNull(simklLeg, mdbListLeg, traktLeg, bingecatLeg).awaitAll()
         }
     }
 
@@ -2975,17 +2994,22 @@ class DetailViewModel @Inject constructor(
                         null
                     }
 
-                    if (simklWatched != null) {
-                        val (read, elapsedMs) = simklWatched.await()
-                        // After the apply, so the state's own contract (the set
-                        // and the marker move together, and only on an answered
-                        // read) keeps its shape and the timer stays out of it.
-                        read.fold(
-                            onSuccess = { episodes -> applySimklLeg(id, episodes) },
-                            onFailure = { error -> applySimklLeg(id, null, error) }
-                        )
-                        PerfTrace.record("detail.simkl", elapsedMs, ok = read.isSuccess)
-                    } else {
+                    // Every leg applies the moment it answers, not in a fixed
+                    // await order: a slow Simkl read must not hold ticks that
+                    // Trakt or MDBList already returned. Each apply still
+                    // preserves the hold-don't-drop and unmark rules through
+                    // the leg's own answer and read marker.
+                    val simklApply = simklWatched?.let { leg ->
+                        async {
+                            val (read, elapsedMs) = leg.await()
+                            read.fold(
+                                onSuccess = { episodes -> applySimklLeg(id, episodes) },
+                                onFailure = { error -> applySimklLeg(id, null, error) }
+                            )
+                            PerfTrace.record("detail.simkl", elapsedMs, ok = read.isSuccess)
+                        }
+                    }
+                    if (simklWatched == null) {
                         _simklWatchedEpisodes.value = emptySet()
                         _simklSeriesWatched.value = false
                     }
@@ -2994,67 +3018,61 @@ class DetailViewModel @Inject constructor(
                     // body: Simkl's rules want the Simkl page for the exact title
                     // their data is showing on, and a series this account has no
                     // Simkl record for has nothing to point at.
-                    val attributedIds = simklIds?.await()
-                    _simklPageUrl.value = simklItemUrl(
-                        mediaType = "series",
-                        simklId = attributedIds?.simkl,
-                        slug = attributedIds?.slug
-                    )
+                    val simklUrl = simklIds?.let { ids -> async { ids.await() } }
 
                     // MDBList watched episodes for this show, merged alongside
-                    // the Simkl set so episode badges reflect both trackers. The
-                    // lookup goes through the shared snapshot index rather than
-                    // re-parsing the keys here: a show can be filed under either
-                    // id form (and, when the device only ever pushed one, under
-                    // both at once), so the index is asked for every flavor this
-                    // title answers to and unions them.
-                    if (mdbListWatched != null) {
-                        mdbListWatched.await().fold(
-                            // Kept so the freshness gate's local-only refresh can
-                            // rebuild the merged keys without re-reading the cloud
-                            // snapshot - and STILL kept on a failure (F1): a read
-                            // that did not answer must not empty ticks that were
-                            // right. The apply helper is that rule now, for the
-                            // set and for the marker.
-                            onSuccess = { episodes -> applyMdbListLeg(id, episodes) },
-                            onFailure = { error -> applyMdbListLeg(id, null, error) }
-                        )
-                    } else {
+                    // the Simkl set so episode badges reflect both trackers.
+                    // Failed reads keep the previous set (the apply helper).
+                    val mdbListApply = mdbListWatched?.let { leg ->
+                        async {
+                            leg.await().fold(
+                                onSuccess = { episodes -> applyMdbListLeg(id, episodes) },
+                                onFailure = { error -> applyMdbListLeg(id, null, error) }
+                            )
+                        }
+                    }
+                    if (mdbListWatched == null) {
                         mdbListWatchedEpisodes = emptySet()
                     }
 
-                    // Trakt's watched episodes, unioned into the same keys. Guarded
-                    // on its own client id and token; a failed read leaves the
-                    // previous set rather than clearing ticks that were already
-                    // right (same posture as MDBList above).
-                    if (traktWatched != null) {
-                        traktWatched.await().fold(
-                            onSuccess = { episodes -> applyTraktLeg(id, episodes) },
-                            onFailure = { error -> applyTraktLeg(id, null, error) }
-                        )
-                    } else {
+                    val traktApply = traktWatched?.let { leg ->
+                        async {
+                            leg.await().fold(
+                                onSuccess = { episodes -> applyTraktLeg(id, episodes) },
+                                onFailure = { error -> applyTraktLeg(id, null, error) }
+                            )
+                        }
+                    }
+                    if (traktWatched == null) {
                         traktWatchedEpisodes = emptySet()
                     }
 
-                    // BingeCat: applied last, on the same rule as the others -
-                    // an answered read moves the set, a failed one keeps it -
-                    // and cleared only when the leg was never launched (a
-                    // movie, or BingeCat not ready), so another title's pairs
-                    // cannot leak onto this one.
-                    if (bingecatWatched != null) {
-                        val (read, elapsedMs) = bingecatWatched.await()
-                        read.fold(
-                            onSuccess = { episodes -> applyBingeCatLeg(id, episodes) },
-                            onFailure = { error -> applyBingeCatLeg(id, null, error) }
-                        )
-                        PerfTrace.record("detail.bingecat", elapsedMs, ok = read.isSuccess)
-                    } else {
+                    val bingecatApply = bingecatWatched?.let { leg ->
+                        async {
+                            val (read, elapsedMs) = leg.await()
+                            read.fold(
+                                onSuccess = { episodes -> applyBingeCatLeg(id, episodes) },
+                                onFailure = { error -> applyBingeCatLeg(id, null, error) }
+                            )
+                            PerfTrace.record("detail.bingecat", elapsedMs, ok = read.isSuccess)
+                        }
+                    }
+                    if (bingecatWatched == null) {
                         bingecatWatchedEpisodes = emptySet()
                         // Not launched for this title (a movie, or BingeCat not
                         // ready), so it has nothing to say and
                         // [trackerLegsComplete] must not wait on it.
                         bingecatKeysReadFor = id
                     }
+
+                    val attributedIds = simklUrl?.await()
+                    _simklPageUrl.value = simklItemUrl(
+                        mediaType = "series",
+                        simklId = attributedIds?.simkl,
+                        slug = attributedIds?.slug
+                    )
+                    listOfNotNull(simklApply, mdbListApply, traktApply, bingecatApply)
+                        .awaitAll()
 
                     // F2: the legs have now answered (or failed), so the ticks
                     // they carry merge into the keys already on screen. Step 3

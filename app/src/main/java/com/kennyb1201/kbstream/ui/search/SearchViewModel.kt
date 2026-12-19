@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -1010,6 +1011,11 @@ class SearchViewModel @Inject constructor(
             // (see the comment on the carried `_results`), so the two halves of
             // one screen disagreed about what a keystroke means.
             _addonResultGroups.value = emptyList()
+            _results.value = emptyList()
+            _actorResults.value = emptyList()
+            _studioResults.value = emptyList()
+            _collectionResults.value = emptyList()
+            _keywordResults.value = emptyList()
             _isLoading.value = true
             val searchGeneration = titlesGeneration
             val tvdbStartedAt = SystemClock.elapsedRealtime()
@@ -1184,30 +1190,117 @@ class SearchViewModel @Inject constructor(
                     tmdbDedupDeferred
                 )
 
-                val moviePage = tmdbMoviesDeferred.await()
-                val tvPage = tmdbTvDeferred.await()
-                val personResults = personDeferred.await()
-                val studioResults = studioDeferred.await()
-                val collectionResults = collectionDeferred.await()
-                val keywordResults = keywordDeferred.await()
+                // Side rails publish the moment their own wave lands; they
+                // never hold the Titles rail. Each job checks the same kids
+                // rules as the old consolidated tail did.
+                val personJob = async {
+                    val personResults = personDeferred.await()
+                    _actorResults.value =
+                        if (tmdbRepository.kidsMaxAge() == null) {
+                            personResults.distinctBy { it.id }.take(MAX_PERSON_RESULTS)
+                        } else {
+                            personResults.distinctBy { it.id }
+                                .take(MAX_PERSON_RESULTS)
+                                .map { it.copy(knownFor = emptyList()) }
+                        }
+                }
+                val studioJob = async {
+                    val studioResults = studioDeferred.await()
+                    _studioResults.value = mergeStudioHits(
+                        catalog = networkStudioHits(
+                            entries = studioCatalogEntries(),
+                            query = normalized,
+                            max = MAX_STUDIO_RESULTS
+                        ),
+                        companies = studioResults,
+                        max = MAX_STUDIO_RESULTS
+                    )
+                }
+                val collectionJob = async {
+                    val collectionResults = collectionDeferred.await()
+                    _collectionResults.value =
+                        if (tmdbRepository.kidsMaxAge() == null) {
+                            collectionResults.distinctBy { it.id }.take(MAX_COLLECTION_RESULTS)
+                        } else {
+                            tmdbRepository.kidsFilterCollections(collectionResults)
+                                .distinctBy { it.id }
+                                .take(MAX_COLLECTION_RESULTS)
+                        }
+                }
+                val keywordJob = async {
+                    val keywordResults = keywordDeferred.await()
+                    _keywordResults.value =
+                        if (tmdbRepository.kidsMaxAge() == null) {
+                            keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS)
+                        } else {
+                            tmdbRepository.kidsFilterKeywords(keywordResults)
+                                .distinctBy { it.id }
+                                .take(MAX_KEYWORD_RESULTS)
+                        }
+                }
+                val sideRails = listOf(personJob, studioJob, collectionJob, keywordJob)
 
-                if (failedTmdbWaves.get() == TMDB_WAVE_COUNT) {
-                    // The search did not run: say so instead of rendering an
-                    // empty result set. The add-on wave is independent and
-                    // keeps whatever it found; a viewer with no connection
-                    // gets the error card, not "No matches found."
-                    _results.value = emptyList()
-                    _actorResults.value = emptyList()
-                    _studioResults.value = emptyList()
-                    _collectionResults.value = emptyList()
-                    _keywordResults.value = emptyList()
-                    _searchError.value = SEARCH_UNAVAILABLE
-                    resultsQuery = null
-                    cancelTvdbLeg()
-                    TvdbSearchDiagnostics.record(tvdbQlen, "skipped")
-                    return@launch
+                // Titles publish as each movie/TV page lands, then merge once
+                // both are in. The two waves are selected in arrival order so
+                // a slow TV page never holds the movie cards, and vice versa.
+                val searchTaste = TasteSignals.snapshot(app)
+                var moviePage: TmdbTitlePage? = null
+                var tvPage: TmdbTitlePage? = null
+                var moviesDone = false
+                var tvDone = false
+                while (!moviesDone || !tvDone) {
+                    val which = select<Int> {
+                        if (!moviesDone) {
+                            tmdbMoviesDeferred.onAwait { page ->
+                                moviePage = page
+                                moviesDone = true
+                                0
+                            }
+                        }
+                        if (!tvDone) {
+                            tmdbTvDeferred.onAwait { page ->
+                                tvPage = page
+                                tvDone = true
+                                1
+                            }
+                        }
+                    }
+                    val landed = if (which == 0) moviePage else tvPage
+                    if (landed != null) {
+                        val partialMerged = mergeTitles(
+                            query = normalized,
+                            movies = moviePage?.items.orEmpty(),
+                            tv = tvPage?.items.orEmpty(),
+                            taste = searchTaste
+                        )
+                        val partialProfile = titlesForProfile(partialMerged)
+                        val partialDedup = dedupIndexFor(
+                            moviePage?.items.orEmpty(),
+                            tvPage?.items.orEmpty()
+                        )
+                        titlesPaging = TitlesPagingState().absorb(
+                            TitlesPage(
+                                number = 1,
+                                merged = partialProfile,
+                                totalPages = maxOf(
+                                    moviePage?.totalPages ?: 0,
+                                    tvPage?.totalPages ?: 0
+                                ),
+                                total = (moviePage?.totalResults ?: 0) +
+                                    (tvPage?.totalResults ?: 0),
+                                profileDropped = partialMerged.size - partialProfile.size,
+                                dedupIds = partialDedup.ids,
+                                dedupNameYears = partialDedup.nameYears
+                            )
+                        )
+                        learnDedupKeys(partialDedup)
+                        titlesQuery = normalized
+                        publishTitles()
+                        SearchRunTrace.onTitlesPublished(partialMerged.size)
+                    }
                 }
 
+                if (moviePage != null || tvPage != null) {
                 // Kids Mode certification-checks every title before it
                 // renders (search endpoints carry no rating), reusing the
                 // shared detail cache so repeat searches are cheap. It runs
@@ -1228,7 +1321,7 @@ class SearchViewModel @Inject constructor(
                     // break equal-band, equal-year ties on it. An empty
                     // snapshot leaves this order byte-identical to the
                     // pre-taste one.
-                    taste = TasteSignals.snapshot(app)
+                    taste = searchTaste
                 )
                 // F12 (spec 2026-12-14): aliases/alternate titles already
                 // indexed from shows the viewer opened locally find a renamed
@@ -1372,68 +1465,28 @@ class SearchViewModel @Inject constructor(
                 // what the viewer waits for is the row, and the merge is part of
                 // that wait.
                 SearchRunTrace.onTitlesPublished(mergedWithTvdb.size)
-                // M10 (audit): the person CARD prints up to three known-for
-                // TITLE names under the name, and a search for an adult
-                // performer therefore put adult titles in plain text on a kids
-                // profile. Tapping through was already safe (filmography
-                // filtered at source, Detail gated); the text was the leak. The
-                // known-for strip is dropped on a kids profile and the
-                // department kept, because a person's NAME is not content and
-                // carries no certification - the titles under it are.
-                _actorResults.value =
-                    if (tmdbRepository.kidsMaxAge() == null) {
-                        personResults.distinctBy { it.id }.take(MAX_PERSON_RESULTS)
-                    } else {
-                        personResults.distinctBy { it.id }
-                            .take(MAX_PERSON_RESULTS)
-                            .map { it.copy(knownFor = emptyList()) }
-                    }
-                // Studios, merged: the catalog's own network/service entries
-                // first (exact/prefix matches on a curated list, opening the
-                // richer service-or-network page), then TMDB's company hits
-                // behind them. A local name match, not a wave: a network has no
-                // search endpoint, and these entries are already in memory.
-                // It cannot fail, so it never touches failedTmdbWaves - a dead
-                // company wave still leaves the catalog hits on the rail.
-                _studioResults.value = mergeStudioHits(
-                    catalog = networkStudioHits(
-                        entries = studioCatalogEntries(),
-                        query = normalized,
-                        max = MAX_STUDIO_RESULTS
-                    ),
-                    companies = studioResults,
-                    max = MAX_STUDIO_RESULTS
-                )
-                // Collections carry no rating of their own, so the ceiling is
-                // applied to their members: a kids profile sees a franchise
-                // only when at least one of its films is allowed. Studios are
-                // left alone deliberately — a company name is not content and
-                // carries no certification signal.
-                _collectionResults.value =
-                    if (tmdbRepository.kidsMaxAge() == null) {
-                        collectionResults.distinctBy { it.id }.take(MAX_COLLECTION_RESULTS)
-                    } else {
-                        tmdbRepository.kidsFilterCollections(collectionResults)
-                            .distinctBy { it.id }
-                            .take(MAX_COLLECTION_RESULTS)
-                    }
-                // Keyword hits are tags, not titles: there is nothing here to
-                // de-dupe against the title rails (a different kind of thing
-                // altogether), and studios stay published untouched because a
-                // company name is a label. A KEYWORD is not a label, it is a
-                // content descriptor, and its own spelling can be adult - so on
-                // a kids profile the rail is kept and each keyword is vetted by
-                // its TITLES, the way a collection is vetted by its members
-                // (spec 2026-11-18, F1). The Tag page the tap opens is still the
-                // backstop that ceiling-checks the titles underneath (F4).
-                _keywordResults.value =
-                    if (tmdbRepository.kidsMaxAge() == null) {
-                        keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS)
-                    } else {
-                        tmdbRepository.kidsFilterKeywords(keywordResults)
-                            .distinctBy { it.id }
-                            .take(MAX_KEYWORD_RESULTS)
-                    }
+                }
+
+                // Let the side rails finish before the all-failed verdict and
+                // the cache snapshot, but never before the titles are up.
+                sideRails.joinAll()
+
+                if (failedTmdbWaves.get() == TMDB_WAVE_COUNT) {
+                    // The search did not run: say so instead of rendering an
+                    // empty result set. The add-on wave is independent and
+                    // keeps whatever it found; a viewer with no connection
+                    // gets the error card, not "No matches found."
+                    _results.value = emptyList()
+                    _actorResults.value = emptyList()
+                    _studioResults.value = emptyList()
+                    _collectionResults.value = emptyList()
+                    _keywordResults.value = emptyList()
+                    _searchError.value = SEARCH_UNAVAILABLE
+                    resultsQuery = null
+                    cancelTvdbLeg()
+                    TvdbSearchDiagnostics.record(tvdbQlen, "skipped")
+                    return@launch
+                }
 
                 // Remember the answer now that every rail is published, so a
                 // repeat restores exactly what this search put on screen.

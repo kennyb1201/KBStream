@@ -174,7 +174,7 @@ class TitleFilterSortContractTest {
                 "$which keeps the section - and with it the chips - mounted " +
                     "whenever titles were LOADED, so an empty filter can always be " +
                     "left again instead of stranding the viewer on it",
-                src.contains("if (!isLoading && (results.isNotEmpty() || titlesAvailable > 0)) {") &&
+                src.contains("if (results.isNotEmpty() || titlesAvailable > 0) {") &&
                     src.contains("\"titles_type_empty\"")
             )
         }

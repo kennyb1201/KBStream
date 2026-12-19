@@ -108,7 +108,7 @@ class SearchRunTraceTest {
         assertTrue(
             "the add-on search is launched before the TMDB awaits, so neither " +
                 "wave holds the other",
-            viewModel.indexOf("launchAddonSearch(") < viewModel.indexOf("val moviePage = tmdbMoviesDeferred.await()")
+            viewModel.indexOf("launchAddonSearch(") < viewModel.indexOf("val which = select<Int>")
         )
         assertTrue(
             "and it publishes its own groups the moment they are ready",

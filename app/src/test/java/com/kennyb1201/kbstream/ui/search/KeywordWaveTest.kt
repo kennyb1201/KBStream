@@ -130,7 +130,7 @@ class KeywordWaveTest {
             "no keyword hits is no rail - not an empty heading. The call is one " +
                 "argument per line since the rails took a glide (see SearchRail's " +
                 "RailGlide), so it is read with the whitespace collapsed",
-            tv.contains("if (!isLoading && keywordResults.isNotEmpty()) {") &&
+            tv.contains("if (keywordResults.isNotEmpty()) {") &&
                 tv.replace(Regex("\\s+"), " ").contains("SearchRail( title = \"Keywords\",")
         )
         assertTrue(
@@ -145,7 +145,7 @@ class KeywordWaveTest {
         )
         assertTrue(
             "with the same gate and the same heading",
-            mobile.contains("if (!isLoading && keywordResults.isNotEmpty()) {") &&
+            mobile.contains("if (keywordResults.isNotEmpty()) {") &&
                 mobile.contains("MobileSearchRail(title = \"Keywords\")")
         )
         assertTrue(

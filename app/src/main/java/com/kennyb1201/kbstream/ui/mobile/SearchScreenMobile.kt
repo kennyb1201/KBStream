@@ -812,7 +812,7 @@ fun SearchScreenMobile(
                     }
                 }
 
-                if (isLoading) {
+                if (isLoading && totalCount == 0) {
                     // A shaped skeleton, not a spinner (improvement F1): results
                     // arrive as poster rails, so the waiting state is a rail of
                     // poster placeholders at the viewer's Poster Size - the space
@@ -860,7 +860,7 @@ fun SearchScreenMobile(
                 // viewer is stuck in an empty filter with no way back to All.
                 // `results` is in the gate because it is what the previous
                 // query left on screen through the next search's debounce.
-                if (!isLoading && (results.isNotEmpty() || titlesAvailable > 0)) {
+                if (results.isNotEmpty() || titlesAvailable > 0) {
                     item(key = "titles_section") {
                         // The rail's own controls, directly above it: which
                         // type it shows and how it is ordered. Both are views
@@ -1041,13 +1041,13 @@ fun SearchScreenMobile(
                 }
 
                 // Speaks precisely when there are no rails beside it (Browse L1).
-                if (!isLoading && query.isNotBlank() && addonNotice != null) {
+                if (query.isNotBlank() && addonNotice != null) {
                     item(key = "addons_notice") {
                         SearchAddonNotice(text = addonNotice.orEmpty(), phone = true)
                     }
                 }
 
-                if (!isLoading && query.isNotBlank() && addonResultGroups.isNotEmpty()) {
+                if (query.isNotBlank() && addonResultGroups.isNotEmpty()) {
                     addonResultGroups.forEach { group ->
                         item(
                             key = "addons_rail:" + addonRailIdentity(
@@ -1108,7 +1108,7 @@ fun SearchScreenMobile(
                 // and studios name who made the results. A person rail titled
                 // "People" because the search has no department filter - its
                 // cards carry directors and writers as well as actors.
-                if (!isLoading && collectionResults.isNotEmpty()) {
+                if (collectionResults.isNotEmpty()) {
                     item(key = "collections_rail") {
                         MobileSearchRail(
                             title = "Collections",
@@ -1139,7 +1139,7 @@ fun SearchScreenMobile(
                     }
                 }
 
-                if (!isLoading && keywordResults.isNotEmpty()) {
+                if (keywordResults.isNotEmpty()) {
                     item(key = "keywords_rail") {
                         MobileSearchRail(title = "Keywords") {
                             items(
@@ -1159,7 +1159,7 @@ fun SearchScreenMobile(
                     }
                 }
 
-                if (!isLoading && actorResults.isNotEmpty()) {
+                if (actorResults.isNotEmpty()) {
                     item(key = "actors_rail") {
                         MobileSearchRail(title = "People") {
                             items(
@@ -1192,7 +1192,7 @@ fun SearchScreenMobile(
                     }
                 }
 
-                if (!isLoading && studioResults.isNotEmpty()) {
+                if (studioResults.isNotEmpty()) {
                     item(key = "studios_rail") {
                         MobileSearchRail(title = "Studios") {
                             items(
