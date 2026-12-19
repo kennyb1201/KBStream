@@ -16,6 +16,12 @@ class DetailRatingsContractTest {
             "com/kennyb1201/kbstream/ui/detail/$fileName"
         ).readText()
 
+    private fun readMobile(fileName: String): String =
+        File(
+            findMainSourceRoot(),
+            "com/kennyb1201/kbstream/ui/mobile/$fileName"
+        ).readText()
+
     private fun stripComments(text: String): String =
         text
             .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
@@ -151,6 +157,84 @@ class DetailRatingsContractTest {
             vm.substringAfter("fun loadRatingsSeasonEpisodes(")
                 .substringBefore("private fun loadEpisodeRatings(")
                 .contains("omdbRepository")
+        )
+    }
+
+    @Test
+    fun `click jumps to Episodes card without autoplay and falls back to season row`() {
+        val screen = normalized(read("DetailScreen.kt"))
+        assertTrue(screen.contains("onActivate = { season, episode -> jumpToRatingEpisode(season, episode) }"))
+        val jump = screen.substringAfter("fun jumpToRatingEpisode(")
+            .substringBefore("suspend fun focusMediaStrip")
+        assertTrue(jump.contains("activeTab = DetailTab.EPISODES"))
+        assertTrue(jump.contains("DetailTabMemory.record(detailKey, DetailTab.EPISODES)"))
+        assertTrue(jump.contains("selectedSeason = season"))
+        assertTrue(jump.contains("userManuallyChangedSeason = true"))
+        assertTrue(jump.contains("ratingsJumpEpisode = season to episode"))
+        assertTrue(jump.contains("viewModel.loadEpisodesForSeason(season)"))
+        listOf("startPlayback", "playEpisode", "StreamsTarget", "onPlay").forEach { call ->
+            assertFalse("jump must never autoplay: $call", jump.contains(call))
+        }
+        val effect = screen.substringAfter("val jump = ratingsJumpEpisode ?: return@LaunchedEffect")
+        assertTrue(effect.contains("focusEpisodeCard()"))
+        assertTrue(effect.contains("focusSeasonChip(season) || focusSeasonOrEpisode()"))
+        assertTrue(effect.contains("ratingsJumpEpisode = null"))
+    }
+
+    @Test
+    fun `watched overlay is drawn from active-profile cells and keeps rating color`() {
+        val grid = normalized(read("DetailRatingsGrid.kt"))
+        assertTrue(grid.contains("ratingsWatchedCells("))
+        assertTrue(grid.contains("watchedCells[column.seasonNumber to episodeNumber] == true"))
+        assertTrue(grid.contains("if (watched)"))
+        assertTrue("cell corner check", grid.contains("✓"))
+        assertTrue(grid.contains("watched = watchedCells["))
+        val screen = normalized(read("DetailScreen.kt"))
+        assertTrue(screen.contains("simklWatchedEpisodes = simklWatchedEpisodes"))
+        assertTrue(screen.contains("watchedEpisodeKeys = watchedEpisodeKeys"))
+        assertTrue(screen.contains("completedEpisodeIds = completedEpisodeIds"))
+    }
+
+    @Test
+    fun `phone has the same tab strip, grid below panel and tap jump`() {
+        val phone = normalized(readMobile("DetailScreenMobile.kt"))
+        assertTrue(phone.contains("item(key = \"detailtabs\")"))
+        assertTrue(phone.contains("DetailTabChain.stableTabs(isSeriesTitle)"))
+        assertTrue(phone.contains("DetailTabMemory.record(detailKey, tab)"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.RATINGS)"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.EPISODES"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.CAST"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.DETAILS"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.MORE_LIKE_THIS"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.REVIEWS)"))
+        assertTrue(phone.contains("if (activeTab == DetailTab.MEDIA"))
+        assertTrue(phone.contains("DetailRatingsPhone("))
+        assertTrue(
+            phone.contains(
+                "onActivate = { seasonNumber, episode -> jumpToRatingEpisode(seasonNumber, episode) }"
+            )
+        )
+        val jump = phone.substringAfter("fun jumpToRatingEpisode(")
+            .substringBefore("val ratingsColumns")
+        assertTrue(jump.contains("activeTab = DetailTab.EPISODES"))
+        assertTrue(jump.contains("DetailTabMemory.record(detailKey, DetailTab.EPISODES)"))
+        assertTrue(jump.contains("season = targetSeason"))
+        assertTrue(jump.contains("viewModel.loadEpisodesForSeason(targetSeason)"))
+        assertTrue(phone.contains("viewModel.ensureRatingsLoaded()"))
+        assertTrue(phone.contains("spoilerFree = spoilerFreeEnabled"))
+
+        val grid = normalized(read("DetailRatingsPhone.kt"))
+        assertTrue(grid.contains("horizontalScroll(hScroll)"))
+        assertTrue(grid.contains("DetailRatingsMemory.read(detailKey)"))
+        assertTrue(grid.contains("onActivate(column.seasonNumber, episodeNumber)"))
+        assertTrue(grid.contains("ratingCellScore("))
+        assertTrue(grid.contains("SpoilerFree.hidesIdentity("))
+        assertTrue(grid.contains("KBSurfaceRaised"))
+        assertTrue(grid.contains("KBShapeSmall"))
+        assertFalse("phone grid must never mix TMDB votes in", grid.contains("voteAverage"))
+        assertTrue(
+            "panel is painted after the grid rows",
+            grid.indexOf("// Info panel below the grid.") > grid.indexOf("Column(verticalArrangement")
         )
     }
 

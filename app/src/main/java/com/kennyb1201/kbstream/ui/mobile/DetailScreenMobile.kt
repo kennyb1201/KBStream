@@ -156,8 +156,13 @@ import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.detail.DetailMediaArt
 import com.kennyb1201.kbstream.ui.detail.DetailMediaRow
 import com.kennyb1201.kbstream.ui.detail.DetailRatingEnrichment
+import com.kennyb1201.kbstream.ui.detail.DetailHistoryPresence
+import com.kennyb1201.kbstream.ui.detail.DetailRatingsPhone
 import com.kennyb1201.kbstream.ui.detail.DetailTabChain
+import com.kennyb1201.kbstream.ui.detail.DetailTabMemory
 import com.kennyb1201.kbstream.ui.detail.DetailTab
+import com.kennyb1201.kbstream.ui.detail.ratingSeasonColumns
+import com.kennyb1201.kbstream.ui.detail.ratingsSource
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
@@ -375,9 +380,6 @@ fun DetailScreenMobile(
         // keyword chips below are dropped while it is set, exactly as on the TV
         // page.
         val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
-        LaunchedEffect(type, id, kidsCeiling) {
-            viewModel.noteDetailTab("details")
-        }
         // PLAY ON TV exists only while a TV is connected (spec 2026-11-16, F2):
         // the button used to render on every title and answer a tap with "connect
         // first", which is a promise the screen had no business making. The same
@@ -400,6 +402,9 @@ fun DetailScreenMobile(
         // reads only the season it is in.
         val episodeRatings by viewModel.episodeRatings.collectAsStateWithLifecycle()
         val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()
+        val ratingsSeasonEpisodes by
+            viewModel.ratingsSeasonEpisodes.collectAsStateWithLifecycle()
+        val historyPresence by viewModel.historyPresence.collectAsStateWithLifecycle()
         // The same episode-still warm the TV page runs (dig four §2a): the phone
         // scrolls this row with a finger, so the stills that arrive a flick early
         // are the difference between tiles appearing and tiles decoding.
@@ -782,6 +787,92 @@ fun DetailScreenMobile(
             MobileDetailRules.seasonsInChipOrder(withSpecials)
         }
         val currentSeason = season ?: loadedSeason ?: seasons.firstOrNull()?.seasonNumber ?: 1
+
+        // Phone tab parity (Batch B): same order/labels as TV, series-only,
+        // remembered per title, never defaulting to Ratings.
+        val detailKey = "$type:$id"
+        val isSeriesTitle = normalizedType == "series"
+        val availableTabs = remember(isSeriesTitle) {
+            DetailTabChain.stableTabs(isSeriesTitle)
+        }
+        val rememberedTab = remember(detailKey, availableTabs) {
+            DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }
+        }
+        var activeTab by remember(detailKey) {
+            mutableStateOf(
+                rememberedTab ?: DetailTabChain.stableDefaultTab(isSeriesTitle)
+            )
+        }
+        var tabChosenByViewer by remember(detailKey) { mutableStateOf(false) }
+        var historyDefaultDecided by remember(detailKey) { mutableStateOf(false) }
+        var mobileJumpEpisode by remember(type, id) {
+            mutableStateOf<Pair<Int, Int>?>(null)
+        }
+        LaunchedEffect(detailKey, historyPresence, tabChosenByViewer) {
+            if (
+                rememberedTab != null ||
+                tabChosenByViewer ||
+                historyDefaultDecided ||
+                historyPresence == DetailHistoryPresence.UNKNOWN
+            ) {
+                return@LaunchedEffect
+            }
+            historyDefaultDecided = true
+            activeTab = DetailTabChain.historyDefaultTab(
+                isSeries = isSeriesTitle,
+                hasHistory = historyPresence == DetailHistoryPresence.SOME
+            )
+        }
+        LaunchedEffect(type, id, activeTab, kidsCeiling) {
+            viewModel.noteDetailTab(activeTab.name.lowercase())
+        }
+
+        fun jumpToRatingEpisode(targetSeason: Int, episode: Int) {
+            activeTab = DetailTab.EPISODES
+            DetailTabMemory.record(detailKey, DetailTab.EPISODES)
+            tabChosenByViewer = true
+            season = targetSeason
+            mobileJumpEpisode = targetSeason to episode
+            viewModel.loadEpisodesForSeason(targetSeason)
+        }
+
+        val ratingsColumns = remember(
+            tmdbDetail?.seasons,
+            episodeRatings,
+            episodeMalRatings
+        ) {
+            ratingSeasonColumns(
+                summaries = tmdbDetail?.seasons.orEmpty(),
+                imdbRatings = episodeRatings,
+                malRatings = episodeMalRatings
+            )
+        }
+        val ratingsSource = remember(episodeRatings, episodeMalRatings) {
+            ratingsSource(episodeRatings, episodeMalRatings)
+        }
+        val ratingsHasScores = episodeRatings.values.any { it.isNotEmpty() } ||
+            episodeMalRatings.values.any { it.isNotEmpty() }
+        val ratingsEpisodesBySeason = remember(
+            episodes,
+            loadedSeason,
+            ratingsSeasonEpisodes
+        ) {
+            buildMap {
+                putAll(ratingsSeasonEpisodes)
+                loadedSeason?.let { season -> put(season, episodes) }
+            }
+        }
+        val startedStreamIds = remember(inProgressByStreamId, resumeInfo) {
+            buildSet {
+                addAll(inProgressByStreamId.keys)
+                resumeInfo?.episodeStreamId
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { add(it) }
+            }
+        }
+        LaunchedEffect(activeTab, tmdbDetail?.id) {
+            if (activeTab == DetailTab.RATINGS) viewModel.ensureRatingsLoaded()
+        }
 
         // The season poster row's resolver (spec 2026-11-15, the poster season
         // picker): the same fanart-then-TMDB lookup this page ran for the one
@@ -2300,6 +2391,40 @@ fun DetailScreenMobile(
             // for an approximate position, not a jump back to the top.
             val leftPaneState = rememberIdleLazyListState()
             val sectionListState = rememberIdleLazyListState()
+            LaunchedEffect(
+                mobileJumpEpisode,
+                activeTab,
+                currentSeason,
+                episodesLoading,
+                episodes
+            ) {
+                val jump = mobileJumpEpisode ?: return@LaunchedEffect
+                if (activeTab != DetailTab.EPISODES) return@LaunchedEffect
+                if (currentSeason != jump.first || episodesLoading) return@LaunchedEffect
+                val target = episodes.firstOrNull { it.episodeNumber == jump.second }
+                if (target == null) {
+                    mobileJumpEpisode = null
+                    return@LaunchedEffect
+                }
+                if (!episodeRail) {
+                    val targetKey = episodeRowKey(id, currentSeason, jump.second)
+                    runCatching { sectionListState.scrollToItem(0) }
+                    delay(60)
+                    var attempts = 0
+                    var found = false
+                    while (!found && attempts < 40) {
+                        val info = sectionListState.layoutInfo
+                        found = info.visibleItemsInfo.any { it.key == targetKey }
+                        if (found) break
+                        val last = info.visibleItemsInfo.lastOrNull()?.index ?: break
+                        if (last >= info.totalItemsCount - 1) break
+                        runCatching { sectionListState.scrollToItem(last + 1) }
+                        delay(40)
+                        attempts++
+                    }
+                }
+                mobileJumpEpisode = null
+            }
             Row(
                 modifier = Modifier.fillMaxSize(),
                 // The capped single column is centred by the row itself, which
@@ -2430,8 +2555,73 @@ fun DetailScreenMobile(
                     }
                 }
 
-                overview?.takeIf { it.isNotBlank() }?.let { text ->
-                    item(key = "overview") {
+                // Phone tab strip: same order and labels as TV, series-only.
+                item(key = "detailtabs") {
+                    LazyRow(
+                        state = rememberIdleLazyListState(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            availableTabs,
+                            key = { it },
+                            contentType = { "detail-tab" }
+                        ) { tab ->
+                            TouchChoiceChip(
+                                label = tab.label,
+                                selected = tab == activeTab,
+                                onClick = {
+                                    activeTab = tab
+                                    tabChosenByViewer = true
+                                    DetailTabMemory.record(detailKey, tab)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (activeTab == DetailTab.RATINGS) {
+                    item(key = "ratings-grid") {
+                        DetailRatingsPhone(
+                            detailKey = detailKey,
+                            columns = ratingsColumns,
+                            source = ratingsSource,
+                            imdbRatings = episodeRatings,
+                            malRatings = episodeMalRatings,
+                            today = today,
+                            episodesBySeason = ratingsEpisodesBySeason,
+                            onRequestSeason = { seasonNumber ->
+                                viewModel.loadRatingsSeasonEpisodes(seasonNumber)
+                            },
+                            spoilerFree = spoilerFreeEnabled,
+                            parentId = id,
+                            completedEpisodeIds = completedEpisodeIds,
+                            watchedEpisodeKeys = watchedEpisodeKeys,
+                            simklWatchedEpisodes = simklWatchedEpisodes,
+                            startedStreamIds = startedStreamIds,
+                            onActivate = { seasonNumber, episode ->
+                                jumpToRatingEpisode(seasonNumber, episode)
+                            }
+                        )
+                    }
+                    if (!ratingsHasScores) {
+                        item(key = "ratings-empty") {
+                            Text(
+                                text = DetailTabChain.placeholder(
+                                    DetailTab.RATINGS,
+                                    isLoading || episodesLoading
+                                ).orEmpty(),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (activeTab == DetailTab.DETAILS) {
+                    overview?.takeIf { it.isNotBlank() }?.let { text ->
+                        item(key = "overview") {
                         Text(
                             text = text,
                             color = KBTextHi,
@@ -2442,12 +2632,15 @@ fun DetailScreenMobile(
                         )
                     }
                 }
+                }
 
                 // Critic/audience scores, right under the overview exactly as
                 // on the TV page. The phone page never read this flow, so an
                 // MDBList account's ratings were missing here while the TV
                 // showed them.
-                if (ratingSources.isNotEmpty() || tvdbScore != null) {
+                if (activeTab == DetailTab.DETAILS &&
+                    (ratingSources.isNotEmpty() || tvdbScore != null)
+                ) {
                     item(key = "ratings") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                             MobileRatingsStrip(
@@ -2458,7 +2651,10 @@ fun DetailScreenMobile(
                     }
                 }
 
-                if (normalizedType != "movie" && seasons.isNotEmpty()) {
+                if (activeTab == DetailTab.EPISODES &&
+                    normalizedType != "movie" &&
+                    seasons.isNotEmpty()
+                ) {
                     // The season POSTERS (spec 2026-11-15, the poster season
                     // picker): the "Episodes" heading and the season chips are
                     // gone. Each season is its own poster with a caption under
@@ -2773,7 +2969,7 @@ fun DetailScreenMobile(
                     }
                 }
 
-                if (cast.isNotEmpty()) {
+                if (activeTab == DetailTab.CAST && cast.isNotEmpty()) {
                     item(key = "cast") {
                         // Round four F5: the cast row's next portraits, decoded
                         // before the thumb reaches them. Hoisted out of `items` so
@@ -2836,10 +3032,24 @@ fun DetailScreenMobile(
                     }
                 }
 
+                if (activeTab == DetailTab.CAST && cast.isEmpty()) {
+                    item(key = "castempty") {
+                        MobileStatus(
+                            message = DetailTabChain.placeholder(
+                                DetailTab.CAST,
+                                isLoading || episodesLoading
+                            ).orEmpty()
+                        )
+                    }
+                }
+
                 // A series names its network(s); every title names its
                 // production companies. Both are the TV page's own rails, in
                 // its own order, with the chip that opens the Studio page.
-                if (normalizedType != "movie" && networks.isNotEmpty()) {
+                if (activeTab == DetailTab.DETAILS &&
+                    normalizedType != "movie" &&
+                    networks.isNotEmpty()
+                ) {
                     item(key = "networks") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             MobileSectionTitle("Networks")
@@ -2868,7 +3078,7 @@ fun DetailScreenMobile(
                     }
                 }
 
-                if (productionCompanies.isNotEmpty()) {
+                if (activeTab == DetailTab.DETAILS && productionCompanies.isNotEmpty()) {
                     item(key = "production") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             MobileSectionTitle("Production")
@@ -2899,7 +3109,7 @@ fun DetailScreenMobile(
 
                 // The facts block, after the companies: Status (series only),
                 // Release Info, Runtime, Certification, Origin Country.
-                if (facts.isNotEmpty()) {
+                if (activeTab == DetailTab.DETAILS && facts.isNotEmpty()) {
                     if (!twoPane) {
                         item(key = "facts") { detailFacts() }
                     }
@@ -2907,7 +3117,9 @@ fun DetailScreenMobile(
 
                 // The collection is derived above, with the rest of the page
                 // state (a `remember` cannot live in the list DSL).
-                if (collectionParts.isNotEmpty() && collection != null) {
+                if (activeTab == DetailTab.MORE_LIKE_THIS &&
+                    collectionParts.isNotEmpty() && collection != null
+                ) {
                     item(key = "collection") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             MobileSectionTitle(
@@ -2974,7 +3186,7 @@ fun DetailScreenMobile(
                     (recommendationsFlow ?: tmdbDetail?.recommendations)
                         ?.results
                         .orEmpty()
-                if (recommendations.isNotEmpty()) {
+                if (activeTab == DetailTab.MORE_LIKE_THIS && recommendations.isNotEmpty()) {
                     item(key = "recommendations") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             MobileSectionTitle("More Like This")
@@ -3020,6 +3232,7 @@ fun DetailScreenMobile(
                 // row is the phone's entry point to the composer (spec
                 // 2026-11-29, E2/F5), and a title nobody has reviewed is
                 // exactly when it is needed. The rail itself is unchanged.
+                if (activeTab == DetailTab.REVIEWS) {
                 item(key = "reviews") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         MobileSectionTitle("Reviews")
@@ -3077,11 +3290,25 @@ fun DetailScreenMobile(
                         }
                     }
                 }
+                }
+
+                if (activeTab == DetailTab.MORE_LIKE_THIS &&
+                    collectionParts.isEmpty() && recommendations.isEmpty()
+                ) {
+                    item(key = "moreempty") {
+                        MobileStatus(
+                            message = DetailTabChain.placeholder(
+                                DetailTab.MORE_LIKE_THIS,
+                                isLoading || episodesLoading
+                            ).orEmpty()
+                        )
+                    }
+                }
 
                 // The Media row is last, under More Like This and the reviews,
                 // exactly as on TV: the title's videos, its other stills and its
                 // posters.
-                if (mediaTabs.isNotEmpty()) {
+                if (activeTab == DetailTab.MEDIA && mediaTabs.isNotEmpty()) {
                     item(key = "media") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             MobileSectionTitle("Media")
@@ -3191,6 +3418,16 @@ fun DetailScreenMobile(
                                 }
                             }
                         }
+                    }
+                }
+                if (activeTab == DetailTab.MEDIA && mediaTabs.isEmpty()) {
+                    item(key = "mediaempty") {
+                        MobileStatus(
+                            message = DetailTabChain.placeholder(
+                                DetailTab.MEDIA,
+                                isLoading || episodesLoading
+                            ).orEmpty()
+                        )
                     }
                 }
             }

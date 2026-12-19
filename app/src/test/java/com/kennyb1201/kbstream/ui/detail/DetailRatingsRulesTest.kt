@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
+import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import java.time.LocalDate
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
@@ -43,6 +45,7 @@ class DetailRatingsRulesTest {
         assertEquals(RatingHeatStep.ORANGE, ratingHeatStep(6.99))
         assertEquals(RatingHeatStep.ORANGE, ratingHeatStep(6.0))
         assertEquals(RatingHeatStep.RED, ratingHeatStep(5.99))
+        assertNull(ratingHeatStep(null))
         assertNull(ratingHeatStep(0.0))
         assertNull(ratingHeatStep(-1.0))
         assertNull(ratingHeatStep(Double.NaN))
@@ -190,6 +193,77 @@ class DetailRatingsRulesTest {
         assertEquals(0, unscored!!.seasonIndex)
         assertEquals(1, unscored.episode)
         assertNull(initialRatingsGridFocus(emptyList(), source, ratings, emptyMap(), today))
+    }
+
+    @Test
+    fun `watched overlay map comes only from the active profile inputs`() {
+        val columns = listOf(RatingSeasonColumn(1, 2, "2025-01-01"))
+        val episodes = mapOf(
+            1 to listOf(
+                ResolvedEpisode(
+                    streamId = "s1e1",
+                    episodeNumber = 1,
+                    name = null,
+                    overview = null,
+                    thumbnail = null,
+                    runtimeMinutes = null,
+                    airDate = null,
+                    voteAverage = null
+                ),
+                ResolvedEpisode(
+                    streamId = "s1e2",
+                    episodeNumber = 2,
+                    name = null,
+                    overview = null,
+                    thumbnail = null,
+                    runtimeMinutes = null,
+                    airDate = null,
+                    voteAverage = null
+                )
+            )
+        )
+        val fromCompleted = ratingsWatchedCells(
+            parentId = "tv:1",
+            columns = columns,
+            episodesBySeason = episodes,
+            completedEpisodeIds = setOf("s1e1"),
+            watchedEpisodeKeys = emptySet(),
+            simklWatchedEpisodes = emptySet()
+        )
+        assertEquals(true, fromCompleted[1 to 1])
+        assertNull(fromCompleted[1 to 2])
+
+        val keyForA = WatchedEpisodeState.buildEpisodeKey("tv:1", 1, 2)
+            ?: error("episode key must be built")
+        val localA = ratingsWatchedCells(
+            parentId = "tv:1",
+            columns = columns,
+            episodesBySeason = episodes,
+            completedEpisodeIds = emptySet(),
+            watchedEpisodeKeys = setOf(keyForA),
+            simklWatchedEpisodes = emptySet()
+        )
+        assertEquals(true, localA[1 to 2])
+        val localB = ratingsWatchedCells(
+            parentId = "tv:2",
+            columns = columns,
+            episodesBySeason = episodes,
+            completedEpisodeIds = emptySet(),
+            watchedEpisodeKeys = setOf(keyForA),
+            simklWatchedEpisodes = emptySet()
+        )
+        assertNull("another parent id does not inherit the watched key", localB[1 to 2])
+
+        val simkl = ratingsWatchedCells(
+            parentId = "tv:1",
+            columns = columns,
+            episodesBySeason = episodes,
+            completedEpisodeIds = emptySet(),
+            watchedEpisodeKeys = emptySet(),
+            simklWatchedEpisodes = setOf(1 to 1)
+        )
+        assertEquals(true, simkl[1 to 1])
+        assertNull(simkl[1 to 2])
     }
 
     @Test

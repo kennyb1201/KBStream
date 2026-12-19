@@ -3936,6 +3936,37 @@ fun DetailScreen(
     suspend fun focusEpisodeOrderChip(column: Int = 0): Boolean =
         revealAndFocusChipColumn(EPISODE_ORDER_ROW_KEY, SEASON_ROW_KEY, column)
 
+    // A Ratings cell jump selects its season, switches to Episodes and lands on
+    // that episode's card. If the card cannot take focus, the season row takes
+    // it instead with the episode pending; nothing autoplays.
+    LaunchedEffect(
+        ratingsJumpEpisode,
+        activeTab,
+        effectiveSeason,
+        episodesLoading,
+        episodes
+    ) {
+        val jump = ratingsJumpEpisode ?: return@LaunchedEffect
+        if (activeTab != DetailTab.EPISODES) return@LaunchedEffect
+        if (effectiveSeason != jump.first || episodesLoading) return@LaunchedEffect
+        val (season, episode) = jump
+        val index = episodes.indexOfFirst { it.episodeNumber == episode }
+        var landed = false
+        if (index >= 0) {
+            var attempts = 0
+            while (!landed && attempts < 5) {
+                runCatching { episodesRowState.scrollToItem(index) }
+                delay(RETURN_FOCUS_DELAY_MS)
+                landed = focusEpisodeCard()
+                attempts++
+            }
+        }
+        if (!landed) {
+            focusSeasonChip(season) || focusSeasonOrEpisode()
+        }
+        ratingsJumpEpisode = null
+    }
+
     /**
      * Arms the season-swap focus sink and parks the focus on it ONE FRAME LATER,
      * reporting what the park answered.
@@ -4160,6 +4191,39 @@ fun DetailScreen(
         return false
     }
 
+    /**
+     * Places focus on the Ratings tab's grid container, revealing its LazyColumn
+     * item first when the outer scroll disposed it. The grid owns its own 2D
+     * D-pad inside; the chain only enters and leaves the row.
+     */
+    suspend fun focusRatingsGrid(): Boolean {
+        if (
+            runCatching { ratingsGridFocusRequester.requestFocus() }.getOrDefault(false)
+        ) {
+            return true
+        }
+        val hint = detailListState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == RATINGS_GRID_ROW_KEY }?.index
+            ?: 0
+        detailListState.revealRail(RATINGS_GRID_ROW_KEY, hint)
+        var attempts = 0
+        while (attempts < RETURN_FOCUS_STEPS) {
+            val composed = detailListState.layoutInfo.visibleItemsInfo
+                .any { it.key == RATINGS_GRID_ROW_KEY }
+            if (
+                composed &&
+                runCatching {
+                    ratingsGridFocusRequester.requestFocus()
+                }.getOrDefault(false)
+            ) {
+                return true
+            }
+            delay(RETURN_FOCUS_DELAY_MS)
+            attempts++
+        }
+        return false
+    }
+
     suspend fun focusRow(
         target: DetailRow,
         fromColumn: Int,
@@ -4378,37 +4442,14 @@ fun DetailScreen(
      * [from] is the row the press came from, and it is the scroll hint when the
      * strip is not on screen at all (see the hint below).
      */
-    /**
-     * Places focus on the Ratings tab's grid container, revealing its LazyColumn
-     * item first when the outer scroll disposed it. The grid owns its own 2D
-     * D-pad inside; the chain only enters and leaves the row.
-     */
-    suspend fun focusRatingsGrid(): Boolean {
-        if (
-            runCatching { ratingsGridFocusRequester.requestFocus() }.getOrDefault(false)
-        ) {
-            return true
-        }
-        val hint = detailListState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.key == RATINGS_GRID_ROW_KEY }?.index
-            ?: 0
-        detailListState.revealRail(RATINGS_GRID_ROW_KEY, hint)
-        var attempts = 0
-        while (attempts < RETURN_FOCUS_STEPS) {
-            val composed = detailListState.layoutInfo.visibleItemsInfo
-                .any { it.key == RATINGS_GRID_ROW_KEY }
-            if (
-                composed &&
-                runCatching {
-                    ratingsGridFocusRequester.requestFocus()
-                }.getOrDefault(false)
-            ) {
-                return true
-            }
-            delay(RETURN_FOCUS_DELAY_MS)
-            attempts++
-        }
-        return false
+    fun jumpToRatingEpisode(season: Int, episode: Int) {
+        activeTab = DetailTab.EPISODES
+        DetailTabMemory.record(detailKey, DetailTab.EPISODES)
+        lastChainLandingRow = DetailRow.EPISODES
+        selectedSeason = season
+        userManuallyChangedSeason = true
+        ratingsJumpEpisode = season to episode
+        viewModel.loadEpisodesForSeason(season)
     }
 
     suspend fun focusMediaStrip(from: DetailRow): Boolean {
@@ -8259,9 +8300,11 @@ fun DetailScreen(
                                     parentId = id,
                                     completedEpisodeIds = completedEpisodeIds,
                                     watchedEpisodeKeys = watchedEpisodeKeys,
+                                    simklWatchedEpisodes = simklWatchedEpisodes,
                                     startedStreamIds = startedStreamIds,
-                                    // Batch B wires the jump; A stays a no-op.
-                                    onActivate = { _, _ -> },
+                                    onActivate = { season, episode ->
+                                        jumpToRatingEpisode(season, episode)
+                                    },
                                     onExitToStrip = {
                                         scope.launch { focusTabStrip() }
                                     },

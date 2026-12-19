@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
+import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import java.time.LocalDate
 import java.util.Locale
 
@@ -32,8 +34,8 @@ internal enum class RatingHeatStep(
  * one-decimal label is 9.0. Zero and negative values are "no score", never a
  * red cell.
  */
-internal fun ratingHeatStep(score: Double): RatingHeatStep? {
-    if (!score.isFinite() || score <= 0.0) return null
+internal fun ratingHeatStep(score: Double?): RatingHeatStep? {
+    if (score == null || !score.isFinite() || score <= 0.0) return null
     return when {
         score >= 9.0 -> RatingHeatStep.BRIGHT_GREEN
         score >= 8.0 -> RatingHeatStep.GREEN
@@ -261,6 +263,48 @@ internal fun initialRatingsGridFocus(
         }
     }
     return RatingsGridFocusState(seasonIndex = 0, episode = 1)
+}
+
+/**
+ * Watched overlay map for the grid: derived once per data change from the
+ * ACTIVE profile's sets, never per focus move. Another profile's state never
+ * enters these inputs.
+ */
+internal fun ratingsWatchedCells(
+    parentId: String,
+    columns: List<RatingSeasonColumn>,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    completedEpisodeIds: Set<String>,
+    watchedEpisodeKeys: Set<String>,
+    simklWatchedEpisodes: Set<Pair<Int, Int>>
+): Map<Pair<Int, Int>, Boolean> {
+    val out = HashMap<Pair<Int, Int>, Boolean>()
+    columns.forEach { column ->
+        val watchedSet = WatchedEpisodeState.effectiveWatchedEpisodesForSeason(
+            parentId = parentId,
+            season = column.seasonNumber,
+            simklWatchedEpisodes = simklWatchedEpisodes,
+            watchedEpisodeKeys = watchedEpisodeKeys
+        )
+        val streamByEpisode = episodesBySeason[column.seasonNumber]
+            .orEmpty()
+            .associate { it.episodeNumber to it.streamId }
+        for (episode in 1..column.episodeCount) {
+            val streamId = streamByEpisode[episode]
+            val watched = episode in watchedSet ||
+                (!streamId.isNullOrBlank() && streamId in completedEpisodeIds) ||
+                computeEpisodeWatched(
+                    parentId = parentId,
+                    season = column.seasonNumber,
+                    episode = episode,
+                    episodeStreamId = streamId,
+                    completedIds = completedEpisodeIds,
+                    watchedKeys = watchedEpisodeKeys
+                )
+            if (watched) out[column.seasonNumber to episode] = true
+        }
+    }
+    return out
 }
 
 /** The focused cell remembered per Detail session (leave tabs and return). */

@@ -89,6 +89,7 @@ internal fun DetailRatingsTab(
     parentId: String,
     completedEpisodeIds: Set<String>,
     watchedEpisodeKeys: Set<String>,
+    simklWatchedEpisodes: Set<Pair<Int, Int>>,
     startedStreamIds: Set<String>,
     onActivate: (season: Int, episode: Int) -> Unit,
     onExitToStrip: () -> Unit,
@@ -100,6 +101,23 @@ internal fun DetailRatingsTab(
     }
     val counts = remember(columns) { columns.map { it.episodeCount } }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
+    val watchedCells = remember(
+        parentId,
+        columns,
+        episodesBySeason,
+        completedEpisodeIds,
+        watchedEpisodeKeys,
+        simklWatchedEpisodes
+    ) {
+        ratingsWatchedCells(
+            parentId = parentId,
+            columns = columns,
+            episodesBySeason = episodesBySeason,
+            completedEpisodeIds = completedEpisodeIds,
+            watchedEpisodeKeys = watchedEpisodeKeys,
+            simklWatchedEpisodes = simklWatchedEpisodes
+        )
+    }
     fun validForColumns(state: RatingsGridFocusState): Boolean =
         columns.getOrNull(state.seasonIndex)?.let { col ->
             state.episode in 1..col.episodeCount
@@ -264,14 +282,7 @@ internal fun DetailRatingsTab(
                         episodeAirDate = episode?.airDate,
                         today = today
                     )
-                    val watched = computeEpisodeWatched(
-                        parentId = parentId,
-                        season = column.seasonNumber,
-                        episode = episodeNumber,
-                        episodeStreamId = episode?.streamId,
-                        completedIds = completedEpisodeIds,
-                        watchedKeys = watchedEpisodeKeys
-                    )
+                    val watched = watchedCells[column.seasonNumber to episodeNumber] == true
                     val started = episode?.streamId?.let { it in startedStreamIds } == true
                     val hideSpoilers = spoilerFree &&
                         SpoilerFree.hidesIdentity(
@@ -441,7 +452,10 @@ internal fun DetailRatingsTab(
                                                 episodeNumber == focus.episode
                                         RatingHeatCell(
                                             score = score,
-                                            focused = cellFocused && focused
+                                            focused = cellFocused && focused,
+                                            watched = watchedCells[
+                                                column.seasonNumber to episodeNumber
+                                            ] == true
                                         )
                                     } else {
                                         // A non-existent episode is blank space,
@@ -466,7 +480,8 @@ internal fun DetailRatingsTab(
 @Composable
 private fun RatingHeatCell(
     score: Double?,
-    focused: Boolean
+    focused: Boolean,
+    watched: Boolean
 ) {
     val step = ratingHeatStep(score)
     val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
@@ -495,5 +510,14 @@ private fun RatingHeatCell(
             fontWeight = FontWeight.Bold,
             maxLines = 1
         )
+        if (watched) {
+            Text(
+                text = "✓",
+                color = foreground,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd)
+            )
+        }
     }
 }

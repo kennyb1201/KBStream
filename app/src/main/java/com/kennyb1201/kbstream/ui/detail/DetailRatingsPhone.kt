@@ -1,0 +1,354 @@
+package com.kennyb1201.kbstream.ui.detail
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
+import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
+import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import java.time.LocalDate
+
+private val PHONE_RATINGS_CELL_WIDTH = 56.dp
+private val PHONE_RATINGS_CELL_HEIGHT = 48.dp
+private val PHONE_RATINGS_GAP = 6.dp
+private val PHONE_RATINGS_GUTTER = 40.dp
+
+/**
+ * Phone Ratings tab (Batch B): same grid, horizontally scrollable, info panel
+ * below. Tap a cell to jump to that episode's card on the Episodes tab.
+ */
+@Composable
+internal fun DetailRatingsPhone(
+    detailKey: String,
+    columns: List<RatingSeasonColumn>,
+    source: RatingsSource,
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>,
+    today: LocalDate,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    onRequestSeason: (Int) -> Unit,
+    spoilerFree: Boolean,
+    parentId: String,
+    completedEpisodeIds: Set<String>,
+    watchedEpisodeKeys: Set<String>,
+    simklWatchedEpisodes: Set<Pair<Int, Int>>,
+    startedStreamIds: Set<String>,
+    onActivate: (season: Int, episode: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ratings = remember(source, imdbRatings, malRatings) {
+        ratingsMapFor(source, imdbRatings, malRatings)
+    }
+    val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
+    val hScroll = rememberScrollState()
+    val watchedCells = remember(
+        parentId,
+        columns,
+        episodesBySeason,
+        completedEpisodeIds,
+        watchedEpisodeKeys,
+        simklWatchedEpisodes
+    ) {
+        ratingsWatchedCells(
+            parentId = parentId,
+            columns = columns,
+            episodesBySeason = episodesBySeason,
+            completedEpisodeIds = completedEpisodeIds,
+            watchedEpisodeKeys = watchedEpisodeKeys,
+            simklWatchedEpisodes = simklWatchedEpisodes
+        )
+    }
+    var selected by remember(detailKey) {
+        mutableStateOf(
+            DetailRatingsMemory.read(detailKey)
+                ?: initialRatingsGridFocus(columns, source, imdbRatings, malRatings, today)
+                ?: RatingsGridFocusState(0, 1)
+        )
+    }
+    LaunchedEffect(columns, source) {
+        val valid = columns.getOrNull(selected.seasonIndex)?.let { col ->
+            selected.episode in 1..col.episodeCount
+        } == true
+        if (!valid) {
+            initialRatingsGridFocus(columns, source, imdbRatings, malRatings, today)?.let {
+                selected = it
+                DetailRatingsMemory.record(detailKey, it)
+            }
+        }
+    }
+    val selectedColumn = columns.getOrNull(selected.seasonIndex)
+    LaunchedEffect(selectedColumn?.seasonNumber, columns) {
+        val season = selectedColumn?.seasonNumber ?: return@LaunchedEffect
+        if (episodesBySeason[season] == null) onRequestSeason(season)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Ratings · ${source.label}",
+            color = KBAccentText,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        // Sticky season header.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(modifier = Modifier.width(PHONE_RATINGS_GUTTER))
+            Row(
+                modifier = Modifier.horizontalScroll(hScroll),
+                horizontalArrangement = Arrangement.spacedBy(PHONE_RATINGS_GAP)
+            ) {
+                columns.forEach { column ->
+                    Box(
+                        modifier = Modifier
+                            .width(PHONE_RATINGS_CELL_WIDTH)
+                            .height(28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "S${column.seasonNumber}",
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (episodeNumber in 1..rowCount) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .width(PHONE_RATINGS_GUTTER)
+                            .height(PHONE_RATINGS_CELL_HEIGHT),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "E$episodeNumber",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(hScroll),
+                        horizontalArrangement = Arrangement.spacedBy(PHONE_RATINGS_GAP)
+                    ) {
+                        columns.forEachIndexed { columnIndex, column ->
+                            if (episodeNumber <= column.episodeCount) {
+                                val episode = episodesBySeason[column.seasonNumber]
+                                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                val score = ratingCellScore(
+                                    column = column,
+                                    episode = episodeNumber,
+                                    ratings = ratings,
+                                    episodeAirDate = episode?.airDate,
+                                    today = today
+                                )
+                                val isSelected =
+                                    columnIndex == selected.seasonIndex &&
+                                        episodeNumber == selected.episode
+                                RatingPhoneCell(
+                                    score = score,
+                                    watched = watchedCells[
+                                        column.seasonNumber to episodeNumber
+                                    ] == true,
+                                    selected = isSelected,
+                                    onClick = {
+                                        val next = RatingsGridFocusState(
+                                            seasonIndex = columnIndex,
+                                            episode = episodeNumber
+                                        )
+                                        selected = next
+                                        DetailRatingsMemory.record(detailKey, next)
+                                        onActivate(column.seasonNumber, episodeNumber)
+                                    }
+                                )
+                            } else {
+                                Spacer(
+                                    modifier = Modifier
+                                        .width(PHONE_RATINGS_CELL_WIDTH)
+                                        .height(PHONE_RATINGS_CELL_HEIGHT)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Info panel below the grid.
+        selectedColumn?.let { column ->
+            key(column.seasonNumber, selected.episode) {
+                val episodeNumber = selected.episode.coerceIn(1, column.episodeCount)
+                val episode = episodesBySeason[column.seasonNumber]
+                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                val score = ratingCellScore(
+                    column = column,
+                    episode = episodeNumber,
+                    ratings = ratings,
+                    episodeAirDate = episode?.airDate,
+                    today = today
+                )
+                val watched = watchedCells[column.seasonNumber to episodeNumber] == true
+                val started = episode?.streamId?.let { it in startedStreamIds } == true
+                val hideSpoilers = spoilerFree &&
+                    SpoilerFree.hidesIdentity(
+                        enabled = true,
+                        watched = watched,
+                        started = started
+                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "S${column.seasonNumber} · E$episodeNumber",
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = ratingCellDisplay(score) +
+                            if (score != null) " · ${source.label}" else "",
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (episode != null) {
+                        if (!hideSpoilers) {
+                            Text(
+                                text = episode.name?.takeIf { it.isNotBlank() }
+                                    ?: "Episode $episodeNumber",
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        val meta = listOfNotNull(
+                            episode.airDate?.takeIf { it.isNotBlank() }
+                                ?.let { formatEpisodeAirDate(it) },
+                            episode.runtimeMinutes?.takeIf { it > 0 }
+                                ?.let { formatRuntimeMinutes(it) }
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = meta,
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (!hideSpoilers && !episode.thumbnail.isNullOrBlank()) {
+                            AsyncImage(
+                                model = episode.thumbnail,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(KBShapeSmall)
+                                    .background(KBSurface)
+                            )
+                        }
+                        if (!hideSpoilers && !episode.overview.isNullOrBlank()) {
+                            Text(
+                                text = episode.overview,
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 5,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RatingPhoneCell(
+    score: Double?,
+    watched: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val step = ratingHeatStep(score)
+    val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
+    val foreground = step?.let { Color(it.foregroundArgb) } ?: KBTextLo
+    val shape = KBShapeSmall
+    Box(
+        modifier = Modifier
+            .width(PHONE_RATINGS_CELL_WIDTH)
+            .height(PHONE_RATINGS_CELL_HEIGHT)
+            .clip(shape)
+            .background(background)
+            .then(
+                if (selected) {
+                    Modifier.border(BorderStroke(2.dp, KBAccentFocus), shape)
+                } else {
+                    Modifier.border(BorderStroke(1.dp, KBHairline), shape)
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = ratingCellDisplay(score),
+            color = foreground,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        if (watched) {
+            Text(
+                text = "✓",
+                color = foreground,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd)
+            )
+        }
+    }
+}

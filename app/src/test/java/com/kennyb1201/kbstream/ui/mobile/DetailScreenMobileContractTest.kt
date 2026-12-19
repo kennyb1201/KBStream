@@ -535,7 +535,7 @@ class DetailScreenMobileContractTest {
         )
         assertTrue(
             "a title with no scores draws no empty strip",
-            mobile.contains("if (ratingSources.isNotEmpty() || tvdbScore != null)") &&
+            mobile.contains("ratingSources.isNotEmpty() || tvdbScore != null") &&
                 mobile.contains("MobileRatingsStrip(")
         )
         assertTrue(
