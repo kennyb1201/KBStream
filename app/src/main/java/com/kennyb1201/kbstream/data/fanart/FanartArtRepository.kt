@@ -307,8 +307,9 @@ class FanartArtRepository private constructor(context: Context) {
     /**
      * The poster for exactly [season] on a show, or null.
      *
-     * fanart's `seasonposter` first, then TMDB's season poster (the same pick
-     * rule: English first, then language-neutral, then most liked), then nothing.
+     * fanart's `seasonposter` first, then TMDB's season poster, then nothing.
+     * Both legs draw only allowed art: profile language, then English, then
+     * textless; a foreign-only answer counts as none and falls through.
      * It never answers with the show's own poster or another season's - a season
      * request returns season art or nothing (see [fanartSeasonPoster]).
      *
@@ -330,8 +331,9 @@ class FanartArtRepository private constructor(context: Context) {
      * a proven miss, or a call that failed. Only the middle one means "fanart has
      * no poster for this season", and the Detail page may only clear its poster
      * on that - a failed lookup has to leave the poster it had. Here the bundle
-     * itself separates them: a bundle that arrived without a season poster is a
-     * NONE, while no bundle at all (when this build has a key) is UNANSWERED.
+     * itself separates them: a bundle that arrived without an allowed season
+     * poster is a NONE, while no bundle at all (when this build has a key) is
+     * UNANSWERED.
      */
     suspend fun seasonPosterAnswer(
         tvdbId: Int?,
@@ -343,8 +345,11 @@ class FanartArtRepository private constructor(context: Context) {
             ?: return SeasonPosterAnswer(null, tvdbId, ArtSourceAnswer.NO_KEY, ArtSourceAnswer.NO_KEY)
 
         val bundle = tvdbId?.takeIf { it > 0 }?.let { art(FanartKind.Tv, it) }
+        val preferredLanguage = runCatching {
+            AppPreferences.getPreferredAudioLanguage(appContext)
+        }.getOrNull()
         val fanartUrl = bundle
-            ?.let { fanartSeasonPoster(it.seasonPosters, number) }
+            ?.let { fanartSeasonPoster(it.seasonPosters, number, preferredLanguage) }
             ?.url
             ?.let { if (wantFullSize) it else fanartBigPreviewUrl(it) }
         if (!fanartUrl.isNullOrBlank()) {

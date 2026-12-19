@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.data.fanart
 
+import java.util.Locale
+
 /**
  * fanart.tv's rules: the URLs, the pick order, the season match and the cache
  * TTLs - with no network, no JSON and no Android, so all of it is pinnable from
@@ -200,6 +202,8 @@ internal fun fanartUrl(
  * artwork in many languages, and a foreign wordmark on an English card is the
  * hazard the TMDB filter was added to fix. A title with no English and no neutral
  * art still gets a logo (some is better than none) - it is only ranked last.
+ * Season posters are the exception: they use [fanartSeasonPoster], which drops
+ * foreign art instead of ranking it last.
  */
 internal fun pickFanartImage(images: List<FanartImage>): FanartImage? =
     images
@@ -234,6 +238,27 @@ internal fun languageRank(lang: String?): Int = when {
     else -> 2
 }
 
+/** Normalises the profile's preferred audio language to fanart's 2-letter `lang` code. */
+internal fun fanartPreferredLanguage(tag: String?): String? {
+    val clean = tag?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    val code = clean.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT)
+    return code.takeIf { it.isNotEmpty() && it != "en" }
+}
+
+/** 0 = preferred language, 1 = English, 2 = textless, null = foreign (dropped). */
+internal fun fanartSeasonLanguageRank(lang: String?, preferredLanguage: String?): Int? {
+    val clean = lang?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    val code = clean.substringBefore('-').substringBefore('_')
+    val preferred = fanartPreferredLanguage(preferredLanguage)
+    return when {
+        code.isEmpty() || code == "00" -> 2
+        preferred != null && code == preferred -> 0
+        code == "en" -> 1
+        else -> null
+    }
+}
+
 /**
  * The poster for exactly [season], or null.
  *
@@ -242,21 +267,29 @@ internal fun languageRank(lang: String?): Int = when {
  * excluded; season 0 IS a season (Specials), which is why every comparison here
  * is null-based rather than truthiness-based - `if (season)` would drop Specials.
  *
- * An exact match only: a request for one season never answers with another
- * season's poster, and a show with no season art answers nothing at all (the
- * caller then falls back to TMDB's season poster, and then to no poster). The
- * show's own poster is never substituted - it says nothing about the season.
+ * An exact match only, and never foreign: allowed art is profile language,
+ * then English, then textless; anything else counts as no poster, so the caller
+ * falls through to TMDB. The show's own poster is never substituted - it says
+ * nothing about the season.
  */
-internal fun fanartSeasonPoster(images: List<FanartImage>, season: Int): FanartImage? {
+internal fun fanartSeasonPoster(
+    images: List<FanartImage>,
+    season: Int,
+    preferredLanguage: String? = null
+): FanartImage? {
     val matching = images.filter { image ->
-        val value = image.season?.trim()?.lowercase()
-        if (value.isNullOrBlank() || value == "all") {
-            false
-        } else {
-            value.toIntOrNull() == season
-        }
+        val value = image.season?.trim()?.lowercase(Locale.ROOT)
+        val exact = !value.isNullOrBlank() && value != "all" && value.toIntOrNull() == season
+        exact && fanartSeasonLanguageRank(image.lang, preferredLanguage) != null
     }
-    return pickFanartImage(matching)
+    return matching
+        .sortedWith(
+            compareBy(
+                { fanartSeasonLanguageRank(it.lang, preferredLanguage) ?: Int.MAX_VALUE },
+                { -it.likes }
+            )
+        )
+        .firstOrNull()
 }
 
 /**

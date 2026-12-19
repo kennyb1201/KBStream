@@ -112,6 +112,68 @@ class FanartArtContractTest {
     }
 
     @Test
+    fun `season posters never return foreign art`() {
+        val foreign = FanartImage("https://x/de.png", lang = "de", likes = 99, season = "1")
+        assertNull(
+            "foreign-only season art counts as no poster so TMDB gets asked",
+            fanartSeasonPoster(listOf(foreign), 1)
+        )
+        assertNull(
+            "and the same with a non-English preferred language that is absent",
+            fanartSeasonPoster(listOf(foreign), 1, "es")
+        )
+        assertNull("blank season entry is still excluded", fanartSeasonPoster(
+            listOf(FanartImage("https://x/blank.png", lang = "en", season = "")), 1
+        ))
+        assertNull("`all` still never answers even when it is the only entry", fanartSeasonPoster(
+            listOf(FanartImage("https://x/all.png", lang = "en", season = "all")), 1
+        ))
+    }
+
+    @Test
+    fun `season posters rank preferred then English then textless`() {
+        val preferred = FanartImage("https://x/es.png", lang = "es", likes = 1, season = "2")
+        val english = FanartImage("https://x/en.png", lang = "en", likes = 99, season = "2")
+        val neutral = FanartImage("https://x/none.png", lang = null, likes = 500, season = "2")
+        val foreign = FanartImage("https://x/fr.png", lang = "fr", likes = 999, season = "2")
+        val all = listOf(foreign, neutral, english, preferred)
+
+        assertEquals("preferred wins over en and textless", preferred, fanartSeasonPoster(all, 2, "es-ES"))
+        assertEquals("English wins when preferred is absent", english, fanartSeasonPoster(all, 2, "ja"))
+        assertEquals("textless wins over foreign", neutral, fanartSeasonPoster(listOf(foreign, neutral), 2))
+        assertEquals("likes break a same-language tie", FanartImage("https://x/en2.png", lang = "en", likes = 5, season = "2"),
+            fanartSeasonPoster(
+                listOf(
+                    FanartImage("https://x/en1.png", lang = "en", likes = 1, season = "2"),
+                    FanartImage("https://x/en2.png", lang = "en", likes = 5, season = "2")
+                ),
+                2
+            )
+        )
+        assertEquals(
+            "season 0 still matches with the strict picker",
+            "https://x/s0.png",
+            fanartSeasonPoster(
+                listOf(FanartImage("https://x/s0.png", lang = "en", season = "0")),
+                0,
+                "es"
+            )?.url
+        )
+    }
+
+    @Test
+    fun `season poster lookup passes the profile language into the strict picker`() {
+        val repository = source("com/kennyb1201/kbstream/data/fanart/FanartArtRepository.kt")
+        assertTrue(repository.contains("AppPreferences.getPreferredAudioLanguage(appContext)"))
+        assertTrue(repository.contains("fanartSeasonPoster(it.seasonPosters, number, preferredLanguage)"))
+        assertTrue(
+            "shared picker policy stays some-is-better-than-none",
+            source("com/kennyb1201/kbstream/data/fanart/FanartRules.kt")
+                .contains("internal fun pickFanartImage(images: List<FanartImage>): FanartImage? =")
+        )
+    }
+
+    @Test
     fun `previews swap the path, not the request`() {
         assertEquals(
             "https://assets.fanart.tv/bigpreview/tv/81189/seasonposter/1.jpg",
