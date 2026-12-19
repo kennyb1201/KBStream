@@ -46,10 +46,12 @@ import androidx.tv.material3.MaterialTheme
 import androidx.compose.ui.unit.TextUnit
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_COLD_FLOOR_MS
 import com.kennyb1201.kbstream.ui.LaunchSplashMode
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import kotlinx.coroutines.delay
 
 /**
  * The Compose half of the launch splash.
@@ -102,6 +104,9 @@ fun LaunchSplash(
                     easing = FastOutSlowInEasing
                 )
             )
+            // Hold the pulse off until the cold floor has expired too, so it
+            // never fights the entrance or the 700ms brand beat.
+            delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)
             entranceComplete = true
         }
     }

@@ -190,18 +190,18 @@ class LaunchSplashRulesTest {
             profilesEmitted = false,
             homeLoading = true,
             railsPresent = false,
-            elapsedMs = LAUNCH_SPLASH_TIMEOUT_MS - 1,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS - 1,
             expected = true,
-            why = "a genuinely slow load keeps the splash right up to the deadline"
+            why = "a genuinely slow load keeps the cover right up to the 2.5s cap"
         ),
         Row(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = false,
             homeLoading = true,
             railsPresent = false,
-            elapsedMs = LAUNCH_SPLASH_TIMEOUT_MS,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS,
             expected = false,
-            why = "a STUCK load must never trap the viewer: dismiss at the deadline"
+            why = "a STUCK load must never trap the viewer: dismiss at the HOME cap"
         ),
         Row(
             target = LaunchSplashTarget.HOME,
@@ -226,10 +226,10 @@ class LaunchSplashRulesTest {
             profilesEmitted = true,
             homeLoading = false,
             railsPresent = true,
-            elapsedMs = LAUNCH_SPLASH_TIMEOUT_MS - 1,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS - 1,
             expected = true,
-            why = "a switch that is genuinely slow keeps the splash right up to " +
-                "the deadline, however stale its rails are",
+            why = "a switch that is genuinely slow keeps the cover right up to " +
+                "the cap, however stale its rails are",
             railsStale = true
         ),
         Row(
@@ -237,10 +237,10 @@ class LaunchSplashRulesTest {
             profilesEmitted = true,
             homeLoading = false,
             railsPresent = true,
-            elapsedMs = LAUNCH_SPLASH_TIMEOUT_MS,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS,
             expected = false,
-            why = "and stale rails do NOT outrank the failsafe: an airplane-mode " +
-                "switch hands the viewer the retry UI at the deadline",
+            why = "and stale rails do NOT outrank the cap: an airplane-mode " +
+                "switch hands the viewer the retry UI at the cap",
             railsStale = true
         ),
     )
@@ -267,12 +267,38 @@ class LaunchSplashRulesTest {
     }
 
     /**
-     * The bound is part of the promise ("~8 s"), so a change to it is a change
+     * The bounds are part of the promise (HOME caps at 2.5s, the picker keeps
+     * its 8s failsafe, publish-quiet is 350ms), so a change to one is a change
      * to behavior and should have to touch this line.
      */
     @Test
-    fun `the failsafe is the documented eight seconds`() {
+    fun `the documented caps and quiet window`() {
+        assertEquals(2_500L, LAUNCH_SPLASH_HOME_CAP_MS)
         assertEquals(8_000L, LAUNCH_SPLASH_TIMEOUT_MS)
+        assertEquals(350L, LAUNCH_SPLASH_PUBLISH_QUIET_MS)
+    }
+
+    @Test
+    fun `the HOME cap is 2_5s while the picker keeps 8s`() {
+        val homeCap = launchSplashDecision(
+            target = LaunchSplashTarget.HOME,
+            profilesEmitted = false,
+            homeLoading = true,
+            railsPresent = false,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS
+        )
+        assertFalse(homeCap.visible)
+        assertEquals(LaunchSplashDismissReason.CAP, homeCap.dismissReason)
+        assertTrue(
+            "the picker is not shortened by the HOME cap",
+            launchSplashVisible(
+                target = LaunchSplashTarget.PROFILE_PICKER,
+                profilesEmitted = false,
+                homeLoading = false,
+                railsPresent = false,
+                elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS
+            )
+        )
     }
 
     @Test
@@ -372,18 +398,186 @@ class LaunchSplashRulesTest {
     }
 
     @Test
-    fun `the failsafe outranks the cold floor`() {
+    fun `the HOME cap outranks the cold floor`() {
         val decision = launchSplashDecision(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = true,
             homeLoading = false,
             railsPresent = true,
-            elapsedMs = LAUNCH_SPLASH_TIMEOUT_MS,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS,
             coldFloor = true,
             readyBeforeFloor = true
         )
         assertFalse(decision.visible)
         assertEquals(LaunchSplashDismissReason.CAP, decision.dismissReason)
+    }
+
+    @Test
+    fun `the settle readiness matrix for the profile cover`() {
+        fun homeVisible(
+            railsForActive: Boolean = true,
+            loadFinished: Boolean = false,
+            heroLegSettled: Boolean = true,
+            publishQuiet: Boolean = true,
+            railsStale: Boolean = false,
+            elapsedMs: Long = 500,
+            mode: LaunchSplashMode = LaunchSplashMode.STATIC_PROFILE,
+            skipPressed: Boolean = false,
+        ) = launchSplashDecision(
+            target = LaunchSplashTarget.HOME,
+            profilesEmitted = true,
+            homeLoading = false,
+            railsPresent = true,
+            elapsedMs = elapsedMs,
+            railsStale = railsStale,
+            railsForActiveProfile = railsForActive,
+            loadFinished = loadFinished,
+            heroLegSettled = heroLegSettled,
+            publishQuiet = publishQuiet,
+            mode = mode,
+            skipPressed = skipPressed
+        )
+
+        assertTrue("stale rails hold", homeVisible(railsStale = true).visible)
+        assertTrue(
+            "active rails + hero unsettled + quiet holds",
+            homeVisible(heroLegSettled = false).visible
+        )
+        assertTrue(
+            "hero settled + quiet pending holds",
+            homeVisible(publishQuiet = false).visible
+        )
+        val ready = homeVisible()
+        assertFalse("all three legs dismiss", ready.visible)
+        assertEquals(LaunchSplashDismissReason.READY, ready.dismissReason)
+        val loadFinished = homeVisible(
+            railsForActive = false,
+            loadFinished = true,
+            heroLegSettled = true
+        )
+        assertFalse("load-finished dismisses without a settled hero", loadFinished.visible)
+        assertEquals(LaunchSplashDismissReason.READY, loadFinished.dismissReason)
+        val capped = homeVisible(
+            heroLegSettled = false,
+            publishQuiet = false,
+            elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS
+        )
+        assertFalse("the cap dismisses at 2.5s regardless", capped.visible)
+        assertEquals(LaunchSplashDismissReason.CAP, capped.dismissReason)
+        val skipped = homeVisible(
+            railsForActive = false,
+            loadFinished = false,
+            heroLegSettled = false,
+            publishQuiet = false,
+            skipPressed = true,
+            elapsedMs = 0
+        )
+        assertFalse("skip dismisses the profile cover immediately", skipped.visible)
+        assertEquals(LaunchSplashDismissReason.SKIP, skipped.dismissReason)
+    }
+
+    @Test
+    fun `same-profile current-rails re-pick never arms the cover`() {
+        assertFalse(
+            "re-choosing the active profile with current rails is not an entry",
+            launchSplashShouldArmProfileCover(
+                pickedProfileId = "p1",
+                activeProfileBeforePickId = "p1",
+                railsProfileId = "p1",
+                railsPresent = true
+            )
+        )
+        assertTrue(
+            "a different profile always arms",
+            launchSplashShouldArmProfileCover(
+                pickedProfileId = "p2",
+                activeProfileBeforePickId = "p1",
+                railsProfileId = "p1",
+                railsPresent = true
+            )
+        )
+        assertTrue(
+            "same profile with absent rails (cold-launch pick) arms",
+            launchSplashShouldArmProfileCover(
+                pickedProfileId = "p1",
+                activeProfileBeforePickId = "p1",
+                railsProfileId = "p1",
+                railsPresent = false
+            )
+        )
+        assertTrue(
+            "same profile with stale rails arms",
+            launchSplashShouldArmProfileCover(
+                pickedProfileId = "p1",
+                activeProfileBeforePickId = "p1",
+                railsProfileId = "p0",
+                railsPresent = true
+            )
+        )
+    }
+
+    @Test
+    fun `a previous profile hero key does not satisfy the hero leg`() {
+        assertFalse(
+            "the key belongs to the build for the previous profile",
+            launchSplashHeroSettled(
+                heroSettledKey = "show:1",
+                railsProfileId = "old",
+                activeProfileId = "new"
+            )
+        )
+        assertTrue(
+            "the current profile's settled key counts",
+            launchSplashHeroSettled(
+                heroSettledKey = "show:1",
+                railsProfileId = "new",
+                activeProfileId = "new"
+            )
+        )
+        assertTrue(
+            "legacy null profile scope counts as current",
+            launchSplashHeroSettled(
+                heroSettledKey = "show:1",
+                railsProfileId = null,
+                activeProfileId = "new"
+            )
+        )
+    }
+
+    @Test
+    fun `the hero leg names settle load-finished and not-applicable`() {
+        assertEquals(
+            LaunchSplashHeroLeg.NOT_APPLICABLE,
+            launchSplashHeroLeg(
+                heroApplicable = false,
+                heroSettled = false,
+                loadFinished = false
+            )
+        )
+        assertEquals(
+            LaunchSplashHeroLeg.SETTLED,
+            launchSplashHeroLeg(
+                heroApplicable = true,
+                heroSettled = true,
+                loadFinished = false
+            )
+        )
+        assertEquals(
+            LaunchSplashHeroLeg.LOAD_FINISHED,
+            launchSplashHeroLeg(
+                heroApplicable = true,
+                heroSettled = false,
+                loadFinished = true
+            )
+        )
+        assertEquals(
+            LaunchSplashHeroLeg.PENDING,
+            launchSplashHeroLeg(
+                heroApplicable = true,
+                heroSettled = false,
+                loadFinished = false
+            )
+        )
     }
 
     /**

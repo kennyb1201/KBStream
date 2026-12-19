@@ -206,8 +206,9 @@ class LaunchSplashWiringContractTest {
                 splash.contains("rememberSplashPulse(enabled = animate && entranceComplete)")
         )
         assertTrue(
-            "the entrance is the 650ms original choreography",
+            "the entrance is the 650ms original choreography, pulse held past the floor",
             splash.contains("private const val SplashEntranceMs = 650") &&
+                splash.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)") &&
                 splash.contains("SplashProgress(")
         )
     }
@@ -325,9 +326,9 @@ class LaunchSplashWiringContractTest {
             "the verdict reaches the shared, tested rule rather than an inline copy",
             activity.contains("railsStale = splashRailsStale")
         )
-        // Scoped to the pick handler's own block: choosing a profile always
-        // starts on Home, so the re-arm is unconditional there (there is no
-        // longer an `if (destination is Screen.Home)` to point at).
+        // Scoped to the pick handler's own block: choosing a profile starts on
+        // Home, and the cover re-arms unless this is a same-profile re-pick
+        // with current rails (see launchSplashShouldArmProfileCover).
         val pick = activity.substringAfter("is Screen.ProfilePicker -> {")
             .substringBefore("onManage = {")
         assertTrue(
@@ -337,6 +338,127 @@ class LaunchSplashWiringContractTest {
                 pick.contains("splashTarget = LaunchSplashTarget.HOME") &&
                 pick.contains("splashArmKey += 1")
         )
+        assertTrue(
+            "the static profile cover is armed only from the pick handler",
+            activity.split("splashMode = LaunchSplashMode.STATIC_PROFILE").size - 1 == 1 &&
+                pick.contains("splashMode = LaunchSplashMode.STATIC_PROFILE") &&
+                pick.contains("launchSplashShouldArmProfileCover(")
+        )
+    }
+
+    @Test
+    fun `the settle cover reads readiness from Home and caps at 2_5s`() {
+        val activity = flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
+        assertTrue(
+            "the rule gets every settle input explicitly",
+            activity.contains("railsForActiveProfile = splashRailsForActiveProfile") &&
+                activity.contains("loadFinished = splashLoadFinished") &&
+                activity.contains("heroLegSettled = splashHeroLegSettled") &&
+                activity.contains("publishQuiet = splashPublishQuiet")
+        )
+        assertTrue(
+            "the hero leg is scoped to the current build and classified for diagnostics",
+            activity.contains("launchSplashHeroLeg(") &&
+                activity.contains("launchSplashHeroSettled(") &&
+                activity.contains("heroApplicable = splashHeroApplicable")
+        )
+        assertTrue(
+            "hero applicability comes from the same layout prefs Home reads",
+            activity.contains("AppPreferences.getHomeBillboardEnabled(context)") &&
+                activity.contains("HomeLayout.fromStored(AppPreferences.getHomeLayout(context))")
+        )
+        assertTrue(
+            "HOME caps at 2.5s while the picker keeps its 8s failsafe",
+            activity.contains("LAUNCH_SPLASH_HOME_CAP_MS") &&
+                activity.contains("delay(splashCapMs)") &&
+                activity.contains("elapsedMs = splashElapsedMs")
+        )
+        assertTrue(
+            "publish-quiet is keyed on a cheap rails snapshot, not a deep compare",
+            activity.contains("System.identityHashCode(splashRailsList)") &&
+                activity.contains("splashRailsList.size") &&
+                activity.contains("first.addonName") &&
+                activity.contains("last.addonName")
+        )
+        val quietBlock = activity.substringAfter("350ms publish-quiet")
+            .substringBefore("val splashHeroLegSettled")
+        assertTrue(
+            "quiet starts only after active rails and restarts on every publish",
+            quietBlock.contains("if (!splashRailsForActiveProfile) return@LaunchedEffect") &&
+                quietBlock.contains("splashPublishQuiet = false") &&
+                quietBlock.contains("delay(LAUNCH_SPLASH_PUBLISH_QUIET_MS)") &&
+                quietBlock.contains("splashPublishQuiet = true")
+        )
+    }
+
+    @Test
+    fun `skip consumes one press only while the cover is visible`() {
+        val activity = flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
+        assertTrue(
+            "skip input is gated on cover visibility and scoped to the static cover or cold floor",
+            activity.contains("val splashSkipInputActive = splashVisible && (") &&
+                activity.contains("splashMode == LaunchSplashMode.STATIC_PROFILE ||") &&
+                activity.contains("splashColdFloor &&") &&
+                activity.contains("splashElapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS")
+        )
+        val skipBlock = activity.substringAfter("A skip press on the cold floor")
+            .substringBefore("Bubble phase")
+        assertTrue(
+            "TV skip takes OK/Enter/NumPadEnter/Back only, consuming down and its up",
+            skipBlock.contains("Key.DirectionCenter") &&
+                skipBlock.contains("Key.Enter") &&
+                skipBlock.contains("Key.NumPadEnter") &&
+                skipBlock.contains("Key.Back") &&
+                skipBlock.contains("splashSkipKeyHeld && event.type == KeyEventType.KeyUp")
+        )
+        assertFalse(
+            "D-pad directions pass through untouched",
+            skipBlock.contains("Key.DirectionLeft") ||
+                skipBlock.contains("Key.DirectionRight") ||
+                skipBlock.contains("Key.DirectionUp") ||
+                skipBlock.contains("Key.DirectionDown")
+        )
+        assertTrue(
+            "Back skips the same beat and the cover hands the tap skip only while active",
+            activity.contains("BackHandler(enabled = splashSkipInputActive)") &&
+                activity.contains("onSkip = if (splashSkipInputActive)")
+        )
+        val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
+        assertTrue(
+            "phone tap skips with no ripple and the cover node carries a dismiss action",
+            splash.contains("detectTapGestures { onSkip() }") &&
+                splash.contains("dismiss {") &&
+                !splash.contains("focusable")
+        )
+    }
+
+    @Test
+    fun `each dismissal emits one diagnostics line from a single shell site`() {
+        val activity = flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
+        assertTrue(
+            "one record call in the shell, carrying mode, duration, reason and hero leg",
+            activity.split("LaunchSplashTrace.record(").size - 1 == 1 &&
+                activity.contains("mode = splashMode.wire") &&
+                activity.contains("durationMs = android.os.SystemClock.elapsedRealtime() - splashArmedAtMs") &&
+                activity.contains("reason = (splashDecision.dismissReason?.wire ?: \"ready\")") &&
+                activity.contains("heroLeg = if (splashTarget == LaunchSplashTarget.HOME)")
+        )
+        val diagnostics = flat(source("com/kennyb1201/kbstream/data/reporting/Diagnostics.kt"))
+        assertTrue(
+            "the launch diagnostics section prints the trace lines",
+            diagnostics.contains("LaunchSplashTrace.lines().forEach { report.appendLine(\"splash: \$it\") }")
+        )
+    }
+
+    @Test
+    fun `the profile switch clears the previous hero settled key`() {
+        val homeVm = flat(source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"))
+        val switchBlock = homeVm.substringAfter("_railArt.value = emptyMap()")
+            .substringBefore("rebuildRailsForActiveProfile()")
+        assertTrue(
+            "a previous profile's hero key must not count for the incoming build",
+            switchBlock.contains("_heroSettledKey.value = null")
+        )
     }
 
     /**
@@ -344,6 +466,26 @@ class LaunchSplashWiringContractTest {
      * brass and still under reduced motion, and NOT the big centred spinner the
      * player uses for a mid-playback rebuffer.
      */
+    @Test
+    fun `the Compose splash paints the profile cover settled from frame one`() {
+        val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
+        assertTrue(
+            "only the cold mode animates; the profile cover starts settled",
+            splash.contains("val animate = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion") &&
+                splash.contains("var started by remember { mutableStateOf(!animate) }") &&
+                splash.contains("var entranceComplete by remember { mutableStateOf(!animate) }")
+        )
+        assertTrue(
+            "the pulse is disabled until the entrance settles, and never in static mode",
+            splash.contains("rememberSplashPulse(enabled = animate && entranceComplete)")
+        )
+        val rules = flat(source("com/kennyb1201/kbstream/ui/LaunchSplashRules.kt"))
+        assertTrue(
+            "STATIC_PROFILE is a real mode with a diagnostics wire name",
+            rules.contains("STATIC_PROFILE(\"profile\")")
+        )
+    }
+
     @Test
     fun `the Compose splash draws a small loading ring under the wordmark`() {
         val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))

@@ -19,6 +19,9 @@ internal enum class LaunchSplashTarget {
 internal enum class LaunchSplashMode(val wire: String) {
     /** Cold open: icon-only first frame, then the animated lockup. */
     ANIMATED_COLD("cold"),
+
+    /** Profile pick: settled lockup from frame one, loading capsule only. */
+    STATIC_PROFILE("profile"),
 }
 
 /** Why a beat ended, for the single diagnostics line per beat. */
@@ -36,13 +39,20 @@ internal data class LaunchSplashDecision(
 )
 
 /**
- * The longest the splash may hold the screen.
- *
- * Readiness is normally the exit. This is only the failsafe for a load that
- * never lands - airplane mode, a hanging add-on, a broken playlist - so the
- * viewer is never trapped on a logo with no way forward.
+ * The Who's Watching beat's failsafe. The profile list is synchronous in
+ * practice, so this only bounds a pathological hang.
  */
 internal const val LAUNCH_SPLASH_TIMEOUT_MS = 8_000L
+
+/**
+ * The Home beat's hard cap, measured from arm (profile pick and cold-direct
+ * Home alike). Readiness is the exit; if this cap becomes the norm, that is a
+ * load regression to fix, not a cap to raise.
+ */
+internal const val LAUNCH_SPLASH_HOME_CAP_MS = 2_500L
+
+/** No rail insert/replace for this long before Home counts as settled. */
+internal const val LAUNCH_SPLASH_PUBLISH_QUIET_MS = 350L
 
 /**
  * The cold-only brand floor: the minimum time the animated lockup stays on
@@ -56,6 +66,52 @@ internal const val LAUNCH_SPLASH_TIMEOUT_MS = 8_000L
  */
 internal const val LAUNCH_SPLASH_COLD_FLOOR_MS = 700L
 
+/** How the hero/billboard leg of Home readiness landed. */
+internal enum class LaunchSplashHeroLeg(val wire: String) {
+    SETTLED("settled"),
+    LOAD_FINISHED("load-finished"),
+    NOT_APPLICABLE("not-applicable"),
+    PENDING("pending"),
+}
+
+/**
+ * Whether the settled hero key belongs to the current build. A key left over
+ * from the previous profile must not count while the rails still belong to it.
+ */
+internal fun launchSplashHeroSettled(
+    heroSettledKey: String?,
+    railsProfileId: String?,
+    activeProfileId: String?,
+): Boolean = heroSettledKey != null &&
+    (railsProfileId == null || railsProfileId == activeProfileId)
+
+/** Classify the hero/billboard leg for the readiness rule and diagnostics. */
+internal fun launchSplashHeroLeg(
+    heroApplicable: Boolean,
+    heroSettled: Boolean,
+    loadFinished: Boolean,
+): LaunchSplashHeroLeg = when {
+    !heroApplicable -> LaunchSplashHeroLeg.NOT_APPLICABLE
+    heroSettled -> LaunchSplashHeroLeg.SETTLED
+    loadFinished -> LaunchSplashHeroLeg.LOAD_FINISHED
+    else -> LaunchSplashHeroLeg.PENDING
+}
+
+/**
+ * Whether a profile pick must arm the static cover. Re-choosing the already
+ * active profile while its rails are current is not an entry into Home.
+ */
+internal fun launchSplashShouldArmProfileCover(
+    pickedProfileId: String?,
+    activeProfileBeforePickId: String?,
+    railsProfileId: String?,
+    railsPresent: Boolean,
+): Boolean {
+    val sameProfile = pickedProfileId != null && pickedProfileId == activeProfileBeforePickId
+    val currentRails = sameProfile && railsProfileId == pickedProfileId && railsPresent
+    return !currentRails
+}
+
 /** Whether the target's own readiness condition is met. */
 internal fun launchSplashReady(
     target: LaunchSplashTarget,
@@ -63,9 +119,16 @@ internal fun launchSplashReady(
     homeLoading: Boolean,
     railsPresent: Boolean,
     railsStale: Boolean = false,
+    railsForActiveProfile: Boolean = !railsStale && railsPresent,
+    loadFinished: Boolean = !homeLoading,
+    heroLegSettled: Boolean = true,
+    publishQuiet: Boolean = true,
 ): Boolean = when (target) {
     LaunchSplashTarget.PROFILE_PICKER -> profilesEmitted
-    LaunchSplashTarget.HOME -> !((homeLoading && !railsPresent) || railsStale)
+    LaunchSplashTarget.HOME -> !railsStale &&
+        (railsForActiveProfile || loadFinished) &&
+        heroLegSettled &&
+        publishQuiet
 }
 
 /**
@@ -74,16 +137,18 @@ internal fun launchSplashReady(
  *
  *  - [LaunchSplashTarget.PROFILE_PICKER] ends the moment the profile list has
  *    emitted.
- *  - [LaunchSplashTarget.HOME] ends as soon as Home has something to show:
- *    either the load has finished or rails exist to look at, and never while
- *    rails still belong to the profile just left ([railsStale]).
+ *  - [LaunchSplashTarget.HOME] ends when the active profile's rails are present
+ *    (or the load finished), the hero/billboard leg is settled (or load
+ *    finished / not applicable), and 350ms of publish-quiet has elapsed. Rails
+ *    belonging to the profile just left ([railsStale]) never satisfy it. The
+ *    HOME cap is 2.5s; the picker keeps the 8s failsafe.
  *
  * [coldFloor] is true only for the initial cold open with animation enabled.
  * With that true and motion not reduced, a ready beat still holds until
  * [LAUNCH_SPLASH_COLD_FLOOR_MS] so the entrance completes. [skipPressed] ends
  * the floor early; for the profile cover it dismisses outright. [elapsedMs]
  * is the arm-relative elapsed time supplied by the shell's deadline timers,
- * and the failsafe outranks every other input.
+ * and the cap outranks every other input.
  */
 internal fun launchSplashDecision(
     target: LaunchSplashTarget,
@@ -92,13 +157,22 @@ internal fun launchSplashDecision(
     railsPresent: Boolean,
     elapsedMs: Long,
     railsStale: Boolean = false,
+    railsForActiveProfile: Boolean = !railsStale && railsPresent,
+    loadFinished: Boolean = !homeLoading,
+    heroLegSettled: Boolean = true,
+    publishQuiet: Boolean = true,
     mode: LaunchSplashMode = LaunchSplashMode.ANIMATED_COLD,
     coldFloor: Boolean = false,
     reducedMotion: Boolean = false,
     skipPressed: Boolean = false,
     readyBeforeFloor: Boolean = false,
 ): LaunchSplashDecision {
-    if (elapsedMs >= LAUNCH_SPLASH_TIMEOUT_MS) {
+    val capMs = if (target == LaunchSplashTarget.HOME) {
+        LAUNCH_SPLASH_HOME_CAP_MS
+    } else {
+        LAUNCH_SPLASH_TIMEOUT_MS
+    }
+    if (elapsedMs >= capMs) {
         return LaunchSplashDecision(visible = false, dismissReason = LaunchSplashDismissReason.CAP)
     }
 
@@ -107,8 +181,15 @@ internal fun launchSplashDecision(
         profilesEmitted = profilesEmitted,
         homeLoading = homeLoading,
         railsPresent = railsPresent,
-        railsStale = railsStale
+        railsStale = railsStale,
+        railsForActiveProfile = railsForActiveProfile,
+        loadFinished = loadFinished,
+        heroLegSettled = heroLegSettled,
+        publishQuiet = publishQuiet
     )
+    if (skipPressed && mode == LaunchSplashMode.STATIC_PROFILE) {
+        return LaunchSplashDecision(visible = false, dismissReason = LaunchSplashDismissReason.SKIP)
+    }
     if (skipPressed && ready) {
         return LaunchSplashDecision(visible = false, dismissReason = LaunchSplashDismissReason.SKIP)
     }
@@ -140,6 +221,10 @@ internal fun launchSplashVisible(
     railsPresent: Boolean,
     elapsedMs: Long,
     railsStale: Boolean = false,
+    railsForActiveProfile: Boolean = !railsStale && railsPresent,
+    loadFinished: Boolean = !homeLoading,
+    heroLegSettled: Boolean = true,
+    publishQuiet: Boolean = true,
     mode: LaunchSplashMode = LaunchSplashMode.ANIMATED_COLD,
     coldFloor: Boolean = false,
     reducedMotion: Boolean = false,
@@ -152,6 +237,10 @@ internal fun launchSplashVisible(
     railsPresent = railsPresent,
     elapsedMs = elapsedMs,
     railsStale = railsStale,
+    railsForActiveProfile = railsForActiveProfile,
+    loadFinished = loadFinished,
+    heroLegSettled = heroLegSettled,
+    publishQuiet = publishQuiet,
     mode = mode,
     coldFloor = coldFloor,
     reducedMotion = reducedMotion,

@@ -140,7 +140,10 @@ import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBCard as TouchKBCard
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_COLD_FLOOR_MS
+import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_HOME_CAP_MS
+import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_PUBLISH_QUIET_MS
 import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_TIMEOUT_MS
+import com.kennyb1201.kbstream.ui.LaunchSplashHeroLeg
 import com.kennyb1201.kbstream.ui.LaunchSplashMode
 import com.kennyb1201.kbstream.ui.LaunchSplashTarget
 import com.kennyb1201.kbstream.ui.components.LaunchSplash
@@ -161,13 +164,17 @@ import com.kennyb1201.kbstream.ui.mobile.mobileNavSelection
 import com.kennyb1201.kbstream.ui.mobile.OnboardingScreenMobile
 import com.kennyb1201.kbstream.ui.profiles.ProfileEditScreen
 import com.kennyb1201.kbstream.ui.profiles.ProfilePickerScreen
+import com.kennyb1201.kbstream.ui.home.HomeLayout
 import com.kennyb1201.kbstream.ui.home.HomeScreen
 import com.kennyb1201.kbstream.ui.home.HomeViewModel
 import com.kennyb1201.kbstream.ui.home.upNextPlayerNameOrUnknown
 import com.kennyb1201.kbstream.widget.CwWidgetTap
 import com.kennyb1201.kbstream.widget.cwWidgetDetailScreen
 import com.kennyb1201.kbstream.ui.launchSplashDecision
+import com.kennyb1201.kbstream.ui.launchSplashHeroLeg
+import com.kennyb1201.kbstream.ui.launchSplashHeroSettled
 import com.kennyb1201.kbstream.ui.launchSplashReady
+import com.kennyb1201.kbstream.ui.launchSplashShouldArmProfileCover
 import com.kennyb1201.kbstream.data.reporting.LaunchSplashTrace
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
@@ -1869,14 +1876,36 @@ fun AppRoot(
     }
     val splashReducedMotion = rememberReducedMotion()
 
+    val shellActiveProfileId =
+        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+            .collectAsStateWithLifecycle().value?.id
+    // Whether Home draws a hero/billboard at all, from the same layout prefs
+    // Home reads: TV Modern always has the focus hero; Spotlight and phone only
+    // when the billboard pref is on. Never guessed from form factor alone.
+    val splashHeroApplicable = remember(splashArmKey, shellActiveProfileId) {
+        val billboard = AppPreferences.getHomeBillboardEnabled(context)
+        if (!FormFactor.isTv) {
+            billboard
+        } else {
+            val layout = HomeLayout.fromStored(AppPreferences.getHomeLayout(context))
+            layout == HomeLayout.MODERN || billboard
+        }
+    }
+
     // The two deadlines. Elapsed time is the one input that changes with no
     // state to observe - a load that never lands is exactly the case that never
-    // recomposes - so arm-keyed timers mark the floor and failsafe rather than
-    // a ticker recomposing the shell every frame.
+    // recomposes - so arm-keyed timers mark the floor and cap rather than a
+    // ticker recomposing the shell every frame. HOME caps at 2.5s; the picker
+    // keeps the 8s failsafe.
+    val splashCapMs = if (splashTarget == LaunchSplashTarget.HOME) {
+        LAUNCH_SPLASH_HOME_CAP_MS
+    } else {
+        LAUNCH_SPLASH_TIMEOUT_MS
+    }
     var splashDeadlinePassed by remember(splashArmKey) { mutableStateOf(false) }
     var splashFloorPassed by remember(splashArmKey) { mutableStateOf(false) }
-    LaunchedEffect(splashArmKey) {
-        delay(LAUNCH_SPLASH_TIMEOUT_MS)
+    LaunchedEffect(splashArmKey, splashTarget) {
+        delay(splashCapMs)
         splashDeadlinePassed = true
     }
     LaunchedEffect(splashArmKey) {
@@ -1884,7 +1913,7 @@ fun AppRoot(
         splashFloorPassed = true
     }
     val splashElapsedMs = when {
-        splashDeadlinePassed -> LAUNCH_SPLASH_TIMEOUT_MS
+        splashDeadlinePassed -> splashCapMs
         splashFloorPassed -> LAUNCH_SPLASH_COLD_FLOOR_MS
         else -> 0L
     }
@@ -1904,28 +1933,47 @@ fun AppRoot(
     // Home's readiness, read from the SAME instance HomeScreen composes: both
     // resolve `viewModel()` against this activity's ViewModelStore, and
     // HomeScreen's own parameter defaults to the same call (nothing
-    // nav-scoped or factory-bound is involved). Resolved only while the splash
-    // is waiting on Home - constructing it during the picker beat would kick
-    // off a rail load before a profile has been chosen.
-    val splashHomeViewModel =
-        if (
-            splashArmed &&
-            splashTarget == LaunchSplashTarget.HOME &&
-            onboardingComplete &&
-            screen is Screen.Home
-        ) {
+    // nav-scoped or factory-bound is involved). Kept in a plain holder too so
+    // the profile pick handler can tell a same-profile re-pick with current
+    // rails without constructing Home's ViewModel during a cold picker beat.
+    val shellHomeVmRef = remember { arrayOfNulls<HomeViewModel>(1) }
+    val shellHomeViewModel =
+        if (onboardingComplete && screen is Screen.Home) {
             hiltViewModel<HomeViewModel>()
+        } else {
+            null
+        }
+    if (shellHomeViewModel != null) shellHomeVmRef[0] = shellHomeViewModel
+    val splashHomeViewModel =
+        if (splashArmed && splashTarget == LaunchSplashTarget.HOME) {
+            shellHomeViewModel
         } else {
             null
         }
     val splashHomeLoading: Boolean
     val splashRailsPresent: Boolean
     val splashRailsStale: Boolean
+    var splashRailsForActiveProfile = false
+    // Not waiting on Home means nothing to wait for - Home is not on screen or
+    // onboarding covers it - so the wait-free defaults stay ready.
+    var splashLoadFinished = true
+    var splashHeroLeg = LaunchSplashHeroLeg.NOT_APPLICABLE
+    var splashRailsSnapshot = ""
     if (splashHomeViewModel != null) {
         splashHomeLoading =
             splashHomeViewModel.isLoading.collectAsStateWithLifecycle().value
-        splashRailsPresent =
-            splashHomeViewModel.rails.collectAsStateWithLifecycle().value.isNotEmpty()
+        val splashRailsList =
+            splashHomeViewModel.rails.collectAsStateWithLifecycle().value
+        splashRailsPresent = splashRailsList.isNotEmpty()
+        splashRailsSnapshot = if (splashRailsList.isEmpty()) {
+            ""
+        } else {
+            val first = splashRailsList.first()
+            val last = splashRailsList.last()
+            "${System.identityHashCode(splashRailsList)}:${splashRailsList.size}:" +
+                "${first.addonName}:${first.catalogName}:" +
+                "${last.addonName}:${last.catalogName}"
+        }
         // Which profile the on-screen rails were BUILT for, against the one
         // that is active now. A pick re-arms this splash while the old
         // profile's rails are still composed (HomeViewModel clears them from
@@ -1943,10 +1991,23 @@ fun AppRoot(
         // scope) and is deliberately never stale.
         val railsProfileId =
             splashHomeViewModel.railsProfileId.collectAsStateWithLifecycle().value
-        val activeProfileId =
-            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
-                .collectAsStateWithLifecycle().value?.id
+        val activeProfileId = shellActiveProfileId
         splashRailsStale = railsProfileId != null && railsProfileId != activeProfileId
+        splashRailsForActiveProfile = (
+            railsProfileId == activeProfileId || railsProfileId == null
+            ) && splashRailsPresent
+        splashLoadFinished = !splashHomeLoading
+        val heroSettledKey =
+            splashHomeViewModel.heroSettledKey.collectAsStateWithLifecycle().value
+        splashHeroLeg = launchSplashHeroLeg(
+            heroApplicable = splashHeroApplicable,
+            heroSettled = launchSplashHeroSettled(
+                heroSettledKey = heroSettledKey,
+                railsProfileId = railsProfileId,
+                activeProfileId = activeProfileId
+            ),
+            loadFinished = splashLoadFinished
+        )
     } else {
         // Not waiting on Home: none of these signals are what the splash
         // needs, and a ViewModel that does not exist cannot be loading
@@ -1956,12 +2017,39 @@ fun AppRoot(
         splashRailsStale = false
     }
 
+    // 350ms publish-quiet keyed on a cheap rails snapshot identity: a quiet
+    // window only starts once rails belong to the active profile, and every
+    // insert/replace restarts it. No deep compare, no per-frame work.
+    var splashPublishQuiet by remember(splashArmKey) {
+        mutableStateOf(splashHomeViewModel == null)
+    }
+    LaunchedEffect(
+        splashArmKey,
+        splashArmed,
+        splashTarget,
+        splashRailsForActiveProfile,
+        splashRailsSnapshot
+    ) {
+        if (!splashArmed || splashTarget != LaunchSplashTarget.HOME) {
+            return@LaunchedEffect
+        }
+        if (!splashRailsForActiveProfile) return@LaunchedEffect
+        splashPublishQuiet = false
+        delay(LAUNCH_SPLASH_PUBLISH_QUIET_MS)
+        splashPublishQuiet = true
+    }
+
+    val splashHeroLegSettled = splashHeroLeg != LaunchSplashHeroLeg.PENDING
     val splashReady = launchSplashReady(
         target = splashTarget,
         profilesEmitted = profilesEmitted,
         homeLoading = splashHomeLoading,
         railsPresent = splashRailsPresent,
-        railsStale = splashRailsStale
+        railsStale = splashRailsStale,
+        railsForActiveProfile = splashRailsForActiveProfile,
+        loadFinished = splashLoadFinished,
+        heroLegSettled = splashHeroLegSettled,
+        publishQuiet = splashPublishQuiet
     )
     // Remember whether readiness arrived while the floor was still holding, so
     // a dismiss at the floor edge is reported as `floor`, not `ready`.
@@ -1981,6 +2069,10 @@ fun AppRoot(
         railsPresent = splashRailsPresent,
         elapsedMs = splashElapsedMs,
         railsStale = splashRailsStale,
+        railsForActiveProfile = splashRailsForActiveProfile,
+        loadFinished = splashLoadFinished,
+        heroLegSettled = splashHeroLegSettled,
+        publishQuiet = splashPublishQuiet,
         mode = splashMode,
         coldFloor = splashColdFloor,
         reducedMotion = splashReducedMotion,
@@ -1988,13 +2080,17 @@ fun AppRoot(
         readyBeforeFloor = splashReadyBeforeFloor
     )
     val splashVisible = splashArmed && splashDecision.visible
-    // Input consumption is scoped to the beat it may skip: the cold floor
-    // only, never the ordinary loading wait after it.
-    val splashSkipInputActive = splashVisible &&
-        splashColdFloor &&
-        !splashReducedMotion &&
-        !splashSkipPressed &&
-        splashElapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS
+    // Input consumption is scoped to the beat it may skip: the whole static
+    // profile cover, or only the cold floor - never the ordinary loading wait.
+    val splashSkipInputActive = splashVisible && (
+        splashMode == LaunchSplashMode.STATIC_PROFILE ||
+            (
+                splashColdFloor &&
+                    !splashReducedMotion &&
+                    !splashSkipPressed &&
+                    splashElapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS
+                )
+        )
 
     // Latched, not derived: once it has handed over, coming back to Home from
     // the player, a setting or a deep link must not replay it. Only a profile
@@ -2012,7 +2108,12 @@ fun AppRoot(
                 LaunchSplashTrace.record(
                     mode = splashMode.wire,
                     durationMs = android.os.SystemClock.elapsedRealtime() - splashArmedAtMs,
-                    reason = (splashDecision.dismissReason?.wire ?: "ready")
+                    reason = (splashDecision.dismissReason?.wire ?: "ready"),
+                    heroLeg = if (splashTarget == LaunchSplashTarget.HOME) {
+                        splashHeroLeg.wire
+                    } else {
+                        null
+                    }
                 )
             }
             splashArmed = false
@@ -4005,9 +4106,11 @@ fun AppRoot(
                     // The choice this session runs under, recorded the moment
                     // it is made: a sync round may write to a profile only
                     // when one is LIVE (see ProfileSession).
-                    com.kennyb1201.kbstream.data.sync.ProfileSession.enter(
+                    val pickedProfileId =
                         com.kennyb1201.kbstream.data.sync.ProfileManager
                             .activeProfile.value?.id
+                    com.kennyb1201.kbstream.data.sync.ProfileSession.enter(
+                        pickedProfileId
                     )
                     // Choosing a profile ALWAYS starts it on Home, whichever
                     // door the picker was opened from - the bottom bar's
@@ -4023,12 +4126,23 @@ fun AppRoot(
                     screen = Screen.Home
                     // Entering Home is the same loading beat as a cold
                     // launch's - every rail is being reloaded for the new
-                    // identity - so put the splash back until the rails land
-                    // rather than showing a profile the viewer just chose the
-                    // skeleton stack.
-                    splashTarget = LaunchSplashTarget.HOME
-                    splashArmed = true
-                    splashArmKey += 1
+                    // identity - so put the static cover back until Home is
+                    // settled rather than showing a profile the viewer just
+                    // chose the skeleton stack. Re-choosing the already-active
+                    // profile with its current rails is not an entry.
+                    val pickHomeVm = shellHomeVmRef[0]
+                    val armCover = launchSplashShouldArmProfileCover(
+                        pickedProfileId = pickedProfileId,
+                        activeProfileBeforePickId = shellActiveProfileId,
+                        railsProfileId = pickHomeVm?.railsProfileId?.value,
+                        railsPresent = pickHomeVm?.rails?.value?.isNotEmpty() == true
+                    )
+                    if (armCover) {
+                        splashTarget = LaunchSplashTarget.HOME
+                        splashMode = LaunchSplashMode.STATIC_PROFILE
+                        splashArmed = true
+                        splashArmKey += 1
+                    }
                 },
                 onManage = {
                     screen = Screen.ProfileEdit(
