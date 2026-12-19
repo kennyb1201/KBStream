@@ -633,6 +633,16 @@ class DetailViewModel @Inject constructor(
     val episodeMalRatings: StateFlow<Map<Int, Map<Int, Double>>> =
         _episodeMalRatings.asStateFlow()
 
+    /**
+     * Resolved episodes the Ratings tab asked for lazily, keyed by season.
+     * Only the season the focused cell settles on is fetched, one cached call
+     * per season visited, never all seasons up front.
+     */
+    private val _ratingsSeasonEpisodes =
+        MutableStateFlow<Map<Int, List<ResolvedEpisode>>>(emptyMap())
+    val ratingsSeasonEpisodes: StateFlow<Map<Int, List<ResolvedEpisode>>> =
+        _ratingsSeasonEpisodes.asStateFlow()
+
     private val _episodesLoading = MutableStateFlow(false)
     val episodesLoading: StateFlow<Boolean> = _episodesLoading.asStateFlow()
 
@@ -883,6 +893,12 @@ class DetailViewModel @Inject constructor(
 
     internal var imdbId: String = ""
     private var latestEpisodeSeasonRequest: Int? = null
+
+    /** One-shot latch for the Ratings tab's SeriesGraph leg. */
+    private var ratingsTabRequested = false
+
+    /** Seasons already asked for by the Ratings tab's lazy info-panel fetch. */
+    private val ratingsSeasonEpisodesRequested = mutableSetOf<Int>()
 
     /**
      * The listings this screen has already healed (spec 2026-11-23, F4), keyed
@@ -2490,6 +2506,9 @@ class DetailViewModel @Inject constructor(
         // The scores belong to the titles being left, like the rail does.
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
+        _ratingsSeasonEpisodes.value = emptyMap()
+        ratingsSeasonEpisodesRequested.clear()
+        ratingsTabRequested = false
         _episodeError.value = null
         _episodesLoading.value = false
         _inProgressByStreamId.value = emptyMap()
@@ -4666,6 +4685,67 @@ for ((metaAddon, response, error) in probeResults) {
      * slow answer for the title being left is dropped rather than filed under
      * the one now on screen.
      */
+    /**
+     * Opening the Ratings tab may trigger the SAME SeriesGraph leg once for
+     * the current season when no season listing has run it yet. Never fans
+     * OMDb out across seasons: the leg itself only gap-fills the season asked.
+     */
+    fun ensureRatingsLoaded() {
+        if (ratingsTabRequested) return
+        val detail = _tmdbDetail.value ?: return
+        val season = _loadedSeason.value
+            ?: detail.seasons.map { it.seasonNumber }.filter { it > 0 }.minOrNull()
+            ?: return
+        ratingsTabRequested = true
+        loadEpisodeRatings(season = season, parentId = imdbId)
+    }
+
+    /**
+     * Lazy per-season episode fetch for the Ratings info panel. One cached
+     * getSeasonEpisodes call per season visited, with a retarget guard so a
+     * slow answer for a title already left is dropped.
+     */
+    fun loadRatingsSeasonEpisodes(season: Int) {
+        if (!ratingsSeasonEpisodesRequested.add(season)) return
+        val requestedFor = imdbId
+        val synthetic = _isSyntheticDetail.value
+        viewModelScope.launch {
+            val resolved = if (synthetic) {
+                val parentId = imdbId
+                _meta.value?.videos.orEmpty()
+                    .filter { it.season == season && namedEpisodeNumber(it.episode) != null }
+                    .sortedBy { it.episode ?: 0 }
+                    .mapNotNull { v ->
+                        val episodeNumber = namedEpisodeNumber(v.episode) ?: return@mapNotNull null
+                        ResolvedEpisode(
+                            streamId = fileEpisodeStreamId(
+                                context = getApplication(),
+                                rootId = parentId,
+                                tmdbId = _tmdbDetail.value?.id,
+                                season = season,
+                                tmdbEpisode = episodeNumber
+                            ),
+                            episodeNumber = episodeNumber,
+                            name = v.title,
+                            overview = v.overview ?: v.description,
+                            thumbnail = v.thumbnail,
+                            runtimeMinutes = null,
+                            airDate = v.released,
+                            voteAverage = null
+                        )
+                    }
+            } else {
+                val tvId = _tmdbDetail.value?.id?.takeIf { it > 0 } ?: return@launch
+                runCatchingCancellable {
+                    tmdbRepository.getSeasonEpisodes(tvId, season, imdbId)
+                }.getOrNull() ?: return@launch
+            }
+            if (imdbId != requestedFor) return@launch
+            _ratingsSeasonEpisodes.value = _ratingsSeasonEpisodes.value +
+                (season to applyAirDateCorrections(resolved, season))
+        }
+    }
+
     private fun loadEpisodeRatings(season: Int, parentId: String) {
         val requestedFor = imdbId
         viewModelScope.launch {

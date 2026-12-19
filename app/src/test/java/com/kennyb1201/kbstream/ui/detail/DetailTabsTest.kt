@@ -24,6 +24,7 @@ class DetailTabsTest {
         episodes: Boolean = false,
         episodeOrder: Boolean = false,
         episodeCards: Boolean = false,
+        ratingsGrid: Boolean = false,
         people: Boolean = false,
         network: Boolean = false,
         production: Boolean = false,
@@ -38,6 +39,7 @@ class DetailTabsTest {
         hasEpisodesRow = episodes,
         hasEpisodeOrderRow = episodeOrder,
         hasEpisodeCardsRow = episodeCards,
+        hasRatingsGridRow = ratingsGrid,
         hasPeopleRow = people,
         hasNetworkRow = network,
         hasProductionRow = production,
@@ -49,6 +51,7 @@ class DetailTabsTest {
 
     private fun presence(
         episodes: Boolean = false,
+        ratings: Boolean = episodes,
         people: Boolean = false,
         reviews: Boolean = false,
         collection: Boolean = false,
@@ -56,6 +59,7 @@ class DetailTabsTest {
         moreLikeThis: Boolean = false
     ) = DetailTabPresence(
         hasEpisodesTab = episodes,
+        hasRatingsTab = ratings,
         hasCastTab = people,
         hasMoreLikeThisTab = collection || moreLikeThis,
         hasReviewsTab = reviews,
@@ -110,6 +114,7 @@ class DetailTabsTest {
         // its tab exists, so the two cannot drift.
         val withEpisodes = DetailTabPresence.of(rows(episodes = true))
         assertTrue(withEpisodes.hasEpisodesTab)
+        assertTrue(withEpisodes.hasRatingsTab)
         assertFalse(withEpisodes.hasCastTab)
         assertFalse(withEpisodes.hasReviewsTab)
 
@@ -123,6 +128,7 @@ class DetailTabsTest {
             )
         )
         assertTrue(withEverything.hasEpisodesTab)
+        assertTrue(withEverything.hasRatingsTab)
         assertTrue(withEverything.hasCastTab)
         assertTrue(withEverything.hasReviewsTab)
         assertTrue(withEverything.hasMoreLikeThisTab)
@@ -171,6 +177,7 @@ class DetailTabsTest {
             episodes = true,
             episodeOrder = true,
             episodeCards = true,
+            ratingsGrid = true,
             people = true,
             network = true,
             production = true,
@@ -205,6 +212,27 @@ class DetailTabsTest {
         assertTrue("keywords are a fixed header row on every tab", episodes.hasKeywordsRow)
         assertTrue(DetailFocusChain.exists(DetailRow.KEYWORDS, episodes))
         assertFalse(episodes.hasPeopleRow)
+
+        val ratings = DetailTabChain.rowPresence(DetailTab.RATINGS, page)
+        assertTrue(ratings.hasRatingsGridRow)
+        assertFalse(ratings.hasEpisodesRow)
+        assertTrue("keywords survive on every tab", ratings.hasKeywordsRow)
+        assertTrue(DetailFocusChain.exists(DetailRow.RATINGS_GRID, ratings))
+        assertEquals(
+            DetailRow.RATINGS_GRID,
+            DetailTabChain.firstRow(DetailTab.RATINGS, page)
+        )
+        assertEquals(
+            DetailRow.RATINGS_GRID,
+            DetailFocusChain.nextRow(DetailRow.TABS, DetailFocusDirection.DOWN, ratings)
+        )
+        assertEquals(
+            DetailRow.TABS,
+            DetailFocusChain.nextRow(DetailRow.RATINGS_GRID, DetailFocusDirection.UP, ratings)
+        )
+        assertNull(
+            DetailFocusChain.nextRow(DetailRow.RATINGS_GRID, DetailFocusDirection.DOWN, ratings)
+        )
 
         val cast = DetailTabChain.rowPresence(DetailTab.CAST, page)
         assertTrue("keywords survive on every tab", cast.hasKeywordsRow)
@@ -301,8 +329,8 @@ class DetailTabsTest {
         // reads the loaded rows, so no pill can pop in or out mid-load.
         assertEquals(DetailTab.entries, DetailTabChain.stableTabs(isSeries = true))
         assertEquals(
-            "the strip paints Details first and Episodes second",
-            listOf(DetailTab.DETAILS, DetailTab.EPISODES, DetailTab.CAST),
+            "the strip paints Details first, Episodes second, Ratings third",
+            listOf(DetailTab.DETAILS, DetailTab.EPISODES, DetailTab.RATINGS),
             DetailTabChain.stableTabs(isSeries = true).take(3)
         )
         assertEquals(

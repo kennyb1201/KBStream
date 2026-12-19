@@ -159,6 +159,7 @@ class DetailTabsWiringContractTest {
         listOf(
             "episodesTabListState",
             "detailsTabListState",
+            "ratingsTabListState",
             "castTabListState",
             "moreLikeThisTabListState",
             "reviewsTabListState",
@@ -271,7 +272,7 @@ class DetailTabsWiringContractTest {
     @Test
     fun `the six labels are the ones the page names`() {
         assertEquals(
-            listOf("Details", "Episodes", "Cast", "More Like This", "Reviews", "Media"),
+            listOf("Details", "Episodes", "Ratings", "Cast", "More Like This", "Reviews", "Media"),
             DetailTab.entries.map { it.label }
         )
     }

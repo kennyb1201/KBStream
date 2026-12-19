@@ -1,0 +1,282 @@
+package com.kennyb1201.kbstream.ui.detail
+
+import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
+import java.time.LocalDate
+import java.util.Locale
+
+/**
+ * The whole-series Ratings heatmap's pure rules.
+ *
+ * The screen paints a grid of seasons x episodes, but every decision that can
+ * be wrong without a key press - the colour step, the source pick, the ragged
+ * column shape, the score suppression for unaired episodes, and the 2D focus
+ * geometry - lives here so a JVM test can pin it.
+ */
+
+/** One step of the five-step semantic colour scale. */
+internal enum class RatingHeatStep(
+    val backgroundArgb: Long,
+    val foregroundArgb: Long
+) {
+    BRIGHT_GREEN(0xFF34D399, 0xFF052E16),
+    GREEN(0xFF22C55E, 0xFF052E16),
+    YELLOW(0xFFFACC15, 0xFF1C1917),
+    ORANGE(0xFFFB923C, 0xFF1C1917),
+    RED(0xFFDC2626, 0xFFFFFFFF)
+}
+
+/**
+ * The step for a raw score, or null when there is no score.
+ *
+ * The step uses the RAW value: 8.95 steps as >= 8.0 (GREEN) while its printed
+ * one-decimal label is 9.0. Zero and negative values are "no score", never a
+ * red cell.
+ */
+internal fun ratingHeatStep(score: Double): RatingHeatStep? {
+    if (!score.isFinite() || score <= 0.0) return null
+    return when {
+        score >= 9.0 -> RatingHeatStep.BRIGHT_GREEN
+        score >= 8.0 -> RatingHeatStep.GREEN
+        score >= 7.0 -> RatingHeatStep.YELLOW
+        score >= 6.0 -> RatingHeatStep.ORANGE
+        else -> RatingHeatStep.RED
+    }
+}
+
+/** One decimal, Locale.US, or the neutral dash when there is no score. */
+internal fun formatRatingScore(score: Double): String =
+    String.format(Locale.US, "%.1f", score)
+
+internal fun ratingCellDisplay(score: Double?): String =
+    score?.takeIf { it > 0.0 && it.isFinite() }?.let(::formatRatingScore) ?: "–"
+
+/** The one source the whole grid draws from. Never mixed per cell. */
+internal enum class RatingsSource(val label: String) {
+    MAL("MAL"),
+    IMDB("IMDb")
+}
+
+/**
+ * Anime (MAL map non-empty) uses the MAL grid; everything else uses IMDb.
+ * TMDB vote_average is deliberately never a grid source.
+ */
+internal fun ratingsSource(
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>
+): RatingsSource =
+    if (malRatings.values.any { it.isNotEmpty() }) RatingsSource.MAL else RatingsSource.IMDB
+
+internal fun ratingsMapFor(
+    source: RatingsSource,
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>
+): Map<Int, Map<Int, Double>> =
+    if (source == RatingsSource.MAL) malRatings else imdbRatings
+
+/** One column of the grid: a season summary with its episode count. */
+internal data class RatingSeasonColumn(
+    val seasonNumber: Int,
+    val episodeCount: Int,
+    val airDate: String?
+)
+
+/**
+ * Columns are the summaries with episodes, ascending, with S0 first ONLY when
+ * the summary exists AND scores for S0 are already in hand. Never fetches to
+ * complete S0.
+ */
+internal fun ratingSeasonColumns(
+    summaries: List<TmdbSeasonSummary>,
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>
+): List<RatingSeasonColumn> {
+    val s0InHand = !imdbRatings[0].isNullOrEmpty() || !malRatings[0].isNullOrEmpty()
+    return summaries
+        .distinctBy { it.seasonNumber }
+        .mapNotNull { summary ->
+            val count = summary.episodeCount ?: 0
+            if (count <= 0) return@mapNotNull null
+            if (summary.seasonNumber == 0 && !s0InHand) return@mapNotNull null
+            RatingSeasonColumn(
+                seasonNumber = summary.seasonNumber,
+                episodeCount = count,
+                airDate = summary.airDate
+            )
+        }
+        .sortedWith(compareBy({ it.seasonNumber != 0 }, { it.seasonNumber }))
+}
+
+internal fun maxRatingEpisodeCount(columns: List<RatingSeasonColumn>): Int =
+    columns.maxOfOrNull { it.episodeCount } ?: 0
+
+internal fun parseRatingDate(raw: String?): LocalDate? =
+    raw?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+/** True when the season or the episode is dated after [today]. */
+internal fun isRatingCellUnaired(
+    seasonAirDate: String?,
+    episodeAirDate: String?,
+    today: LocalDate
+): Boolean {
+    val seasonDate = parseRatingDate(seasonAirDate)
+    if (seasonDate?.isAfter(today) == true) return true
+    val episodeDate = parseRatingDate(episodeAirDate)
+    return episodeDate?.isAfter(today) == true
+}
+
+/**
+ * The score a grid cell shows, or null for neutral.
+ *
+ * Missing, <= 0 and unaired all answer null. Scores come from the single grid
+ * source's map; TMDB votes never enter the grid.
+ */
+internal fun ratingCellScore(
+    column: RatingSeasonColumn,
+    episode: Int,
+    ratings: Map<Int, Map<Int, Double>>,
+    episodeAirDate: String?,
+    today: LocalDate
+): Double? {
+    if (episode < 1 || episode > column.episodeCount) return null
+    if (isRatingCellUnaired(column.airDate, episodeAirDate, today)) return null
+    val score = ratings[column.seasonNumber]?.get(episode) ?: return null
+    return score.takeIf { it.isFinite() && it > 0.0 }
+}
+
+/** The focused cell inside the grid, plus the row remembered per column. */
+internal data class RatingsGridFocusState(
+    val seasonIndex: Int,
+    val episode: Int,
+    val remembered: Map<Int, Int> = emptyMap()
+)
+
+internal enum class RatingsGridDirection { LEFT, RIGHT, UP, DOWN }
+
+internal data class RatingsGridMove(
+    val state: RatingsGridFocusState,
+    val moved: Boolean
+)
+
+/**
+ * 2D D-pad geometry, matching the painted cells exactly.
+ *
+ * Left/Right move one season at the same episode row, clamped to the target
+ * season's last episode when it is shorter. The row left behind is remembered
+ * so moving back returns to it when it exists. Edges clamp: an edge press
+ * answers moved=false so the caller can consume it without moving focus.
+ */
+internal fun moveRatingsGridFocus(
+    current: RatingsGridFocusState,
+    direction: RatingsGridDirection,
+    episodeCounts: List<Int>
+): RatingsGridMove {
+    if (episodeCounts.isEmpty()) return RatingsGridMove(current, false)
+    val index = current.seasonIndex.coerceIn(0, episodeCounts.lastIndex)
+    val count = episodeCounts[index]
+    val episode = current.episode.coerceIn(1, count.coerceAtLeast(1))
+    return when (direction) {
+        RatingsGridDirection.LEFT,
+        RatingsGridDirection.RIGHT -> {
+            val targetIndex = index + if (direction == RatingsGridDirection.LEFT) -1 else 1
+            if (targetIndex !in episodeCounts.indices) {
+                RatingsGridMove(current, false)
+            } else {
+                val carried = current.remembered + (index to episode)
+                val desired = carried[targetIndex] ?: episode
+                val targetEpisode = desired.coerceIn(1, episodeCounts[targetIndex].coerceAtLeast(1))
+                RatingsGridMove(
+                    RatingsGridFocusState(
+                        seasonIndex = targetIndex,
+                        episode = targetEpisode,
+                        remembered = carried + (targetIndex to targetEpisode)
+                    ),
+                    moved = true
+                )
+            }
+        }
+        RatingsGridDirection.UP -> {
+            if (episode <= 1) {
+                RatingsGridMove(current, false)
+            } else {
+                val next = episode - 1
+                RatingsGridMove(
+                    RatingsGridFocusState(
+                        seasonIndex = index,
+                        episode = next,
+                        remembered = current.remembered + (index to next)
+                    ),
+                    moved = true
+                )
+            }
+        }
+        RatingsGridDirection.DOWN -> {
+            if (episode >= count) {
+                RatingsGridMove(current, false)
+            } else {
+                val next = episode + 1
+                RatingsGridMove(
+                    RatingsGridFocusState(
+                        seasonIndex = index,
+                        episode = next,
+                        remembered = current.remembered + (index to next)
+                    ),
+                    moved = true
+                )
+            }
+        }
+    }
+}
+
+/**
+ * First entry lands on S1E1 when S1 is a column; when S1 is absent it lands on
+ * the first scored cell in column/episode order. With no scores at all it
+ * lands on the first cell. Null only when there are no columns.
+ */
+internal fun initialRatingsGridFocus(
+    columns: List<RatingSeasonColumn>,
+    source: RatingsSource,
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>,
+    today: LocalDate
+): RatingsGridFocusState? {
+    if (columns.isEmpty()) return null
+    val s1Index = columns.indexOfFirst { it.seasonNumber == 1 }
+    if (s1Index >= 0) {
+        return RatingsGridFocusState(seasonIndex = s1Index, episode = 1)
+    }
+    val ratings = ratingsMapFor(source, imdbRatings, malRatings)
+    columns.forEachIndexed { index, column ->
+        for (episode in 1..column.episodeCount) {
+            if (
+                ratingCellScore(
+                    column = column,
+                    episode = episode,
+                    ratings = ratings,
+                    episodeAirDate = null,
+                    today = today
+                ) != null
+            ) {
+                return RatingsGridFocusState(seasonIndex = index, episode = episode)
+            }
+        }
+    }
+    return RatingsGridFocusState(seasonIndex = 0, episode = 1)
+}
+
+/** The focused cell remembered per Detail session (leave tabs and return). */
+internal object DetailRatingsMemory {
+
+    private val lock = Any()
+    private val states = mutableMapOf<String, RatingsGridFocusState>()
+
+    fun read(detailKey: String): RatingsGridFocusState? =
+        synchronized(lock) { states[detailKey] }
+
+    fun record(detailKey: String, state: RatingsGridFocusState) {
+        synchronized(lock) { states[detailKey] = state }
+    }
+
+    fun reset() {
+        synchronized(lock) { states.clear() }
+    }
+}

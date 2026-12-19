@@ -20,6 +20,7 @@ package com.kennyb1201.kbstream.ui.detail
 internal enum class DetailTab(val label: String) {
     DETAILS("Details"),
     EPISODES("Episodes"),
+    RATINGS("Ratings"),
     CAST("Cast"),
     MORE_LIKE_THIS("More Like This"),
     REVIEWS("Reviews"),
@@ -100,7 +101,8 @@ internal data class DetailTabPresence(
     val hasCastTab: Boolean,
     val hasMoreLikeThisTab: Boolean,
     val hasReviewsTab: Boolean,
-    val hasMediaTab: Boolean
+    val hasMediaTab: Boolean,
+    val hasRatingsTab: Boolean = false
 ) {
     companion object {
         fun of(rows: DetailRowPresence): DetailTabPresence = DetailTabPresence(
@@ -108,6 +110,7 @@ internal data class DetailTabPresence(
             // (`normalizedType == "series" && seasons.isNotEmpty()` is folded
             // into hasEpisodesRow where the presence is built).
             hasEpisodesTab = rows.hasEpisodesRow,
+            hasRatingsTab = rows.hasEpisodesRow,
             hasCastTab = rows.hasPeopleRow,
             // Collection and recommendations are one tab: a collection WITHOUT
             // recommendations still has a rail there, and vice versa.
@@ -133,6 +136,7 @@ internal object DetailTabChain {
         // The page's own description of the title: always there.
         DetailTab.DETAILS -> true
         DetailTab.EPISODES -> presence.hasEpisodesTab
+        DetailTab.RATINGS -> presence.hasRatingsTab
         DetailTab.CAST -> presence.hasCastTab
         DetailTab.MORE_LIKE_THIS -> presence.hasMoreLikeThisTab
         DetailTab.REVIEWS -> presence.hasReviewsTab
@@ -169,7 +173,9 @@ internal object DetailTabChain {
      * rows below it arrive.
      */
     fun stableTabs(isSeries: Boolean): List<DetailTab> =
-        DetailTab.entries.filter { tab -> tab != DetailTab.EPISODES || isSeries }
+        DetailTab.entries.filter { tab ->
+            (tab != DetailTab.EPISODES && tab != DetailTab.RATINGS) || isSeries
+        }
 
     /**
      * The tab a page opens on, before any payload has arrived.
@@ -250,6 +256,7 @@ internal object DetailTabChain {
     fun placeholder(tab: DetailTab, loading: Boolean): String? = when (tab) {
         DetailTab.DETAILS -> null
         DetailTab.EPISODES -> if (loading) "Loading episodes…" else "No episodes listed for this title."
+        DetailTab.RATINGS -> if (loading) "Loading ratings…" else "No episode ratings for this title."
         DetailTab.CAST -> if (loading) "Loading cast…" else "No cast listed for this title."
         DetailTab.MORE_LIKE_THIS ->
             if (loading) "Loading more titles…" else "No more titles like this one."
@@ -279,6 +286,7 @@ internal object DetailTabChain {
             hasMoreLikeThisRow = false,
             hasMediaRow = false
         )
+        DetailTab.RATINGS -> DetailTabPresenceScope.only(rows, DetailRow.RATINGS_GRID)
         DetailTab.DETAILS -> DetailTabPresenceScope.copyWithoutListSections(rows)
         DetailTab.CAST -> DetailTabPresenceScope.only(rows, DetailRow.PEOPLE)
         DetailTab.MORE_LIKE_THIS -> rows.copy(
@@ -334,6 +342,7 @@ private object DetailTabPresenceScope {
         hasEpisodesRow = false,
         hasEpisodeOrderRow = false,
         hasEpisodeCardsRow = false,
+        hasRatingsGridRow = false,
         hasPeopleRow = false,
         hasNetworkRow = false,
         hasProductionRow = false,
@@ -352,6 +361,8 @@ private object DetailTabPresenceScope {
             bare(rows).copy(hasEpisodeOrderRow = rows.hasEpisodeOrderRow)
         DetailRow.EPISODE_CARDS ->
             bare(rows).copy(hasEpisodeCardsRow = rows.hasEpisodeCardsRow)
+        DetailRow.RATINGS_GRID ->
+            bare(rows).copy(hasRatingsGridRow = rows.hasRatingsGridRow)
         DetailRow.PEOPLE -> bare(rows).copy(hasPeopleRow = rows.hasPeopleRow)
         DetailRow.NETWORK -> bare(rows).copy(hasNetworkRow = rows.hasNetworkRow)
         DetailRow.PRODUCTION -> bare(rows).copy(hasProductionRow = rows.hasProductionRow)

@@ -84,6 +84,15 @@ internal enum class DetailRow {
     TABS,
 
     /**
+     * The Ratings tab's whole-series heatmap grid.
+     *
+     * Scoped to the Ratings tab by `rowPresence`, so a press inside another
+     * tab never walks into it. DOWN from the strip enters it; UP from its top
+     * row returns to the strip; Back from the grid returns focus to the strip.
+     */
+    RATINGS_GRID,
+
+    /**
      * The overview block's "View more" toggle: the first focusable row INSIDE
      * the Details tab, directly under the strip (2026-11-22).
      *
@@ -197,6 +206,8 @@ internal data class DetailRowPresence(
     val hasCollectionRow: Boolean,
     val hasMoreLikeThisRow: Boolean,
     val hasMediaRow: Boolean,
+    /** The Ratings tab's grid; present only on a series with seasons. */
+    val hasRatingsGridRow: Boolean = false,
 )
 
 /**
@@ -228,6 +239,7 @@ internal object DetailFocusChain {
         DetailRow.EPISODES -> presence.hasEpisodesRow
         DetailRow.EPISODE_ORDER -> presence.hasEpisodeOrderRow
         DetailRow.EPISODE_CARDS -> presence.hasEpisodeCardsRow
+        DetailRow.RATINGS_GRID -> presence.hasRatingsGridRow
         DetailRow.PEOPLE -> presence.hasPeopleRow
         DetailRow.NETWORK -> presence.hasNetworkRow
         DetailRow.PRODUCTION -> presence.hasProductionRow

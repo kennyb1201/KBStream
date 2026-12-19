@@ -1,0 +1,499 @@
+package com.kennyb1201.kbstream.ui.detail
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
+import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
+import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBHairline
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import java.time.LocalDate
+import kotlinx.coroutines.delay
+
+private val RATINGS_CELL_WIDTH = 72.dp
+private val RATINGS_CELL_HEIGHT = 42.dp
+private val RATINGS_CELL_GAP = 8.dp
+private val RATINGS_GUTTER_WIDTH = 48.dp
+private const val RATINGS_PANEL_WIDTH_DP = 304
+
+/**
+ * The series-only Ratings tab: whole-series heatmap on the right, focused
+ * episode info panel on the left. One semantic source per grid, labelled.
+ */
+@Composable
+internal fun DetailRatingsTab(
+    detailKey: String,
+    columns: List<RatingSeasonColumn>,
+    source: RatingsSource,
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>,
+    today: LocalDate,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    onRequestSeason: (Int) -> Unit,
+    spoilerFree: Boolean,
+    parentId: String,
+    completedEpisodeIds: Set<String>,
+    watchedEpisodeKeys: Set<String>,
+    startedStreamIds: Set<String>,
+    onActivate: (season: Int, episode: Int) -> Unit,
+    onExitToStrip: () -> Unit,
+    gridFocusRequester: FocusRequester,
+    modifier: Modifier = Modifier
+) {
+    val ratings = remember(source, imdbRatings, malRatings) {
+        ratingsMapFor(source, imdbRatings, malRatings)
+    }
+    val counts = remember(columns) { columns.map { it.episodeCount } }
+    val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
+    fun validForColumns(state: RatingsGridFocusState): Boolean =
+        columns.getOrNull(state.seasonIndex)?.let { col ->
+            state.episode in 1..col.episodeCount
+        } == true
+    var focus by remember(detailKey) {
+        mutableStateOf(
+            DetailRatingsMemory.read(detailKey)?.takeIf {
+                columns.isEmpty() || validForColumns(it)
+            }
+                ?: initialRatingsGridFocus(columns, source, imdbRatings, malRatings, today)
+                ?: RatingsGridFocusState(0, 1)
+        )
+    }
+    var focusInitialized by remember(detailKey) {
+        mutableStateOf(columns.isNotEmpty() || DetailRatingsMemory.read(detailKey) != null)
+    }
+    var settled by remember { mutableStateOf(focus) }
+    var focused by remember { mutableStateOf(false) }
+    val hScroll = rememberScrollState()
+    val vList = rememberLazyListState()
+    val density = LocalDensity.current
+    val cellStridePx = with(density) { (RATINGS_CELL_WIDTH + RATINGS_CELL_GAP).roundToPx() }
+    val cellPx = with(density) { RATINGS_CELL_WIDTH.roundToPx() }
+
+    fun record(next: RatingsGridFocusState) {
+        focus = next
+        DetailRatingsMemory.record(detailKey, next)
+    }
+
+    LaunchedEffect(columns, source) {
+        if (columns.isEmpty()) return@LaunchedEffect
+        if (!focusInitialized || !validForColumns(focus)) {
+            val next = DetailRatingsMemory.read(detailKey)
+                ?.takeIf(::validForColumns)
+                ?: initialRatingsGridFocus(columns, source, imdbRatings, malRatings, today)
+            if (next != null) {
+                record(next)
+                settled = next
+                focusInitialized = true
+            }
+        }
+    }
+
+    // Focus moves the ring immediately; the info panel updates on settle, not
+    // on every key-repeat tick.
+    LaunchedEffect(focus) {
+        if (columns.isNotEmpty()) DetailRatingsMemory.record(detailKey, focus)
+        delay(120)
+        settled = focus
+    }
+
+    val settledColumn = columns.getOrNull(settled.seasonIndex)
+    LaunchedEffect(settledColumn?.seasonNumber, columns) {
+        val season = settledColumn?.seasonNumber ?: return@LaunchedEffect
+        if (episodesBySeason[season] == null) onRequestSeason(season)
+    }
+
+    // Minimal scroll to keep the focused cell fully visible under the sticky
+    // header and gutter.
+    LaunchedEffect(focus.seasonIndex, focus.episode, columns) {
+        if (columns.isEmpty()) return@LaunchedEffect
+        val viewport = hScroll.viewportSize
+        if (viewport > 0) {
+            val start = focus.seasonIndex * cellStridePx
+            val end = start + cellPx
+            val target = when {
+                start < hScroll.value -> start
+                end > hScroll.value + viewport -> end - viewport
+                else -> null
+            }
+            if (target != null) {
+                hScroll.scrollTo(target.coerceIn(0, hScroll.maxValue))
+            }
+        }
+        val rowIndex = focus.episode - 1
+        val visible = vList.layoutInfo.visibleItemsInfo.firstOrNull { it.index == rowIndex }
+        if (visible != null) {
+            val viewportHeight = vList.layoutInfo.viewportEndOffset -
+                vList.layoutInfo.viewportStartOffset
+            when {
+                visible.offset < 0 -> vList.scrollBy(visible.offset.toFloat())
+                visible.offset + visible.size > viewportHeight ->
+                    vList.scrollBy((visible.offset + visible.size - viewportHeight).toFloat())
+            }
+        } else if (rowIndex >= 0) {
+            vList.scrollToItem(rowIndex)
+        }
+    }
+
+    fun move(direction: RatingsGridDirection) {
+        val result = moveRatingsGridFocus(focus, direction, counts)
+        if (result.moved) record(result.state)
+    }
+
+    fun handleKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        return when (event.key) {
+            Key.DirectionLeft -> {
+                move(RatingsGridDirection.LEFT)
+                true
+            }
+            Key.DirectionRight -> {
+                move(RatingsGridDirection.RIGHT)
+                true
+            }
+            Key.DirectionUp -> {
+                if (focus.episode <= 1) {
+                    onExitToStrip()
+                } else {
+                    move(RatingsGridDirection.UP)
+                }
+                true
+            }
+            Key.DirectionDown -> {
+                // Edges are consumed with focus unmoved (no dead press).
+                move(RatingsGridDirection.DOWN)
+                true
+            }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                val column = columns.getOrNull(focus.seasonIndex)
+                if (column != null && focus.episode in 1..column.episodeCount) {
+                    onActivate(column.seasonNumber, focus.episode)
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    BackHandler(enabled = focused) { onExitToStrip() }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 8.dp)
+            .height(430.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Info panel: fixed width on the left.
+        Column(
+            modifier = Modifier
+                .width(RATINGS_PANEL_WIDTH_DP.dp)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Ratings · ${source.label}",
+                color = KBAccentText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            settledColumn?.let { column ->
+                key(column.seasonNumber, settled.episode) {
+                    val episodeNumber = settled.episode.coerceIn(1, column.episodeCount)
+                    val episode = episodesBySeason[column.seasonNumber]
+                        ?.firstOrNull { it.episodeNumber == episodeNumber }
+                    val score = ratingCellScore(
+                        column = column,
+                        episode = episodeNumber,
+                        ratings = ratings,
+                        episodeAirDate = episode?.airDate,
+                        today = today
+                    )
+                    val watched = computeEpisodeWatched(
+                        parentId = parentId,
+                        season = column.seasonNumber,
+                        episode = episodeNumber,
+                        episodeStreamId = episode?.streamId,
+                        completedIds = completedEpisodeIds,
+                        watchedKeys = watchedEpisodeKeys
+                    )
+                    val started = episode?.streamId?.let { it in startedStreamIds } == true
+                    val hideSpoilers = spoilerFree &&
+                        SpoilerFree.hidesIdentity(
+                            enabled = true,
+                            watched = watched,
+                            started = started
+                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "S${column.seasonNumber} · E$episodeNumber",
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = ratingCellDisplay(score) +
+                                if (score != null) " · ${source.label}" else "",
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (episode != null) {
+                            if (!hideSpoilers) {
+                                Text(
+                                    text = episode.name?.takeIf { it.isNotBlank() }
+                                        ?: "Episode $episodeNumber",
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            val meta = listOfNotNull(
+                                episode.airDate?.takeIf { it.isNotBlank() }
+                                    ?.let { formatEpisodeAirDate(it) },
+                                episode.runtimeMinutes?.takeIf { it > 0 }
+                                    ?.let { formatRuntimeMinutes(it) }
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (!hideSpoilers && !episode.thumbnail.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = episode.thumbnail,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
+                                        .clip(KBShapeSmall)
+                                        .background(KBSurface)
+                                )
+                            }
+                            if (!hideSpoilers && !episode.overview.isNullOrBlank()) {
+                                Text(
+                                    text = episode.overview,
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 5,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The grid: sticky season header, sticky episode gutter, lazy rows,
+        // fixed cell size (short grids sit top-left at natural size).
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .focusRequester(gridFocusRequester)
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .onPreviewKeyEvent(::handleKey)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sticky season header.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Spacer(modifier = Modifier.width(RATINGS_GUTTER_WIDTH))
+                    Row(
+                        modifier = Modifier.horizontalScroll(hScroll),
+                        horizontalArrangement = Arrangement.spacedBy(RATINGS_CELL_GAP)
+                    ) {
+                        columns.forEach { column ->
+                            Box(
+                                modifier = Modifier
+                                    .width(RATINGS_CELL_WIDTH)
+                                    .height(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "S${column.seasonNumber}",
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(KBHairline)
+                )
+                // Lazy episode rows with the episode-number gutter on the left.
+                LazyColumn(
+                    state = vList,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    items(
+                        count = rowCount,
+                        key = { it },
+                        contentType = { "ratings-row" }
+                    ) { rowIndex ->
+                        val episodeNumber = rowIndex + 1
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(RATINGS_GUTTER_WIDTH)
+                                    .height(RATINGS_CELL_HEIGHT),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "E$episodeNumber",
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(hScroll),
+                                horizontalArrangement = Arrangement.spacedBy(RATINGS_CELL_GAP)
+                            ) {
+                                columns.forEachIndexed { columnIndex, column ->
+                                    if (episodeNumber <= column.episodeCount) {
+                                        val episode = episodesBySeason[column.seasonNumber]
+                                            ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                        val score = ratingCellScore(
+                                            column = column,
+                                            episode = episodeNumber,
+                                            ratings = ratings,
+                                            episodeAirDate = episode?.airDate,
+                                            today = today
+                                        )
+                                        val cellFocused =
+                                            columnIndex == focus.seasonIndex &&
+                                                episodeNumber == focus.episode
+                                        RatingHeatCell(
+                                            score = score,
+                                            focused = cellFocused && focused
+                                        )
+                                    } else {
+                                        // A non-existent episode is blank space,
+                                        // never a neutral cell and never focusable.
+                                        Spacer(
+                                            modifier = Modifier
+                                                .width(RATINGS_CELL_WIDTH)
+                                                .height(RATINGS_CELL_HEIGHT)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One numbered rating cell. The number is always printed, never colour-only. */
+@Composable
+private fun RatingHeatCell(
+    score: Double?,
+    focused: Boolean
+) {
+    val step = ratingHeatStep(score)
+    val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
+    val foreground = step?.let { Color(it.foregroundArgb) } ?: KBTextLo
+    val shape = KBShapeSmall
+    Box(
+        modifier = Modifier
+            .width(RATINGS_CELL_WIDTH)
+            .height(RATINGS_CELL_HEIGHT)
+            .clip(shape)
+            .background(background)
+            .then(
+                if (focused) {
+                    Modifier.border(BorderStroke(2.dp, KBAccentFocus), shape)
+                } else {
+                    Modifier.border(BorderStroke(1.dp, KBHairline), shape)
+                }
+            )
+            .padding(2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = ratingCellDisplay(score),
+            color = foreground,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}

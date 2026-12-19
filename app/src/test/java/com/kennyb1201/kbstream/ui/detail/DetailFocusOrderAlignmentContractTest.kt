@@ -34,6 +34,7 @@ class DetailFocusOrderAlignmentContractTest {
             "EPISODE_ORDER_ROW_KEY" to DetailRow.EPISODE_ORDER,
             "SEASON_ROW_KEY" to DetailRow.EPISODES,
             "EPISODES_ROW_KEY" to DetailRow.EPISODE_CARDS,
+            "RATINGS_GRID_ROW_KEY" to DetailRow.RATINGS_GRID,
             "PEOPLE_ROW_KEY" to DetailRow.PEOPLE,
             "\"peoplerow\"" to DetailRow.PEOPLE,
             "NETWORK_ROW_KEY" to DetailRow.NETWORK,

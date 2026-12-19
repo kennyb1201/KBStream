@@ -214,7 +214,7 @@ class DetailTopFallThroughContractTest {
                     "PROVIDERS stop (spec 2026-12-17 F2) - the strip is the " +
                 "route into them and the overview's toggle is the first row below " +
                 "it (2026-11-22)",
-            15,
+            16,
             DetailRow.entries.size
         )
     }

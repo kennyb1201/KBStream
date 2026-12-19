@@ -559,6 +559,9 @@ private const val SEASON_ROW_KEY = "seasonrow"
 /** The episode cards' list item: the second half of the episode section. */
 private const val EPISODES_ROW_KEY = "episodesrow"
 
+/** The Ratings tab's grid item key; also the chain row's list anchor. */
+private const val RATINGS_GRID_ROW_KEY = "ratingsgrid"
+
 /**
  * The rows that sit either side of the season poster row, by their list keys.
  *
@@ -1690,6 +1693,10 @@ fun DetailScreen(
     val detailGlide = rememberDetailGlide()
 
     var selectedSeason by remember { mutableStateOf<Int?>(null) }
+    // A cell press on the Ratings grid jumps to that episode's card on the
+    // Episodes tab. Remembered until the card takes focus (or the season row
+    // does when the card cannot be focused).
+    var ratingsJumpEpisode by remember(type, id) { mutableStateOf<Pair<Int, Int>?>(null) }
 
     // A NETWORK / PRODUCTION chip opens its screen on a press, so its
     // long-press menu is where the Search browse chips' "keep this on Home"
@@ -1954,9 +1961,11 @@ fun DetailScreen(
     val moreLikeThisTabListState = rememberIdleLazyListState()
     val reviewsTabListState = rememberIdleLazyListState()
     val mediaTabListState = rememberIdleLazyListState()
+    val ratingsTabListState = rememberIdleLazyListState()
     val detailListState = when (activeTab) {
         DetailTab.EPISODES -> episodesTabListState
         DetailTab.DETAILS -> detailsTabListState
+        DetailTab.RATINGS -> ratingsTabListState
         DetailTab.CAST -> castTabListState
         DetailTab.MORE_LIKE_THIS -> moreLikeThisTabListState
         DetailTab.REVIEWS -> reviewsTabListState
@@ -2559,6 +2568,7 @@ fun DetailScreen(
     val error by viewModel.error.collectAsStateWithLifecycle()
     val vmTargetEpisode by viewModel.targetEpisode.collectAsStateWithLifecycle()
     val vmLoadedSeason by viewModel.loadedSeason.collectAsStateWithLifecycle()
+    val ratingsSeasonEpisodes by viewModel.ratingsSeasonEpisodes.collectAsStateWithLifecycle()
     val vmPlayButtonText by viewModel.playButtonText.collectAsStateWithLifecycle()
     // The alternate episode order (spec 2026-11-13): empty until TVDB confirms
     // the show HAS one, and then one chip per order the series lists.
@@ -2900,6 +2910,7 @@ fun DetailScreen(
     // strip's own pages, not one node each to be walked between, so a
     // LEFT/RIGHT press can never leave the row sideways.
     val mediaStripFocusRequester = remember { FocusRequester() }
+    val ratingsGridFocusRequester = remember { FocusRequester() }
 
     // The horizontal position the viewer last held in the Media row, as a CARD
     // column. It is written as the cards take focus (walking them with
@@ -3189,6 +3200,7 @@ fun DetailScreen(
         detailRetryTick
     ) {
         selectedSeason = initialTarget?.season
+        ratingsJumpEpisode = null
         userManuallyChangedSeason = false
         seasonFocusRequesters.clear()
         episodeFocusRequesters.clear()
@@ -3429,7 +3441,8 @@ fun DetailScreen(
         initialTarget?.episode,
         initialTarget?.streamId,
         effectiveSeason,
-        vmTargetEpisode
+        vmTargetEpisode,
+        ratingsJumpEpisode
     ) {
         if (normalizedType != "series") {
             null
@@ -3449,7 +3462,12 @@ fun DetailScreen(
                 it.episodeNumber == initialTarget?.episode
             } ?: episodes.firstOrNull()
         } else {
-            vmTargetEpisode?.takeIf { ep ->
+            val jump = ratingsJumpEpisode
+                ?.takeIf { it.first == effectiveSeason }
+                ?.let { (_, episode) ->
+                    episodes.firstOrNull { it.episodeNumber == episode }
+                }
+            jump ?: vmTargetEpisode?.takeIf { ep ->
                 episodes.any { it.streamId == ep.streamId }
             } ?: episodes.firstOrNull()
         }
@@ -4026,6 +4044,7 @@ fun DetailScreen(
         DetailRow.EPISODES -> null
         DetailRow.EPISODE_ORDER -> EPISODE_ORDER_ROW_KEY
         DetailRow.EPISODE_CARDS -> EPISODES_ROW_KEY
+        DetailRow.RATINGS_GRID -> RATINGS_GRID_ROW_KEY
         DetailRow.PEOPLE -> PEOPLE_ROW_KEY
         DetailRow.NETWORK -> NETWORK_ROW_KEY
         DetailRow.PRODUCTION -> PRODUCTION_ROW_KEY
@@ -4249,6 +4268,15 @@ fun DetailScreen(
                 moved
             }
         }
+        DetailRow.RATINGS_GRID -> {
+            if (focusRatingsGrid()) {
+                true
+            } else {
+                val moved = focusByGeometry(direction)
+                if (moved) path.via = DetailFocusVia.GEOMETRY
+                moved
+            }
+        }
         DetailRow.GENRE,
         DetailRow.KEYWORDS,
         DetailRow.PEOPLE,
@@ -4350,6 +4378,39 @@ fun DetailScreen(
      * [from] is the row the press came from, and it is the scroll hint when the
      * strip is not on screen at all (see the hint below).
      */
+    /**
+     * Places focus on the Ratings tab's grid container, revealing its LazyColumn
+     * item first when the outer scroll disposed it. The grid owns its own 2D
+     * D-pad inside; the chain only enters and leaves the row.
+     */
+    suspend fun focusRatingsGrid(): Boolean {
+        if (
+            runCatching { ratingsGridFocusRequester.requestFocus() }.getOrDefault(false)
+        ) {
+            return true
+        }
+        val hint = detailListState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == RATINGS_GRID_ROW_KEY }?.index
+            ?: 0
+        detailListState.revealRail(RATINGS_GRID_ROW_KEY, hint)
+        var attempts = 0
+        while (attempts < RETURN_FOCUS_STEPS) {
+            val composed = detailListState.layoutInfo.visibleItemsInfo
+                .any { it.key == RATINGS_GRID_ROW_KEY }
+            if (
+                composed &&
+                runCatching {
+                    ratingsGridFocusRequester.requestFocus()
+                }.getOrDefault(false)
+            ) {
+                return true
+            }
+            delay(RETURN_FOCUS_DELAY_MS)
+            attempts++
+        }
+        return false
+    }
+
     suspend fun focusMediaStrip(from: DetailRow): Boolean {
         if (
             runCatching { mediaStripFocusRequester.requestFocus() }.getOrDefault(false)
@@ -5699,6 +5760,43 @@ fun DetailScreen(
             // The Media row is painted LAST, under More Like This (see the
             // LazyColumn below and [DetailRow.MEDIA]).
             val hasMediaRow = mediaTabs.isNotEmpty()
+            val ratingsColumns = remember(
+                tmdbDetail?.seasons,
+                episodeRatings,
+                episodeMalRatings
+            ) {
+                ratingSeasonColumns(
+                    summaries = tmdbDetail?.seasons.orEmpty(),
+                    imdbRatings = episodeRatings,
+                    malRatings = episodeMalRatings
+                )
+            }
+            val ratingsSource = remember(episodeRatings, episodeMalRatings) {
+                ratingsSource(episodeRatings, episodeMalRatings)
+            }
+            val ratingsHasScores = episodeRatings.values.any { it.isNotEmpty() } ||
+                episodeMalRatings.values.any { it.isNotEmpty() }
+            val ratingsEpisodesBySeason = remember(
+                episodes,
+                vmLoadedSeason,
+                ratingsSeasonEpisodes
+            ) {
+                buildMap {
+                    putAll(ratingsSeasonEpisodes)
+                    vmLoadedSeason?.let { season -> put(season, episodes) }
+                }
+            }
+            val startedStreamIds = remember(inProgressByStreamId, resumeInfo) {
+                buildSet {
+                    addAll(inProgressByStreamId.keys)
+                    resumeInfo?.episodeStreamId
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { add(it) }
+                }
+            }
+            LaunchedEffect(activeTab, tmdbDetail?.id) {
+                if (activeTab == DetailTab.RATINGS) viewModel.ensureRatingsLoaded()
+            }
             // Watch-provider cluster in the fixed hero header: filtered for kids
             // (no Rent/Buy) and shown as soon as the answer lands, with no list
             // insertion and no focus involvement (spec 2026-12-17, F1/F3).
@@ -5777,6 +5875,7 @@ fun DetailScreen(
                 hasEpisodesRow = normalizedType == "series" && seasons.isNotEmpty(),
                 hasEpisodeOrderRow = episodeOrders.size > 1,
                 hasEpisodeCardsRow = normalizedType == "series" && seasons.isNotEmpty(),
+                hasRatingsGridRow = normalizedType == "series" && seasons.isNotEmpty(),
                 hasPeopleRow = hasPeopleRow,
                 hasNetworkRow = hasNetworkRow,
                 hasProductionRow = hasProductionRow,
@@ -8140,6 +8239,39 @@ fun DetailScreen(
                             top = 6.dp
                         )
                     ) {
+                        if (activeTab == DetailTab.RATINGS) {
+                            item(
+                                key = RATINGS_GRID_ROW_KEY,
+                                contentType = "ratings-grid"
+                            ) {
+                                DetailRatingsTab(
+                                    detailKey = detailKey,
+                                    columns = ratingsColumns,
+                                    source = ratingsSource,
+                                    imdbRatings = episodeRatings,
+                                    malRatings = episodeMalRatings,
+                                    today = today,
+                                    episodesBySeason = ratingsEpisodesBySeason,
+                                    onRequestSeason = { season ->
+                                        viewModel.loadRatingsSeasonEpisodes(season)
+                                    },
+                                    spoilerFree = spoilerFreeEnabled,
+                                    parentId = id,
+                                    completedEpisodeIds = completedEpisodeIds,
+                                    watchedEpisodeKeys = watchedEpisodeKeys,
+                                    startedStreamIds = startedStreamIds,
+                                    // Batch B wires the jump; A stays a no-op.
+                                    onActivate = { _, _ -> },
+                                    onExitToStrip = {
+                                        scope.launch { focusTabStrip() }
+                                    },
+                                    gridFocusRequester = ratingsGridFocusRequester,
+                                    modifier = Modifier
+                                        .then(traceRowFocus(DetailRow.RATINGS_GRID))
+                                )
+                            }
+                        }
+
                         // The overview is the FIRST item of the Details tab,
                         // directly under the strip (2026-11-22). It is no
                         // longer fixed header content: switching to another
@@ -10505,6 +10637,15 @@ fun DetailScreen(
                                     (tmdbDetail?.voteAverage ?: 0.0) <= 0.0
                                 ) {
                                     DetailTabChain.placeholder(activeTab, false)
+                                } else {
+                                    null
+                                }
+                            DetailTab.RATINGS ->
+                                if (!ratingsHasScores) {
+                                    DetailTabChain.placeholder(
+                                        activeTab,
+                                        rowsStillArriving()
+                                    )
                                 } else {
                                     null
                                 }

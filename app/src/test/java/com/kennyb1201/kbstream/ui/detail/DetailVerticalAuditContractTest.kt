@@ -210,7 +210,7 @@ class DetailVerticalAuditContractTest {
                     "PROVIDERS stop (spec 2026-12-17 F2) - the strip is the " +
                 "route INTO them, and the overview's toggle is the first row below " +
                 "it (2026-11-22), rather than around a miss",
-            15,
+            16,
             DetailRow.entries.size
         )
         assertTrue(
