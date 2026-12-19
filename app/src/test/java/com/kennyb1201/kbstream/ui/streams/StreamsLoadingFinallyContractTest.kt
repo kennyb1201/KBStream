@@ -91,7 +91,7 @@ class StreamsLoadingFinallyContractTest {
         )
         assertTrue(
             "resolve still returns its result through the try",
-            resolve.substringBefore(finallyAt).contains("return resolved")
+            resolve.substring(0, finallyAt).contains("return resolved")
         )
         assertTrue(
             "the guarded publish condition is unchanged",
