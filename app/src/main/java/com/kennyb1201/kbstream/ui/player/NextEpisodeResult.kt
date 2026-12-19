@@ -127,6 +127,15 @@ object NextEpisodeResult {
     }
 
     /**
+     * Read-only look at whether a handoff is waiting, without consuming it.
+     * Used by the resume watchdog before it decides to route through
+     * [restoreIfDropped], which stays the single consumption point.
+     */
+    fun peekPersisted(context: Context): PendingNext? = synchronized(this) {
+        pendingNextEpisode ?: decode(prefs(context).getString(KEY_PENDING, null))
+    }
+
+    /**
      * Startup safety net: if the app was killed while a handoff was pending
      * and the result callback never ran, this resurfaces it so the user still
      * gets the next episode instead of silently landing on Home.

@@ -70,6 +70,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
@@ -2026,6 +2029,114 @@ fun AppRoot(
         }
     }
 
+    // Shared recovery path for a persisted handoff, used by cold launch
+    // (source=cold) and the ON_RESUME watchdog (source=resume). Callers have
+    // already taken it through restoreIfDropped, the single consumption point.
+    suspend fun routeRecoveredNextEpisodeHandoff(
+        pending: NextEpisodeResult.PendingNext,
+        source: String
+    ): Boolean {
+        // PendingNext carries the Stremio stream id ("tt123:S:E"), so the
+        // show id is its double-colon prefix; next episodes are series only.
+        val showId = pending.streamId
+            .substringBeforeLast(':')
+            .substringBeforeLast(':')
+        if (recoveredEpisodeAlreadyWatched(context, showId, pending)) {
+            // A stale handoff naming an already-watched episode: open the
+            // show instead of replaying it.
+            val retiredLine = if (source == "resume") {
+                "handoff: recovery retired-already-watched source=resume " +
+                    "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+            } else {
+                "handoff: recovery retired-already-watched source=cold " +
+                    "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+            }
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(retiredLine)
+            screen = Screen.Detail(
+                type = "series",
+                id = showId,
+                returnTo = Screen.Home
+            )
+            return true
+        }
+        val routedLine = if (source == "resume") {
+            "handoff: recovery routed source=resume " +
+                "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+        } else {
+            "handoff: recovery routed source=cold " +
+                "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+        }
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(routedLine)
+        screen = Screen.Detail(
+            type = "series",
+            id = showId,
+            pendingTarget = StreamsTarget(
+                contentType = "series",
+                streamId = pending.streamId,
+                title = pending.title,
+                // Cosmetic placeholder; DetailScreen loads the real display
+                // name from the meta source.
+                displayName = showId,
+                season = pending.season,
+                episode = pending.episode,
+                resumePositionMs = 0L,
+                randomEpisodes = pending.randomEpisodes
+            ),
+            returnTo = Screen.Home
+        )
+        return true
+    }
+
+    // Resume watchdog for a handoff whose result callback was lost (for
+    // example, MainActivity was background-killed while the player was up).
+    // The first ON_RESUME belongs to the launch and is handled by the cold
+    // launch effect; later resumes route a persisted handoff exactly once when
+    // no player session is live and no autoplay is already pending.
+    val nextEpisodeResumeScope = rememberCoroutineScope()
+    var firstResumeSeen by remember { mutableStateOf(false) }
+    val nextEpisodeLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(nextEpisodeLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (!firstResumeSeen) {
+                    firstResumeSeen = true
+                } else {
+                    val peek = NextEpisodeResult.peekPersisted(context)
+                    val decision = NextEpisodeHandoffRules.resumeRouteDecision(
+                        persistedHandoff = peek != null,
+                        profilePickerOnScreen = screen is Screen.ProfilePicker,
+                        pendingAutoPlaySet = pendingAutoPlay != null,
+                        livePlayerSession = PlaybackPresence.isActive
+                    )
+                    when (decision) {
+                        NextEpisodeHandoffRules.ResumeRouteDecision.ROUTE -> {
+                            // Consume synchronously before the already-watched
+                            // check can yield, so two rapid resumes cannot route
+                            // the same handoff.
+                            val pending = NextEpisodeResult.restoreIfDropped(context)
+                            if (pending != null) {
+                                nextEpisodeResumeScope.launch {
+                                    routeRecoveredNextEpisodeHandoff(pending, "resume")
+                                }
+                            }
+                        }
+                        NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_PICKER -> {
+                            NextEpisodeResult.clear(context)
+                            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                "handoff: recovery retired-picker source=resume"
+                            )
+                        }
+                        NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_LIVE_PLAYER -> Unit
+                        NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_PENDING_AUTOPLAY -> Unit
+                        NextEpisodeHandoffRules.ResumeRouteDecision.NONE -> Unit
+                    }
+                }
+            }
+        }
+        nextEpisodeLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { nextEpisodeLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(pendingAutoPlay) {
         val pending = pendingAutoPlay ?: return@LaunchedEffect
         handoffStages.begin(pending, handoffPendingSetLine(pending))
@@ -3144,51 +3255,20 @@ fun AppRoot(
                     return@LaunchedEffect
                 }
             }
-            NextEpisodeResult.restoreIfDropped(context)?.let { pending ->
-                // PendingNext carries the Stremio stream id ("tt123:S:E"), so
-                // the show id is its double-colon prefix; next episodes only
-                // exist for series.
-                val showId = pending.streamId
-                    .substringBeforeLast(':')
-                    .substringBeforeLast(':')
-                if (recoveredEpisodeAlreadyWatched(context, showId, pending)) {
-                    // A stale handoff naming an already-watched episode: open the
-                    // show instead of replaying it. Auto-playing an episode the
-                    // viewer has finished is the "the binge restarted from the
-                    // episode I started on" report.
-                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-                        "handoff: recovery retired-already-watched source=cold " +
-                            "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
-                    )
-                    screen = Screen.Detail(
-                        type = "series",
-                        id = showId,
-                        returnTo = Screen.Home
-                    )
-                    return@LaunchedEffect
-                }
+            if (profilesExist && coldLaunch && showProfilePicker) {
+                // ...nor past Who's Watching for a next-episode handoff: the
+                // profile about to be chosen may not be the one that played,
+                // so retire it exactly like the actor ticket above.
+                NextEpisodeResult.clear(context)
                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-                    "handoff: recovery routed source=cold " +
-                        "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+                    "handoff: recovery retired-picker source=cold"
                 )
-                screen = Screen.Detail(
-                    type = "series",
-                    id = showId,
-                    pendingTarget = StreamsTarget(
-                        contentType = "series",
-                        streamId = pending.streamId,
-                        title = pending.title,
-                        // Cosmetic placeholder; DetailScreen loads the real
-                        // display name from the meta source.
-                        displayName = showId,
-                        season = pending.season,
-                        episode = pending.episode,
-                        resumePositionMs = 0L,
-                        randomEpisodes = pending.randomEpisodes
-                    ),
-                    returnTo = Screen.Home
-                )
-                return@LaunchedEffect
+            } else {
+                NextEpisodeResult.restoreIfDropped(context)?.let { pending ->
+                    if (routeRecoveredNextEpisodeHandoff(pending, "cold")) {
+                        return@LaunchedEffect
+                    }
+                }
             }
         }
 

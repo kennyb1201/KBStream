@@ -53,4 +53,30 @@ internal object NextEpisodeHandoffRules {
             !PlayerEngine.nextEpisodeHandoffMatches(pendingStreamId, liveParentId)
         return if (liveOther) DropDestination.STAY_SILENT else DropDestination.OPEN_DETAIL
     }
+
+    enum class ResumeRouteDecision {
+        NONE,
+        ROUTE,
+        RETIRE_PICKER,
+        SKIP_LIVE_PLAYER,
+        SKIP_PENDING_AUTOPLAY
+    }
+
+    /**
+     * The ON_RESUME guard matrix for a persisted handoff with no live player.
+     * Picker entry retires it (never route past Who's Watching); a live player
+     * or an already-pending resolve leaves it for its own path.
+     */
+    fun resumeRouteDecision(
+        persistedHandoff: Boolean,
+        profilePickerOnScreen: Boolean,
+        pendingAutoPlaySet: Boolean,
+        livePlayerSession: Boolean
+    ): ResumeRouteDecision = when {
+        !persistedHandoff -> ResumeRouteDecision.NONE
+        profilePickerOnScreen -> ResumeRouteDecision.RETIRE_PICKER
+        livePlayerSession -> ResumeRouteDecision.SKIP_LIVE_PLAYER
+        pendingAutoPlaySet -> ResumeRouteDecision.SKIP_PENDING_AUTOPLAY
+        else -> ResumeRouteDecision.ROUTE
+    }
 }

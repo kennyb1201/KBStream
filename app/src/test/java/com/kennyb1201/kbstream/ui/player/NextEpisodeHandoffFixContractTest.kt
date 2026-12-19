@@ -167,6 +167,93 @@ class NextEpisodeHandoffFixContractTest {
         assertTrue(consumed.contains("Consumed(fromPrefs, \"prefs\")"))
     }
 
+    // ── Batch C: resume watchdog ────────────────────────────────────────────
+
+    @Test
+    fun `resume routes only a persisted handoff with no live player and no pending autoplay`() {
+        assertEquals(
+            NextEpisodeHandoffRules.ResumeRouteDecision.NONE,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = false,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false
+            )
+        )
+        assertEquals(
+            NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_PICKER,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = true,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false
+            )
+        )
+        assertEquals(
+            NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_LIVE_PLAYER,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = true
+            )
+        )
+        assertEquals(
+            NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_PENDING_AUTOPLAY,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = true,
+                livePlayerSession = false
+            )
+        )
+        assertEquals(
+            NextEpisodeHandoffRules.ResumeRouteDecision.ROUTE,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false
+            )
+        )
+    }
+
+    @Test
+    fun `the shell observes ON_RESUME, peeks without consuming, and routes through the cold path`() {
+        listOf(
+            "LocalLifecycleOwner.current",
+            "LifecycleEventObserver",
+            "Lifecycle.Event.ON_RESUME",
+            "NextEpisodeResult.peekPersisted(context)",
+            "NextEpisodeHandoffRules.resumeRouteDecision(",
+            "livePlayerSession = PlaybackPresence.isActive",
+            "pendingAutoPlaySet = pendingAutoPlay != null",
+            "profilePickerOnScreen = screen is Screen.ProfilePicker",
+            "NextEpisodeResult.restoreIfDropped(context)",
+            "routeRecoveredNextEpisodeHandoff(pending, \"resume\")",
+            "routeRecoveredNextEpisodeHandoff(pending, \"cold\")",
+            "recoveredEpisodeAlreadyWatched(context, showId, pending)",
+            "pendingTarget = StreamsTarget(",
+            "\"handoff: recovery retired-picker source=resume\"",
+            "\"handoff: recovery routed source=resume "
+        ).forEach { literal ->
+            assertTrue("missing Batch C wiring $literal", main.contains(literal))
+        }
+        val result = source("com/kennyb1201/kbstream/ui/player/NextEpisodeResult.kt")
+        assertTrue(result.contains("fun peekPersisted(context: Context)"))
+        val peekBody = result.substringAfter("fun peekPersisted(context: Context)")
+            .substringBefore("fun restoreIfDropped")
+        assertFalse("peek must not clear the store", peekBody.contains("clearPrefs("))
+        assertFalse("peek must not consume the memory copy", peekBody.contains("consume()"))
+        val restoreBody = result.substringAfter("fun restoreIfDropped(context: Context)")
+            .substringBefore("fun clear(context: Context)")
+        assertTrue(
+            "restoreIfDropped remains the single consumption point and clears both stores",
+            restoreBody.contains("pendingNextEpisode = null") &&
+                restoreBody.contains("clearPrefs(context)")
+        )
+    }
+
     private fun source(relative: String): String {
         val file = File(findSourceRoot(), relative)
         assertTrue("source missing: $file", file.isFile)
