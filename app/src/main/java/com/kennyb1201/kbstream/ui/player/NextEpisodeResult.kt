@@ -97,21 +97,33 @@ object NextEpisodeResult {
     }
 
     /**
+     * A consumed handoff plus which store answered: "memory" or "prefs".
+     * The player-result callback traces this so a paste can name where a
+     * handoff came from without guessing.
+     */
+    data class Consumed(val pending: PendingNext, val source: String)
+
+    /**
      * Called from the player-result callback. Returns the pending handoff,
      * first from memory, then from prefs (process was recreated) and clears
      * whichever store it consumed from, so no stale handoff can replay later.
+     * The result also reports which store answered.
      */
-    fun consumePersisted(context: Context): PendingNext? = synchronized(this) {
+    fun consumePersisted(context: Context): Consumed? = synchronized(this) {
         // Prefs must be cleared in BOTH branches: when the in-memory handoff
         // wins, the persisted copy still holds KEY_PENDING, and the next cold
         // launch's restoreIfDropped() would replay this stale episode.
         val fromMemory = consume()
         if (fromMemory != null) {
             clearPrefs(context)
-            return fromMemory
+            return Consumed(fromMemory, "memory")
         }
-        decode(prefs(context).getString(KEY_PENDING, null))
-            ?.also { clearPrefs(context) }
+        val fromPrefs = decode(prefs(context).getString(KEY_PENDING, null))
+        if (fromPrefs != null) {
+            clearPrefs(context)
+            return Consumed(fromPrefs, "prefs")
+        }
+        null
     }
 
     /**

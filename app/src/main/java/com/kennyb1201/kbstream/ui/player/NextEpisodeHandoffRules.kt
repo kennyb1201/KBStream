@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
+import com.kennyb1201.kbstream.data.player.PlayerEngine
+
 /**
  * Pure rules for the next-episode handoff's splash lifetime and drop handling.
  *
@@ -32,4 +34,23 @@ internal object NextEpisodeHandoffRules {
      */
     fun watchdogOwnsPending(watchedPending: Any?, currentPending: Any?): Boolean =
         watchedPending != null && currentPending != null && watchedPending === currentPending
+
+    enum class DropDestination { STAY_SILENT, OPEN_DETAIL }
+
+    /**
+     * What a dropped handoff should do. A live, playing session of another
+     * title keeps today's silent stay (the 2026-11-23 hijack fence); when the
+     * shell is sitting on the finished session (no live player behind
+     * `Screen.Player`), the viewer lands on the pending show's Detail rather
+     * than a stale Player screen.
+     */
+    fun dropDestination(
+        livePlayerSessionActive: Boolean,
+        pendingStreamId: String,
+        liveParentId: String?
+    ): DropDestination {
+        val liveOther = livePlayerSessionActive &&
+            !PlayerEngine.nextEpisodeHandoffMatches(pendingStreamId, liveParentId)
+        return if (liveOther) DropDestination.STAY_SILENT else DropDestination.OPEN_DETAIL
+    }
 }

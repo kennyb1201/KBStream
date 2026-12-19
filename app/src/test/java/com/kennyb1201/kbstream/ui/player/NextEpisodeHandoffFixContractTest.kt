@@ -27,6 +27,35 @@ class NextEpisodeHandoffFixContractTest {
     }
 
     @Test
+    fun `a dropped handoff stays silent only against a live other title`() {
+        assertEquals(
+            NextEpisodeHandoffRules.DropDestination.STAY_SILENT,
+            NextEpisodeHandoffRules.dropDestination(
+                livePlayerSessionActive = true,
+                pendingStreamId = "tt40476444:1:12",
+                liveParentId = "tt99999999"
+            )
+        )
+        assertEquals(
+            NextEpisodeHandoffRules.DropDestination.OPEN_DETAIL,
+            NextEpisodeHandoffRules.dropDestination(
+                livePlayerSessionActive = false,
+                pendingStreamId = "tt40476444:1:12",
+                liveParentId = "tt40476444"
+            )
+        )
+        assertEquals(
+            "no live player behind Screen.Player also opens Detail",
+            NextEpisodeHandoffRules.DropDestination.OPEN_DETAIL,
+            NextEpisodeHandoffRules.dropDestination(
+                livePlayerSessionActive = false,
+                pendingStreamId = "tt40476444:1:12",
+                liveParentId = null
+            )
+        )
+    }
+
+    @Test
     fun `a watchdog only owns the exact pending instance it was armed for`() {
         val first = Any()
         val second = Any()
@@ -104,6 +133,38 @@ class NextEpisodeHandoffFixContractTest {
             "playableStream joins are inside the walk's own budget",
             main.contains("Each playableStream call here is inside AutoplayWalk's per-attempt")
         )
+    }
+
+    @Test
+    fun `both callback branches trace entry, source, verdict and outcome`() {
+        listOf(
+            "\"handoff: callback entered resultCode=",
+            "\"handoff: consumed source=\$consumedSource\"",
+            "\"handoff: match pending=\$pendingShow live=",
+            "verdict=\${if (nextMatches) \"match\" else \"drop\"}",
+            "\"handoff: match pending=\$extrasPendingShow live=",
+            "verdict=\${if (extrasMatches) \"match\" else \"drop\"}",
+            "\"handoff: picker opened reason=auto-select-off id=",
+            "\"handoff: picker opened reason=auto-select-off \"",
+            "\"handoff: recovery routed source=cold "
+        ).forEach { literal ->
+            assertTrue("missing Batch B trace $literal", main.contains(literal))
+        }
+        assertEquals(
+            "the shared drop route is called from both handoff branches",
+            2,
+            Regex(Regex.escape("routeDroppedNextEpisodeHandoff("))
+                .findAll(
+                    main.substring(
+                        main.indexOf("val playerResultLauncher"),
+                        main.indexOf("\"play_now\" ->")
+                    )
+                )
+                .count()
+        )
+        val consumed = source("com/kennyb1201/kbstream/ui/player/NextEpisodeResult.kt")
+        assertTrue(consumed.contains("Consumed(fromMemory, \"memory\")"))
+        assertTrue(consumed.contains("Consumed(fromPrefs, \"prefs\")"))
     }
 
     private fun source(relative: String): String {

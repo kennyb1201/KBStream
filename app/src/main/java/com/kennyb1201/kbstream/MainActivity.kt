@@ -184,6 +184,7 @@ import com.kennyb1201.kbstream.ui.player.NextEpisodeHandoffStageTracker
 import com.kennyb1201.kbstream.ui.player.NextEpisodeResult
 import com.kennyb1201.kbstream.ui.playback.splashArtNeed
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.update.PlaybackPresence
 import com.kennyb1201.kbstream.ui.player.PlayerCastMember
 import android.content.Context
 import android.content.Intent
@@ -811,6 +812,11 @@ private data class PendingPlay(
         )
     }
 }
+
+/** The paste-visible identity line for one pending autoplay launch. */
+private fun handoffPendingSetLine(pending: PendingPlay): String =
+    "handoff: pending set s=${pending.target.season} e=${pending.target.episode} " +
+        "id=${pending.target.streamId} advance=${pending.isNextEpisodeAdvance}"
 
 /**
  * The art a guide channel launch hands its load splashes: the channel's own
@@ -1990,13 +1996,39 @@ fun AppRoot(
 
     val handoffStages = remember { NextEpisodeHandoffStageTracker() }
 
+    // Shared drop navigation for both handoff callback branches (persisted
+    // ticket and external-engine extras), so the twins cannot drift.
+    fun routeDroppedNextEpisodeHandoff(pendingStreamId: String, current: Screen.Player) {
+        val pendingShow = com.kennyb1201.kbstream.data.player.AnimeDetect
+            .titleIdOf(pendingStreamId)
+        val destination = NextEpisodeHandoffRules.dropDestination(
+            livePlayerSessionActive = PlaybackPresence.isActive,
+            pendingStreamId = pendingStreamId,
+            liveParentId = current.parentId
+        )
+        if (destination == NextEpisodeHandoffRules.DropDestination.STAY_SILENT) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: drop action=stay pending=$pendingShow live=${current.parentId}"
+            )
+            return
+        }
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: drop action=detail pending=$pendingShow live=${current.parentId}"
+        )
+        screen = if (pendingShow.isBlank()) {
+            stableBackDestination(current.returnTo)
+        } else {
+            Screen.Detail(
+                type = "series",
+                id = pendingShow,
+                returnTo = stableBackDestination(current.returnTo)
+            )
+        }
+    }
+
     LaunchedEffect(pendingAutoPlay) {
         val pending = pendingAutoPlay ?: return@LaunchedEffect
-        handoffStages.begin(
-            pending,
-            "handoff: pending set s=${pending.target.season} e=${pending.target.episode} " +
-                "id=${pending.target.streamId} advance=${pending.isNextEpisodeAdvance}"
-        )
+        handoffStages.begin(pending, handoffPendingSetLine(pending))
         try {
         // This effect IS the wait that follows the Play press (spec 2026-11-15,
         // Play-to-first-frame F1): the add-on probes, the TorBox mint and the
@@ -3124,6 +3156,10 @@ fun AppRoot(
                     // show instead of replaying it. Auto-playing an episode the
                     // viewer has finished is the "the binge restarted from the
                     // episode I started on" report.
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: recovery retired-already-watched source=cold " +
+                            "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+                    )
                     screen = Screen.Detail(
                         type = "series",
                         id = showId,
@@ -3131,6 +3167,10 @@ fun AppRoot(
                     )
                     return@LaunchedEffect
                 }
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "handoff: recovery routed source=cold " +
+                        "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+                )
                 screen = Screen.Detail(
                     type = "series",
                     id = showId,
@@ -4976,6 +5016,11 @@ fun AppRoot(
             val playerResultLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                 contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
             ) { result ->
+                val resultAction = result.data?.getStringExtra("player_result_action")
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "handoff: callback entered resultCode=${result.resultCode} " +
+                        "action=${resultAction ?: "none"}"
+                )
                 // Check shared state first (more reliable than activity results).
                 // consumePersisted falls back to the SharedPreferences copy the
                 // player wrote before finishing, so the handoff also survives the
@@ -4999,7 +5044,13 @@ fun AppRoot(
                     ActorHandoff.clear(context)
                     null
                 }
-                val next = NextEpisodeResult.consumePersisted(context)
+                val nextConsumed = NextEpisodeResult.consumePersisted(context)
+                val next = nextConsumed?.pending
+                val consumedSource = nextConsumed?.source
+                    ?: if (resultAction == "next_episode") "extras" else "none"
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "handoff: consumed source=$consumedSource"
+                )
                 if (actorReturn != null) {
                     // Rebuilt from the ticket rather than `current.copy`, so
                     // the return does not depend on this shell still holding
@@ -5019,19 +5070,23 @@ fun AppRoot(
                     // started something else - and then `current` is that other
                     // title: building the launch from it adopted its id, poster,
                     // logo and cast while playing the handed-off episode (Holy
-                    // Marvels E5 with Man on the Inside's identity). A drop is
-                    // silent by design: no launch, no Streams screen, and the
-                    // viewer stays in what they are already watching. The
-                    // pending show loses nothing - its Continue Watching card
-                    // already offers the next episode - and opening its Detail
-                    // from here would yank a live session out of playback, which
-                    // is the same hijack from the other side.
-                    if (
-                        !PlayerEngine.nextEpisodeHandoffMatches(
-                            pendingStreamId = next.streamId,
-                            liveParentId = current.parentId
-                        )
-                    ) {
+                    // Marvels E5 with Man on the Inside's identity). A live
+                    // session of another title stays silent (the hijack fence);
+                    // when the shell is on the finished session with no live
+                    // player behind it, the shared drop route opens the pending
+                    // show's Detail so the viewer never rests on a stale Player
+                    // screen. See routeDroppedNextEpisodeHandoff.
+                    val nextMatches = PlayerEngine.nextEpisodeHandoffMatches(
+                        pendingStreamId = next.streamId,
+                        liveParentId = current.parentId
+                    )
+                    val pendingShow = com.kennyb1201.kbstream.data.player.AnimeDetect
+                        .titleIdOf(next.streamId)
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: match pending=$pendingShow live=${current.parentId} " +
+                            "verdict=${if (nextMatches) "match" else "drop"}"
+                    )
+                    if (!nextMatches) {
                         Log.i(
                             "PlayerEngine",
                             "next-episode handoff dropped: pending show=" +
@@ -5039,6 +5094,7 @@ fun AppRoot(
                                     .titleIdOf(next.streamId) +
                                 " current show=${current.parentId}"
                         )
+                        routeDroppedNextEpisodeHandoff(next.streamId, current)
                         return@rememberLauncherForActivityResult
                     }
                             val nextTarget = StreamsTarget(
@@ -5076,7 +5132,7 @@ fun AppRoot(
                         )
                     }
                     if (AppPreferences.getAutoSelectStream(context)) {
-                        pendingAutoPlay = PendingPlay(
+                        val handoffPending = PendingPlay(
                             target = nextTarget,
                             parentId = current.parentId,
                             parentType = current.parentType,
@@ -5096,6 +5152,8 @@ fun AppRoot(
                             bingeGroup = next.bingeGroup,
                             addonName = next.addonName
                         )
+                        pendingAutoPlay = handoffPending
+                        handoffStages.begin(handoffPending, handoffPendingSetLine(handoffPending))
                     } else {
                         screen = Screen.Streams(
                             target = nextTarget,
@@ -5107,6 +5165,9 @@ fun AppRoot(
                             clearLogoUrl = current.clearLogoUrl,
                             overview = next.overview ?: current.overview,
                             cast = nextCast
+                        )
+                        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                            "handoff: picker opened reason=auto-select-off id=${next.streamId}"
                         )
                     }
                 } else {
@@ -5125,12 +5186,17 @@ fun AppRoot(
                             // result-extras shape is the external engine's
                             // handoff, and it carries the same "built from the
                             // live session" identity.
-                            if (
-                                !PlayerEngine.nextEpisodeHandoffMatches(
-                                    pendingStreamId = nextStreamId.orEmpty(),
-                                    liveParentId = current.parentId
-                                )
-                            ) {
+                            val extrasMatches = PlayerEngine.nextEpisodeHandoffMatches(
+                                pendingStreamId = nextStreamId.orEmpty(),
+                                liveParentId = current.parentId
+                            )
+                            val extrasPendingShow = com.kennyb1201.kbstream.data.player.AnimeDetect
+                                .titleIdOf(nextStreamId.orEmpty())
+                            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                "handoff: match pending=$extrasPendingShow live=${current.parentId} " +
+                                    "verdict=${if (extrasMatches) "match" else "drop"}"
+                            )
+                            if (!extrasMatches) {
                                 Log.i(
                                     "PlayerEngine",
                                     "next-episode handoff dropped: pending show=" +
@@ -5138,6 +5204,7 @@ fun AppRoot(
                                             .titleIdOf(nextStreamId.orEmpty()) +
                                         " current show=${current.parentId}"
                                 )
+                                routeDroppedNextEpisodeHandoff(nextStreamId.orEmpty(), current)
                                 return@rememberLauncherForActivityResult
                             }
                             val nextTarget = StreamsTarget(
@@ -5169,7 +5236,7 @@ fun AppRoot(
                                 )
                             }
                             if (AppPreferences.getAutoSelectStream(context)) {
-                                pendingAutoPlay = PendingPlay(
+                                val handoffPending = PendingPlay(
                                     target = nextTarget,
                                     parentId = current.parentId,
                                     parentType = current.parentType,
@@ -5186,6 +5253,8 @@ fun AppRoot(
                                     bingeGroup = nextBingeGroup,
                                     addonName = nextAddonName
                                 )
+                                pendingAutoPlay = handoffPending
+                                handoffStages.begin(handoffPending, handoffPendingSetLine(handoffPending))
                             } else {
                                 screen = Screen.Streams(
                                     target = nextTarget,
@@ -5197,6 +5266,10 @@ fun AppRoot(
                                     clearLogoUrl = current.clearLogoUrl,
                                     overview = nextOverview ?: current.overview,
                                     cast = nextCast
+                                )
+                                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                    "handoff: picker opened reason=auto-select-off " +
+                                        "id=${nextStreamId.orEmpty()}"
                                 )
                             }
                         }
