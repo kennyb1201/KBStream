@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -74,7 +75,7 @@ import kotlinx.coroutines.delay
  * owns the matching key/Back skip handling and the one-press consumption.
  */
 @Composable
-fun LaunchSplash(
+internal fun LaunchSplash(
     mode: LaunchSplashMode = LaunchSplashMode.ANIMATED_COLD,
     onSkip: (() -> Unit)? = null,
 ) {
