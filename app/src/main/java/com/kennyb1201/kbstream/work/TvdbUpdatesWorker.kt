@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
 import com.kennyb1201.kbstream.data.tvdb.TvdbPrefetchRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbUpdatesRepository
 import java.util.concurrent.TimeUnit
@@ -62,10 +63,25 @@ class TvdbUpdatesWorker(
 
         private fun constraints() = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
             .build()
 
-        /** Arms the daily periodic round (24h). No immediate run on app start. */
+        /**
+         * Arms the daily periodic round (24h) only when TVDB is configured and
+         * there is tracked work, and cancels it when the integration is removed.
+         * No immediate run on app start.
+         */
         fun schedule(context: Context) {
+            val workManager = WorkManager.getInstance(context)
+            val hasWork = TvdbConfig.isConfigured(context) && (
+                TvdbOrderStore.trackedShows(context).isNotEmpty() ||
+                    TvdbPrefetchRepository.prefetchEligible(context)
+                )
+            if (!hasWork) {
+                workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
+                workManager.cancelUniqueWork(START_WORK_NAME)
+                return
+            }
             val request = PeriodicWorkRequestBuilder<TvdbUpdatesWorker>(
                 24,
                 TimeUnit.HOURS,
@@ -79,7 +95,7 @@ class TvdbUpdatesWorker(
                 )
                 .setConstraints(constraints())
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request

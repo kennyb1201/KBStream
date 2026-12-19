@@ -17,6 +17,7 @@ import com.kennyb1201.kbstream.data.iptv.IptvPlaylist
 import com.kennyb1201.kbstream.data.iptv.PlaylistSources
 import com.kennyb1201.kbstream.data.iptv.EpgImportWatchdog
 import com.kennyb1201.kbstream.data.iptv.EpgStalledException
+import com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler
 import com.kennyb1201.kbstream.data.iptv.EpgWindow
 import com.kennyb1201.kbstream.data.iptv.FreeLineup
 import com.kennyb1201.kbstream.data.iptv.XumoGuide
@@ -618,6 +619,7 @@ class IptvViewModel @Inject constructor(
      * source were still configured. Otherwise the reload is the feedback.
      */
     private fun afterSourceRemoval() {
+        refreshEpgSchedule()
         if (effectiveLineupUrl().isBlank()) {
             restoreJob?.cancel()
             loadJob?.cancel()
@@ -640,6 +642,11 @@ class IptvViewModel @Inject constructor(
         _extraPlaylistUrls.value = extraPlaylistUrls
         _extraEpgUrls.value = extraEpgUrls
         saveInputs()
+        refreshEpgSchedule()
+    }
+
+    private fun refreshEpgSchedule() {
+        runCatching { EpgRefreshScheduler.schedule(app) }
     }
 
     /** `<url>|<name>` extras, trimmed, blanks dropped. */
@@ -2009,6 +2016,7 @@ class IptvViewModel @Inject constructor(
     fun onEpgUrlChanged(value: String) {
         _epgUrl.value = value
         saveInputs()
+        refreshEpgSchedule()
 
         val playlist = _playlist.value
         if (playlist != null) {
@@ -2034,6 +2042,7 @@ class IptvViewModel @Inject constructor(
     fun onExtraEpgUrlsChanged(value: String) {
         _extraEpgUrls.value = value
         saveInputs()
+        refreshEpgSchedule()
 
         val playlist = _playlist.value
         if (playlist != null) {

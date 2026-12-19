@@ -64,6 +64,7 @@ class TorBoxLibraryWorker(
 
         private fun constraints() = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
             .build()
 
         private fun periodicRequest() =
@@ -124,6 +125,21 @@ class TorBoxLibraryWorker(
                     AppPreferences.getTorboxApiKey(context).isNotBlank(),
                 runImmediate = runImmediate
             )
+        }
+
+        /**
+         * App-launch path: arm the periodic round, and enqueue an immediate one
+         * only when the last recorded round is missing or older than the 12h
+         * interval. Relaunching the app must not trigger a cloud scan when the
+         * previous round is still fresh.
+         */
+        fun syncOnLaunch(context: Context) {
+            val enabled = AppPreferences.getTorboxLibrarySync(context) &&
+                AppPreferences.getTorboxApiKey(context).isNotBlank()
+            val last = TorBoxCloudStore(context).lastRound()?.atMillis
+            val stale = last == null ||
+                System.currentTimeMillis() - last >= TimeUnit.HOURS.toMillis(INTERVAL_HOURS)
+            syncSchedule(context, enabled = enabled, runImmediate = enabled && stale)
         }
 
         fun syncSchedule(context: Context, enabled: Boolean, runImmediate: Boolean = false) {

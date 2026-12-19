@@ -2,10 +2,18 @@ package com.kennyb1201.kbstream.work
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
+import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import java.util.concurrent.TimeUnit
 
 class SimklSyncWorker(
     appContext: Context,
@@ -63,5 +71,42 @@ class SimklSyncWorker(
 
     companion object {
         private const val TAG = "SIMKL_SYNC_WORKER"
+        const val WORK_NAME = "simkl_periodic_sync"
+
+        /**
+         * Arms the twice-daily refresh only while Simkl is configured and this
+         * profile holds a session, cancelling it on disconnect.
+         */
+        fun syncSchedule(context: Context) {
+            val workManager = WorkManager.getInstance(context)
+            val repository = SimklRepository.getInstance(context)
+            if (!repository.isConfigured() || !repository.hasToken()) {
+                workManager.cancelUniqueWork(WORK_NAME)
+                return
+            }
+            val request = PeriodicWorkRequestBuilder<SimklSyncWorker>(
+                12,
+                TimeUnit.HOURS,
+                4,
+                TimeUnit.HOURS
+            )
+                .setBackoffCriteria(
+                    BackoffPolicy.LINEAR,
+                    WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
+                    TimeUnit.MINUTES
+                )
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
+                        .build()
+                )
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+        }
     }
 }

@@ -634,6 +634,12 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
         _installedAddons.value =
             normalized
 
+        if (userEdit) {
+            runCatching {
+                com.kennyb1201.kbstream.work.AddonManifestRefreshWorker.syncSchedule(context)
+            }
+        }
+
         // Cross-device sync: push the full addon set (small JSON blob) under
         // the SAME profile it was just written for, stamped with the
         // configuration's edit time.

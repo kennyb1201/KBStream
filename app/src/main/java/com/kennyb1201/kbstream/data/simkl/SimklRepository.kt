@@ -1089,6 +1089,11 @@ class SimklRepository(
         // Cross-device sync: only the LEGACY session is shared, so only its
         // sign-out is propagated. A V2 sign-out publishes nothing.
         if (legacy) publishSimklAuthToSync()
+        context?.let { ctx ->
+            runCatching {
+                com.kennyb1201.kbstream.work.SimklSyncWorker.syncSchedule(ctx)
+            }
+        }
     }
 
     /**
@@ -5627,6 +5632,11 @@ class SimklRepository(
     internal fun saveSession(session: SimklSession) {
         writeSession(session)
         publishSessionIfLegacy(session)
+        context?.let { ctx ->
+            runCatching {
+                com.kennyb1201.kbstream.work.SimklSyncWorker.syncSchedule(ctx)
+            }
+        }
     }
 
     private fun writeSession(session: SimklSession) {

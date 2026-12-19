@@ -2512,6 +2512,7 @@ fun SettingsScreen(
                         tvdbKeySaved = key.isNotBlank()
                         if (changed) {
                             TvdbApiClient.forgetSession(context)
+                            com.kennyb1201.kbstream.work.TvdbUpdatesWorker.schedule(context)
                             probeTvdb()
                         }
                     }
@@ -2579,6 +2580,7 @@ fun SettingsScreen(
                             val changed = pin != AppPreferences.getTvdbPin(context)
                             tvdbPinInput = pin
                             AppPreferences.setTvdbPin(context, pin)
+                            com.kennyb1201.kbstream.work.TvdbUpdatesWorker.schedule(context)
                             tvdbPinSaved = pin.isNotBlank()
                             if (changed) {
                                 TvdbApiClient.forgetSession(context)
@@ -6399,6 +6401,21 @@ private fun AboutSection(
             Spacer(modifier = Modifier.height(10.dp))
             UpdateRow(entryFocus = entryFocus)
         }
+        val meteredContext = LocalContext.current
+        var allowMeteredUpdates by remember {
+            mutableStateOf(AppPreferences.getAllowMeteredUpdates(meteredContext))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ToggleRow(
+            label = "Updates on mobile data",
+            description = "Allow guide refreshes and app update downloads while on a metered connection.",
+            checked = allowMeteredUpdates,
+            onToggle = { enabled ->
+                allowMeteredUpdates = enabled
+                AppPreferences.setAllowMeteredUpdates(meteredContext, enabled)
+                com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(meteredContext)
+            }
+        )
         if (changelog.isNotBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
             // This plate IS a D-pad stop - twice over - and that is a change of

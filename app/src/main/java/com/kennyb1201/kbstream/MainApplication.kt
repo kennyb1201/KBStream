@@ -1341,6 +1341,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
     }
 
     private fun scheduleSimklPeriodicSync() {
+        val workManager = WorkManager.getInstance(this)
+        val simkl = com.kennyb1201.kbstream.data.simkl.SimklRepository.getInstance(this)
+        if (!simkl.isConfigured() || !simkl.hasToken()) {
+            workManager.cancelUniqueWork(SIMKL_SYNC_WORK_NAME)
+            return
+        }
         val request = PeriodicWorkRequestBuilder<SimklSyncWorker>(
             12, TimeUnit.HOURS, 4, TimeUnit.HOURS
         )
@@ -1352,11 +1358,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
                     .build()
             )
             .build()
 
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+        workManager.enqueueUniquePeriodicWork(
             SIMKL_SYNC_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
@@ -1403,10 +1410,15 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
      * switch is off or the key is blank.
      */
     private fun scheduleTorBoxLibrarySync() {
-        TorBoxLibraryWorker.syncScheduleForPrefs(this, runImmediate = true)
+        TorBoxLibraryWorker.syncOnLaunch(this)
     }
 
     private fun scheduleAddonManifestRefresh() {
+        val workManager = WorkManager.getInstance(this)
+        if (addonManager.getInstalledAddons().isEmpty()) {
+            workManager.cancelUniqueWork(ADDON_REFRESH_WORK_NAME)
+            return
+        }
         val request = PeriodicWorkRequestBuilder<AddonManifestRefreshWorker>(
             24, TimeUnit.HOURS, 6, TimeUnit.HOURS
         )
@@ -1418,11 +1430,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
                     .build()
             )
             .build()
 
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+        workManager.enqueueUniquePeriodicWork(
             ADDON_REFRESH_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             request

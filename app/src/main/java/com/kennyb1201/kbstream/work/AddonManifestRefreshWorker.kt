@@ -2,9 +2,16 @@ package com.kennyb1201.kbstream.work
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.kennyb1201.kbstream.data.addon.AddonManager
+import java.util.concurrent.TimeUnit
 
 /**
  * Periodic add-on manifest refresh. WorkManager fires outside any activity,
@@ -79,5 +86,41 @@ class AddonManifestRefreshWorker(
 
     companion object {
         private const val TAG = "ADDON_REFRESH_WORKER"
+        const val WORK_NAME = "addon_manifest_refresh"
+
+        /**
+         * Arms the 24h manifest refresh only while at least one add-on is
+         * installed, and cancels it when the last add-on is removed.
+         */
+        fun syncSchedule(context: Context) {
+            val workManager = WorkManager.getInstance(context)
+            if (AddonManager.getInstance(context).getInstalledAddons().isEmpty()) {
+                workManager.cancelUniqueWork(WORK_NAME)
+                return
+            }
+            val request = PeriodicWorkRequestBuilder<AddonManifestRefreshWorker>(
+                24,
+                TimeUnit.HOURS,
+                6,
+                TimeUnit.HOURS
+            )
+                .setBackoffCriteria(
+                    BackoffPolicy.LINEAR,
+                    WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
+                    TimeUnit.MINUTES
+                )
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
+                        .build()
+                )
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+        }
     }
 }

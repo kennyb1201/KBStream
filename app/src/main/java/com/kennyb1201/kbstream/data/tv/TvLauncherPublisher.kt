@@ -57,6 +57,7 @@ object TvLauncherPublisher {
 
     private const val PREFS = "kbstream_tv_launcher"
     private const val KEY_ROWS = "watch_next_rows_json"
+    private const val KEY_FINGERPRINTS = "watch_next_fingerprints_json"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -163,40 +164,49 @@ object TvLauncherPublisher {
         // EMPTY until the next sync. Writing the wanted rows first makes the
         // worst case a stale row that survives one sync, never an empty rail.
         val old = parseRows(prefs.getString(KEY_ROWS, null))
+        val oldFingerprints = parseRows(prefs.getString(KEY_FINGERPRINTS, null))
         val next = JSONObject()
+        val nextFingerprints = JSONObject()
         val wantedIds = candidates.mapTo(mutableSetOf()) { it.id }
         candidates.forEach { entry ->
             val existingRowId = old[entry.id]
+            val values = entry.toWatchNextValues(appContext)
+            val fingerprint = values.toString()
             if (existingRowId != null) {
                 // Refresh in place: keeping the row id keeps the launcher card
                 // itself (its position, and the deep link baked into it) stable
                 // across the many position updates one episode produces.
                 next.put(entry.id, existingRowId)
-                runCatching {
+                nextFingerprints.put(entry.id, fingerprint)
+                if (oldFingerprints[entry.id] == fingerprint) return@forEach
+                val updated = runCatching {
                     resolver.update(
                         Uri.withAppendedPath(
                             TvContract.WatchNextPrograms.CONTENT_URI,
                             existingRowId
                         ),
-                        entry.toWatchNextValues(appContext),
+                        values,
                         null,
                         null
                     )
                 }.onFailure { e ->
+                    nextFingerprints.remove(entry.id)
                     if (isWriteDenial(e)) {
                         noteWriteDenied(e)
                     } else {
                         Log.e(TAG, "Watch Next update failed for ${entry.id}: ${e.message}")
                     }
                 }
+                if (updated.getOrDefault(0) <= 0) nextFingerprints.remove(entry.id)
             } else {
                 runCatching {
                     val uri = resolver.insert(
                         TvContract.WatchNextPrograms.CONTENT_URI,
-                        entry.toWatchNextValues(appContext)
+                        values
                     )
                     if (uri != null) {
                         next.put(entry.id, uri.lastPathSegment)
+                        nextFingerprints.put(entry.id, fingerprint)
                     }
                 }.onFailure { e ->
                     if (isWriteDenial(e)) {
@@ -226,6 +236,7 @@ object TvLauncherPublisher {
 
         prefs.edit()
             .putString(KEY_ROWS, next.toString())
+            .putString(KEY_FINGERPRINTS, nextFingerprints.toString())
             .apply()
     }
 

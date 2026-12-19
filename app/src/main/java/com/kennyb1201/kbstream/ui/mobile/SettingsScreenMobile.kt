@@ -5422,6 +5422,19 @@ private fun AboutPaneMobile() {
         // permission, so the GitHub-release offer would be a dead end), and
         // every sideloaded install by the release feed. Two flows with
         // different state, so two rows rather than one branched row.
+        var allowMeteredUpdates by remember {
+            mutableStateOf(AppPreferences.getAllowMeteredUpdates(context))
+        }
+        SettingsToggleMobile(
+            label = "Updates on mobile data",
+            description = "Allow guide refreshes and app update downloads while on a metered connection.",
+            checked = allowMeteredUpdates,
+            onChange = { enabled ->
+                allowMeteredUpdates = enabled
+                AppPreferences.setAllowMeteredUpdates(context, enabled)
+                com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(context)
+            }
+        )
         if (BuildConfig.PLAY_BUILD) {
             Spacer(modifier = Modifier.height(10.dp))
             PlayUpdateCardMobile()
@@ -5957,6 +5970,7 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         saved = next.isNotBlank()
         if (changed) {
             TvdbApiClient.forgetSession(context)
+            com.kennyb1201.kbstream.work.TvdbUpdatesWorker.schedule(context)
             probeStoredPair()
         }
     }
@@ -5972,6 +5986,7 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         stored = ""
         saved = false
         TvdbApiClient.forgetSession(context)
+        com.kennyb1201.kbstream.work.TvdbUpdatesWorker.schedule(context)
         probeStoredPair()
     }
 

@@ -107,6 +107,13 @@ object EpgRefreshScheduler {
     const val INPUT_STOP_RETRY = "stop_retry"
 
     fun schedule(context: Context) {
+        val workManager = WorkManager.getInstance(context)
+        if (GuideFiles.guideUrls(context).isEmpty()) {
+            workManager.cancelUniqueWork(WORK_NAME)
+            workManager.cancelUniqueWork(CATCH_UP_WORK_NAME)
+            workManager.cancelUniqueWork(STOP_RETRY_WORK_NAME)
+            return
+        }
         val request = PeriodicWorkRequestBuilder<EpgRefreshWorker>(
             REFRESH_INTERVAL_HOURS,
             TimeUnit.HOURS,
@@ -116,7 +123,7 @@ object EpgRefreshScheduler {
             .setConstraints(guideConstraints(context))
             .build()
 
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        workManager.enqueueUniquePeriodicWork(
             WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
@@ -131,6 +138,7 @@ object EpgRefreshScheduler {
      * download and parse and the same reasons apply.
      */
     fun enqueueCatchUp(context: Context) {
+        if (GuideFiles.guideUrls(context).isEmpty()) return
         val request = OneTimeWorkRequestBuilder<EpgRefreshWorker>()
             .setConstraints(guideConstraints(context))
             .setInputData(workDataOf(INPUT_CATCH_UP to true))
@@ -154,6 +162,7 @@ object EpgRefreshScheduler {
      * work.
      */
     fun enqueueStopRetry(context: Context) {
+        if (GuideFiles.guideUrls(context).isEmpty()) return
         val request = OneTimeWorkRequestBuilder<EpgRefreshWorker>()
             .setConstraints(guideConstraints(context))
             .setInputData(workDataOf(INPUT_STOP_RETRY to true))

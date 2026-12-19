@@ -164,6 +164,11 @@ class CacheMaintenanceWorker(
          */
         fun schedule(context: Context) {
             val workManager = WorkManager.getInstance(context)
+            if (!hasMaintenanceTargets(context)) {
+                workManager.cancelUniqueWork(WORK_NAME_ONCE)
+                workManager.cancelUniqueWork(WORK_NAME)
+                return
+            }
             workManager.enqueueUniqueWork(
                 WORK_NAME_ONCE,
                 ExistingWorkPolicy.KEEP,
@@ -188,6 +193,20 @@ class CacheMaintenanceWorker(
                     .setConstraints(constraints())
                     .build()
             )
+        }
+
+        /**
+         * Maintenance only stays armed when there is something on disk to
+         * maintain: a configured profile or cache entries. A clean install with
+         * nothing cached cancels the round instead of waking for empty work.
+         */
+        private fun hasMaintenanceTargets(context: Context): Boolean {
+            val profiles = com.kennyb1201.kbstream.data.sync.ProfileManager.profileIds(context)
+            if (profiles.isNotEmpty()) return true
+            val cacheHasEntries = listOf(context.cacheDir, context.externalCacheDir)
+                .filterNotNull()
+                .any { dir -> dir.list()?.isNotEmpty() == true }
+            return cacheHasEntries
         }
 
         /**
