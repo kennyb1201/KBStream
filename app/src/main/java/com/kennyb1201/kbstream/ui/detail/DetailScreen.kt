@@ -12065,9 +12065,14 @@ private fun GenreChipUnresolved(
 ) {
     Surface(
         shape = KBShapePill,
-        color = KBSurface.copy(alpha = 0.55f),
-        contentColor = KBTextLo,
-        border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f)),
+        colors = SurfaceDefaults.colors(
+            containerColor = KBSurface.copy(alpha = 0.55f),
+            contentColor = KBTextLo
+        ),
+        border = Border(
+            border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f)),
+            shape = KBShapePill
+        ),
         modifier = Modifier
             .padding(end = 8.dp)
             .semantics { contentDescription = "Genre $name" }
