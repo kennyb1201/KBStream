@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,6 +96,109 @@ class NextEpisodeTicketOwnershipContractTest {
             "the rule lives in NextEpisodeHandoffRules, not an inline string set",
             rules.contains("fun explicitActionOwnsExit(action: String?): Boolean = when (action)") &&
                 rules.contains("\"go_details\", \"play_now\", \"navigate_actor\" -> true")
+        )
+    }
+
+    @Test
+    fun `resume watchdog retires a ticket on deliberate navigation after higher-priority guards`() {
+        assertEquals(
+            "no ticket is always NONE, even when resting on a deliberate destination",
+            NextEpisodeHandoffRules.ResumeRouteDecision.NONE,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = false,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false,
+                deliberateDestination = true
+            )
+        )
+        assertEquals(
+            "picker retirement still wins over deliberate navigation",
+            NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_PICKER,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = true,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false,
+                deliberateDestination = true
+            )
+        )
+        assertEquals(
+            "a live player still skips before deliberate navigation",
+            NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_LIVE_PLAYER,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = true,
+                deliberateDestination = true
+            )
+        )
+        assertEquals(
+            "pending autoplay still skips before deliberate navigation",
+            NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_PENDING_AUTOPLAY,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = true,
+                livePlayerSession = false,
+                deliberateDestination = true
+            )
+        )
+        assertEquals(
+            "a deliberate destination retires the stale ticket instead of routing over it",
+            NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_DELIBERATE_NAV,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false,
+                deliberateDestination = true
+            )
+        )
+        assertEquals(
+            "without deliberate navigation the lost-callback recovery still routes",
+            NextEpisodeHandoffRules.ResumeRouteDecision.ROUTE,
+            NextEpisodeHandoffRules.resumeRouteDecision(
+                persistedHandoff = true,
+                profilePickerOnScreen = false,
+                pendingAutoPlaySet = false,
+                livePlayerSession = false,
+                deliberateDestination = false
+            )
+        )
+    }
+
+    @Test
+    fun `the resume observer computes deliberate destinations and retires them with a trace`() {
+        assertTrue(
+            "deliberate means anything the viewer navigated to, excluding Player, Home and ProfilePicker",
+            main.contains(
+                "deliberateDestination = screen !is Screen.Player && " +
+                    "screen !is Screen.Home && screen !is Screen.ProfilePicker"
+            )
+        )
+        val deliberateBranch = main.substringAfter(
+            "NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_DELIBERATE_NAV -> {"
+        ).substringBefore("NextEpisodeHandoffRules.ResumeRouteDecision.NONE -> Unit")
+        assertTrue(
+            "the deliberate decision clears both stores and traces retirement without routing",
+            deliberateBranch.contains("NextEpisodeResult.clear(context)") &&
+                deliberateBranch.contains(
+                    "handoff: recovery retired-deliberate-nav source=resume"
+                ) &&
+                !deliberateBranch.contains("routeRecoveredNextEpisodeHandoff")
+        )
+        assertEquals(
+            "only the resume watchdog gets the new input; cold launch is unchanged",
+            1,
+            Regex("deliberateDestination =").findAll(main).count()
+        )
+        assertEquals(
+            "there is exactly one resume decision call site",
+            1,
+            Regex(Regex.escape("NextEpisodeHandoffRules.resumeRouteDecision("))
+                .findAll(main).count()
         )
     }
 

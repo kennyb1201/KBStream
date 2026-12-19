@@ -177,7 +177,8 @@ class NextEpisodeHandoffFixContractTest {
                 persistedHandoff = false,
                 profilePickerOnScreen = false,
                 pendingAutoPlaySet = false,
-                livePlayerSession = false
+                livePlayerSession = false,
+                deliberateDestination = false
             )
         )
         assertEquals(
@@ -186,7 +187,8 @@ class NextEpisodeHandoffFixContractTest {
                 persistedHandoff = true,
                 profilePickerOnScreen = true,
                 pendingAutoPlaySet = false,
-                livePlayerSession = false
+                livePlayerSession = false,
+                deliberateDestination = false
             )
         )
         assertEquals(
@@ -195,7 +197,8 @@ class NextEpisodeHandoffFixContractTest {
                 persistedHandoff = true,
                 profilePickerOnScreen = false,
                 pendingAutoPlaySet = false,
-                livePlayerSession = true
+                livePlayerSession = true,
+                deliberateDestination = false
             )
         )
         assertEquals(
@@ -204,7 +207,8 @@ class NextEpisodeHandoffFixContractTest {
                 persistedHandoff = true,
                 profilePickerOnScreen = false,
                 pendingAutoPlaySet = true,
-                livePlayerSession = false
+                livePlayerSession = false,
+                deliberateDestination = false
             )
         )
         assertEquals(
@@ -213,7 +217,8 @@ class NextEpisodeHandoffFixContractTest {
                 persistedHandoff = true,
                 profilePickerOnScreen = false,
                 pendingAutoPlaySet = false,
-                livePlayerSession = false
+                livePlayerSession = false,
+                deliberateDestination = false
             )
         )
     }

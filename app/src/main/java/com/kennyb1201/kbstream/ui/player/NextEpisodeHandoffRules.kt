@@ -72,7 +72,8 @@ internal object NextEpisodeHandoffRules {
         ROUTE,
         RETIRE_PICKER,
         SKIP_LIVE_PLAYER,
-        SKIP_PENDING_AUTOPLAY
+        SKIP_PENDING_AUTOPLAY,
+        RETIRE_DELIBERATE_NAV
     }
 
     /**
@@ -84,12 +85,14 @@ internal object NextEpisodeHandoffRules {
         persistedHandoff: Boolean,
         profilePickerOnScreen: Boolean,
         pendingAutoPlaySet: Boolean,
-        livePlayerSession: Boolean
+        livePlayerSession: Boolean,
+        deliberateDestination: Boolean
     ): ResumeRouteDecision = when {
         !persistedHandoff -> ResumeRouteDecision.NONE
         profilePickerOnScreen -> ResumeRouteDecision.RETIRE_PICKER
         livePlayerSession -> ResumeRouteDecision.SKIP_LIVE_PLAYER
         pendingAutoPlaySet -> ResumeRouteDecision.SKIP_PENDING_AUTOPLAY
+        deliberateDestination -> ResumeRouteDecision.RETIRE_DELIBERATE_NAV
         else -> ResumeRouteDecision.ROUTE
     }
 }

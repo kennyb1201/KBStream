@@ -2383,7 +2383,11 @@ fun AppRoot(
                         persistedHandoff = peek != null,
                         profilePickerOnScreen = screen is Screen.ProfilePicker,
                         pendingAutoPlaySet = pendingAutoPlay != null,
-                        livePlayerSession = PlaybackPresence.isActive
+                        livePlayerSession = PlaybackPresence.isActive,
+                        deliberateDestination =
+                            screen !is Screen.Player &&
+                                screen !is Screen.Home &&
+                                screen !is Screen.ProfilePicker
                     )
                     when (decision) {
                         NextEpisodeHandoffRules.ResumeRouteDecision.ROUTE -> {
@@ -2405,6 +2409,12 @@ fun AppRoot(
                         }
                         NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_LIVE_PLAYER -> Unit
                         NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_PENDING_AUTOPLAY -> Unit
+                        NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_DELIBERATE_NAV -> {
+                            NextEpisodeResult.clear(context)
+                            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                "handoff: recovery retired-deliberate-nav source=resume"
+                            )
+                        }
                         NextEpisodeHandoffRules.ResumeRouteDecision.NONE -> Unit
                     }
                 }
