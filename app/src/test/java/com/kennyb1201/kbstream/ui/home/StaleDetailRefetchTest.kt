@@ -268,7 +268,10 @@ class StaleDetailRefetchTest {
 
         assertTrue(
             "a miss is still not cached",
-            repo.contains("val detail = (result as? TmdbDetailLookup.Found)?.detail\n        if (detail != null) {")
+            repo.contains(
+                "val detail = (result as? TmdbDetailLookup.Found)?.detail\n" +
+                    "            if (detail != null) {"
+            )
         )
     }
 

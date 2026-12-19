@@ -102,7 +102,7 @@ class KeywordWaveTest {
                 "_keywordResults.value = if (tmdbRepository.kidsMaxAge() == null) { " +
                     "keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS) } else { " +
                     "tmdbRepository.kidsFilterKeywords(keywordResults) " +
-                    ".distinctBy { it.id }.take(MAX_KEYWORD_RESULTS) }"
+                    ".distinctBy { it.id } .take(MAX_KEYWORD_RESULTS) }"
             )
         )
         assertTrue(
