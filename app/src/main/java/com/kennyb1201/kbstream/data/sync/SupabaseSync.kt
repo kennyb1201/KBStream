@@ -17,6 +17,7 @@ import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -453,9 +454,25 @@ object SupabaseSync {
         // underneath an auth fan-out. The library floor is what makes that
         // non-fatal now - see the supabase block in app/build.gradle.kts and
         // RealtimeConnectContractTest.
-        scope.launch {
-            runCatching { client?.realtime?.connect() }
-                .onFailure { Log.w(TAG, "realtime connect failed: ${Redaction.text(it.message)}") }
+        //
+        // Batch F (fifth sweep): gate the socket on a real session. A signed-in
+        // cold start (or one with a saved refresh token about to restore) still
+        // connects BEFORE session restore can raise the first auth event. A
+        // truly signed-out cold start opens nothing - no websocket, no
+        // heartbeat/reconnect churn - until the user signs in, where channel
+        // subscribe connects on demand and supabase-kt 3.9.0 makes an auth
+        // fan-out on an unconnected client a safe no-op.
+        if (SyncRealtimeGate.connectOnStart(isSignedIn(), hasSavedRefreshToken(context))) {
+            scope.launch {
+                runCatching { client?.realtime?.connect() }
+                    .onSuccess {
+                        com.kennyb1201.kbstream.data.reporting.ProcessStartTrace
+                            .noteRealtime()
+                    }
+                    .onFailure {
+                        Log.w(TAG, "realtime connect failed: ${Redaction.text(it.message)}")
+                    }
+            }
         }
 
         restoreSession(context)
@@ -491,6 +508,10 @@ object SupabaseSync {
             }
         }
     }
+
+    private fun hasSavedRefreshToken(context: Context): Boolean = runCatching {
+        syncPrefs(context).getString(KEY_REFRESH_TOKEN, null)?.isNotBlank() == true
+    }.getOrDefault(false)
 
     private fun restoreSession(context: Context) {
         val c = client ?: return
@@ -3148,17 +3169,20 @@ object SupabaseSync {
     private const val PULL_MAX_PAGES = 200
 
     /**
-     * Reads a whole sync table, page by page.
+     * Reads a sync table, page by page, scoped server-side to one device's rows.
      *
      * A bare `select()` is CAPPED by the server's `max-rows` (1,000 by default
-     * on Supabase) — and every pull here reads ALL profiles' rows and filters
-     * client-side, so one busy account could silently lose everything past the
-     * cap, with no error surfaced. An explicit `range` plus a stable order on
-     * the table's key column makes the cap a page size instead of a ceiling.
+     * on Supabase). An explicit `range` plus a stable order on the table's key
+     * column makes the cap a page size instead of a ceiling. The order is the
+     * key column rather than `updated_at`: a page boundary needs a total order,
+     * and two rows sharing an updated stamp would otherwise be able to repeat
+     * or vanish between pages.
      *
-     * The order is the key column rather than `updated_at`: a page boundary
-     * needs a total order, and two rows sharing an updated stamp would
-     * otherwise be able to repeat or vanish between pages.
+     * [scope] is the server filter (Batch F, fifth sweep). These tables have no
+     * profile column - the profile is encoded in the key itself ("p:<id>:...")
+     * - so the filter is applied to [keyColumn] using that same prefix/exact-key
+     * rule the client filter uses, not a schema change. A null scope (single-row
+     * tables such as the keyring, and push-side presence checks) reads as before.
      */
     private suspend fun pullRows(
         table: String,
@@ -3170,7 +3194,8 @@ object SupabaseSync {
          * Comes from [SyncWatermark.windowStart], which applies the overlap the
          * merge needs; this function only carries it to PostgREST.
          */
-        updatedSince: String? = null
+        updatedSince: String? = null,
+        scope: SyncPullScope? = null,
     ): List<SyncRowDto> {
         val c = client ?: return emptyList()
         val rows = ArrayList<SyncRowDto>()
@@ -3184,6 +3209,34 @@ object SupabaseSync {
                     // usable cursor across devices.
                     if (updatedSince != null) {
                         filter { gt("updated_at", updatedSince) }
+                    }
+                    if (scope != null && !scope.isEmpty) {
+                        filter {
+                            val patterns = scope.prefixes.map { prefix -> "$prefix%" }
+                            val exact = scope.exactKeys.toList()
+                            val legacy = scope.legacyUnscoped
+                            if (legacy && patterns.isEmpty() && exact.isEmpty()) {
+                                filterNot(
+                                    keyColumn,
+                                    FilterOperator.LIKE,
+                                    SyncPullScope.SCOPE_LIKE_PATTERN
+                                )
+                            } else if (!legacy && patterns.size == 1 && exact.isEmpty()) {
+                                like(keyColumn, patterns.first())
+                            } else {
+                                or {
+                                    if (legacy) {
+                                        filterNot(
+                                            keyColumn,
+                                            FilterOperator.LIKE,
+                                            SyncPullScope.SCOPE_LIKE_PATTERN
+                                        )
+                                    }
+                                    patterns.forEach { pattern -> like(keyColumn, pattern) }
+                                    exact.forEach { key -> eq(keyColumn, key) }
+                                }
+                            }
+                        }
                     }
                     order(keyColumn, Order.ASCENDING)
                     range(from, from + PULL_PAGE_SIZE - 1)
@@ -3282,7 +3335,8 @@ object SupabaseSync {
             val rows = pullRows(
                 TABLE_HISTORY,
                 "item_id",
-                SyncWatermark.windowStart(watermark)
+                SyncWatermark.windowStart(watermark),
+                SyncPullScopes.forProfile(pid)
             )
 
             // Which profile each title belongs to, taken from the rows of ALL
@@ -3464,7 +3518,8 @@ object SupabaseSync {
             val rows = pullRows(
                 TABLE_WATCHED,
                 "item_key",
-                SyncWatermark.windowStart(watermark)
+                SyncWatermark.windowStart(watermark),
+                SyncPullScopes.forProfile(pid)
             )
 
             val db = WatchHistoryDatabase.getInstanceScoped(context, pid)
@@ -3559,7 +3614,8 @@ object SupabaseSync {
             val rows = pullRows(
                 TABLE_OVERRIDES,
                 KEY_OVERRIDES,
-                SyncWatermark.windowStart(watermark)
+                SyncWatermark.windowStart(watermark),
+                SyncPullScopes.forProfile(pid)
             )
             for (row in rows) {
                 // Bail on a mid-pull profile switch (same rule as pullHistory).
@@ -3642,24 +3698,41 @@ object SupabaseSync {
         // scope (same rule as the three pulls above).
         var ok = true
         try {
-            val rows = pullRows(TABLE_PREFS, "pref_key")
-
-            // Pass 1: apply the account-wide profiles blob FIRST so the
-            // active profile exists before scoped rows are filtered — on a
-            // fresh device, every other row in this pull would otherwise be
-            // dropped because no profile was active when the filter ran.
-            rows.firstOrNull { it.prefKey == PrefsPayloadBuilder.KEY_PROFILES }?.let {
+            // Pass 1: read and apply ONLY the account-wide profiles blob FIRST
+            // so the active profile exists before scoped rows are filtered —
+            // on a fresh device, every scoped row would otherwise be dropped
+            // because no profile was active when the filter ran. This is one
+            // row, not the whole account's prefs table.
+            val blobRows = pullRows(
+                TABLE_PREFS,
+                "pref_key",
+                scope = SyncPullScope(exactKeys = setOf(PrefsPayloadBuilder.KEY_PROFILES))
+            )
+            blobRows.firstOrNull { it.prefKey == PrefsPayloadBuilder.KEY_PROFILES }?.let {
                 PrefsPayloadApplier.apply(context, PrefsPayloadBuilder.KEY_PROFILES, it.payload)
             }
             // Pass 2: apply the active profile's scoped rows (plus unscoped
-            // rows when no profiles exist — legacy/no-profiles mode).
+            // rows when no profiles exist — legacy/no-profiles mode) and every
+            // known local profile's SECRET rows. Resolved AFTER the blob above,
+            // not at call time: on a fresh device the blob is what creates and
+            // activates the profile. The switch path passes the incoming id
+            // instead, because the drop runs before that profile is announced.
             //
-            // Resolved AFTER the blob above, not at call time: on a fresh device
-            // the blob is what creates and activates the profile, and an id read
-            // before it would filter by null and drop every scoped row. The
-            // switch path passes the incoming id instead, because the drop runs
-            // before that profile is announced.
+            // Batch F (fifth sweep): the query is scoped server-side to exactly
+            // those keys. These tables have no profile column; the profile is
+            // encoded in the key prefix, and [SyncPullScopes.forPrefs] mirrors
+            // the client filter below.
             val pid = profileId ?: currentProfileId()
+            val known = ProfileManager.profiles.value
+                .mapTo(mutableSetOf()) { it.id }
+            val gone = ProfileManager.deletedIds(context)
+            val secretKeys =
+                com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry.secretKeys
+            val rows = pullRows(
+                TABLE_PREFS,
+                "pref_key",
+                scope = SyncPullScopes.forPrefs(pid, known, gone, secretKeys)
+            )
             for (row in rows) {
                 val storedKey = row.prefKey ?: continue
                 if (storedKey == PrefsPayloadBuilder.KEY_PROFILES) continue
@@ -3677,9 +3750,6 @@ object SupabaseSync {
                 val secret = com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry
                     .isSecret(unscopedKey(storedKey))
                 if (secret && owner != null) {
-                    val known = ProfileManager.profiles.value
-                        .mapTo(mutableSetOf()) { it.id }
-                    val gone = ProfileManager.deletedIds(context)
                     if (RealtimePrefRules.ownerAllowed(owner, known, gone)) {
                         PrefsPayloadApplier.applyForProfile(
                             context, owner, unscopedKey(storedKey), row.payload
@@ -4715,6 +4785,9 @@ object SupabaseSync {
                     missing.forEach { table ->
                         subscribeTable(c, table)
                     }
+                    // Subscribing connects the socket on demand (connectOnSubscribe),
+                    // so reaching here means realtime really started for this session.
+                    com.kennyb1201.kbstream.data.reporting.ProcessStartTrace.noteRealtime()
                     Log.i(
                         TAG,
                         "realtime subscribed to ${missing.size} new table(s); " +
@@ -5427,6 +5500,35 @@ object SupabaseSync {
     }
 
     /**
+     * Pauses the realtime socket while the process is backgrounded (Batch F,
+     * fifth sweep): no heartbeat, no reconnect churn behind a UI nobody can
+     * see. Channels are dropped from the SDK too, so the foreground hook's
+     * force re-join builds fresh ones, and the foreground pull catches up any
+     * changes made while the socket was closed. Only a signed-in session has a
+     * socket to pause.
+     */
+    private fun pauseRealtimeForBackground() {
+        val c = client ?: return
+        if (!SyncRealtimeGate.pauseForBackground(isSignedIn(), appForegrounded)) return
+        realtimeStopEpoch++
+        val subs = realtimeSubscriptions.toList()
+        realtimeSubscriptions.clear()
+        realtimeHealthJob?.cancel()
+        realtimeHealthJob = null
+        _realtimeStatus.value = "stopped"
+        _realtimeChannelCount.value = 0
+        scope.launch {
+            realtimeMutex.withLock {
+                runCatching { c.realtime.disconnect() }
+                subs.forEach { sub ->
+                    runCatching { sub.collectorJob.cancel() }
+                    runCatching { c.realtime.removeChannel(sub.channel) }
+                }
+            }
+        }
+    }
+
+    /**
      * Process-foreground hook for [onAppForeground], registered with the
      * Application at [init].
      *
@@ -5473,6 +5575,7 @@ object SupabaseSync {
                         KidsTimeGuard.ForegroundTransition.BACKGROUNDED
                     ) {
                         appForegrounded = false
+                        pauseRealtimeForBackground()
                     }
                 }
 

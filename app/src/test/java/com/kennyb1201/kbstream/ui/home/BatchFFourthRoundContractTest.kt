@@ -44,9 +44,12 @@ class BatchFFourthRoundContractTest {
             app.contains("startupScope.launch {") &&
                 app.contains(
                     "ProcessStartTrace.awaitFirstForeground()\n" +
-                        "            ProcessStartTrace.noteRealtime()\n" +
                         "            runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this@MainApplication) }"
                 )
+        )
+        assertTrue(
+            "realtime is marked after the signed-in socket gate, not before it",
+            !app.contains("ProcessStartTrace.noteRealtime()")
         )
     }
 

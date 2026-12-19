@@ -43,7 +43,10 @@ class SyncWatermarkWiringContractTest {
             )
             assertTrue(
                 "$table passes it as the window start",
-                flat.contains("pullRows($callTable,$key,SyncWatermark.windowStart(watermark))")
+                flat.contains(
+                    "pullRows($callTable,$key,SyncWatermark.windowStart(watermark)," +
+                        "SyncPullScopes.forProfile(pid))"
+                )
             )
             assertTrue(
                 "$table advances the mark from what it saw",

@@ -69,6 +69,11 @@ class RealtimeConnectContractTest {
                 "null, and the next auth event kills the process: $body",
             body.contains("realtime?.connect()") || body.contains("realtime.connect()")
         )
+        assertTrue(
+            "Batch F: the socket is gated on a real session (signed in or a saved " +
+                "refresh token about to restore); a signed-out cold start opens nothing",
+            body.contains("SyncRealtimeGate.connectOnStart(isSignedIn(), hasSavedRefreshToken(context))")
+        )
     }
 
     @Test

@@ -255,7 +255,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // first frame needs it; keep it off the launch path.
         startupScope.launch {
             ProcessStartTrace.awaitFirstForeground()
-            ProcessStartTrace.noteRealtime()
             runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this@MainApplication) }
                 .onFailure {
                     com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(

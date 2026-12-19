@@ -60,6 +60,121 @@ internal object SyncKeys {
 }
 
 /**
+ * Server-side scope for one sync pull (Batch F, fifth sweep).
+ *
+ * The sync tables carry no profile column: a row's profile is encoded in its
+ * key column ("p:<profileId>:<originalKey>" for scoped rows, a bare key for
+ * legacy unscoped rows, and "profiles" for the account-wide profiles blob).
+ * The server filter is built from exactly the same prefixes/exact keys that
+ * [matches] checks, so the query returns the rows the old client-side filter
+ * kept instead of downloading every profile's rows and discarding them.
+ */
+internal data class SyncPullScope(
+    val prefixes: List<String> = emptyList(),
+    val exactKeys: Set<String> = emptySet(),
+    val legacyUnscoped: Boolean = false,
+) {
+    val isEmpty: Boolean
+        get() = prefixes.isEmpty() && exactKeys.isEmpty() && !legacyUnscoped
+
+    fun matches(storedKey: String): Boolean {
+        if (legacyUnscoped && !storedKey.startsWith(SyncKeys.SCOPE_PREFIX)) return true
+        if (prefixes.any { prefix -> storedKey.startsWith(prefix) }) return true
+        return storedKey in exactKeys
+    }
+
+    companion object {
+        const val SCOPE_LIKE_PATTERN = "p:%"
+    }
+}
+
+internal object SyncPullScopes {
+
+    /** History / watched / overrides: one profile's key prefix (or legacy rows). */
+    fun forProfile(profileId: String?): SyncPullScope =
+        if (profileId == null) {
+            SyncPullScope(legacyUnscoped = true)
+        } else {
+            SyncPullScope(prefixes = listOf("${SyncKeys.SCOPE_PREFIX}$profileId:"))
+        }
+
+    /**
+     * Prefs: the account-wide profiles blob, the active profile's rows (or
+     * legacy rows when no profile exists), and every known local profile's
+     * SECRET rows (which are applied by owner on cold start). Mirrors the
+     * client filter in pullPrefs exactly.
+     */
+    fun forPrefs(
+        profileId: String?,
+        knownProfileIds: Collection<String>,
+        deletedProfileIds: Collection<String>,
+        secretKeys: Set<String>,
+    ): SyncPullScope {
+        val known = knownProfileIds
+            .filter { it.isNotBlank() && it !in deletedProfileIds }
+            .distinct()
+        val exact = LinkedHashSet<String>()
+        exact += PrefsPayloadBuilder.KEY_PROFILES
+        known.forEach { owner ->
+            secretKeys.forEach { key ->
+                if (key != PrefsPayloadBuilder.KEY_PROFILES) {
+                    exact += SyncKeys.scoped(key, owner)
+                }
+            }
+        }
+        val prefixes = if (profileId == null) {
+            emptyList()
+        } else {
+            listOf("${SyncKeys.SCOPE_PREFIX}$profileId:")
+        }
+        return SyncPullScope(
+            prefixes = prefixes,
+            exactKeys = exact,
+            legacyUnscoped = profileId == null,
+        )
+    }
+
+    /**
+     * The old client-side prefs filter, plus its allowed-secret-owner rule.
+     * Pinned against [forPrefs] by the fixture test so the server query and the
+     * client check can never disagree about which rows belong to this device.
+     */
+    fun prefsClientKeeps(
+        storedKey: String,
+        profileId: String?,
+        knownProfileIds: Collection<String>,
+        deletedProfileIds: Collection<String>,
+        secretKeys: Set<String>,
+    ): Boolean {
+        if (storedKey == PrefsPayloadBuilder.KEY_PROFILES) return true
+        val owner = SyncKeys.scopeOf(storedKey)
+        if (owner != null && SyncKeys.unscoped(storedKey) in secretKeys) {
+            return owner in knownProfileIds && owner !in deletedProfileIds
+        }
+        return SyncKeys.matchesProfile(storedKey, profileId)
+    }
+}
+
+/**
+ * Realtime socket gate (Batch F, fifth sweep).
+ *
+ * A truly signed-out cold start (no live session and no saved refresh token)
+ * opens no websocket and sends no heartbeat. A signed-in cold start still
+ * connects before session restore can raise the first auth event. Interactive
+ * sign-in from signed-out attaches the socket through subscribe, and
+ * supabase-kt 3.9.0 ignores auth fan-out on an unconnected client, so the old
+ * "Websocket not yet initialized" crash cannot re-enter.
+ */
+internal object SyncRealtimeGate {
+
+    fun connectOnStart(signedIn: Boolean, hasSavedRefreshToken: Boolean): Boolean =
+        signedIn || hasSavedRefreshToken
+
+    fun pauseForBackground(signedIn: Boolean, foreground: Boolean): Boolean =
+        signedIn && !foreground
+}
+
+/**
  * Which profile a namespaced store resolves to.
  *
  * [storedActiveId] is the id the profiles store has persisted and [ids] is the
