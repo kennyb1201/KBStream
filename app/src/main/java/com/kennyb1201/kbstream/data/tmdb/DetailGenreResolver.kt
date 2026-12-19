@@ -176,10 +176,12 @@ object DetailGenreResolver {
         }
         val upgradedSource = if (candidateRank > currentRank) candidate.source else currentSource
         if (!changed) {
-            return if (upgradedSource != currentSource) {
-                DetailGenreResolution(currentTags, upgradedSource)
-            } else {
-                null
+            return when {
+                upgradedSource != currentSource ->
+                    DetailGenreResolution(currentTags, upgradedSource)
+                candidate.tags.size < currentTags.size && preservesNavigable ->
+                    DetailGenreResolution(currentTags, currentSource)
+                else -> null
             }
         }
         return DetailGenreResolution(merged, upgradedSource)
