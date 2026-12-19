@@ -5549,9 +5549,11 @@ fun AppRoot(
                 contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
             ) { result ->
                 val resultAction = result.data?.getStringExtra("player_result_action")
+                val bywId = result.data?.getStringExtra("byw_id")
                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                     "handoff: callback entered resultCode=${result.resultCode} " +
-                        "action=${resultAction ?: "none"}"
+                        "action=${resultAction ?: "none"}" +
+                        (bywId?.let { " byw_id=$it" } ?: "")
                 )
                 // Check shared state first (more reliable than activity results).
                 // consumePersisted falls back to the SharedPreferences copy the
@@ -5576,10 +5578,29 @@ fun AppRoot(
                     ActorHandoff.clear(context)
                     null
                 }
-                val nextConsumed = NextEpisodeResult.consumePersisted(context)
+                val explicitExit =
+                    NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction)
+                val nextConsumed = if (explicitExit) {
+                    // An explicit press owns the exit: retire any stale
+                    // next-episode ticket instead of letting it preempt the
+                    // destination the viewer chose. Mirrors ActorHandoff's
+                    // clear-on-other-result contract above.
+                    NextEpisodeResult.clear(context)
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: ticket retired-explicit-action " +
+                            "action=${resultAction ?: "none"}"
+                    )
+                    null
+                } else {
+                    NextEpisodeResult.consumePersisted(context)
+                }
                 val next = nextConsumed?.pending
-                val consumedSource = nextConsumed?.source
-                    ?: if (resultAction == "next_episode") "extras" else "none"
+                val consumedSource = when {
+                    explicitExit -> "retired-explicit"
+                    nextConsumed != null -> nextConsumed.source
+                    resultAction == "next_episode" -> "extras"
+                    else -> "none"
+                }
                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                     "handoff: consumed source=$consumedSource"
                 )

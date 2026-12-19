@@ -54,6 +54,19 @@ internal object NextEpisodeHandoffRules {
         return if (liveOther) DropDestination.STAY_SILENT else DropDestination.OPEN_DETAIL
     }
 
+    /**
+     * Whether a player-result action is an explicit press that owns the exit.
+     *
+     * These results carry the viewer's own destination, so a next-episode
+     * ticket left over from an earlier press must be retired rather than
+     * consulted. Anything absent, unknown or `next_episode` keeps the
+     * persisted-ticket path it has always had.
+     */
+    fun explicitActionOwnsExit(action: String?): Boolean = when (action) {
+        "go_details", "play_now", "navigate_actor" -> true
+        else -> false
+    }
+
     enum class ResumeRouteDecision {
         NONE,
         ROUTE,
