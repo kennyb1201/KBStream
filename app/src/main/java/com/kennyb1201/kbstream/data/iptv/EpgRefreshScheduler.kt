@@ -186,7 +186,7 @@ object EpgRefreshScheduler {
     private fun guideConstraints(context: Context): Constraints = Constraints.Builder()
         .setRequiredNetworkType(
             if (com.kennyb1201.kbstream.data.settings.AppPreferences
-                    .getAllowMeteredUpdates(context)
+                    .meteredUpdatesAllowed(context)
             ) {
                 NetworkType.CONNECTED
             } else {

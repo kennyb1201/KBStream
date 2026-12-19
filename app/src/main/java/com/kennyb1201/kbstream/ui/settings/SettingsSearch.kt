@@ -77,12 +77,14 @@ internal val TV_ONLY_SEARCH_KEYS: Set<String> = setOf(
  *
  * The TV Detail page does not read the episode-layout key, so the TV page draws
  * no such row - and must not offer it in search either. The cellular data saver
- * is the same shape for a different reason: a television has no metered
- * connection to save, so the switch is the phone's alone.
+ * and the metered-updates override are the same shape for a different reason: a
+ * television has no metered connection to save and no mobile data plan to spend,
+ * so those switches are the phone's alone.
  */
 internal val MOBILE_ONLY_SEARCH_KEYS: Set<String> = setOf(
     "interface.episode-layout",
-    "playback.cellular-data-saver"
+    "playback.cellular-data-saver",
+    "about.allow-metered-updates"
 )
 
 /**

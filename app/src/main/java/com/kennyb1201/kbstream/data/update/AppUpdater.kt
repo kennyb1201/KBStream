@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import com.kennyb1201.kbstream.BuildConfig
+import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -741,7 +742,8 @@ object AppUpdater {
         // updater, and the viewer can simply turn the saver off. Checked after
         // the staged-file shortcut: installing a file already on disk spends no
         // data at all.
-        if (AppPreferences.getCellularDataSaver(context) &&
+        if (!FormFactor.isTv &&
+            AppPreferences.getCellularDataSaver(context) &&
             NetworkMetering.isMetered(context)
         ) {
             finishManualInstall()
@@ -958,7 +960,8 @@ object AppUpdater {
         if (BuildConfig.PLAY_BUILD || BuildConfig.DEBUG) return false
         val offer = persistedOffer(context) ?: return false
         if (!backgroundAttemptAllowed(context, offer.versionCode)) return false
-        if (AppPreferences.getCellularDataSaver(context) &&
+        if (!FormFactor.isTv &&
+            AppPreferences.getCellularDataSaver(context) &&
             NetworkMetering.isMetered(context)
         ) return false
         // One attempt, spent up front: a retry storm is the failure mode the

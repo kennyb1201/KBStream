@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.work
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,7 +83,7 @@ class BatchCFifthSweepContractTest {
     }
 
     @Test
-    fun `long rounds defer on low battery and metered override is exposed in settings`() {
+    fun `long rounds defer on low battery and metered override is phone-only`() {
         val epg = read("com/kennyb1201/kbstream/data/iptv/EpgRefreshScheduler.kt")
         val addon = read("com/kennyb1201/kbstream/work/AddonManifestRefreshWorker.kt")
         val simkl = read("com/kennyb1201/kbstream/work/SimklSyncWorker.kt")
@@ -98,9 +99,9 @@ class BatchCFifthSweepContractTest {
         assertTrue(tvdb.contains(battery))
         assertTrue(torbox.contains(battery))
         assertEquals(2, Regex(Regex.escape(battery)).findAll(mainApp).count())
-        assertTrue(tvSettings.contains("label = \"Updates on mobile data\""))
+        assertFalse(tvSettings.contains("label = \"Updates on mobile data\""))
         assertTrue(mobileSettings.contains("label = \"Updates on mobile data\""))
-        assertTrue(tvSettings.contains("AppPreferences.setAllowMeteredUpdates(meteredContext, enabled)"))
+        assertFalse(tvSettings.contains("AppPreferences.setAllowMeteredUpdates(meteredContext, enabled)"))
         assertTrue(mobileSettings.contains("AppPreferences.setAllowMeteredUpdates(context, enabled)"))
     }
 
@@ -111,8 +112,51 @@ class BatchCFifthSweepContractTest {
         val update = read("com/kennyb1201/kbstream/work/UpdateDownloadWorker.kt")
         assertTrue(prefs.contains("getAllowMeteredUpdates"))
         assertTrue(prefs.contains("KEY_ALLOW_METERED_UPDATES"))
+        assertTrue(
+            prefs.contains("fun meteredUpdatesAllowed(context: Context): Boolean =") &&
+                prefs.contains("FormFactor.isTv || getAllowMeteredUpdates(context)")
+        )
+        assertTrue(epg.contains(".meteredUpdatesAllowed(context)"))
+        assertTrue(update.contains(".meteredUpdatesAllowed(context)"))
         assertTrue(epg.contains("NetworkType.UNMETERED"))
         assertTrue(epg.contains("setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)"))
         assertTrue(update.contains("NetworkType.UNMETERED"))
+    }
+
+    @Test
+    fun `mobile metered updates stay searchable on phone and hidden on TV`() {
+        val search = read("com/kennyb1201/kbstream/ui/settings/SettingsSearch.kt")
+        val mobileOnly = search.substringAfter(
+            "internal val MOBILE_ONLY_SEARCH_KEYS: Set<String> = setOf("
+        ).substringBefore(")")
+        assertTrue(mobileOnly.contains("\"about.allow-metered-updates\""))
+        assertEquals(
+            "the search entry stays for phone search",
+            2,
+            Regex(Regex.escape("\"about.allow-metered-updates\"")).findAll(search).count()
+        )
+        assertTrue(
+            "the phone label still resolves through the index",
+            search.contains("\"Updates on mobile data\"")
+        )
+    }
+
+    @Test
+    fun `tv is exempt from both updater cellular saver refusals`() {
+        val updater = read("com/kennyb1201/kbstream/data/update/AppUpdater.kt")
+        val guard = "if (!FormFactor.isTv &&\n" +
+            "            AppPreferences.getCellularDataSaver(context) &&\n" +
+            "            NetworkMetering.isMetered(context)\n" +
+            "        )"
+        assertEquals(
+            "both the manual download and the background download exempt TV",
+            2,
+            Regex(Regex.escape(guard)).findAll(updater).count()
+        )
+        assertEquals(
+            "there are exactly two cellular-saver checks",
+            2,
+            Regex(Regex.escape("AppPreferences.getCellularDataSaver(context)")).findAll(updater).count()
+        )
     }
 }

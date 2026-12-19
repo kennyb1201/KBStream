@@ -615,6 +615,10 @@ object AppPreferences {
         prefs(context).edit().putBoolean(KEY_ALLOW_METERED_UPDATES, enabled).apply()
     }
 
+    /** Metered guide/update downloads: the phone's choice, never the TV's problem. */
+    fun meteredUpdatesAllowed(context: Context): Boolean =
+        com.kennyb1201.kbstream.FormFactor.isTv || getAllowMeteredUpdates(context)
+
     fun getAutoSkipCredits(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_SKIP_CREDITS, false)
 
