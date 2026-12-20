@@ -53,6 +53,15 @@ internal object GuideGridPaintCacheRules {
     fun hourBucketStart(nowUtcMillis: Long): Long =
         GridWindow.opening(nowUtcMillis).startUtcMillis
 
+    /**
+     * Durable guide inputs for the persisted paint key. The in-process
+     * [com.kennyb1201.kbstream.data.iptv.GuideRevision.total] counter restarts
+     * on a cold process and must not invalidate a persisted window.
+     */
+    fun durableGuideRevision(epgUpdatedAt: Long, stamps: Map<String, String>): String =
+        epgUpdatedAt.toString() + "|" +
+            stamps.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+
     fun key(
         profileId: String,
         group: String,

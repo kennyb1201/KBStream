@@ -1751,13 +1751,10 @@ class IptvViewModel @Inject constructor(
         val urls = allEpgUrls()
         val stamps = GuideSourceStamps.read(prefs)
         val lineage = playableGuideLineage(urls, stamps)
-        val guideRevision = buildString {
-            append(com.kennyb1201.kbstream.data.iptv.GuideRevision.total())
-            append('|')
-            append(prefs.getLong(KEY_EPG_UPDATED_AT, 0L))
-            append('|')
-            append(stamps.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" })
-        }
+        val guideRevision = GuideGridPaintCacheRules.durableGuideRevision(
+            epgUpdatedAt = prefs.getLong(KEY_EPG_UPDATED_AT, 0L),
+            stamps = stamps
+        )
         val lineupRevision = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id }) +
             "|" + playlist.sourceUrl.orEmpty() +
             "|" + lineage

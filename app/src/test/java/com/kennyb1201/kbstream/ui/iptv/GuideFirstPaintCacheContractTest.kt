@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.iptv
 
 import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
+import com.kennyb1201.kbstream.data.iptv.GuideRevision
 import com.kennyb1201.kbstream.data.reporting.GuideTrace
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -155,6 +156,65 @@ class GuideFirstPaintCacheContractTest {
             assertEquals(snapshot.programsByChannel, loaded.programsByChannel)
             cacheStore.clear()
             assertNull("clear removes the persisted window", cacheStore.load())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `a persisted record survives a revision-counter reset`() {
+        val start = GridWindow.opening(1_800_000_000_000L).startUtcMillis
+        val end = GridWindow.opening(1_800_000_000_000L).endUtcMillis
+        val stamps = mapOf("https://example.test/a.xml" to "100")
+        val durable = GuideGridPaintCacheRules.durableGuideRevision(42L, stamps)
+        val cachedKey = key(hourStart = start, guide = durable)
+        val file = File.createTempFile("guide-grid-paint-reset", ".json")
+        try {
+            val cacheStore = GuideGridPaintCache(file)
+            cacheStore.save(
+                GuideGridPaintSnapshot(
+                    key = cachedKey,
+                    windowStartUtcMillis = start,
+                    windowEndUtcMillis = end,
+                    nowAnchorUtcMillis = start + 60_000L,
+                    programsByChannel = mapOf(
+                        "ch1" to listOf(
+                            GridProgram(
+                                channelKey = "ch1",
+                                title = "News",
+                                description = null,
+                                startUtcMillis = start,
+                                endUtcMillis = end,
+                                category = null
+                            )
+                        )
+                    )
+                )
+            )
+            val before = GuideRevision.total()
+            GuideRevision.bump("https://example.test/imported.xml")
+            assertTrue("the counter moved, as it would in a running process", GuideRevision.total() > before)
+            val currentKey = key(
+                hourStart = start,
+                guide = GuideGridPaintCacheRules.durableGuideRevision(42L, stamps)
+            )
+            val loaded = cacheStore.load()
+            assertTrue(
+                "a cold process with the same durable inputs still paints the persisted window",
+                GuideGridPaintCacheRules.usable(loaded, currentKey, start, end)
+            )
+            val paintKey = viewModel.substringAfter("private fun buildGuideGridPaintKey(")
+                .substringBefore("private fun persistGridPaintSnapshot()")
+            assertFalse(
+                "the persisted key never embeds the in-process revision counter",
+                paintKey.contains("GuideRevision.total()")
+            )
+            assertTrue(
+                "the persisted key keys on durable guide inputs instead",
+                paintKey.contains("durableGuideRevision(") &&
+                    paintKey.contains("KEY_EPG_UPDATED_AT") &&
+                    paintKey.contains("GuideSourceStamps.read")
+            )
         } finally {
             file.delete()
         }
