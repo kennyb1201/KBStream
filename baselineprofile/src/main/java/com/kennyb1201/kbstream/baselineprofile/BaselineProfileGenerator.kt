@@ -55,6 +55,29 @@ class BaselineProfileGenerator {
         }
     }
 
+    /**
+     * Current cold journey remainder (fifth sweep Batch Baseline): splash ->
+     * picker -> Home rails -> Detail -> player entry. The existing startup
+     * journey covers cold splash and the first rail walk; adding the player
+     * entry as its own collection keeps that path in the profile too.
+     */
+    @Test
+    fun splashPickerHomeDetailPlayerJourney() {
+        rule.collect(packageName = PACKAGE, includeInStartupProfile = true) {
+            coldStartToHome()
+            firstRailWalk()
+            openDetailAndBack()
+            device.waitForIdle(STEP_IDLE_MS)
+            val play = device.wait(Until.findObject(By.text("PLAY")), CHIP_TIMEOUT_MS)
+                ?: device.wait(Until.findObject(By.text("Play")), CHIP_TIMEOUT_MS)
+            if (play != null) {
+                play.click()
+                device.waitForIdle(DETAIL_IDLE_MS)
+                device.pressBack()
+            }
+        }
+    }
+
     @Test
     fun otherTopLevelScreens() {
         rule.collect(packageName = PACKAGE, includeInStartupProfile = false) {
