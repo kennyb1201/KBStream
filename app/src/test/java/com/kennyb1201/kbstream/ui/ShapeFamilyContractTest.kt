@@ -155,58 +155,6 @@ class ShapeFamilyContractTest {
     )
 
     /**
-     * Wide rows whose content is a wrap-content pill under a non-pill wrapper.
-     *
-     * These are the six dialog rows fenced in SettingsPillCardContractTest.
-     * Batch C replaces the capsule with the row-variant KBChoiceChip and drops
-     * both lists.
-     */
-    private val pendingPillContent = listOf(
-        PendingSite(
-            "settings/SettingsScreen.kt",
-            "External player picker: detected player row",
-            "onPick(player)",
-            "C",
-            "dialog row paints a wrap-content pill inside a full-width card; Batch C uses the row-variant chip"
-        ),
-        PendingSite(
-            "settings/SettingsScreen.kt",
-            "External player picker: choose custom app row",
-            "onChooseCustom",
-            "C",
-            "dialog row paints a wrap-content pill inside a full-width card; Batch C uses the row-variant chip"
-        ),
-        PendingSite(
-            "settings/SettingsScreen.kt",
-            "External player picker: ask every time row",
-            "onAskEachTime",
-            "C",
-            "dialog row paints a wrap-content pill inside a full-width card; Batch C uses the row-variant chip"
-        ),
-        PendingSite(
-            "settings/SettingsScreen.kt",
-            "External player picker: detected players only row",
-            "onClear",
-            "C",
-            "dialog row paints a wrap-content pill inside a full-width card; Batch C uses the row-variant chip"
-        ),
-        PendingSite(
-            "settings/SettingsScreen.kt",
-            "External player picker: installed app row",
-            "onPick(app)",
-            "C",
-            "dialog row paints a wrap-content pill inside a full-width card; Batch C uses the row-variant chip"
-        ),
-        PendingSite(
-            "settings/SettingsScreen.kt",
-            "Billboard catalogs: draft catalog row",
-            "draft = if (key in draft)",
-            "C",
-            "dialog row paints a wrap-content pill inside a full-width card; Batch C uses the row-variant chip"
-        )
-    )
-
-    /**
      * Variable-shape wrappers that have no matching variable paint inside.
      *
      * Poster tiles pass the viewer's Poster Edge choice to KBCard and the
@@ -660,11 +608,9 @@ class ShapeFamilyContractTest {
 
     @Test
     fun `wrap-content pill content needs a pill wrapper or the row variant`() {
-        val cards = allCards()
-        val nonPill = cards.filter { it.wrapperShape != "KBShapePill" }
-        filterPending(
-            nonPill,
-            violation = { card ->
+        val violations = allCards()
+            .filter { it.wrapperShape != "KBShapePill" }
+            .mapNotNull { card ->
                 val content = card.content
                 val hasPlainPill = Regex("(?<![A-Za-z0-9_])PillChip\\s*\\(").containsMatchIn(content)
                 val hasPlainChoice = Regex("(?<![A-Za-z0-9_])KBChoiceChip\\s*\\(")
@@ -680,8 +626,64 @@ class ShapeFamilyContractTest {
                 } else {
                     null
                 }
-            },
-            allowlist = pendingPillContent
+            }
+        assertTrue(
+            "wrap-content pill content needs a pill wrapper or the row-variant KBChoiceChip:\n" +
+                violations.joinToString("\n"),
+            violations.isEmpty()
+        )
+    }
+
+    @Test
+    fun `dialog rows use the row-variant chip and verify buttons use KBButton`() {
+        val settingsCards = cardsIn(File(uiDir, "settings/SettingsScreen.kt"))
+        val dialogMarkers = listOf(
+            "onPick(player)",
+            "onChooseCustom",
+            "onAskEachTime",
+            "onClear",
+            "onPick(app)",
+            "draft = if (key in draft)"
+        )
+        dialogMarkers.forEach { marker ->
+            val card = settingsCards.firstOrNull { it.header.contains(marker) }
+            assertTrue("dialog row $marker must be found", card != null)
+            card!!
+            assertEquals(
+                "dialog row $marker wrapper must be KBShapeRow",
+                "KBShapeRow",
+                card.wrapperShape
+            )
+            assertTrue(
+                "dialog row $marker must use the row-variant KBChoiceChip under KBShapeRow",
+                card.content.contains("KBChoiceChip(") &&
+                    card.content.contains("KBShapeRow") &&
+                    !card.content.contains("PillChip(")
+            )
+        }
+        val source = File(uiDir, "settings/SettingsScreen.kt").readText()
+        val verifyButtons = Regex(
+            "KBButton\\(\\s*label = if \\([A-Za-z]+\\) stringResource\\(R\\.string\\.settings_verifying_2\\) " +
+                "else stringResource\\(R\\.string\\.settings_verify\\)"
+        )
+        assertEquals(
+            "both Verify buttons must be KBButton",
+            2,
+            verifyButtons.findAll(source).count()
+        )
+        val chipSource = File(uiDir, "components/KBChoiceChip.kt").readText()
+        assertTrue(
+            "KBChoiceChip must take a shape with KBShapePill default",
+            chipSource.contains("shape: Shape = KBShapePill")
+        )
+        assertTrue(
+            "row-variant chip must use its shape for clip/background/border",
+            chipSource.contains(".clip(shape)") &&
+                Regex(",\\s*shape\\s*\\)").findAll(chipSource).count() >= 2
+        )
+        assertTrue(
+            "row-variant chip label must ellipsize",
+            chipSource.contains("overflow = TextOverflow.Ellipsis")
         )
     }
 

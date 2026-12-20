@@ -65,9 +65,12 @@ class BillboardCatalogsDialogContractTest {
             s.contains("searchAnchor(SettingsSearchIndex.entryForLabel(\"Billboard catalogs\"))")
         )
         assertEquals(
-            "the catalogs are chipped exactly once in the file: inside the dialog",
+            "the catalogs are chipped exactly once in the file: as the row-variant chip inside the dialog",
             1,
-            Regex("PillChip\\(label, selected = key in draft\\)").findAll(settings).count()
+            Regex(
+                "KBChoiceChip\\(\\s*label = label,\\s*selected = key in draft,\\s*" +
+                    "modifier = Modifier\\.fillMaxWidth\\(\\),\\s*shape = KBShapeRow\\s*\\)"
+            ).findAll(settings).count()
         )
         assertFalse(
             "the pane no longer composes a chip per catalog outside the dialog",

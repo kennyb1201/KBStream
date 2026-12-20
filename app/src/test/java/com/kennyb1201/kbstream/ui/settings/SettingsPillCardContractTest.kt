@@ -8,8 +8,9 @@ import org.junit.Test
 /**
  * Settings' choice pills are capsules, so the card that owns their focus ring
  * must be a capsule too. [SettingsPillCard] is the one wrapper that passes
- * KBShapePill to KBCard; this test keeps every wrap-content pill row on it and
- * names the full-width rows that deliberately stay row-shaped.
+ * KBShapePill to KBCard; this test keeps every wrap-content pill row on it. A
+ * full-width dialog row uses the row-variant KBChoiceChip (shape = KBShapeRow),
+ * guarded app-wide by ShapeFamilyContractTest.
  */
 class SettingsPillCardContractTest {
 
@@ -25,7 +26,6 @@ class SettingsPillCardContractTest {
         val content: String,
         val snippet: String
     ) {
-        val fullWidth: Boolean get() = header.contains("fillMaxWidth()")
         val pillShape: Boolean
             get() = Regex(
                 "shape\\s*=\\s*(?:com\\.kennyb1201\\.kbstream\\.ui\\.theme\\.)?KBShapePill\\b"
@@ -34,29 +34,6 @@ class SettingsPillCardContractTest {
             get() = content.contains("PillChip(") ||
                 Regex("(?<![A-Za-z0-9_])chip\\s*\\(").containsMatchIn(content)
     }
-
-    private data class FencedRow(val label: String, val marker: String)
-
-    /**
-     * Temporary fence (shape pass, Batch B): until Batch C lands, these six
-     * dialog rows still paint a wrap-content pill inside a full-width card. The
-     * app-wide ShapeFamilyContractTest allowlists them as pending Batch C; Batch
-     * C replaces the capsule with the row-variant KBChoiceChip under KBShapeRow
-     * and removes both lists. Each fence names its call so a new full-width pill
-     * row fails and needs a classification decision.
-     *
-     * The external-player dialog has five full-width pill rows by this rule
-     * (including the "Detected players only" reset row), plus the catalog draft
-     * row: six in total.
-     */
-    private val fencedFullWidthRows = listOf(
-        FencedRow("External player picker: detected player row", "onPick(player)"),
-        FencedRow("External player picker: choose custom app row", "onChooseCustom"),
-        FencedRow("External player picker: ask every time row", "onAskEachTime"),
-        FencedRow("External player picker: detected players only row", "onClear"),
-        FencedRow("External player picker: installed app row", "onPick(app)"),
-        FencedRow("Billboard catalogs: draft catalog row", "draft = if (key in draft)")
-    )
 
     private fun findSourceRoot(): File {
         val prefixes = listOf("", "app/")
@@ -226,40 +203,18 @@ class SettingsPillCardContractTest {
     }
 
     @Test
-    fun `no wrap-content pill row uses a default-shape KBCard`() {
+    fun `no pill row uses a default-shape KBCard`() {
         val cards = settingsFiles().flatMap { file ->
             cardsIn(file, file.readText())
         }
         val defaultPillCards = cards.filter { it.pillContent && !it.pillShape }
-        val wrapViolations = defaultPillCards.filterNot { it.fullWidth }
         assertTrue(
-            "wrap-content pill cards must use SettingsPillCard (KBCard shape = KBShapePill):\n" +
-                wrapViolations.joinToString("\n") {
+            "pill rows must use SettingsPillCard (KBCard shape = KBShapePill) or " +
+                "the row-variant KBChoiceChip under KBShapeRow:\n" +
+                defaultPillCards.joinToString("\n") {
                     "${it.file}:${it.line}: ${it.snippet}"
                 },
-            wrapViolations.isEmpty()
-        )
-
-        val fullWidth = defaultPillCards.filter { it.fullWidth }
-        val matched = mutableListOf<String>()
-        val unclassified = mutableListOf<CardCall>()
-        fullWidth.forEach { card ->
-            val fence = fencedFullWidthRows.firstOrNull { row ->
-                card.header.contains(row.marker) || card.content.contains(row.marker)
-            }
-            if (fence == null) unclassified += card else matched += fence.label
-        }
-        assertTrue(
-            "full-width pill rows are row-shaped unless classified here with a nearby label:\n" +
-                unclassified.joinToString("\n") {
-                    "${it.file}:${it.line}: ${it.snippet}"
-                },
-            unclassified.isEmpty()
-        )
-        assertEquals(
-            "the fenced full-width pill rows must match the classified list exactly",
-            fencedFullWidthRows.map { it.label }.sorted(),
-            matched.sorted()
+            defaultPillCards.isEmpty()
         )
     }
 

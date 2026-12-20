@@ -1855,7 +1855,9 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                KBCard(
+                                KBButton(
+                                    label = if (verifying) stringResource(R.string.settings_verifying_2) else stringResource(R.string.settings_verify),
+                                    labelColor = KBAccentText,
                                     onClick = {
                                         verifying = true
                                         verifyState = null
@@ -1863,19 +1865,8 @@ fun SettingsScreen(
                                             verifyState = MdbListClient.verifyKey(context)
                                             verifying = false
                                         }
-                                    },
-                                    modifier = Modifier.width(120.dp)
-                                ) {
-                                    Text(
-                                        text = if (verifying) stringResource(R.string.settings_verifying_2) else stringResource(R.string.settings_verify),
-                                        color = KBAccentText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .background(KBSurface, KBShapeSmall)
-                                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                }
+                                    }
+                                )
                             }
                         }
                         KeyRefusalLine(mdbListKeyRefused)
@@ -2728,7 +2719,9 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                KBCard(
+                                KBButton(
+                                    label = if (torboxVerifying) stringResource(R.string.settings_verifying_2) else stringResource(R.string.settings_verify),
+                                    labelColor = KBAccentText,
                                     onClick = {
                                         torboxVerifying = true
                                         torboxVerify = null
@@ -2747,19 +2740,8 @@ fun SettingsScreen(
                                             torboxVerify = verdict
                                             torboxVerifying = false
                                         }
-                                    },
-                                    modifier = Modifier.width(120.dp)
-                                ) {
-                                    Text(
-                                        text = if (torboxVerifying) stringResource(R.string.settings_verifying_2) else stringResource(R.string.settings_verify),
-                                        color = KBAccentText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .background(KBSurface, KBShapeSmall)
-                                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                }
+                                    }
+                                )
                             }
                             TorBoxAccountStatusLine(
                                 key = AppPreferences.getTorboxApiKey(context),
@@ -7330,22 +7312,40 @@ private fun SettingsExternalPlayerDialog(
                 players.forEach { player ->
                     KBCard(
                         onClick = { onPick(player) },
+                        shape = KBShapeRow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        PillChip(player.label, selectedPackage == player.packageName)
+                        KBChoiceChip(
+                            label = player.label,
+                            selected = selectedPackage == player.packageName,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = KBShapeRow
+                        )
                     }
                 }
                 KBCard(
                     onClick = onChooseCustom,
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    PillChip("Choose custom app…", selected = false)
+                    KBChoiceChip(
+                        label = "Choose custom app…",
+                        selected = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = KBShapeRow
+                    )
                 }
                 KBCard(
                     onClick = onAskEachTime,
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    PillChip("Ask every time (system chooser)", askEachTime)
+                    KBChoiceChip(
+                        label = "Ask every time (system chooser)",
+                        selected = askEachTime,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = KBShapeRow
+                    )
                 }
             }
             Row(
@@ -7398,16 +7398,31 @@ private fun SettingsCustomPlayerDialog(
                     .height(280.dp)
             ) {
                 item(key = "detected") {
-                    KBCard(onClick = onClear, modifier = Modifier.fillMaxWidth()) {
-                        PillChip("Detected players only", selectedPackage == null)
+                    KBCard(
+                        onClick = onClear,
+                        shape = KBShapeRow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        KBChoiceChip(
+                            label = "Detected players only",
+                            selected = selectedPackage == null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = KBShapeRow
+                        )
                     }
                 }
                 items(apps, key = { it.packageName }) { app ->
                     KBCard(
                         onClick = { onPick(app) },
+                        shape = KBShapeRow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        PillChip(app.label, selectedPackage == app.packageName)
+                        KBChoiceChip(
+                            label = app.label,
+                            selected = selectedPackage == app.packageName,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = KBShapeRow
+                        )
                     }
                 }
             }
@@ -7876,9 +7891,15 @@ private fun BillboardCatalogsDialog(
                             onClick = {
                                 draft = if (key in draft) draft - key else draft + key
                             },
+                            shape = KBShapeRow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            PillChip(label, selected = key in draft)
+                            KBChoiceChip(
+                                label = label,
+                                selected = key in draft,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = KBShapeRow
+                            )
                         }
                     }
                 }
