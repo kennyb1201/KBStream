@@ -44,7 +44,7 @@ object AppLanguage {
     val OPTIONS: List<Option> = listOf(
         Option(AUTO, "Auto", "Auto", UiCoverage.FULL),
         Option("en", "English", "English", UiCoverage.FULL),
-        Option("es", "Español", "Spanish", UiCoverage.FULL),
+        Option("es", "Español", "Spanish", UiCoverage.PARTIAL),
         Option("fr", "Français", "French", UiCoverage.ENGLISH_FALLBACK),
         Option("de", "Deutsch", "German", UiCoverage.PARTIAL),
         Option("ja", "日本語", "Japanese", UiCoverage.PARTIAL),

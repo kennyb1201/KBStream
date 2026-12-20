@@ -6608,6 +6608,28 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun searchKeywords(query: String): List<TmdbSearchKeywordResult> =
         searchKeywordsOrNull(query).orEmpty()
 
+    /** Pinned Browse keyword lookup by TMDB id (no English name search). */
+    suspend fun getKeywordById(keywordId: Int): TmdbSearchKeywordResult? {
+        if (apiKey.isBlank() || keywordId <= 0) return null
+        return runCatchingCancellable { api.getKeyword(keywordId, apiKey) }.getOrNull()
+    }
+
+    /**
+     * Pinned Browse collection lookup by TMDB id. The display name comes from
+     * the response for [languageTag], so explicit App languages localize chips
+     * while Auto/English keep the English name.
+     */
+    suspend fun getCollectionById(
+        collectionId: Int,
+        languageTag: String
+    ): TmdbCollectionDetail? {
+        if (apiKey.isBlank() || collectionId <= 0) return null
+        val language = languageTag.trim().ifEmpty { "en" }
+        return runCatchingCancellable {
+            api.getCollection(collectionId, apiKey, language = language)
+        }.getOrNull()
+    }
+
     /** [searchPersonOrNull] for keywords: the search rail's sixth wave. */
     suspend fun searchKeywordsOrNull(query: String): List<TmdbSearchKeywordResult>? {
         if (apiKey.isBlank()) return null

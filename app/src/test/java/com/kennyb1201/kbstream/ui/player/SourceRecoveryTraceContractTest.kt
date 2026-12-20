@@ -68,7 +68,7 @@ class SourceRecoveryTraceContractTest {
             trace.contains("SourceAddonSession.passedAbove(") &&
                 session.contains("\"hash-row\"") &&
                 session.contains("\"dead-addon\"") &&
-                session.contains("StreamRanker.isKnownBadStream(row) -> \"sunk\"")
+                session.contains("StreamRanker.isKnownBadStream(row, preferredLanguage) -> \"sunk\"")
         )
         assertTrue(
             "and the list is the rows between the source being left and the pick",
@@ -92,7 +92,8 @@ class SourceRecoveryTraceContractTest {
         assertTrue(
             "the walk asks for the ranker's verdict per row",
             native.contains("sunk = { i ->") &&
-                native.contains("StreamRanker.isKnownBadStream(it)") &&
+                native.contains("StreamRanker.isKnownBadStream(") &&
+                native.contains("AppLanguage.preferredContentLanguage(this)") &&
                 mpv.contains("sunk = { i ->")
         )
         val walk = session.substringAfter("fun nextIndex(")

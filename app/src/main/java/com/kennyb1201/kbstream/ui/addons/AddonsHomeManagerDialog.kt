@@ -205,14 +205,16 @@ internal fun CatalogManagerDialog(
     // Derived by [homeRailManagerRows] rather than inline: the phone manager
     // draws the same rows from the same function, so the two screens cannot
     // disagree about a row, its order, or whether an arrow would move it.
+    val managerContext = androidx.compose.ui.platform.LocalContext.current
     val rows: List<HomeRailManagerRow> =
-        remember(configurations, collectionsState, homeOrderVersion, libraryPins) {
+        remember(configurations, collectionsState, homeOrderVersion, libraryPins, managerContext) {
             homeRailManagerRows(
                 configurations = configurations,
                 collectionsState = collectionsState,
                 kidsMaxAge = kidsMaxAge,
                 isGuest = isGuest,
-                libraryPins = libraryPins
+                libraryPins = libraryPins,
+                context = managerContext
             )
         }
 

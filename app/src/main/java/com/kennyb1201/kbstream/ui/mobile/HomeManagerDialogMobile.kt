@@ -129,13 +129,15 @@ internal fun HomeManagerDialogMobile(
     // is added, moved, renamed or removed, so leaving it out of the keys would
     // leave a newly pinned list invisible until something else rebuilt the
     // dialog.
-    val rows = remember(configurations, collectionsState, homeOrderVersion, libraryPins) {
+    val managerContext = LocalContext.current
+    val rows = remember(configurations, collectionsState, homeOrderVersion, libraryPins, managerContext) {
         homeRailManagerRows(
             configurations = configurations,
             collectionsState = collectionsState,
             kidsMaxAge = kidsMaxAge,
             isGuest = isGuest,
-            libraryPins = libraryPins
+            libraryPins = libraryPins,
+            context = managerContext
         )
     }
     val visibleRows = rows.filter { !it.isHidden }

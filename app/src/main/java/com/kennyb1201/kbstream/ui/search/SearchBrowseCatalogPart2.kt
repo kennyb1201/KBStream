@@ -1247,7 +1247,7 @@ internal fun browseEntriesFor(
     isKidsMode: Boolean
 ): List<BrowseEntry> {
     val allowed = browseNamesFor(categoryKey, isKidsMode)?.toSet() ?: return entries
-    return entries.filter { it.name in allowed }
+    return entries.filter { it.canonicalName in allowed }
 }
 
 /**
@@ -1266,7 +1266,7 @@ internal fun missingBrowseNames(
     activeNames: List<String>,
     cached: List<BrowseEntry>
 ): List<String> {
-    val have = cached.mapTo(HashSet()) { it.name }
+    val have = cached.mapTo(HashSet()) { it.canonicalName }
     return activeNames.filterNot { it in have }
 }
 
@@ -1290,10 +1290,10 @@ internal fun mergeBrowseEntries(
     nameOrder: List<String>
 ): List<BrowseEntry> {
     val byName = LinkedHashMap<String, BrowseEntry>()
-    cached.forEach { byName.putIfAbsent(it.name, it) }
-    resolved.forEach { byName.putIfAbsent(it.name, it) }
+    cached.forEach { byName.putIfAbsent(it.canonicalName, it) }
+    resolved.forEach { byName.putIfAbsent(it.canonicalName, it) }
     val index = nameOrder.withIndex().associate { (order, name) -> name to order }
-    return byName.values.sortedBy { index[it.name] ?: Int.MAX_VALUE }
+    return byName.values.sortedBy { index[it.canonicalName] ?: Int.MAX_VALUE }
 }
 
 /**

@@ -152,6 +152,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.format.DateFormats
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import coil3.load
 import com.kennyb1201.kbstream.ui.components.logoRequest
@@ -19831,7 +19832,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // after every one of them has been tried (spec 2026-12-08
                     // addendum; see SourceAddonSession.nextIndex).
                     sunk = { i ->
-                        sources.getOrNull(i)?.let { StreamRanker.isKnownBadStream(it) } ?: false
+                        sources.getOrNull(i)?.let {
+                            StreamRanker.isKnownBadStream(
+                                it,
+                                AppLanguage.preferredContentLanguage(this)
+                            )
+                        } ?: false
                     },
                     prefer = prefer
                 ) ?: break
@@ -19918,10 +19924,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 dead = sessionDeadAddons,
                 fromIndex = currentSourceIndex + 1,
                 landed = index,
+                preferredLanguage = AppLanguage.preferredContentLanguage(this),
                 prefer = prefer
             )
         }
-        val crossing = StreamRanker.isKnownBadStream(picked)
+        val crossing = StreamRanker.isKnownBadStream(
+            picked,
+            AppLanguage.preferredContentLanguage(this)
+        )
         val line = buildString {
             append("source recovery: ")
             if (crossing) append("no honest source left, crossing to ") else append("pick ")

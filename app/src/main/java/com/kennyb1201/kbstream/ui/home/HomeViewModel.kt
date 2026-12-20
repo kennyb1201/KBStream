@@ -20976,7 +20976,12 @@ private suspend fun calculateEpisodesRemaining(
                             fun buildRail(items: List<MetaPreview>): Rail {
                                 val built = Rail(
                                     addonName = KIDS_ADDON_NAME,
-                                    catalogName = query.catalogName,
+                                    catalogName = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                                        .builtinCatalogTitle(
+                                            getApplication(),
+                                            query.catalogId,
+                                            query.catalogName
+                                        ),
                                     type = query.type,
                                     items = items,
                                     catalogId = query.catalogId,
@@ -21359,7 +21364,12 @@ private suspend fun calculateEpisodesRemaining(
 
                         val rail = Rail(
                             addonName = GUEST_ADDON_NAME,
-                            catalogName = spec.title,
+                            catalogName = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                                .builtinCatalogTitle(
+                                    getApplication(),
+                                    spec.catalogId,
+                                    spec.title
+                                ),
                             type = spec.railType,
                             items = filtered,
                             catalogId = spec.catalogId,
@@ -21699,10 +21709,17 @@ private suspend fun calculateEpisodesRemaining(
                                     "${metas.size} published=${visible.size}"
                             )
 
+                            val displayCatalogName =
+                                com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                                    .builtinCatalogTitle(
+                                        getApplication(),
+                                        catalogId,
+                                        formatCatalogName(catalogName)
+                                    )
                             val rail =
                                 Rail(
                                     addonName = PinnedRailsSpec.ADDON_NAME,
-                                    catalogName = formatCatalogName(catalogName),
+                                    catalogName = displayCatalogName,
                                     type = type,
                                     items = visible,
                                     catalogId = catalogId,
@@ -21721,7 +21738,7 @@ private suspend fun calculateEpisodesRemaining(
                                     addonName = PinnedRailsSpec.ADDON_NAME,
                                     catalogId = catalogId,
                                     catalogType = type,
-                                    catalogRawName = catalogName,
+                                    catalogRawName = displayCatalogName,
                                     baseUrl = activeBaseUrl,
                                     hideUpcoming = hideUpcoming,
                                     landscapeCards = landscapeCards,

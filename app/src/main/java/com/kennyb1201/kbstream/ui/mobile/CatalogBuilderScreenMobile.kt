@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
@@ -49,10 +50,8 @@ import com.kennyb1201.kbstream.data.catalogs.splitIds
 import com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchKeywordResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
-import com.kennyb1201.kbstream.ui.addons.CATALOG_CERTIFICATION_COUNTRY_OPTIONS
 import com.kennyb1201.kbstream.ui.addons.CATALOG_COUNTRY_OPTIONS
 import com.kennyb1201.kbstream.ui.addons.CATALOG_DECADE_CHOICES
-import com.kennyb1201.kbstream.ui.addons.CATALOG_DEFAULT_CERTIFICATION_COUNTRY
 import com.kennyb1201.kbstream.ui.addons.CATALOG_LANGUAGE_OPTIONS
 import com.kennyb1201.kbstream.ui.addons.CATALOG_MAX_RATING_OPTIONS
 import com.kennyb1201.kbstream.ui.addons.CATALOG_MIN_RATING_OPTIONS
@@ -74,6 +73,7 @@ import com.kennyb1201.kbstream.ui.addons.CatalogBuilderViewModel
 import com.kennyb1201.kbstream.ui.addons.CatalogCodeOption
 import com.kennyb1201.kbstream.ui.addons.CatalogFilterOption
 import com.kennyb1201.kbstream.ui.addons.CatalogIdField
+import com.kennyb1201.kbstream.ui.addons.catalogCertificationCountryOptions
 import com.kennyb1201.kbstream.ui.addons.catalogCertificationOptions
 import com.kennyb1201.kbstream.ui.addons.catalogGenreOptions
 import com.kennyb1201.kbstream.ui.addons.catalogGenreSummary
@@ -548,6 +548,8 @@ private fun CatalogEditorMobile(
     viewModel: CatalogBuilderViewModel,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val region = com.kennyb1201.kbstream.data.settings.AppRegion.selected(context)
     val filters = catalog.filters
     val keywordSuggestions by viewModel.keywordSuggestions.collectAsStateWithLifecycle()
     val keywordNames by viewModel.keywordNames.collectAsStateWithLifecycle()
@@ -884,9 +886,8 @@ private fun CatalogEditorMobile(
 
         BuilderSectionMobile("Age rating") {
             BuilderCodesMobile(
-                options = CATALOG_CERTIFICATION_COUNTRY_OPTIONS,
-                selected = filters.certificationCountry
-                    ?: CATALOG_DEFAULT_CERTIFICATION_COUNTRY,
+                options = catalogCertificationCountryOptions(region),
+                selected = filters.certificationCountry ?: region,
                 onSelect = viewModel::setCertificationCountry
             )
             Spacer(modifier = Modifier.height(6.dp))

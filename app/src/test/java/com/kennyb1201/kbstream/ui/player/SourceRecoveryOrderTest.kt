@@ -49,16 +49,16 @@ class SourceRecoveryOrderTest {
             addons = addons,
             fromIndex = fromIndex,
             dead = dead,
-            sunk = { i -> StreamRanker.isKnownBadStream(sources[i]) }
+            sunk = { i -> StreamRanker.isKnownBadStream(sources[i], "en") }
         )
 
     /** The ranker must agree with the rows this test calls sunk. */
     @Test
     fun `the test rows are what they claim to be`() {
-        assertFalse(StreamRanker.isKnownBadStream(english))
-        assertFalse(StreamRanker.isKnownBadStream(english2))
-        assertTrue(StreamRanker.isKnownBadStream(polish))
-        assertTrue(StreamRanker.isKnownBadStream(russian))
+        assertFalse(StreamRanker.isKnownBadStream(english, "en"))
+        assertFalse(StreamRanker.isKnownBadStream(english2, "en"))
+        assertTrue(StreamRanker.isKnownBadStream(polish, "en"))
+        assertTrue(StreamRanker.isKnownBadStream(russian, "en"))
     }
 
     @Test
@@ -83,7 +83,7 @@ class SourceRecoveryOrderTest {
                 addons = sunkAddons,
                 fromIndex = 0,
                 dead = emptySet(),
-                sunk = { i -> StreamRanker.isKnownBadStream(sunkFirst[i]) }
+                sunk = { i -> StreamRanker.isKnownBadStream(sunkFirst[i], "en") }
             )
         )
     }
@@ -96,7 +96,7 @@ class SourceRecoveryOrderTest {
             addons = allSunkAddons,
             fromIndex = from,
             dead = dead,
-            sunk = { i -> StreamRanker.isKnownBadStream(allSunk[i]) }
+            sunk = { i -> StreamRanker.isKnownBadStream(allSunk[i], "en") }
         )
         assertEquals("the best foreign row still heads it", 0, walk(0, emptySet()))
         assertEquals("and the walk still steps over a dead add-on", 1, walk(0, dead("TorBox")))
@@ -128,7 +128,8 @@ class SourceRecoveryOrderTest {
             addons = addons,
             dead = dead("HubDrive"),
             fromIndex = 0,
-            landed = 2
+            landed = 2,
+            preferredLanguage = "en"
         )
         assertEquals(
             "the honest row is named as dead-marked, not as sunk",
@@ -140,7 +141,8 @@ class SourceRecoveryOrderTest {
             addons = addons,
             dead = emptySet(),
             fromIndex = 0,
-            landed = 2
+            landed = 2,
+            preferredLanguage = "en"
         )
         assertEquals(
             "and an honest row passed by the ranker's order says so",

@@ -89,7 +89,8 @@ internal fun homeRailManagerRows(
      * fallback order for any pin the Home order has not placed yet. Empty on a
      * surface that does not manage them, which is why it defaults.
      */
-    libraryPins: List<LibraryHomeRailPin> = emptyList()
+    libraryPins: List<LibraryHomeRailPin> = emptyList(),
+    context: android.content.Context? = null
 ): List<HomeRailManagerRow> {
     val collectionByKey = collectionsState.collections.associateBy { it.key }
     val addonByKey = configurations.associateBy {
@@ -162,10 +163,12 @@ internal fun homeRailManagerRows(
                 title = KBHomeOrderPrefs.railTitle(
                     prefs,
                     key,
-                    KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()
+                    context?.let { KBHomeOrderPrefs.builtinDefaultTitle(it, key) }
+                        ?: KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()
                 ),
                 subtitle = "Built-in · " +
-                    KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty(),
+                    (context?.let { KBHomeOrderPrefs.builtinDefaultTitle(it, key) }
+                        ?: KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()),
                 isPinned = false,
                 isHidden = key in prefs.hiddenSet,
                 isBuiltinRail = true

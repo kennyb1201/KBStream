@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.catalogs
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.kb.KBFilters
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -37,7 +38,10 @@ const val MAX_CUSTOM_CATALOGS = 100
  * same region, which is what makes "on Netflix" mean the same shelf in both
  * places.
  */
-const val CATALOG_DEFAULT_REGION = "US"
+val CATALOG_DEFAULT_REGION: String get() = AppRegion.DEFAULT
+
+/** Region a new catalog defaults to; follows the profile Region setting. */
+fun catalogDefaultRegion(context: Context): String = AppRegion.selected(context)
 
 /**
  * One user-built catalog: a named, re-runnable TMDB /discover query.

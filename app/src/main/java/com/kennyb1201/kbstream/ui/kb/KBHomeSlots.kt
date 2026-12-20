@@ -192,7 +192,7 @@ object KBHomeSlots {
         )
 
         val legacyBrowseKey = BrowseHomeShortcuts.LEGACY_ROW_KEY
-        val placedBrowse = browseHomeRails(state.browseShortcuts)
+        val placedBrowse = browseHomeRails(state.browseShortcuts, context)
             .mapNotNull { rail ->
                 val flags = browseRailArrangementOf(
                     key = rail.key,

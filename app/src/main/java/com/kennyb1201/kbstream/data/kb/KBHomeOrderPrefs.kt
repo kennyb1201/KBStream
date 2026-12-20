@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.kb
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.R
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -751,6 +752,40 @@ object KBHomeOrderPrefs {
         BUILTIN_GUEST_TOP_RATED_SHOWS -> "Top Rated Shows"
         else -> null
     }
+
+    /** String resource for a built-in rail's default title. */
+    fun builtinDefaultTitleRes(key: String): Int? = when (key) {
+        BUILTIN_CONTINUE_WATCHING -> R.string.home_rail_continue_watching
+        BUILTIN_TOP_PICKS_FOR_YOU -> R.string.home_rail_top_picks_for_you
+        BUILTIN_UPCOMING_SCHEDULE -> R.string.home_rail_upcoming
+        BUILTIN_TOP_MOVIES_TODAY -> R.string.home_rail_top_movies_today
+        BUILTIN_TOP_SHOWS_TODAY -> R.string.home_rail_top_shows_today
+        BUILTIN_TOP_KIDS_MOVIES -> R.string.home_rail_top_kids_movies
+        BUILTIN_TOP_KIDS_SHOWS -> R.string.home_rail_top_kids_shows
+        BUILTIN_NEW_KIDS_MOVIES -> R.string.home_rail_new_kids_movies
+        BUILTIN_NEW_KIDS_SHOWS -> R.string.home_rail_new_kids_shows
+        BUILTIN_TRENDING_KIDS_MOVIES -> R.string.home_rail_trending_kids_movies
+        BUILTIN_TRENDING_KIDS_SHOWS -> R.string.home_rail_trending_kids_shows
+        BUILTIN_GUEST_LATEST_DIGITAL -> R.string.home_rail_latest_digital_releases
+        BUILTIN_GUEST_AIRING_NOW -> R.string.home_rail_airing_now
+        BUILTIN_GUEST_TRENDING_WEEK -> R.string.home_rail_trending_this_week
+        BUILTIN_GUEST_POPULAR_MOVIES -> R.string.home_rail_popular_movies
+        BUILTIN_GUEST_POPULAR_SHOWS -> R.string.home_rail_popular_shows
+        BUILTIN_GUEST_TOP_RATED_MOVIES -> R.string.home_rail_top_rated_movies
+        BUILTIN_GUEST_TOP_RATED_SHOWS -> R.string.home_rail_top_rated_shows
+        else -> null
+    }
+
+    /** Localized built-in title; English resource under Auto/English. */
+    fun builtinDefaultTitle(context: Context, key: String): String? =
+        builtinDefaultTitleRes(key)?.let { context.getString(it) } ?: builtinDefaultTitle(key)
+
+    /** Loader-spec title for an app-built catalog id, localized via resources. */
+    fun builtinCatalogTitle(context: Context, catalogId: String?, fallback: String): String =
+        builtinKeyForCatalogId(catalogId)
+            ?.let { builtinDefaultTitleRes(it) }
+            ?.let { context.getString(it) }
+            ?: fallback
 
     /** The title a rail draws: the viewer's override, else [defaultTitle]. */
     fun railTitle(order: KBHomeOrder, key: String, defaultTitle: String): String =

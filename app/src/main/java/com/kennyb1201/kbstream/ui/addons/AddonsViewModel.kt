@@ -294,7 +294,7 @@ class AddonsViewModel @Inject constructor(
                         isHidden = key in prefs.hiddenSet || key !in arranged
                     )
                 },
-                browseRails = browseHomeRails(BrowseHomeShortcuts.list(context)),
+                browseRails = browseHomeRails(BrowseHomeShortcuts.list(context), context),
                 customCatalogs = CustomCatalogStore.list(context),
                 statusMessage = _collections.value.statusMessage
             )

@@ -1173,7 +1173,7 @@ object StreamRanker {
      * binge group / addon match lifts a foreign-dubbed copy straight back over
      * the honest head for the next episode.
      */
-    internal fun isKnownBadStream(stream: Stream, preferredLanguage: String = "en"): Boolean {
+    internal fun isKnownBadStream(stream: Stream, preferredLanguage: String): Boolean {
         val claim = audioClaim(stream, preferredLanguage)
         return isKnownBad(searchableText(stream), claim)
     }

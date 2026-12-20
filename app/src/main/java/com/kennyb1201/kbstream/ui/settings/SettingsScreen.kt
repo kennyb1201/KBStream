@@ -7651,7 +7651,7 @@ private fun billboardFeedOptions(context: Context): List<Pair<String, String>> {
     return keys.map { key ->
         val title = order.renames[key]?.takeIf { it.isNotBlank() }
             ?: addonTitles[key]
-            ?: com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs.builtinDefaultTitle(key)
+            ?: com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs.builtinDefaultTitle(context, key)
             ?: key.substringAfterLast(':').ifBlank { key }
         key to com.kennyb1201.kbstream.ui.home.billboardFeedLabel(title)
     }

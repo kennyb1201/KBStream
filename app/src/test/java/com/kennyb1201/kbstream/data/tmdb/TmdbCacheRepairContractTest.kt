@@ -62,7 +62,8 @@ class TmdbCacheRepairContractTest {
         assertTrue(
             "it reads the CACHED row (no request) and compares the certification",
             repairs.contains("cachedDetailByTmdbId(") &&
-                repairs.contains("certificationUsOnly(isMovie = !isSeries)") &&
+                repairs.contains("certificationUsOnly(") &&
+                repairs.contains("region = AppRegion.selected(context)") &&
                 repairs.contains("if (certification != row.badCertification) return@forEach")
         )
         assertFalse(

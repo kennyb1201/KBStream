@@ -397,6 +397,12 @@ interface TmdbApiService {
     // NOTE the asymmetry: THESE accept include_adult, while search/keyword does
     // not (F3). Adding it there would be a silent no-op; here it keeps TMDB's
     // hard-core entries out of the list the ceiling walks.
+    @GET("keyword/{keyword_id}")
+    suspend fun getKeyword(
+        @Path("keyword_id") keywordId: Int,
+        @Query("api_key") apiKey: String
+    ): TmdbSearchKeywordResult
+
     @GET("keyword/{keyword_id}/movies")
     suspend fun getKeywordMovies(
         @Path("keyword_id") keywordId: Int,

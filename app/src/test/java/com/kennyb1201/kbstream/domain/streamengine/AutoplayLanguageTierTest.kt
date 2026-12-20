@@ -34,7 +34,7 @@ class AutoplayLanguageTierTest {
         assertTrue(tier("[Dubbin…] 1080p") == StreamRanker.LANG_FOREIGN)
         assertTrue(
             "and a foreign-declaring row is sunk with known-bad",
-            StreamRanker.isKnownBadStream(row("[Dubbin…] 1080p"))
+            StreamRanker.isKnownBadStream(row("[Dubbin…] 1080p"), "en")
         )
     }
 

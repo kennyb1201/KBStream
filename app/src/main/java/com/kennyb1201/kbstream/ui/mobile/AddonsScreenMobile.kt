@@ -591,7 +591,7 @@ fun AddonsScreenMobile(
                         ?.name
                     renameBuiltinDraft = order.renames[key]
                         ?: customName
-                        ?: KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()
+                        ?: KBHomeOrderPrefs.builtinDefaultTitle(context, key).orEmpty()
                     renameBuiltinHasOverride = order.renames[key] != null
                 },
                 onRename = { config ->

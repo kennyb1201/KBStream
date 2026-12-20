@@ -5,6 +5,7 @@ import com.kennyb1201.kbstream.data.catalogs.CATALOG_MEDIA_TV
 import com.kennyb1201.kbstream.data.catalogs.CatalogSort
 import com.kennyb1201.kbstream.data.catalogs.CustomCatalog
 import com.kennyb1201.kbstream.data.kb.KBFilters
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.ui.search.BROWSE_DECADES
 import com.kennyb1201.kbstream.ui.search.BROWSE_GENRES
 import com.kennyb1201.kbstream.ui.search.BROWSE_PROVIDER_ENTRIES
@@ -207,7 +208,17 @@ internal val CATALOG_RUNTIME_MAX_OPTIONS: List<Int> = listOf(0, 60, 90, 120, 150
  * The scale the age-rating row opens on. TMDB resolves a certification against
  * a country, so one is always written with the value.
  */
-internal const val CATALOG_DEFAULT_CERTIFICATION_COUNTRY = "US"
+internal val CATALOG_DEFAULT_CERTIFICATION_COUNTRY: String
+    get() = AppRegion.DEFAULT
+
+/** Certification country options, including a Region that is not in the short list. */
+internal fun catalogCertificationCountryOptions(region: String): List<CatalogCodeOption> =
+    if (CATALOG_CERTIFICATION_COUNTRY_OPTIONS.any { it.code == region }) {
+        CATALOG_CERTIFICATION_COUNTRY_OPTIONS
+    } else {
+        listOf(CatalogCodeOption(region, AppRegion.label(region))) +
+            CATALOG_CERTIFICATION_COUNTRY_OPTIONS
+    }
 
 internal val CATALOG_CERTIFICATION_COUNTRY_OPTIONS: List<CatalogCodeOption> = listOf(
     CatalogCodeOption("US", "United States"),

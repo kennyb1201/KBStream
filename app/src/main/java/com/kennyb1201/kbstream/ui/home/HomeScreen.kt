@@ -7619,11 +7619,12 @@ fun HomeScreen(
     // rail, the Spotlight scroll-back in Spotlight, and `openTopBar` in Modern.
     val drawBuiltinRail: @Composable (key: String, upHook: ((FocusRequester) -> Unit)?) -> Unit =
         { key, upHook ->
+            val builtinContext = LocalContext.current
             val title = builtinRailTitle(
                 key,
                 com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
-                    .builtinDefaultTitle(key)
-                    ?: "Upcoming"
+                    .builtinDefaultTitle(builtinContext, key)
+                    ?: builtinContext.getString(R.string.home_rail_upcoming)
             )
             if (
                 key ==

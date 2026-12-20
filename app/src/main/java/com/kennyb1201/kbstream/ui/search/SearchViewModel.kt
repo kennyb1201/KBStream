@@ -3208,7 +3208,24 @@ class SearchViewModel @Inject constructor(
             .orEmpty()
 
     private fun baseBrowseCategories(): List<BrowseCategory> =
-        localizeGenres(if (isKidsMode) kidsBrowseCategories() else BROWSE_CATEGORIES)
+        localizeGenres(
+            localizeCategoryLabels(if (isKidsMode) kidsBrowseCategories() else BROWSE_CATEGORIES)
+        )
+
+    /** Localized sidebar category names; English resources under Auto/English. */
+    private fun localizeCategoryLabels(categories: List<BrowseCategory>): List<BrowseCategory> =
+        categories.map { category ->
+            val labelRes = when (category.key) {
+                "genres" -> com.kennyb1201.kbstream.R.string.browse_category_genres
+                "keywords" -> com.kennyb1201.kbstream.R.string.browse_category_keywords
+                "services" -> com.kennyb1201.kbstream.R.string.browse_category_services
+                "studios" -> com.kennyb1201.kbstream.R.string.browse_category_studios
+                "decades" -> com.kennyb1201.kbstream.R.string.browse_category_decades
+                "collections" -> com.kennyb1201.kbstream.R.string.browse_category_collections
+                else -> null
+            }
+            if (labelRes != null) category.copy(label = app.getString(labelRes)) else category
+        }
 
     /**
      * Applies localized TMDB genre names by id. Ids stay pinned to the curated
@@ -3713,10 +3730,15 @@ class SearchViewModel @Inject constructor(
      * paths cannot disagree about what a name resolves to: a chip added there
      * has to be the chip a full resolve would have added.
      */
-    private suspend fun resolveKeywordName(name: String): BrowseEntry? =
-        tmdbRepository.searchKeywords(name)
+    private suspend fun resolveKeywordName(name: String): BrowseEntry? {
+        pinnedKeywordId(name)?.let { id ->
+            val hit = tmdbRepository.getKeywordById(id)
+            return BrowseEntry(id, hit?.name?.takeIf { it.isNotBlank() } ?: name)
+        }
+        return tmdbRepository.searchKeywords(name)
             .firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?.let { BrowseEntry(it.id, name) }
+    }
 
     /**
      * One collection name -> its TMDB id.
@@ -3727,6 +3749,13 @@ class SearchViewModel @Inject constructor(
      * [resolveMissingCatalogEntries].
      */
     private suspend fun resolveCollectionName(name: String): BrowseEntry? {
+        pinnedCollectionId(name)?.let { id ->
+            val detail = tmdbRepository.getCollectionById(
+                id,
+                AppLanguage.uiLanguageTag(app)
+            )
+            return BrowseEntry(id, detail?.name?.takeIf { it.isNotBlank() } ?: name)
+        }
         val results = tmdbRepository.searchCollection(name)
         return (results.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: results.firstOrNull())
@@ -3819,6 +3848,13 @@ class SearchViewModel @Inject constructor(
         runCatchingCancellable {
             val prefs = Prefs.file(app, PREFS_NAME)
             val savedAt = prefs.getLong(KEY_BROWSE_CATALOG_SAVED_AT, 0L)
+            val currentLanguage = AppLanguage.uiLanguageTag(app)
+            val cachedLanguage = prefs.getString(KEY_BROWSE_CATALOG_LANGUAGE, null)
+            // A cache written for another UI language carries that language's
+            // collection names. Treat it as a miss so the localized pass runs
+            // instead of showing the wrong language's chips.
+            if (cachedLanguage != null && cachedLanguage != currentLanguage) return
+            if (cachedLanguage == null && currentLanguage != "en") return
             val cached = readBrowseCatalogCache(prefs) ?: return
 
             // The cache is keyed by name and holds the union of both modes'
@@ -3909,8 +3945,17 @@ class SearchViewModel @Inject constructor(
             return (0 until arr.length()).mapNotNull { i ->
                 val pair = arr.optJSONArray(i) ?: return@mapNotNull null
                 val id = pair.optInt(0, -1)
-                val name = pair.optString(1)
-                if (id > 0 && name.isNotBlank()) BrowseEntry(id, name) else null
+                val canonical = pair.optString(1)
+                val display = if (pair.length() > 2) pair.optString(2) else canonical
+                if (id > 0 && canonical.isNotBlank()) {
+                    BrowseEntry(
+                        id = id,
+                        name = display.ifBlank { canonical },
+                        canonicalName = canonical
+                    )
+                } else {
+                    null
+                }
             }
         }
 
@@ -3958,13 +4003,19 @@ class SearchViewModel @Inject constructor(
             fun toJson(entries: List<BrowseEntry>): String {
                 val arr = JSONArray()
                 entries.forEach { entry ->
-                    arr.put(JSONArray().put(entry.id).put(entry.name))
+                    arr.put(
+                        JSONArray()
+                            .put(entry.id)
+                            .put(entry.canonicalName)
+                            .put(entry.name)
+                    )
                 }
                 return arr.toString()
             }
             Prefs.file(app, PREFS_NAME)
                 .edit()
                 .putLong(KEY_BROWSE_CATALOG_SAVED_AT, System.currentTimeMillis())
+                .putString(KEY_BROWSE_CATALOG_LANGUAGE, AppLanguage.uiLanguageTag(app))
                 .putString(KEY_BROWSE_KEYWORD_IDS, toJson(keywords))
                 .putString(KEY_BROWSE_COLLECTION_IDS, toJson(collections))
                 .apply()
@@ -4126,6 +4177,7 @@ class SearchViewModel @Inject constructor(
         const val KEY_BROWSE_KEYWORD_IDS = "browse_keyword_ids"
         const val KEY_BROWSE_COLLECTION_IDS = "browse_collection_ids"
         const val KEY_BROWSE_CATALOG_SAVED_AT = "browse_catalog_saved_at"
+        const val KEY_BROWSE_CATALOG_LANGUAGE = "browse_catalog_language"
 
         /**
          * How long the disk-cached keyword/collection ids are trusted. TMDB

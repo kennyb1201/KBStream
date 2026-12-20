@@ -96,6 +96,7 @@ import kotlinx.coroutines.withContext
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerPool
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -5427,7 +5428,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             val row = sources[i]
             if (row.url.isNullOrBlank()) continue
             if (row.url in languageDeadUrls) continue
-            if (StreamRanker.isKnownBadStream(row)) continue
+            if (StreamRanker.isKnownBadStream(row, AppLanguage.preferredContentLanguage(this))) continue
             return i
         }
         return null
@@ -8754,7 +8755,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // Honest/English rows first, the ranker's sunk class only after
                 // every one of them has been tried (spec 2026-12-08 addendum).
                 sunk = { i ->
-                    sources.getOrNull(i)?.let { StreamRanker.isKnownBadStream(it) } ?: false
+                    sources.getOrNull(i)?.let {
+                        StreamRanker.isKnownBadStream(it, AppLanguage.preferredContentLanguage(this))
+                    } ?: false
                 }
             ) ?: return null
             val stream = sources.getOrNull(candidateIndex) ?: return null
@@ -8985,7 +8988,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // It is still said out loud (spec 2026-12-08): a session that ended up on
         // a Polish-only copy has to show it was the last thing left, not a
         // ranking mistake.
-        if (StreamRanker.isKnownBadStream(next)) {
+        if (StreamRanker.isKnownBadStream(next, AppLanguage.preferredContentLanguage(this))) {
             val pickedIndex = sources.indexOfFirst { it === next }
             val currentIndex = sources.indexOfFirst { it.url == currentUrl }
             // The rows above the pick, described by the walk itself, so a paste
@@ -8997,7 +9000,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 addons = sourceAddons,
                 dead = sessionDeadAddons,
                 fromIndex = if (currentIndex >= 0) currentIndex + 1 else 0,
-                landed = pickedIndex
+                landed = pickedIndex,
+                preferredLanguage = AppLanguage.preferredContentLanguage(this)
             )
             val line = buildString {
                 append("source recovery: no honest source left, crossing to ")

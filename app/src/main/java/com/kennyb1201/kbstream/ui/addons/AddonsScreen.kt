@@ -653,7 +653,7 @@ fun AddonsScreen(
                 renameBuiltinDraft = order.renames[key]
                     ?: customName
                     ?: com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
-                        .builtinDefaultTitle(key).orEmpty()
+                        .builtinDefaultTitle(context, key).orEmpty()
                 renameBuiltinHasOverride = order.renames[key] != null
             },
             onRename = { config ->

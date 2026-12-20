@@ -171,6 +171,7 @@ internal object SourceAddonSession {
         dead: Set<String>,
         fromIndex: Int,
         landed: Int,
+        preferredLanguage: String,
         prefer: (Int) -> Boolean = { true }
     ): List<String> {
         if (landed <= fromIndex) return emptyList()
@@ -179,7 +180,7 @@ internal object SourceAddonSession {
             val reason = when {
                 row.url.isNullOrBlank() -> "hash-row"
                 isDead(addons, position, dead) -> "dead-addon"
-                StreamRanker.isKnownBadStream(row) -> "sunk"
+                StreamRanker.isKnownBadStream(row, preferredLanguage) -> "sunk"
                 !prefer(position) -> "same-encode"
                 else -> "skipped"
             }

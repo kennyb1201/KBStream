@@ -598,17 +598,20 @@ fun HomeScreenMobile(
         val continueWatchingTitle = mobileBuiltinRailTitle(
             renames = kbState.arrangement.renames,
             key = KBHomeOrderPrefs.BUILTIN_CONTINUE_WATCHING,
-            fallback = "Continue Watching"
+            fallback = context.getString(R.string.home_rail_continue_watching),
+            context = context
         )
         val upcomingTitle = mobileBuiltinRailTitle(
             renames = kbState.arrangement.renames,
             key = KBHomeOrderPrefs.BUILTIN_UPCOMING_SCHEDULE,
-            fallback = "Upcoming"
+            fallback = context.getString(R.string.home_rail_upcoming),
+            context = context
         )
         val topPicksTitle = mobileBuiltinRailTitle(
             renames = kbState.arrangement.renames,
             key = KBHomeOrderPrefs.BUILTIN_TOP_PICKS_FOR_YOU,
-            fallback = "Top Picks for You"
+            fallback = context.getString(R.string.home_rail_top_picks_for_you),
+            context = context
         )
 
         val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -5053,8 +5056,10 @@ internal fun heroMetaLine(
 internal fun mobileBuiltinRailTitle(
     renames: Map<String, String>,
     key: String,
-    fallback: String
+    fallback: String,
+    context: android.content.Context? = null
 ): String = renames[key]?.takeIf { it.isNotBlank() }
+    ?: context?.let { KBHomeOrderPrefs.builtinDefaultTitle(it, key) }
     ?: KBHomeOrderPrefs.builtinDefaultTitle(key)
     ?: fallback
 

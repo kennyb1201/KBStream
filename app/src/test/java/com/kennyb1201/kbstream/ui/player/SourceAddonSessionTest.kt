@@ -192,7 +192,7 @@ class SourceAddonSessionTest {
                 addons = listOf("A", "B", "C"),
                 fromIndex = 1,
                 dead = emptySet(),
-                sunk = { i -> StreamRanker.isKnownBadStream(sunkSources[i]) },
+                sunk = { i -> StreamRanker.isKnownBadStream(sunkSources[i], "en") },
                 prefer = prefer(sunkSources, reference)
             )
         )
@@ -210,6 +210,7 @@ class SourceAddonSessionTest {
             dead = emptySet(),
             fromIndex = 1,
             landed = 2,
+            preferredLanguage = "en",
             prefer = prefer(sources, reference)
         )
         assertEquals(listOf("2 same-encode"), above)

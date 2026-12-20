@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.tmdb
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.settings.AppRegion
 
 /**
  * Repairs for detail rows that were CACHED FROM WRONG UPSTREAM DATA
@@ -59,7 +60,10 @@ internal object TmdbCacheRepairs {
             val cached = repository.cachedDetailByTmdbId(row.tmdbId, row.type) ?: return@forEach
             val isSeries = row.type.equals("series", ignoreCase = true) ||
                 row.type.equals("tv", ignoreCase = true)
-            val certification = cached.certificationUsOnly(isMovie = !isSeries)
+            val certification = cached.certificationUsOnly(
+                isMovie = !isSeries,
+                region = AppRegion.selected(context)
+            )
             if (certification != row.badCertification) return@forEach
             repository.invalidateDetail(row.tmdbId, row.type)
         }

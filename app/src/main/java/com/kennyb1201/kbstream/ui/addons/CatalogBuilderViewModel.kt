@@ -511,7 +511,7 @@ class CatalogBuilderViewModel @Inject constructor(
                 filters.copy(
                     certification = code,
                     certificationCountry = filters.certificationCountry
-                        ?: CATALOG_DEFAULT_CERTIFICATION_COUNTRY
+                        ?: AppRegion.selected(getApplication())
                 )
             }
         }
@@ -539,7 +539,7 @@ class CatalogBuilderViewModel @Inject constructor(
                 filters.copy(
                     certificationLte = code,
                     certificationCountry = filters.certificationCountry
-                        ?: CATALOG_DEFAULT_CERTIFICATION_COUNTRY
+                        ?: AppRegion.selected(getApplication())
                 )
             }
         }

@@ -553,6 +553,8 @@ private fun CatalogEditor(
     onReleaseType: (String) -> Unit,
     onAddCustomIds: (CatalogIdField, List<Int>) -> Unit
 ) {
+    val context = LocalContext.current
+    val region = com.kennyb1201.kbstream.data.settings.AppRegion.selected(context)
     val filters = catalog.filters
     var keywordQuery by remember(catalog.id) { mutableStateOf("") }
     var castQuery by remember(catalog.id) { mutableStateOf("") }
@@ -910,10 +912,9 @@ private fun CatalogEditor(
             // Scale first, then the value read against it: TMDB resolves
             // `certification` per country, so the two chips are one rule.
             CodeChipRow(
-                options = CATALOG_CERTIFICATION_COUNTRY_OPTIONS,
+                options = catalogCertificationCountryOptions(region),
                 isSelected = {
-                    it == (filters.certificationCountry
-                        ?: CATALOG_DEFAULT_CERTIFICATION_COUNTRY)
+                    it == (filters.certificationCountry ?: region)
                 },
                 onToggle = onCertificationCountry
             )

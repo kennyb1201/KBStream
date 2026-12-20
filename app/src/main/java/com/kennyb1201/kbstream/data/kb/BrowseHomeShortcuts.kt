@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.kb
 
 import android.content.Context
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -294,13 +295,15 @@ enum class BrowseShortcutRail(
     /** Stable slug, part of the rail's arrangement key. */
     val slug: String,
     /** What the rail is called on Home and in the home manager. */
-    val title: String
+    val title: String,
+    /** Localized title resource. */
+    val titleRes: Int
 ) {
-    GENRES_TAGS("genres", "Genres & Tags"),
-    SERVICES("services", "Services & Networks"),
-    STUDIOS("studios", "Studios"),
-    DECADES("decades", "Decades"),
-    COLLECTIONS("collections", "Collections");
+    GENRES_TAGS("genres", "Genres & Tags", R.string.browse_rail_genres_tags),
+    SERVICES("services", "Services & Networks", R.string.browse_category_services),
+    STUDIOS("studios", "Studios", R.string.browse_category_studios),
+    DECADES("decades", "Decades", R.string.browse_category_decades),
+    COLLECTIONS("collections", "Collections", R.string.browse_category_collections);
 
     /**
      * Arrangement key for this rail ("browse:\u0001rail:genres", ...).
@@ -350,14 +353,19 @@ internal fun browseShortcutRail(categoryKey: String?): BrowseShortcutRail? =
  * rail.
  */
 internal fun browseHomeRails(
-    shortcuts: List<BrowseHomeShortcut>
+    shortcuts: List<BrowseHomeShortcut>,
+    context: Context? = null
 ): List<BrowseHomeRail> {
     val grouped = BrowseShortcutRail.entries.mapNotNull { rail ->
         val chips = shortcuts.filter { browseShortcutRail(it.categoryKey) == rail }
         if (chips.isEmpty()) {
             null
         } else {
-            BrowseHomeRail(key = rail.key, title = rail.title, shortcuts = chips)
+            BrowseHomeRail(
+                key = rail.key,
+                title = context?.getString(rail.titleRes) ?: rail.title,
+                shortcuts = chips
+            )
         }
     }
 
@@ -371,7 +379,7 @@ internal fun browseHomeRails(
         // dropping tiles the user added.
         grouped + BrowseHomeRail(
             key = BrowseHomeShortcuts.LEGACY_ROW_KEY,
-            title = "Browse",
+            title = context?.getString(R.string.browse_rail_legacy) ?: "Browse",
             shortcuts = unknown
         )
     }
@@ -517,3 +525,17 @@ internal fun browseShortcutCategoryLabel(categoryKey: String): String =
         "collections" -> "Collections"
         else -> categoryKey.replaceFirstChar { it.uppercase() }
     }
+
+/** Localized category caption for a Browse tile. */
+internal fun browseShortcutCategoryLabel(context: Context, categoryKey: String): String {
+    val res = when (categoryKey) {
+        "genres" -> R.string.browse_category_genres
+        "keywords" -> R.string.browse_category_keywords
+        "services" -> R.string.browse_category_services
+        "studios" -> R.string.browse_category_studios
+        "decades" -> R.string.browse_category_decades
+        "collections" -> R.string.browse_category_collections
+        else -> null
+    }
+    return res?.let { context.getString(it) } ?: browseShortcutCategoryLabel(categoryKey)
+}
