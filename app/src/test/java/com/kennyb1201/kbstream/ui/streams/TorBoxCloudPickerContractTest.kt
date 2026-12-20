@@ -319,7 +319,8 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "F3: the empty state states the new rule",
-            dialog.contains("Only finished, playable files are listed.")
+            dialog.contains("Only finished, playable files are listed.") ||
+                dialog.contains("R.string.settings_nothing_in_your_torbox_cloud_yet_or")
         )
     }
 
@@ -341,13 +342,15 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "and the field flexes with the sort control beside it",
-            body.contains("placeholder = \"Search files…\"") &&
+            (body.contains("placeholder = \"Search files…\"") ||
+                body.contains("R.string.settings_search_files")) &&
                 body.contains("modifier = Modifier.weight(1f)") &&
-                body.contains("label = \"Sort: \${sort.label}\"")
+                (body.contains("label = \"Sort: \${sort.label}\"") ||
+                    body.contains("R.string.settings_sort_label"))
         )
         assertTrue(
             "the controls stay ABOVE the list, so the weight still goes to rows",
-            body.indexOf("Search files…") in 0 until body.indexOf("else -> LazyColumn(")
+            body.indexOf("R.string.settings_search_files") in 0 until body.indexOf("else -> LazyColumn(")
         )
         assertTrue(
             "F6: the close-button fix's weight is still on the list",
@@ -365,8 +368,10 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "F4: no match is its own line, and the empty-cloud text is still there",
-            body.contains("No files match “\${query.trim()}”.") &&
-                body.contains("Nothing in your TorBox cloud yet")
+            (body.contains("No files match “\${query.trim()}”.") ||
+                body.contains("R.string.settings_torbox_no_files_match")) &&
+                (body.contains("Nothing in your TorBox cloud yet") ||
+                    body.contains("R.string.settings_nothing_in_your_torbox_cloud_yet_or"))
         )
         assertTrue(
             "§3: dialog-local only - no preference is read or written for this",
@@ -407,8 +412,8 @@ class TorBoxCloudPickerContractTest {
         assertTrue(
             "CLOSE is still the last child, and the weight is the list's alone - the " +
                 "button row is laid out inside the panel, not flexed with it",
-            body.indexOf("label = \"CLOSE\"") > body.indexOf("LazyColumn(") &&
-                !body.substringAfter("label = \"CLOSE\"").contains("weight(") &&
+            body.indexOf("R.string.action_close") > body.indexOf("LazyColumn(") &&
+                !body.substringAfter("R.string.action_close").contains("weight(") &&
                 body.contains("TvCloseButton(onClick = onDismiss)")
         )
         assertTrue(

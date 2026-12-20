@@ -25,10 +25,16 @@ class TorBoxCloudDialogFixContractTest {
     fun `dialog rows are plates with ellipsis and delete is danger on touch`() {
         val dialog = read("com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt")
         assertTrue(dialog.contains("private const val PANEL_SUBTITLE = \"Tap a finished file to play it\""))
-        assertTrue(dialog.contains("placeholder = \"Search your cloud…\""))
+        assertTrue(
+            dialog.contains("placeholder = \"Search your cloud…\"") ||
+                dialog.contains("R.string.settings_search_your_cloud")
+        )
         assertTrue(dialog.contains("torBoxAccountRows(rows, query)"))
         assertTrue(dialog.contains("TorBoxManageRules.header(rows, shown.size)"))
-        assertTrue(dialog.contains("No items match “"))
+        assertTrue(
+            dialog.contains("No items match “") ||
+                dialog.contains("R.string.settings_torbox_no_items_match")
+        )
         assertTrue(dialog.contains("clickable(enabled = !inert, onClick = onSelect)"))
         assertTrue(dialog.contains("danger = true,"))
         assertTrue(

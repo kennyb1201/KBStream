@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 847,
+    "candidates": 811,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 413,
+      "AUTO": 384,
       "CANVAS": 10,
-      "FORMAT": 148,
+      "FORMAT": 141,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 11
     },
-    "files_with_candidates": 122,
-    "unique_copy_groups": 611,
-    "collapsed_duplicates": 236,
-    "duplicate_groups": 141,
-    "ambiguous": 77
+    "files_with_candidates": 121,
+    "unique_copy_groups": 593,
+    "collapsed_duplicates": 218,
+    "duplicate_groups": 129,
+    "ambiguous": 73
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -47,14 +47,6 @@
         "AUTO": 42,
         "FORMAT": 20,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 6
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "count": 36,
-      "by_category": {
-        "AUTO": 29,
-        "FORMAT": 7
       }
     },
     {
@@ -1304,16 +1296,6 @@
       "proposed_key": "addons_move_up_one"
     },
     {
-      "id": "54ee8f2748",
-      "literal": "Deleting…",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_deleting"
-    },
-    {
       "id": "5a86c0f751",
       "literal": "Error: $error",
       "category": "FORMAT",
@@ -1418,26 +1400,6 @@
       "proposed_key": "detail_set_as_streams_backdrop"
     },
     {
-      "id": "70db1ab20c",
-      "literal": "Delete from TorBox?",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_delete_from_torbox"
-    },
-    {
-      "id": "713fd40d43",
-      "literal": "TorBox cloud",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_torbox_cloud"
-    },
-    {
       "id": "733c7da806",
       "literal": "1 selected",
       "category": "PLURAL",
@@ -1471,26 +1433,6 @@
       "proposed_key": "detail_take_this_chip_off_the_value_rail"
     },
     {
-      "id": "74eb413437",
-      "literal": "Delete",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_delete"
-    },
-    {
-      "id": "7685608d77",
-      "literal": "Search files…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_search_files"
-    },
-    {
       "id": "7dacad3055",
       "literal": "Season $targetSeason \\u2022 Episode $targetEpisode",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1500,16 +1442,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
       ],
       "proposed_key": "player_season_value_u2022_episode_value"
-    },
-    {
-      "id": "7fb9f8296b",
-      "literal": "Search your cloud…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_search_your_cloud"
     },
     {
       "id": "80385894d5",
@@ -1648,26 +1580,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
       ],
       "proposed_key": "actor_view_more_2"
-    },
-    {
-      "id": "9dbdf15045",
-      "literal": "BACK TO ITEMS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_back_to_items"
-    },
-    {
-      "id": "a0567382e0",
-      "literal": "Reading your cloud…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_reading_your_cloud"
     },
     {
       "id": "a24edc123d",
@@ -2119,16 +2031,6 @@
       "proposed_key": "app_clear_watched_status_on_this_device_and"
     },
     {
-      "id": "existing:action_close",
-      "literal": "CLOSE",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "action_close"
-    },
-    {
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
@@ -2178,17 +2080,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "action_try_again"
-    },
-    {
-      "id": "existing:addons_refresh",
-      "literal": "REFRESH",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "addons_refresh"
     },
     {
       "id": "existing:app_get_a_notification_on_the_day_a",
@@ -2409,16 +2300,6 @@
       "proposed_key": "library_watched_hidden"
     },
     {
-      "id": "existing:rating_cancel",
-      "literal": "Cancel",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "rating_cancel"
-    },
-    {
       "id": "existing:search_add_to_home",
       "literal": "Add to Home",
       "category": "AUTO",
@@ -2503,16 +2384,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "search_open_subtitle_file"
-    },
-    {
-      "id": "fe570429bb",
-      "literal": "Sort: ${sort.label}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
-      ],
-      "proposed_key": "settings_sort_value"
     },
     {
       "id": "fe78a64780",
@@ -12132,474 +12003,6 @@
       "duplicate_group": "75225e9090",
       "ambiguous": false,
       "reason": "log or diagnostics literal"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 158,
-      "function": "TorBoxCloudListDialog",
-      "shape": "named:message",
-      "literal": "TMDB could not match “${row.torrentName}” to a title, ",
-      "category": "FORMAT",
-      "proposed_key": "settings_tmdb_could_not_match_value_to_a",
-      "key_status": "new",
-      "duplicate_group": "71f20dbf21",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 236,
-      "function": "TorBoxCloudListDialog",
-      "shape": "Text",
-      "literal": "BACK TO ITEMS",
-      "category": "AUTO",
-      "proposed_key": "settings_back_to_items",
-      "key_status": "new",
-      "duplicate_group": "9dbdf15045",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 244,
-      "function": "TorBoxCloudListDialog",
-      "shape": "named:label",
-      "literal": "BACK TO ITEMS",
-      "category": "AUTO",
-      "proposed_key": "settings_back_to_items",
-      "key_status": "reused-new",
-      "duplicate_group": "9dbdf15045",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 291,
-      "function": "TorBoxCloudListDialog",
-      "shape": "named:title",
-      "literal": "TorBox cloud",
-      "category": "AUTO",
-      "proposed_key": "settings_torbox_cloud",
-      "key_status": "new",
-      "duplicate_group": "713fd40d43",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 298,
-      "function": "TorBoxCloudListDialog",
-      "shape": "named:title",
-      "literal": "TorBox cloud",
-      "category": "AUTO",
-      "proposed_key": "settings_torbox_cloud",
-      "key_status": "reused-new",
-      "duplicate_group": "713fd40d43",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 382,
-      "function": "TorBoxAccountBody",
-      "shape": "named:placeholder",
-      "literal": "Search your cloud…",
-      "category": "AUTO",
-      "proposed_key": "settings_search_your_cloud",
-      "key_status": "new",
-      "duplicate_group": "7fb9f8296b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 390,
-      "function": "TorBoxAccountBody",
-      "shape": "named:placeholder",
-      "literal": "Search your cloud…",
-      "category": "AUTO",
-      "proposed_key": "settings_search_your_cloud",
-      "key_status": "reused-new",
-      "duplicate_group": "7fb9f8296b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 414,
-      "function": "TorBoxAccountBody",
-      "shape": "named:label",
-      "literal": "REFRESH",
-      "category": "AUTO",
-      "proposed_key": "addons_refresh",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_refresh",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 418,
-      "function": "TorBoxAccountBody",
-      "shape": "Text",
-      "literal": "REFRESH",
-      "category": "AUTO",
-      "proposed_key": "addons_refresh",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_refresh",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 428,
-      "function": "TorBoxAccountBody",
-      "shape": "Text",
-      "literal": "Reading your cloud…",
-      "category": "AUTO",
-      "proposed_key": "settings_reading_your_cloud",
-      "key_status": "new",
-      "duplicate_group": "a0567382e0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 433,
-      "function": "TorBoxAccountBody",
-      "shape": "Text",
-      "literal": "Couldn't read your TorBox cloud. Check your connection and try Refresh.",
-      "category": "AUTO",
-      "proposed_key": "settings_couldnt_read_your_torbox_cloud_check_your",
-      "key_status": "new",
-      "duplicate_group": "1d5f34e3a9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 438,
-      "function": "TorBoxAccountBody",
-      "shape": "Text",
-      "literal": "Nothing in your TorBox cloud yet.",
-      "category": "AUTO",
-      "proposed_key": "settings_nothing_in_your_torbox_cloud_yet",
-      "key_status": "new",
-      "duplicate_group": "072ea04a54",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 443,
-      "function": "TorBoxAccountBody",
-      "shape": "Text",
-      "literal": "No items match “$trimmedQuery”.",
-      "category": "FORMAT",
-      "proposed_key": "settings_no_items_match_value",
-      "key_status": "new",
-      "duplicate_group": "d239d1e977",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 488,
-      "function": "TorBoxAccountBody",
-      "shape": "named:label",
-      "literal": "CLOSE",
-      "category": "AUTO",
-      "proposed_key": "action_close",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_close",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 547,
-      "function": "TorBoxItemRow",
-      "shape": "Text",
-      "literal": "${item.kind.chip} · $state · $meta",
-      "category": "FORMAT",
-      "proposed_key": "settings_value_value_value",
-      "key_status": "new",
-      "duplicate_group": "c3a87971c8",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 556,
-      "function": "TorBoxItemRow",
-      "shape": "named:label",
-      "literal": "Deleting…",
-      "category": "AUTO",
-      "proposed_key": "settings_deleting",
-      "key_status": "new",
-      "duplicate_group": "54ee8f2748",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 556,
-      "function": "TorBoxItemRow",
-      "shape": "named:label",
-      "literal": "Delete",
-      "category": "AUTO",
-      "proposed_key": "settings_delete",
-      "key_status": "new",
-      "duplicate_group": "74eb413437",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 607,
-      "function": "TorBoxItemRow",
-      "shape": "named:text",
-      "literal": "Deleting…",
-      "category": "AUTO",
-      "proposed_key": "settings_deleting",
-      "key_status": "reused-new",
-      "duplicate_group": "54ee8f2748",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 607,
-      "function": "TorBoxItemRow",
-      "shape": "named:text",
-      "literal": "Delete",
-      "category": "AUTO",
-      "proposed_key": "settings_delete",
-      "key_status": "reused-new",
-      "duplicate_group": "74eb413437",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 654,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "Text",
-      "literal": "Cancel",
-      "category": "AUTO",
-      "proposed_key": "rating_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:rating_cancel",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 665,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:text",
-      "literal": "Deleting…",
-      "category": "AUTO",
-      "proposed_key": "settings_deleting",
-      "key_status": "reused-new",
-      "duplicate_group": "54ee8f2748",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 665,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:text",
-      "literal": "Delete",
-      "category": "AUTO",
-      "proposed_key": "settings_delete",
-      "key_status": "reused-new",
-      "duplicate_group": "74eb413437",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 673,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:label",
-      "literal": "Cancel",
-      "category": "AUTO",
-      "proposed_key": "rating_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:rating_cancel",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 678,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:label",
-      "literal": "Deleting…",
-      "category": "AUTO",
-      "proposed_key": "settings_deleting",
-      "key_status": "reused-new",
-      "duplicate_group": "54ee8f2748",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 678,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:label",
-      "literal": "Delete",
-      "category": "AUTO",
-      "proposed_key": "settings_delete",
-      "key_status": "reused-new",
-      "duplicate_group": "74eb413437",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 688,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:title",
-      "literal": "Delete from TorBox?",
-      "category": "AUTO",
-      "proposed_key": "settings_delete_from_torbox",
-      "key_status": "new",
-      "duplicate_group": "70db1ab20c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 690,
-      "function": "TorBoxDeleteConfirmDialog",
-      "shape": "named:title",
-      "literal": "Delete from TorBox?",
-      "category": "AUTO",
-      "proposed_key": "settings_delete_from_torbox",
-      "key_status": "reused-new",
-      "duplicate_group": "70db1ab20c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 730,
-      "function": "CloudListBody",
-      "shape": "named:placeholder",
-      "literal": "Search files…",
-      "category": "AUTO",
-      "proposed_key": "settings_search_files",
-      "key_status": "new",
-      "duplicate_group": "7685608d77",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 738,
-      "function": "CloudListBody",
-      "shape": "named:placeholder",
-      "literal": "Search files…",
-      "category": "AUTO",
-      "proposed_key": "settings_search_files",
-      "key_status": "reused-new",
-      "duplicate_group": "7685608d77",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 750,
-      "function": "CloudListBody",
-      "shape": "named:label",
-      "literal": "Sort: ${sort.label}",
-      "category": "FORMAT",
-      "proposed_key": "settings_sort_value",
-      "key_status": "new",
-      "duplicate_group": "fe570429bb",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 752,
-      "function": "CloudListBody",
-      "shape": "named:label",
-      "literal": "Sort: ${sort.label}",
-      "category": "FORMAT",
-      "proposed_key": "settings_sort_value",
-      "key_status": "reused-new",
-      "duplicate_group": "fe570429bb",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 758,
-      "function": "CloudListBody",
-      "shape": "Text",
-      "literal": "Reading your cloud…",
-      "category": "AUTO",
-      "proposed_key": "settings_reading_your_cloud",
-      "key_status": "reused-new",
-      "duplicate_group": "a0567382e0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 764,
-      "function": "CloudListBody",
-      "shape": "Text",
-      "literal": "Nothing in your TorBox cloud yet, or no files have finished ",
-      "category": "FORMAT",
-      "proposed_key": "settings_nothing_in_your_torbox_cloud_yet_or",
-      "key_status": "new",
-      "duplicate_group": "83a57e210f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 774,
-      "function": "CloudListBody",
-      "shape": "Text",
-      "literal": "No files match “${query.trim()}”.",
-      "category": "FORMAT",
-      "proposed_key": "settings_no_files_match_value",
-      "key_status": "new",
-      "duplicate_group": "81e0e22507",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 818,
-      "function": "CloudListBody",
-      "shape": "named:label",
-      "literal": "CLOSE",
-      "category": "AUTO",
-      "proposed_key": "action_close",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_close",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
-      "line": 850,
-      "function": "TvCloseButton",
-      "shape": "Text",
-      "literal": "CLOSE",
-      "category": "AUTO",
-      "proposed_key": "action_close",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_close",
-      "ambiguous": false,
-      "reason": null
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxReviewDialog.kt",

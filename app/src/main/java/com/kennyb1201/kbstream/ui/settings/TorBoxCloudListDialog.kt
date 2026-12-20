@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
@@ -155,8 +157,10 @@ fun TorBoxCloudListDialog(
             )
             busy = false
             if (resolved == null) {
-                message = "TMDB could not match “${row.torrentName}” to a title, " +
-                    "so there is nowhere to open."
+                message = context.getString(
+                    R.string.settings_torbox_tmdb_no_match,
+                    row.torrentName
+                )
                 return@launch
             }
             val episode = row.season?.let { season -> row.episode?.let { season to it } }
@@ -233,7 +237,7 @@ fun TorBoxCloudListDialog(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                     ) {
                         Text(
-                            text = "BACK TO ITEMS",
+                            text = stringResource(R.string.settings_back_to_items),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -241,7 +245,7 @@ fun TorBoxCloudListDialog(
                     }
                 } else {
                     TouchKBButton(
-                        label = "BACK TO ITEMS",
+                        label = stringResource(R.string.settings_back_to_items),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                         onClick = { selectedKey = null }
                     )
@@ -288,14 +292,14 @@ fun TorBoxCloudListDialog(
         SettingsModalHold()
         if (FormFactor.isTv) {
             TvKBDialogPanel(
-                title = "TorBox cloud",
+                title = stringResource(R.string.settings_torbox_cloud),
                 subtitle = PANEL_SUBTITLE,
                 modifier = Modifier.heightIn(max = 560.dp)
             ) { body() }
         } else {
             val screenHeight = LocalConfiguration.current.screenHeightDp
             TouchKBDialogPanel(
-                title = "TorBox cloud",
+                title = stringResource(R.string.settings_torbox_cloud),
                 subtitle = PANEL_SUBTITLE,
                 modifier = Modifier.heightIn(max = (screenHeight * 0.85f).dp)
             ) { body() }
@@ -379,7 +383,7 @@ private fun TorBoxAccountBody(
                 TouchKBTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = "Search your cloud…",
+                    placeholder = stringResource(R.string.settings_search_your_cloud),
                     onClear = { onQueryChange("") },
                     modifier = Modifier.weight(1f)
                 )
@@ -387,7 +391,7 @@ private fun TorBoxAccountBody(
                 TvKBTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = "Search your cloud…",
+                    placeholder = stringResource(R.string.settings_search_your_cloud),
                     keepFocusOnDone = true,
                     openKeyboardOnFocus = false,
                     closeKeyboardOnBlur = true,
@@ -411,11 +415,11 @@ private fun TorBoxAccountBody(
                 modifier = Modifier.weight(1f)
             )
             if (touch) {
-                TouchKBButton(label = "REFRESH", onClick = onRefresh)
+                TouchKBButton(label = stringResource(R.string.addons_refresh), onClick = onRefresh)
             } else {
                 KBCard(onClick = onRefresh) {
                     Text(
-                        text = "REFRESH",
+                        text = stringResource(R.string.addons_refresh),
                         color = KBTextHi,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -425,22 +429,22 @@ private fun TorBoxAccountBody(
         }
         when {
             loading -> Text(
-                text = "Reading your cloud…",
+                text = stringResource(R.string.settings_reading_your_cloud),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
             readFailed && rows.isEmpty() -> Text(
-                text = "Couldn't read your TorBox cloud. Check your connection and try Refresh.",
+                text = stringResource(R.string.settings_couldnt_read_your_torbox_cloud_check_your),
                 color = KBDangerHi,
                 style = MaterialTheme.typography.bodyMedium
             )
             rows.isEmpty() -> Text(
-                text = "Nothing in your TorBox cloud yet.",
+                text = stringResource(R.string.settings_nothing_in_your_torbox_cloud_yet),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
             shown.isEmpty() -> Text(
-                text = "No items match “$trimmedQuery”.",
+                text = stringResource(R.string.settings_torbox_no_items_match, trimmedQuery),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -485,7 +489,7 @@ private fun TorBoxAccountBody(
         ) {
             if (touch) {
                 TouchKBButton(
-                    label = "CLOSE",
+                    label = stringResource(R.string.action_close),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onDismiss
                 )
@@ -544,7 +548,12 @@ private fun TorBoxItemRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${item.kind.chip} · $state · $meta",
+                        text = stringResource(
+                            R.string.settings_torbox_file_line,
+                            item.kind.chip,
+                            state,
+                            meta
+                        ),
                         color = if (inert) KBTextLo.copy(alpha = 0.55f) else KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
@@ -553,7 +562,7 @@ private fun TorBoxItemRow(
                     )
                 }
                 TouchKBButton(
-                    label = if (deleting) "Deleting…" else "Delete",
+                    label = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
                     danger = true,
                     enabled = !deleting,
                     onClick = onDelete
@@ -604,7 +613,7 @@ private fun TorBoxItemRow(
                     modifier = Modifier.width(112.dp)
                 ) {
                     Text(
-                        text = if (deleting) "Deleting…" else "Delete",
+                        text = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
                         color = if (deleting) KBTextLo else KBDangerHi,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
@@ -651,7 +660,7 @@ private fun TorBoxDeleteConfirmDialog(
                             modifier = Modifier.weight(1f).focusRequester(cancelFocus)
                         ) {
                             Text(
-                                text = "Cancel",
+                                text = stringResource(R.string.rating_cancel),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -662,7 +671,7 @@ private fun TorBoxDeleteConfirmDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = if (deleting) "Deleting…" else "Delete",
+                                text = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
                                 color = if (deleting) KBTextLo else KBDangerHi,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -670,12 +679,12 @@ private fun TorBoxDeleteConfirmDialog(
                         }
                     } else {
                         TouchKBButton(
-                            label = "Cancel",
+                            label = stringResource(R.string.rating_cancel),
                             modifier = Modifier.weight(1f),
                             onClick = onCancel
                         )
                         TouchKBButton(
-                            label = if (deleting) "Deleting…" else "Delete",
+                            label = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
                             enabled = !deleting,
                             modifier = Modifier.weight(1f),
                             onClick = onConfirm
@@ -685,9 +694,9 @@ private fun TorBoxDeleteConfirmDialog(
             }
         }
         if (FormFactor.isTv) {
-            TvKBDialogPanel(title = "Delete from TorBox?") { content() }
+            TvKBDialogPanel(title = stringResource(R.string.settings_delete_from_torbox)) { content() }
         } else {
-            TouchKBDialogPanel(title = "Delete from TorBox?") { content() }
+            TouchKBDialogPanel(title = stringResource(R.string.settings_delete_from_torbox)) { content() }
         }
     }
 }
@@ -727,7 +736,7 @@ private fun CloudListBody(
                 TouchKBTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = "Search files…",
+                    placeholder = stringResource(R.string.settings_search_files),
                     onClear = { query = "" },
                     modifier = Modifier.weight(1f)
                 )
@@ -735,7 +744,7 @@ private fun CloudListBody(
                 TvKBTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = "Search files…",
+                    placeholder = stringResource(R.string.settings_search_files),
                     // Manual IME, like the guide's overlay: a modal dialog must
                     // keep the list reachable, so focus alone never opens the
                     // full-screen leanback keyboard - OK starts editing, a
@@ -747,22 +756,25 @@ private fun CloudListBody(
                 )
             }
             if (touch) {
-                TouchKBButton(label = "Sort: ${sort.label}") { sort = sort.next() }
+                TouchKBButton(
+                    label = stringResource(R.string.settings_sort_label, sort.label)
+                ) { sort = sort.next() }
             } else {
-                SortCard(label = "Sort: ${sort.label}") { sort = sort.next() }
+                SortCard(
+                    label = stringResource(R.string.settings_sort_label, sort.label)
+                ) { sort = sort.next() }
             }
         }
 
         when {
             loading -> Text(
-                text = "Reading your cloud…",
+                text = stringResource(R.string.settings_reading_your_cloud),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
 
             rows.isEmpty() -> Text(
-                text = "Nothing in your TorBox cloud yet, or no files have finished " +
-                    "downloading. Only finished, playable files are listed.",
+                text = stringResource(R.string.settings_nothing_in_your_torbox_cloud_yet_or),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -771,7 +783,10 @@ private fun CloudListBody(
             // the controls and CLOSE stay where they are - a search that comes
             // back empty must not look like a broken dialog.
             shown.isEmpty() -> Text(
-                text = "No files match “${query.trim()}”.",
+                text = stringResource(
+                    R.string.settings_torbox_no_files_match,
+                    query.trim()
+                ),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -815,7 +830,7 @@ private fun CloudListBody(
         ) {
             if (touch) {
                 TouchKBButton(
-                    label = "CLOSE",
+                    label = stringResource(R.string.action_close),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onDismiss
                 )
@@ -847,7 +862,7 @@ private fun SortCard(label: String, onClick: () -> Unit) {
 private fun TvCloseButton(onClick: () -> Unit) {
     KBCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "CLOSE",
+            text = stringResource(R.string.action_close),
             color = KBTextHi,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)

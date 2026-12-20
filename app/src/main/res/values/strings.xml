@@ -2056,4 +2056,24 @@
         <item quantity="one">%1$d hidden chip</item>
         <item quantity="other">%1$d hidden chips</item>
     </plurals>
+
+    <!-- Batch O2: TorBoxCloudListDialog.kt -->
+    <string name="settings_back_to_items">BACK TO ITEMS</string>
+    <string name="settings_couldnt_read_your_torbox_cloud_check_your">Couldn\'t read your TorBox cloud. Check your connection and try Refresh.</string>
+    <string name="settings_delete">Delete</string>
+    <string name="settings_delete_from_torbox">Delete from TorBox?</string>
+    <string name="settings_deleting">Deleting…</string>
+    <string name="settings_nothing_in_your_torbox_cloud_yet">Nothing in your TorBox cloud yet.</string>
+    <string name="settings_nothing_in_your_torbox_cloud_yet_or">Nothing in your TorBox cloud yet, or no files have finished downloading. Only finished, playable files are listed.</string>
+    <string name="settings_reading_your_cloud">Reading your cloud…</string>
+    <string name="settings_search_files">Search files…</string>
+    <string name="settings_search_your_cloud">Search your cloud…</string>
+    <string name="settings_torbox_cloud">TorBox cloud</string>
+
+    <!-- Batch O2: TorBoxCloudListDialog.kt manuals -->
+    <string name="settings_torbox_tmdb_no_match">TMDB could not match “%1$s” to a title, so there is nowhere to open.</string>
+    <string name="settings_torbox_no_items_match">No items match “%1$s”.</string>
+    <string name="settings_torbox_file_line">%1$s · %2$s · %3$s</string>
+    <string name="settings_sort_label">Sort: %1$s</string>
+    <string name="settings_torbox_no_files_match">No files match “%1$s”.</string>
 </resources>
