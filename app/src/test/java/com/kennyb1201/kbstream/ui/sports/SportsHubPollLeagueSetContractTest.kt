@@ -96,6 +96,40 @@ class SportsHubPollLeagueSetContractTest {
         )
     }
 
+    @Test
+    fun `the open sheet's league joins both live-set derivations and the beat keep-alive`() {
+        val body = loop()
+        val sync = viewModel
+            .substringAfter("private fun syncLivePoll(")
+            .substringBefore("private suspend fun refreshLeagues(")
+        assertEquals(
+            "arming and the per-wake re-derive both pass the open sheet's league",
+            2,
+            Regex("sheetLeaguePath = detailRequest\\?\\.first,").findAll(sync).count()
+        )
+        assertTrue(
+            "the per-wake derivation is inside the loop body",
+            body.contains("sheetLeaguePath = detailRequest?.first,")
+        )
+        val open = viewModel
+            .substringAfter("fun openDetail(game: SportsGame) {")
+            .substringBefore("fun closeDetail()")
+        assertTrue(
+            "openDetail sets detailRequest before re-aiming the tick",
+            open.contains("detailRequest = game.league to game.eventId") &&
+                open.indexOf("detailRequest = game.league to game.eventId") <
+                open.indexOf("syncLivePoll()")
+        )
+        val beat = viewModel
+            .substringAfter("private suspend fun refreshLeagues(")
+            .substringBefore("private fun refreshDetailSummary(")
+        assertTrue(
+            "the still-worth-polling return keeps a live sheet league alive",
+            beat.contains("val sheetLeaguePath = detailRequest?.first") &&
+                beat.contains("if (path == sheetLeaguePath && SportsLivePollRules.hasLiveGame(section)) {")
+        )
+    }
+
     private fun flat(relative: String): String {
         val file = File(findSourceRoot(), relative)
         assertTrue("source missing: $file", file.isFile)

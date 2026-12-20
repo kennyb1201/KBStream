@@ -450,6 +450,9 @@ class SportsHubViewModel @Inject constructor(
         detailRequest = game.league to game.eventId
         detailJob?.cancel()
         _detailSummary.value = null
+        // A live game in an unpolled league must arm the tick now that its
+        // sheet is open, rather than waiting for the next refresh.
+        syncLivePoll()
         if (!EspnSummaryRules.shouldFetch(game.state)) return
         detailJob = viewModelScope.launch { loadDetailSummary(force = true) }
     }
@@ -1428,6 +1431,9 @@ class SportsHubViewModel @Inject constructor(
             // started yet was polled by nobody, so the card stayed UPCOMING
             // through the kickoff until the viewer refreshed by hand.
             nowMs = System.currentTimeMillis(),
+            // A live game in the open sheet keeps its league polled even when
+            // the selected tab's own rule would not pick it.
+            sheetLeaguePath = detailRequest?.first,
         )
         if (paths.isEmpty()) return
         PollerRegistry.start(POLLER)
@@ -1465,6 +1471,7 @@ class SportsHubViewModel @Inject constructor(
                     selectedPath = _selectedLeaguePath.value,
                     favoriteKeys = keys,
                     nowMs = System.currentTimeMillis(),
+                    sheetLeaguePath = detailRequest?.first,
                 )
                 // Empty is NOT the end of the loop any more: nothing is live or
                 // armed THIS beat, but a followed game may start inside the
@@ -1586,9 +1593,12 @@ class SportsHubViewModel @Inject constructor(
         // another game in the same league is still live - the whole-section test
         // kept the loop running every 30s for a slate nobody here follows.
         val now = System.currentTimeMillis()
+        val sheetLeaguePath = detailRequest?.first
         return paths.any { path ->
             val section = updated.firstOrNull { it.league.path == path }
-            if (favoritesOnly) {
+            if (path == sheetLeaguePath && SportsLivePollRules.hasLiveGame(section)) {
+                true
+            } else if (favoritesOnly) {
                 SportsLivePollRules.hasFavoriteLive(section, favoriteKeys) ||
                     SportsLivePollRules.hasFavoriteKickoffArmed(section, favoriteKeys, now)
             } else {

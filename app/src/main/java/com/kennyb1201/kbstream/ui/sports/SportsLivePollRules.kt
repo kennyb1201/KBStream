@@ -223,10 +223,11 @@ internal object SportsLivePollRules {
         selectedPath: String?,
         favoriteKeys: Set<String>,
         nowMs: Long = 0L,
+        sheetLeaguePath: String? = null,
     ): List<String> {
-        if (selectedPath == null) return emptyList()
-        if (selectedPath == SportsLeagues.FAVORITES_PATH) {
-            return sections
+        val base = when {
+            selectedPath == null -> emptyList()
+            selectedPath == SportsLeagues.FAVORITES_PATH -> sections
                 .filter { section ->
                     section.games.any {
                         it.isFavoriteLive(favoriteKeys) ||
@@ -234,14 +235,25 @@ internal object SportsLivePollRules {
                     }
                 }
                 .map { it.league.path }
+            else -> {
+                val section = sections.firstOrNull { it.league.path == selectedPath }
+                if (section != null && (hasLive(section) || hasKickoffArmed(section, nowMs))) {
+                    listOf(selectedPath)
+                } else {
+                    emptyList()
+                }
+            }
         }
-        val section = sections.firstOrNull { it.league.path == selectedPath } ?: return emptyList()
-        return if (hasLive(section) || hasKickoffArmed(section, nowMs)) {
-            listOf(selectedPath)
-        } else {
-            emptyList()
-        }
+        if (sheetLeaguePath == null || sheetLeaguePath in base) return base
+        val sheetSection = sections.firstOrNull { it.league.path == sheetLeaguePath } ?: return base
+        if (!hasLiveGame(sheetSection)) return base
+        val wanted = base.toSet() + sheetLeaguePath
+        return sections.map { it.league.path }.filter { it in wanted }
     }
+
+    /** True when [section] holds a game in play right now (tournaments excluded). */
+    fun hasLiveGame(section: LeagueSection?): Boolean =
+        section?.games?.any { it.state == GameState.LIVE } == true
 
     /**
      * The leagues an explicit refresh or return revalidates from the network.

@@ -230,6 +230,122 @@ class SportsLivePollRulesTest {
         )
     }
 
+    // ── An open live sheet keeps its league polled ─────────────────────────
+
+    @Test
+    fun `a live sheet game arms the tick even in a league the tab would not pick`() {
+        val nfl = section("football/nfl", games = listOf(game("1", "football/nfl", GameState.LIVE)))
+        val nba = section("basketball/nba", games = listOf(game("2", "basketball/nba", GameState.LIVE)))
+        val nflFinal = section("football/nfl", games = listOf(game("5", "football/nfl", GameState.FINAL)))
+        val nbaFinal = section("basketball/nba", games = listOf(game("2", "basketball/nba", GameState.FINAL)))
+
+        assertEquals(
+            "Favorites with no followed live game picks the live sheet league",
+            listOf("basketball/nba"),
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(nfl, nba),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        assertEquals(
+            "a league tab adds the live sheet league it would not otherwise pick",
+            listOf("football/nfl", "basketball/nba"),
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(nfl, nba),
+                selectedPath = "football/nfl",
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        assertEquals(
+            "the sheet league follows section order when it comes first",
+            listOf("basketball/nba", "football/nfl"),
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(nba, nfl),
+                selectedPath = "football/nfl",
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        assertTrue(
+            "a final sheet game arms nothing in an unpicked league",
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(nfl, nbaFinal),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            ).isEmpty()
+        )
+        assertEquals(
+            "a final sheet game leaves the selected tab's own pick untouched",
+            listOf("football/nfl"),
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(nfl, nbaFinal),
+                selectedPath = "football/nfl",
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        assertEquals(
+            "a live sheet game still arms when the selected league went final",
+            listOf("basketball/nba"),
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(nflFinal, nba),
+                selectedPath = "football/nfl",
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        val followed = team("NYY", id = "10")
+        val mlb = section(
+            "baseball/mlb",
+            games = listOf(
+                game("3", "baseball/mlb", GameState.LIVE, away = followed, home = team("BOS", id = "11"))
+            )
+        )
+        assertEquals(
+            "Favorites keeps both its followed live league and the live sheet league",
+            listOf("baseball/mlb", "basketball/nba"),
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(mlb, nba),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = setOf("10"),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        val golf = section("golf/pga", tournaments = listOf(event("g1", "golf/pga", GameState.LIVE)))
+        assertTrue(
+            "kickoff-arming and live tournaments do not extend to the sheet league",
+            SportsLivePollRules.liveLeagues(
+                sections = listOf(golf, nflFinal),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "golf/pga"
+            ).isEmpty()
+        )
+        assertEquals(
+            "a null sheet leaves today's sets byte-identical",
+            SportsLivePollRules.liveLeagues(listOf(nfl, nba), "football/nfl", emptySet()),
+            SportsLivePollRules.liveLeagues(
+                listOf(nfl, nba),
+                "football/nfl",
+                emptySet(),
+                sheetLeaguePath = null
+            )
+        )
+        assertTrue(
+            "a null sheet on Favorites keeps today's empty set",
+            SportsLivePollRules.liveLeagues(
+                listOf(nfl, nba),
+                SportsLeagues.FAVORITES_PATH,
+                emptySet(),
+                sheetLeaguePath = null
+            ).isEmpty()
+        )
+    }
+
     // ── Favorites is scoped to what it actually follows ────────────────────
 
     /** A followed game and a stranger's, both in one league. */
