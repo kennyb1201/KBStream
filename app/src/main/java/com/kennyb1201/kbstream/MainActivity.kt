@@ -3082,7 +3082,7 @@ fun AppRoot(
                     walkCandidates,
                     walkCached,
                     com.kennyb1201.kbstream.data.settings.AppLanguage
-                        .preferredContentLanguage(this)
+                        .preferredContentLanguage(context)
                 )
             }
         // One TOTAL budget for the walk (spec C20): the per-call timeouts stay
