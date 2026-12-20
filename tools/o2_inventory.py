@@ -52,7 +52,8 @@ AREA_RULES = (
     ("settings", ("Settings",)),
 )
 ALLOWLIST_LOGGERS = (
-    "Log.", "GuideTrace", "Timber.", "println(", "printStackTrace",
+    "Log.", "GuideTrace", "UiFrameTrace", "FrameTrace", "TrackFocusSteps",
+    "TrackScrollFrames", "Timber.", "println(", "printStackTrace",
     "Log.d(", "Log.e(", "Log.w(", "Log.i(",
 )
 
@@ -248,6 +249,22 @@ def build_manifest(root: Path):
                 elif re.search(r"\.setText\s*\(\s*$", prefix):
                     shape = "setText"
             if not shape:
+                # Conditional branches inside a UI argument or Text(...).
+                cond = masked[max(0, start - 320):start]
+                m = re.search(
+                    r"(?<![A-Za-z0-9_])([A-Za-z_]\w*)\s*=\s*(?:if|when)\b",
+                    cond,
+                )
+                if m and m.group(1) in UI_PARAMS:
+                    param = m.group(1)
+                    shape = f"named:{param}"
+                elif re.search(r"\bText\s*\([^;]*\b(?:if|when)\b", cond):
+                    shape = "Text"
+                elif re.search(
+                    r"\bif\s*\([^)]*(?:==|!=)\s*1\b", cond
+                ) and "Text(" in cond:
+                    shape = "Text"
+            if not shape:
                 continue
 
             function = enclosing_function(source_lines, line_no)
@@ -431,12 +448,386 @@ def print_totals(manifest):
         print(f"  {row['count']:4d}  {row['file']}")
 
 
+def kotlin_unescape(text: str, raw: bool) -> str:
+    if raw:
+        return text
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            mapping = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "$": "$"}
+            if nxt in mapping:
+                out.append(mapping[nxt])
+                i += 2
+                continue
+            if nxt == "u" and i + 5 < len(text):
+                try:
+                    out.append(chr(int(text[i + 2:i + 6], 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    pass
+            out.append(nxt)
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def has_interpolation(text: str, raw: bool) -> bool:
+    if raw:
+        return "$" in text
+    return re.search(r"(?<!\\)\$", text) is not None
+
+
+def android_xml_escape(value: str) -> str:
+    value = value.replace("\\", "\\\\")
+    value = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    value = value.replace("\n", "\\n").replace("\t", "\\t")
+    value = value.replace("'", "\\'").replace('"', '\\"')
+    value = value.replace("%", "%%")
+    if value != value.strip():
+        value = f'"{value}"'
+    return value
+
+
+NONCOMPOSABLE_LAMBDA_RE = re.compile(
+    r"(?:\b(?:on[A-Z]\w*|remember|rememberSaveable|LaunchedEffect|DisposableEffect|"
+    r"produceState|derivedStateOf|snapshotFlow|clickable|pointerInput)\s*(?:\([^)]*\))?\s*"
+    r"|\bwithContext\s*\([^)]*\)\s*|\.launch\s*(?:\([^)]*\))?\s*)=\s*$"
+)
+NONCOMPOSABLE_SIMPLE_RE = re.compile(
+    r"(?:\b(?:LaunchedEffect|DisposableEffect|remember|rememberSaveable|derivedStateOf|"
+    r"produceState|snapshotFlow)\s*(?:\([^)]*\))?\s*|"
+    r"\.(?:launch)\s*(?:\([^)]*\))?\s*|\bpointerInput\s*\([^)]*\)\s*|\bclickable\s*\([^)]*\)\s*)$"
+)
+
+
+def brace_pairs(masked: str):
+    stack = []
+    pairs = []
+    for idx, ch in enumerate(masked):
+        if ch == "{":
+            stack.append(idx)
+        elif ch == "}" and stack:
+            pairs.append((stack.pop(), idx))
+    return pairs
+
+
+def build_ranges(source: str, masked: str):
+    lines = masked.splitlines(keepends=True)
+    line_starts = []
+    pos = 0
+    for line in lines:
+        line_starts.append(pos)
+        pos += len(line)
+
+    def line_index_at(offset):
+        lo, hi = 0, len(line_starts) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if line_starts[mid] <= offset:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+    functions = []
+    noncomposable = []
+    for open_pos, close_pos in brace_pairs(masked):
+        pre = masked[max(0, open_pos - 280):open_pos]
+        line_idx = line_index_at(open_pos)
+        current_line = lines[line_idx] if line_idx < len(lines) else ""
+        before_brace = pre.split("\n")[-1]
+        is_noncomp = False
+        if NONCOMPOSABLE_LAMBDA_RE.search(before_brace) or NONCOMPOSABLE_LAMBDA_RE.search(pre.split("\n")[-2] if pre.count("\n") >= 2 else ""):
+            is_noncomp = True
+        if NONCOMPOSABLE_SIMPLE_RE.search(before_brace):
+            is_noncomp = True
+        window_start = max(0, open_pos - 2600)
+        window = masked[window_start:open_pos]
+        fn_matches = list(re.finditer(
+            r"\bfun\s+(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\s*\(", window
+        ))
+        for fn_match in reversed(fn_matches):
+            abs_open_paren = window_start + fn_match.end() - 1
+            depth = 0
+            close_paren = -1
+            j = abs_open_paren
+            while j < open_pos:
+                if masked[j] == "(":
+                    depth += 1
+                elif masked[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        close_paren = j
+                        break
+                j += 1
+            if close_paren < 0:
+                continue
+            tail = masked[close_paren + 1:open_pos]
+            if "{" in tail or "}" in tail or len(tail) > 300:
+                continue
+            decl_start = window_start + fn_match.start()
+            decl_line = line_index_at(decl_start)
+            composed = False
+            for back in range(0, 8):
+                if decl_line - back < 0:
+                    break
+                if "@Composable" in lines[decl_line - back]:
+                    composed = True
+                    break
+                if back > 0 and lines[decl_line - back].strip() and not lines[decl_line - back].lstrip().startswith("@"):
+                    break
+            functions.append((decl_start, open_pos, close_pos, composed))
+            if not composed:
+                is_noncomp = True
+            break
+        if is_noncomp:
+            noncomposable.append((open_pos, close_pos))
+    return functions, noncomposable
+
+
+def function_has_context(source: str, functions, open_pos, token_pos):
+    enclosing = [f for f in functions if f[1] < token_pos < f[2]]
+    for decl_start, f_open, f_close, _ in sorted(enclosing, key=lambda f: f[1], reverse=True):
+        decl_prefix = source[max(0, decl_start - 300):f_open]
+        if "val context = LocalContext.current" in source[decl_start:token_pos]:
+            return True
+        if re.search(r"\bcontext\s*:\s*(?:android\.content\.)?Context\b", decl_prefix):
+            return True
+    return False
+
+
+def apply_file_batch(root: Path, target: str, dry_run: bool, report_path: str | None):
+    manifest = build_manifest(root)
+    matches = [f for f in manifest["by_file"] if f["file"].endswith(target)]
+    if len(matches) != 1:
+        raise SystemExit(f"expected one file for {target}, got {len(matches)}")
+    rel = matches[0]["file"]
+    path = root / rel
+    source = path.read_text(encoding="utf-8")
+    masked, tokens = strip_comments_and_collect_strings(source)
+    token_by_start = {t["start"]: i for i, t in enumerate(tokens)}
+    functions, noncomp_ranges = build_ranges(source, masked)
+
+    xml_path = root / "app/src/main/res/values/strings.xml"
+    xml = xml_path.read_text(encoding="utf-8")
+    existing_values = load_existing_strings(root)
+    xml_values = {}
+    for elem in ET.parse(xml_path).getroot():
+        if elem.tag == "string" and elem.attrib.get("name"):
+            xml_values[elem.attrib["name"]] = android_unescape(elem.text or "")
+
+    sites = [s for s in manifest["sites"] if s["file"] == rel]
+    planned = []
+    deferred = []
+    added_keys = []
+    added_values = {}
+    reused_keys = []
+
+    for site in sites:
+        line_no = site["line"]
+        literal = site["literal"]
+        if site["category"] == "ALLOWLIST":
+            continue
+        if site["category"] in ("PLURAL", "CANVAS", "PLAYER_NOTIFICATION_WIDGET_A11Y"):
+            deferred.append({**site, "defer_reason": f"manual {site['category']} bucket"})
+            continue
+        candidates = [t for t in tokens if t["line"] == line_no and t["text"] == literal]
+        if not candidates:
+            deferred.append({**site, "defer_reason": "token not located"})
+            continue
+        first_idx = token_by_start.get(candidates[0]["start"])
+        if first_idx is None:
+            deferred.append({**site, "defer_reason": "token index missing"})
+            continue
+        chain = [tokens[first_idx]]
+        # Extend forward over literal + literal concatenations.
+        idx = first_idx
+        while idx + 1 < len(tokens):
+            between = masked[tokens[idx]["end"]:tokens[idx + 1]["start"]]
+            if re.fullmatch(r"\s*\+\s*", between):
+                chain.append(tokens[idx + 1])
+                idx += 1
+            else:
+                break
+        # Extend backward too (site starts at first literal normally).
+        while first_idx > 0:
+            between = masked[tokens[first_idx - 1]["end"]:tokens[first_idx]["start"]]
+            if re.fullmatch(r"\s*\+\s*", between):
+                chain.insert(0, tokens[first_idx - 1])
+                first_idx -= 1
+            else:
+                break
+        if any(has_interpolation(t["text"], t["raw"]) for t in chain):
+            deferred.append({**site, "defer_reason": "interpolation requires format resource"})
+            continue
+        value = "".join(kotlin_unescape(t["text"], t["raw"]) for t in chain)
+        start_pos = chain[0]["start"]
+        end_pos = chain[-1]["end"]
+        # Pure string chains are AUTO copy even when inventory flagged FORMAT.
+        if site["category"] == "FORMAT" and len(chain) == 1:
+            deferred.append({**site, "defer_reason": "format expression"})
+            continue
+        # Reuse an existing exact-value key when unique.
+        key = None
+        same_keys = existing_values.get(value, [])
+        if len(same_keys) == 1:
+            key = same_keys[0]
+        elif same_keys:
+            key = sorted(same_keys)[0]
+        if key is None:
+            if literal in added_values or value in added_values:
+                key = added_values.get(value)
+            else:
+                area = area_for(rel, site["function"])
+                base = f"{area}_{key_slug(value, False)}"
+                candidate = base
+                suffix = 2
+                while candidate in xml_values or candidate in added_keys:
+                    if xml_values.get(candidate) == value:
+                        break
+                    candidate = f"{base}_{suffix}"
+                    suffix += 1
+                key = candidate
+                added_keys.append(key)
+                added_values[value] = key
+        else:
+            if key not in reused_keys:
+                reused_keys.append(key)
+
+        if site["shape"] == "Text":
+            expr = f"stringResource(R.string.{key})"
+        elif site["shape"] == "contentDescription" or site["shape"].startswith("named:") or site["shape"] in ("setText",):
+            in_noncomp = any(a < start_pos < b for a, b in noncomp_ranges)
+            if in_noncomp:
+                if function_has_context(source, functions, start_pos, start_pos):
+                    expr = f"context.getString(R.string.{key})"
+                else:
+                    deferred.append({**site, "defer_reason": "non-composable context lacks context"})
+                    continue
+            else:
+                expr = f"stringResource(R.string.{key})"
+        elif site["shape"] == "toast":
+            expr = f"context.getString(R.string.{key})"
+        else:
+            deferred.append({**site, "defer_reason": f"unsupported shape {site['shape']}"})
+            continue
+        planned.append({
+            "site": site,
+            "key": key,
+            "value": value,
+            "start": start_pos,
+            "end": end_pos,
+            "expr": expr,
+        })
+
+    # Drop duplicate planned edits at the same range (conditional token capture).
+    unique_planned = {}
+    for p in planned:
+        unique_planned[(p["start"], p["end"])] = p
+    planned = sorted(unique_planned.values(), key=lambda p: p["start"], reverse=True)
+
+    new_source = source
+    for p in planned:
+        new_source = new_source[:p["start"]] + p["expr"] + new_source[p["end"]:]
+
+    need_string_resource = any("stringResource(" in p["expr"] for p in planned)
+    need_r = any("R.string." in p["expr"] for p in planned)
+    if need_string_resource and "import androidx.compose.ui.res.stringResource" not in new_source:
+        anchor = re.search(r"^import androidx\.compose\.ui\..*$", new_source, re.M)
+        line = "import androidx.compose.ui.res.stringResource\n"
+        if anchor:
+            new_source = new_source[:anchor.start()] + line + new_source[anchor.start():]
+        else:
+            pkg = re.search(r"^package .*\n", new_source, re.M)
+            new_source = new_source[:pkg.end()] + "\n" + line + new_source[pkg.end():]
+    if need_r and "import com.kennyb1201.kbstream.R\n" not in new_source:
+        anchor = re.search(r"^import com\.kennyb1201\.kbstream\..*$", new_source, re.M)
+        line = "import com.kennyb1201.kbstream.R\n"
+        if anchor:
+            new_source = new_source[:anchor.start()] + line + new_source[anchor.start():]
+        else:
+            pkg = re.search(r"^package .*\n", new_source, re.M)
+            new_source = new_source[:pkg.end()] + "\n" + line + new_source[pkg.end():]
+
+    keys_to_add = []
+    seen = set()
+    for p in sorted(planned, key=lambda x: (x["key"], x["start"])):
+        k = p["key"]
+        if k in seen:
+            continue
+        seen.add(k)
+        if k in xml_values:
+            continue
+        keys_to_add.append((k, p["value"]))
+
+    new_xml = xml
+    if keys_to_add:
+        lines = ["", f"    <!-- Batch O2: {rel.split('/')[-1]} -->"]
+        for k, v in keys_to_add:
+            lines.append(f'    <string name="{k}">{android_xml_escape(v)}</string>')
+        block = "\n".join(lines) + "\n"
+        new_xml = xml.replace("</resources>", block + "</resources>")
+
+    report = {
+        "file": rel,
+        "dry_run": dry_run,
+        "candidates_before": len(sites),
+        "candidates_after": len(sites) - len(planned),
+        "rewritten_sites": len(planned),
+        "keys_added": len(keys_to_add),
+        "keys_reused": len(reused_keys),
+        "added_keys": [k for k, _ in keys_to_add],
+        "reused_keys": reused_keys,
+        "deferred": [
+            {
+                "line": d.get("line"),
+                "category": d.get("category"),
+                "shape": d.get("shape"),
+                "literal": d.get("literal"),
+                "reason": d.get("defer_reason"),
+            }
+            for d in deferred
+        ],
+    }
+    if report_path:
+        rp = Path(report_path)
+        if not rp.is_absolute():
+            rp = root / rp
+        rp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if not dry_run:
+        path.write_text(new_source, encoding="utf-8")
+        xml_path.write_text(new_xml, encoding="utf-8")
+    print(json.dumps({
+        "file": rel,
+        "dry_run": dry_run,
+        "candidates_before": report["candidates_before"],
+        "candidates_after": report["candidates_after"],
+        "rewritten_sites": report["rewritten_sites"],
+        "keys_added": report["keys_added"],
+        "keys_reused": report["keys_reused"],
+        "deferred": len(report["deferred"]),
+    }, ensure_ascii=False, indent=2))
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=".")
     parser.add_argument("--output", default="tools/o2_manifest.json")
+    parser.add_argument("--apply-file", default=None)
+    parser.add_argument("--report", default=None)
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     root = Path(args.root).resolve()
+    if args.apply_file:
+        apply_file_batch(root, args.apply_file, args.dry_run, args.report)
+        return
     manifest = build_manifest(root)
     out = root / args.output
     out.parent.mkdir(parents=True, exist_ok=True)

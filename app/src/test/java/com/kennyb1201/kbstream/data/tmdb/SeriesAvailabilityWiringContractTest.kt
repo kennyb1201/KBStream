@@ -231,11 +231,13 @@ class SeriesAvailabilityWiringContractTest {
             val text = source(path)
             assertTrue(
                 "$path must promise what the filter now does",
-                text.contains("and series that have not started airing, across all screens.")
+                text.contains("and series that have not started airing, across all screens.") ||
+                    text.contains("R.string.settings_hides_movies_still_in_theaters_or_not")
             )
             assertTrue(
                 "the label and the pref are unchanged - no migration, no second switch",
-                text.contains("label = \"Hide Unreleased Titles\"") &&
+                (text.contains("label = \"Hide Unreleased Titles\"") ||
+                    text.contains("R.string.settings_hide_unreleased_titles")) &&
                     text.contains("AppPreferences.setHomeRailHideUpcoming(context, it)")
             )
         }

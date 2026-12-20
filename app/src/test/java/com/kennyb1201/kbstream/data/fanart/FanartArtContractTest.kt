@@ -260,11 +260,15 @@ class FanartArtContractTest {
         val tv = source("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt")
         val phone = source("com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt")
         listOf(tv, phone).forEach { screen ->
-            assertTrue(screen.contains("\"fanart.tv Personal Key\""))
+            assertTrue(
+                screen.contains("\"fanart.tv Personal Key\"") ||
+                    screen.contains("R.string.settings_fanart_tv_personal_key")
+            )
             assertTrue(
                 "the help text says what it buys, plainly",
                 screen.contains("new artwork appears in 2 days") ||
-                    screen.contains("artwork appears in 2 days")
+                    screen.contains("artwork appears in 2 days") ||
+                    screen.contains("R.string.settings_your_own_fanart_tv_key_new_artwork")
             )
             assertTrue(screen.contains("AppPreferences.setFanartClientKey(context"))
         }

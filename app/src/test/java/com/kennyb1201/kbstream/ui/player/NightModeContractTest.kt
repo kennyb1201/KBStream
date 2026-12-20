@@ -215,7 +215,8 @@ class NightModeContractTest {
             )
             assertTrue(
                 "$who: the description states the decode consequence (F4)",
-                src.contains("passthrough is off while it's on")
+                src.contains("passthrough is off while it's on") ||
+                    src.contains("R.string.settings_even_out_loud_and_quiet_scenes_so")
             )
         }
         assertTrue(

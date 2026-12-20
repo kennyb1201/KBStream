@@ -17,6 +17,9 @@ import org.junit.Test
 class SettingsScreenMobileContractTest {
 
     private val sourceRoot: File by lazy { findSourceRoot() }
+    private val strings: String by lazy {
+        File(sourceRoot.parentFile, "res/values/strings.xml").readText()
+    }
 
     private fun findSourceRoot(): File {
         val prefixes = listOf("", "app/")
@@ -159,8 +162,10 @@ class SettingsScreenMobileContractTest {
         assertTrue(
             "the two switches that govern it live on its own page now, under the queue",
             downloads.contains("SettingsToggleMobile(") &&
-                downloads.contains("Download over cellular") &&
-                downloads.contains("Delete after finishing") &&
+                downloads.contains("R.string.download_over_cellular") &&
+                downloads.contains("R.string.download_delete_after_finish") &&
+                strings.contains("Download over cellular") &&
+                strings.contains("Delete after finishing") &&
                 downloads.contains("DownloadsStore.setDeleteAfterFinish(context, enabled)")
         )
         assertTrue(
@@ -716,7 +721,8 @@ class SettingsScreenMobileContractTest {
         )
         assertTrue(
             "and the TV pane must keep the same line, so the two cannot drift",
-            settingsScreen().contains("Made with ❤️ by Kenny B")
+            settingsScreen().contains("Made with ❤️ by Kenny B") ||
+                settingsScreen().contains("R.string.settings_made_with_by_kenny_b")
         )
     }
 }

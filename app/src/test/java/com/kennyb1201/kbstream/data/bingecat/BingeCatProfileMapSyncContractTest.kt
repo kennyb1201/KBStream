@@ -508,7 +508,8 @@ class BingeCatProfileMapSyncContractTest {
             )
             assertTrue(
                 "$name: the connected-but-unmapped description is present",
-                squashed.contains("Connected to BingeCat, but this KBStream profile has no")
+                squashed.contains("Connected to BingeCat, but this KBStream profile has no") ||
+                    squashed.contains("R.string.settings_connected_to_bingecat_but_this_kbstream_profile")
             )
         }
     }

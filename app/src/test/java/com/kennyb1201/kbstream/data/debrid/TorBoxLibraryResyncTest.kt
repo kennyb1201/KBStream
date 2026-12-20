@@ -391,7 +391,8 @@ class TorBoxLibraryResyncTest {
             assertTrue(
                 "$pane must draw the exact row label the spec names",
                 text.contains("Resync TorBox cloud") ||
-                    text.contains("RESYNC TORBOX CLOUD")
+                    text.contains("RESYNC TORBOX CLOUD") ||
+                    text.contains("R.string.settings_resync_torbox_cloud")
             )
         }
     }

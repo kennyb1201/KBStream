@@ -59,9 +59,13 @@ class WatchProvidersContractTest {
         val tvSettings = source("ui/settings/SettingsScreen.kt")
         val mobileSettings = source("ui/mobile/SettingsScreenMobile.kt")
         listOf(tvSettings, mobileSettings).forEach { settings ->
-            assertTrue(settings.contains("label = \"Where to Watch\""))
             assertTrue(
-                settings.contains("Show where this title is available on Detail")
+                settings.contains("label = \"Where to Watch\"") ||
+                    settings.contains("R.string.settings_where_to_watch")
+            )
+            assertTrue(
+                settings.contains("Show where this title is available on Detail") ||
+                    settings.contains("R.string.settings_show_where_this_title_is_available_on")
             )
             assertFalse(
                 settings.contains("Show streaming, rent and buy services on Detail")
@@ -108,15 +112,24 @@ class WatchProvidersContractTest {
 
         // Attribution + logos are in the shared cluster, never interactive.
         assertTrue(
-            cluster.contains("Streaming data provided by JustWatch · \${providers.region}")
+            cluster.contains("R.string.watch_providers_attribution") &&
+                strings.contains(
+                    "<string name=\"watch_providers_attribution\">" +
+                        "Streaming data provided by JustWatch · %1\$s</string>"
+                )
         )
         assertTrue(cluster.contains("watchProviderClusterGroup(providers, maxLogos)"))
-        assertTrue(cluster.contains("text = \"+\${group.more}\""))
+        assertTrue(
+            cluster.contains("R.string.watch_providers_more") &&
+                strings.contains(
+                    "<string name=\"watch_providers_more\">+%1\$d</string>"
+                )
+        )
         assertTrue(cluster.contains("contentDescription = name"))
         assertTrue(
             "no attribution when the merged logo list is empty",
             cluster.indexOf("if (merged.isEmpty()) return") in 0 until
-                cluster.indexOf("Streaming data provided by JustWatch · ")
+                cluster.indexOf("R.string.watch_providers_attribution")
         )
         listOf(tv, mobile, cluster).forEach { surface ->
             assertFalse("the country link is no longer read by Detail UI", surface.contains(".link"))
@@ -153,5 +166,19 @@ class WatchProvidersContractTest {
             dir = dir.parentFile
         }
         error("source missing: $relative")
+    }
+
+    private val strings: String by lazy { readStrings() }
+
+    private fun readStrings(): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            for (prefix in listOf("", "app/")) {
+                val candidate = File(dir, "${prefix}src/main/res/values/strings.xml")
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        error("strings.xml missing")
     }
 }

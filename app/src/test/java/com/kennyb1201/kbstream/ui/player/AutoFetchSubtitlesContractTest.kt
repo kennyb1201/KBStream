@@ -107,7 +107,8 @@ class AutoFetchSubtitlesContractTest {
         )
         assertTrue(
             "the setting needs a control in Settings",
-            source(SETTINGS).contains("Auto-fetch Subtitles")
+            source(SETTINGS).contains("Auto-fetch Subtitles") ||
+                source(SETTINGS).contains("R.string.settings_auto_fetch_subtitles")
         )
     }
 }

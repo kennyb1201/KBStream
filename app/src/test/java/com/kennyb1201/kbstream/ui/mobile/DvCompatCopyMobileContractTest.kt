@@ -227,7 +227,8 @@ class DvCompatCopyMobileContractTest {
             tv.contains("AppPreferences.DV_COMPAT_AUTO to \"Auto\"") &&
                 tv.contains("AppPreferences.DV_COMPAT_OFF to \"None\"") &&
                 tv.contains("AppPreferences.DV_COMPAT_ALL to \"Strip All\"") &&
-                tv.contains("Dolby Vision passthrough on DV TVs")
+                (tv.contains("Dolby Vision passthrough on DV TVs") ||
+                    tv.contains("R.string.settings_chooses_by_your_display_dolby_vision_passthrough"))
         )
     }
 }

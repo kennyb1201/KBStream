@@ -57,7 +57,7 @@ class BillboardToggleContractTest {
         )
         assertTrue(
             "and it comes BEFORE the catalogs row, which depends on it",
-            s.indexOf("setHomeBillboardEnabled") < s.indexOf("Billboard catalogs")
+            s.indexOf("setHomeBillboardEnabled") < s.indexOf("R.string.settings_billboard_catalogs")
         )
     }
 
@@ -108,7 +108,7 @@ class BillboardToggleContractTest {
     fun `turning it off clears no other billboard pref`() {
         val s = section()
         val toggle = s.substringAfter("listOf(false, true).forEach { value ->")
-            .substringBefore("Off hides the Spotlight hero")
+            .substringBefore("stringResource(R.string.settings_off_hides_the_spotlight_hero_and_starts)")
         assertTrue(
             "the toggle's own write is the only one it makes",
             toggle.contains("AppPreferences.setHomeBillboardEnabled(context, value)") &&

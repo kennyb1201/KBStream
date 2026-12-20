@@ -221,7 +221,8 @@ class SettingsSearchContractTest {
         )
         assertTrue(
             "an empty result set has to say so instead of drawing nothing",
-            results.contains("No settings match")
+            results.contains("No settings match") ||
+                results.contains("R.string.settings_no_settings_match")
         )
     }
 

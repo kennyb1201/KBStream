@@ -103,6 +103,8 @@ import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.data.update.AppUpdater
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -1395,8 +1397,8 @@ fun SettingsScreen(
                     SettingsSectionHeader("Profiles & Accounts", first = true)
 
                     NavigationRow(
-                        label = "Profiles",
-                        description = "Create, rename, and switch viewing profiles",
+                        label = stringResource(R.string.settings_profiles),
+                        description = stringResource(R.string.settings_create_rename_and_switch_viewing_profiles),
                         onClick = onOpenProfiles
                     )
 
@@ -1406,11 +1408,11 @@ fun SettingsScreen(
                     // what a TV that only ever runs one profile wants. A
                     // PIN-protected profile still gets the picker either way.
                     ToggleRow(
-                        label = "Who's Watching on Launch",
+                        label = stringResource(R.string.settings_whos_watching_on_launch),
                         description = if (showProfilePickerOnLaunch) {
-                            "Open Who's Watching every time the app starts."
+                            stringResource(R.string.settings_open_whos_watching_every_time_the_app)
                         } else {
-                            "Start in the last used profile instead."
+                            stringResource(R.string.settings_start_in_the_last_used_profile_instead)
                         },
                         checked = showProfilePickerOnLaunch,
                         onToggle = { enabled ->
@@ -1435,8 +1437,8 @@ fun SettingsScreen(
                         profile?.kidsMaxAge != null && profile.kidsHideAddons
                     if (!kidsAddonLock) {
                         NavigationRow(
-                            label = "Add-ons",
-                            description = "Manage add-ons, import collections, and arrange the home screen",
+                            label = stringResource(R.string.settings_add_ons),
+                            description = stringResource(R.string.settings_manage_add_ons_import_collections_and_arrange),
                             onClick = onOpenAddons
                         )
                     }
@@ -1485,13 +1487,13 @@ fun SettingsScreen(
                     }
                     NavigationRow(
                         label = when {
-                            !simklConnected -> "Simkl"
-                            simklLegacy -> "Simkl: connected (legacy)"
-                            else -> connectedAsLabel("Simkl", simklAccount)
+                            !simklConnected -> stringResource(R.string.settings_simkl)
+                            simklLegacy -> stringResource(R.string.settings_simkl_connected_legacy)
+                            else -> connectedAsLabel(stringResource(R.string.settings_simkl), simklAccount)
                         },
                         description = when {
                             simklLegacy ->
-                                "Reconnect to keep Simkl syncing after the old sign-in is retired"
+                                stringResource(R.string.settings_reconnect_to_keep_simkl_syncing_after_the)
                             simklLinkedElsewhere != null ->
                                 com.kennyb1201.kbstream.ui.simkl.SimklLinkOfferCopy
                                     .line(simklLinkedElsewhere)
@@ -1509,11 +1511,11 @@ fun SettingsScreen(
                     val traktAccount = rememberTraktAccountName(traktConnected, profileRowKey)
                     NavigationRow(
                         label = if (traktConnected) {
-                            connectedAsLabel("Trakt", traktAccount)
+                            connectedAsLabel(stringResource(R.string.settings_trakt), traktAccount)
                         } else {
-                            "Trakt"
+                            stringResource(R.string.settings_trakt)
                         },
-                        description = "Connect your Trakt account to sync what you watch.",
+                        description = stringResource(R.string.settings_connect_your_trakt_account_to_sync_what),
                         onClick = onOpenTrakt
                     )
 
@@ -1564,19 +1566,15 @@ fun SettingsScreen(
                     val bingecatProfileName = rememberBingeCatProfileName(profileRowKey)
                     NavigationRow(
                         label = when {
-                            bingecatNeedsProfile -> "BingeCat — profile not selected"
+                            bingecatNeedsProfile -> stringResource(R.string.settings_bingecat_profile_not_selected)
                             bingecatProfileName != null ->
-                                connectedAsLabel("BingeCat", bingecatProfileName)
-                            else -> "BingeCat"
+                                connectedAsLabel(stringResource(R.string.settings_bingecat), bingecatProfileName)
+                            else -> stringResource(R.string.settings_bingecat)
                         },
                         description = if (bingecatNeedsProfile) {
-                            "Connected to BingeCat, but this KBStream profile has no " +
-                                "BingeCat profile chosen yet, so no BingeCat rows are read. " +
-                                "Open this to pick one."
+                            stringResource(R.string.settings_connected_to_bingecat_but_this_kbstream_profile)
                         } else {
-                            "Read your BingeCat watchlist, saved list and lists, and " +
-                                "record what you watch - per BingeCat profile. Browse BingeCat's " +
-                                "public lists and import one into your profile there."
+                            stringResource(R.string.settings_read_your_bingecat_watchlist_saved_list_and)
                         },
                         onClick = onOpenBingeCat
                     )
@@ -1622,8 +1620,8 @@ fun SettingsScreen(
                 // list then appears in Library beside the account's own lists -
                 // which is how it reaches Home, by pinning that row.
                 NavigationRow(
-                    label = "Trakt public lists",
-                    description = "Browse popular Trakt community lists and save one to your Library.",
+                    label = stringResource(R.string.settings_trakt_public_lists),
+                    description = stringResource(R.string.settings_browse_popular_trakt_community_lists_and_save),
                     onClick = { onOpenPublicLists("trakt") }
                 )
 
@@ -1633,13 +1631,11 @@ fun SettingsScreen(
                 // naturally in this spot - the key that enables the browser is
                 // the section directly below. Moved verbatim, gate included.
                 NavigationRow(
-                    label = "MDBList public lists",
+                    label = stringResource(R.string.settings_mdblist_public_lists),
                     description = if (mdbListKeySaved) {
-                        "Browse MDBList's Top, Curated and Official lists, search them by " +
-                            "name, and save one to your Library by liking it."
+                        stringResource(R.string.settings_browse_mdblists_top_curated_and_official_lists)
                     } else {
-                        "Paste an MDBList key first: public lists are read with your own " +
-                            "account."
+                        stringResource(R.string.settings_paste_an_mdblist_key_first_public_lists)
                     },
                     onClick = { onOpenPublicLists("mdblist") }
                 )
@@ -1656,9 +1652,8 @@ fun SettingsScreen(
                 // Visible on the same profiles the BingeCat connect row is
                 // (this pane gates key MATERIAL, not these rows).
                 NavigationRow(
-                    label = "BingeCat public lists",
-                    description = "Browse BingeCat's community lists, search them by " +
-                        "name, and import one into your BingeCat profile.",
+                    label = stringResource(R.string.settings_bingecat_public_lists),
+                    description = stringResource(R.string.settings_browse_bingecats_community_lists_search_them_by),
                     onClick = onOpenBingeCatPublicLists
                 )
 
@@ -1670,22 +1665,20 @@ fun SettingsScreen(
                 // MAL needs this profile's connection first, which its gate
                 // says on the surface rather than here.
                 NavigationRow(
-                    label = "AniList public lists",
-                    description = "Read any AniList profile's public anime lists by " +
-                        "username, and copy one into your Library.",
+                    label = stringResource(R.string.settings_anilist_public_lists),
+                    description = stringResource(R.string.settings_read_any_anilist_profiles_public_anime_lists),
                     onClick = { onOpenPublicLists("anilist") }
                 )
 
                 NavigationRow(
-                    label = "Kitsu public lists",
-                    description = "Read any Kitsu profile's public anime lists by " +
-                        "username, and copy one into your Library.",
+                    label = stringResource(R.string.settings_kitsu_public_lists),
+                    description = stringResource(R.string.settings_read_any_kitsu_profiles_public_anime_lists),
                     onClick = { onOpenPublicLists("kitsu") }
                 )
 
                 NavigationRow(
-                    label = "MyAnimeList public lists",
-                    description = "Copy a MyAnimeList profile's anime list into your Library.",
+                    label = stringResource(R.string.settings_myanimelist_public_lists),
+                    description = stringResource(R.string.settings_copy_a_myanimelist_profiles_anime_list_into),
                     onClick = { onOpenPublicLists("mal") }
                 )
 
@@ -1703,8 +1696,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("API Keys")
                 if (kidsKeysHidden) {
                     Text(
-                        text = "Keys are masked on a kids profile and can't be revealed: a " +
-                            "saved key still works, and a new one can be pasted here.",
+                        text = stringResource(R.string.settings_keys_are_masked_on_a_kids_profile),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -1728,15 +1720,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = if (mdbListKeySaved) "MDBList — Connected" else "MDBList — Not connected",
+                            text = if (mdbListKeySaved) stringResource(R.string.settings_mdblist_connected) else stringResource(R.string.settings_mdblist_not_connected),
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Connects your mdblist.com account: critic ratings (IMDb, " +
-                                "Rotten Tomatoes, Metacritic, Trakt), watched-history badges, " +
-                                "resume-from-pause, scrobbling, and your personal lists + watchlist " +
-                                "in the Library tab.",
+                            text = stringResource(R.string.settings_connects_your_mdblist_com_account_critic_ratings),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -1749,8 +1738,7 @@ fun SettingsScreen(
                         // screen is broken".
                         if (kidsKeysHidden) {
                             Text(
-                                text = "Masked on a kids profile: the key can be replaced " +
-                                    "here, but not revealed.",
+                                text = stringResource(R.string.settings_masked_on_a_kids_profile_the_key),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(top = 2.dp)
@@ -1794,7 +1782,7 @@ fun SettingsScreen(
                                     mdbListKeyInput = it.trim()
                                     mdbListKeySaved = false
                                 },
-                                placeholder = "Paste key (e.g. 12345)",
+                                placeholder = stringResource(R.string.settings_paste_key_e_g_12345),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = mdbListFocusRequester,
                                 onDone = {
@@ -1846,12 +1834,16 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        verifying -> "Verifying…"
-                                        verifyState?.first != null ->
-                                            "Connected as ${verifyState?.first}"
+                                        verifying -> stringResource(R.string.settings_verifying)
+                                        verifyState?.first != null -> stringResource(
+                                            R.string.settings_connected_as,
+                                            verifyState?.first ?: ""
+                                        )
                                         verifyState?.second != null ->
                                             verifyState?.second ?: ""
-                                        else -> "Key saved — ratings appear on the next title you open."
+                                        else -> stringResource(
+                                            R.string.settings_key_saved_ratings_appear
+                                        )
                                     },
                                     color = when {
                                         verifying || verifyState?.first != null -> KBAccent
@@ -1874,7 +1866,7 @@ fun SettingsScreen(
                                     modifier = Modifier.width(120.dp)
                                 ) {
                                     Text(
-                                        text = if (verifying) "VERIFYING…" else "VERIFY",
+                                        text = if (verifying) stringResource(R.string.settings_verifying_2) else stringResource(R.string.settings_verify),
                                         color = KBAccentText,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -1911,15 +1903,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "OMDb API Key",
+                            text = stringResource(R.string.settings_omdb_api_key),
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Free key from omdbapi.com — adds an AWARDS fact to " +
-                                "detail pages, next to budget and revenue. The free tier " +
-                                "allows 1,000 lookups a day; each title is looked up at " +
-                                "most once and then cached.",
+                            text = stringResource(R.string.settings_free_key_from_omdbapi_com_adds_an),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -1956,7 +1945,7 @@ fun SettingsScreen(
                                     omdbKeyInput = it.trim()
                                     omdbKeySaved = false
                                 },
-                                placeholder = "Paste key",
+                                placeholder = stringResource(R.string.settings_paste_key),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = omdbFocusRequester,
                                 onDone = {
@@ -1994,7 +1983,7 @@ fun SettingsScreen(
                         }
                         if (omdbKeySaved) {
                             Text(
-                                text = "Saved — the AWARDS fact appears on the next title you open.",
+                                text = stringResource(R.string.settings_saved_the_awards_fact_appears_on_the),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
@@ -2023,19 +2012,15 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (animeSkipKeySaved) {
-                                "Anime Skip — Client ID set"
+                                stringResource(R.string.settings_anime_skip_client_id_set)
                             } else {
-                                "Anime Skip — Client ID not set"
+                                stringResource(R.string.settings_anime_skip_client_id_not_set)
                             },
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Optional. Register a free client ID at " +
-                                "anime-skip.com/account/api-clients, then paste it here: " +
-                                "it adds anime-skip.com timestamps as the fifth intro/credits " +
-                                "source for anime episodes. Those skips are button-only and " +
-                                "never jump on their own. Synced to your other devices.",
+                            text = stringResource(R.string.settings_optional_register_a_free_client_id_at),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -2070,7 +2055,7 @@ fun SettingsScreen(
                                     animeSkipKeyInput = it.trim()
                                     animeSkipKeySaved = false
                                 },
-                                placeholder = "Paste client ID",
+                                placeholder = stringResource(R.string.settings_paste_client_id),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = animeSkipFocusRequester,
                                 onDone = {
@@ -2113,8 +2098,7 @@ fun SettingsScreen(
                             // No VERIFY action: the only way to test a client id is
                             // to spend a lookup, and the rates are unpublished.
                             Text(
-                                text = "Saved — anime episodes can now use Anime Skip " +
-                                    "(button only, never auto-skip).",
+                                text = stringResource(R.string.settings_saved_anime_episodes_can_now_use_anime),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
@@ -2144,18 +2128,15 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (theSportsDbKeySaved) {
-                                "TheSportsDB — Personal Key set"
+                                stringResource(R.string.settings_thesportsdb_personal_key_set)
                             } else {
-                                "TheSportsDB — Personal Key not set (free key in use)"
+                                stringResource(R.string.settings_thesportsdb_personal_key_not_set_free_key)
                             },
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Optional. The Hub reads TheSportsDB with its public " +
-                                "free key; paste your own paid key here for your own rate " +
-                                "limit and fuller league tables. Fixtures and tables only - " +
-                                "live scores stay ESPN's. Synced to your other devices.",
+                            text = stringResource(R.string.settings_optional_the_hub_reads_thesportsdb_with_its),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -2186,7 +2167,7 @@ fun SettingsScreen(
                                     theSportsDbKeyInput = it.trim()
                                     theSportsDbKeySaved = false
                                 },
-                                placeholder = "Paste key",
+                                placeholder = stringResource(R.string.settings_paste_key),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = theSportsDbFocusRequester,
                                 onDone = {
@@ -2227,8 +2208,7 @@ fun SettingsScreen(
                         }
                         if (theSportsDbKeySaved) {
                             Text(
-                                text = "Saved — the Hub now reads TheSportsDB with your " +
-                                    "key. Clearing the field goes back to the free key.",
+                                text = stringResource(R.string.settings_saved_the_hub_now_reads_thesportsdb_with),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
@@ -2256,13 +2236,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "OpenSubtitles API Key",
+                            text = stringResource(R.string.settings_opensubtitles_api_key),
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Free key from opensubtitles.com — adds SEARCH SUBTITLES " +
-                                "to the player's subtitle picker for streams without subs.",
+                            text = stringResource(R.string.settings_free_key_from_opensubtitles_com_adds_search),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -2297,7 +2276,7 @@ fun SettingsScreen(
                                     subsKeyInput = it.trim()
                                     subsKeySaved = false
                                 },
-                                placeholder = "Paste key",
+                                placeholder = stringResource(R.string.settings_paste_key),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = subsFocusRequester,
                                 onDone = {
@@ -2333,7 +2312,7 @@ fun SettingsScreen(
                         }
                         if (subsKeySaved) {
                             Text(
-                                text = "Saved — the search entry appears in the player's subtitle picker.",
+                                text = stringResource(R.string.settings_saved_the_search_entry_appears_in_the),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
@@ -2388,14 +2367,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "fanart.tv Personal Key",
+                            text = stringResource(R.string.settings_fanart_tv_personal_key),
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Your own fanart.tv key — new artwork appears in 2 days " +
-                                "instead of 7. Optional; the app key covers everything " +
-                                "otherwise.",
+                            text = stringResource(R.string.settings_your_own_fanart_tv_key_new_artwork),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -2413,7 +2390,7 @@ fun SettingsScreen(
                                     fanartKeyInput = it.trim()
                                     fanartKeySaved = false
                                 },
-                                placeholder = "Paste key",
+                                placeholder = stringResource(R.string.settings_paste_key),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = fanartFocusRequester,
                                 onDone = { commitFanartKey(fanartKeyInput) },
@@ -2430,7 +2407,7 @@ fun SettingsScreen(
                         }
                         if (fanartKeySaved) {
                             Text(
-                                text = "Saved — artwork now arrives on the 2-day tier.",
+                                text = stringResource(R.string.settings_saved_artwork_now_arrives_on_the_2),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
@@ -2532,17 +2509,16 @@ fun SettingsScreen(
                 // is the focus stop, so its own line always comes with it.
                 // Never the value.
                 TvdbKeyFieldCard(
-                    title = "TheTVDB API Key",
-                    description = "Use your own thetvdb.com key for episode orders; " +
-                        "blank uses the app's key.",
-                    placeholder = "Paste key",
+                    title = stringResource(R.string.settings_thetvdb_api_key),
+                    description = stringResource(R.string.settings_use_your_own_thetvdb_com_key_for),
+                    placeholder = stringResource(R.string.settings_paste_key),
                     savedNote = "Saved — TVDB now uses your key.",
                     status = when {
-                        tvdbChecking -> "Checking…"
+                        tvdbChecking -> stringResource(R.string.settings_checking)
                         tvdbStatus == TvdbVerifyStatus.WORKING ->
-                            "Working — TVDB accepted this key."
+                            stringResource(R.string.settings_working_tvdb_accepted_this_key)
                         tvdbStatus == TvdbVerifyStatus.REJECTED ->
-                            "Rejected — TVDB refused it; orders use the app's key."
+                            stringResource(R.string.settings_rejected_tvdb_refused_it_orders_use_the)
                         tvdbStatus == TvdbVerifyStatus.UNCHECKED && tvdbUnreachableReason != null ->
                             tvdbUnreachableLine(tvdbUnreachableReason)
                         else -> null
@@ -2594,10 +2570,9 @@ fun SettingsScreen(
                         }
                     }
                     TvdbKeyFieldCard(
-                        title = "TheTVDB Subscriber PIN",
-                        description = "Needed only with a user-supported TVDB key; " +
-                            "leave it blank for the app's own key.",
-                        placeholder = "Paste PIN",
+                        title = stringResource(R.string.settings_thetvdb_subscriber_pin),
+                        description = stringResource(R.string.settings_needed_only_with_a_user_supported_tvdb),
+                        placeholder = stringResource(R.string.settings_paste_pin),
                         savedNote = "Saved — the next TVDB read logs in with this PIN.",
                         input = tvdbPinInput,
                         saved = tvdbPinSaved,
@@ -2631,14 +2606,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "TorBox API Key",
+                            text = stringResource(R.string.settings_torbox_api_key),
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Optional. From torbox.app → Account → API. Adds a \"Cached\" " +
-                                "badge to sources your TorBox account already holds — those " +
-                                "start instantly off the CDN, with no peers to find.",
+                            text = stringResource(R.string.settings_optional_from_torbox_app_account_api_adds),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -2692,7 +2665,7 @@ fun SettingsScreen(
                                     torboxKeyInput = it.trim()
                                     torboxKeySaved = false
                                 },
-                                placeholder = "Paste key",
+                                placeholder = stringResource(R.string.settings_paste_key),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = torboxFocusRequester,
                                 onDone = { commitTorboxKey(torboxKeyInput) },
@@ -2739,10 +2712,9 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        torboxVerifying -> "Verifying…"
+                                        torboxVerifying -> stringResource(R.string.settings_verifying)
                                         torboxVerify?.first == TORBOX_VERIFIED_MARKER ->
-                                            "Verified — this TV checked this key; cached " +
-                                                "sources are badged in the stream picker."
+                                            stringResource(R.string.settings_verified_this_tv_checked_this_key_cached)
                                         torboxVerify?.first != null ->
                                             "Connected — ${torboxVerify?.first}"
                                         torboxVerify?.second != null ->
@@ -2778,7 +2750,7 @@ fun SettingsScreen(
                                     modifier = Modifier.width(120.dp)
                                 ) {
                                     Text(
-                                        text = if (torboxVerifying) "VERIFYING…" else "VERIFY",
+                                        text = if (torboxVerifying) stringResource(R.string.settings_verifying_2) else stringResource(R.string.settings_verify),
                                         color = KBAccentText,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -2828,8 +2800,8 @@ fun SettingsScreen(
                         .syncScheduleForPrefs(context, runImmediate = enabled)
                 }
                 ToggleRow(
-                    label = "Add TorBox Cloud to Library",
-                    description = "Add your TorBox library to My List, matched to titles on TMDB.",
+                    label = stringResource(R.string.settings_add_torbox_cloud_to_library),
+                    description = stringResource(R.string.settings_add_your_torbox_library_to_my_list),
                     checked = torboxLibrarySync,
                     onToggle = { enabled ->
                         val synced = if (enabled) 0 else {
@@ -2933,14 +2905,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Resync TorBox cloud",
+                            text = stringResource(R.string.settings_resync_torbox_cloud),
                             color = if (torboxResyncReady) KBTextHi else KBTextLo,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Forgets what this device has already checked and " +
-                                "looks at the whole TorBox cloud again. Titles already " +
-                                "in My List are not added twice.",
+                            text = stringResource(R.string.settings_forgets_what_this_device_has_already_checked),
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -2968,18 +2938,16 @@ fun SettingsScreen(
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = if (torboxReviewFiled == 1) {
-                                    "Review 1 unowned cloud title"
-                                } else {
-                                    "Review $torboxReviewFiled unowned cloud titles"
-                                },
+                                text = pluralStringResource(
+                                    R.plurals.settings_torbox_review_filed,
+                                    torboxReviewFiled,
+                                    torboxReviewFiled
+                                ),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "In your TorBox cloud and in My List, with no " +
-                                    "owner recorded and no copy in another profile's " +
-                                    "list. The ones the sync added are already ticked.",
+                                text = stringResource(R.string.settings_in_your_torbox_cloud_and_in_my),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -2988,11 +2956,11 @@ fun SettingsScreen(
                 }
                 if (torboxReviewRemoved > 0) {
                     Text(
-                        text = if (torboxReviewRemoved == 1) {
-                            "Removed 1 title"
-                        } else {
-                            "Removed $torboxReviewRemoved titles"
-                        },
+                        text = pluralStringResource(
+                            R.plurals.settings_torbox_review_removed,
+                            torboxReviewRemoved,
+                            torboxReviewRemoved
+                        ),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp)
@@ -3024,7 +2992,7 @@ fun SettingsScreen(
                 // not have (see TorBoxResolve).
                 Spacer(modifier = Modifier.height(12.dp))
                 ToggleRow(
-                    label = "Add cached torrents to TorBox on play",
+                    label = stringResource(R.string.settings_add_cached_torrents_to_torbox_on_play),
                     // The one-sentence rewrite (5bff3dc95) dropped the guarantee
                     // half of this row, and the guarantee is the whole point:
                     // the API cannot add a torrent that is not already cached, so
@@ -3037,8 +3005,7 @@ fun SettingsScreen(
                     // One sentence (the settings copy rule), and it still states
                     // the guarantee spec 9.2 exists for: the API cannot add a
                     // torrent that is not already cached.
-                    description = "Add cached torrents to TorBox on play; " +
-                            "Nothing that is not already cached is ever added.",
+                    description = stringResource(R.string.settings_add_cached_torrents_to_torbox_on_play_2),
                     checked = torboxResolveCreate,
                     onToggle = {
                         torboxResolveCreate = it
@@ -3054,8 +3021,8 @@ fun SettingsScreen(
                 // (see TorBoxResolve, AutoplayWalk).
                 Spacer(modifier = Modifier.height(12.dp))
                 ToggleRow(
-                    label = "Cached sources only",
-                    description = "Only show sources TorBox already has, so everything listed starts at once.",
+                    label = stringResource(R.string.settings_cached_sources_only),
+                    description = stringResource(R.string.settings_only_show_sources_torbox_already_has_so),
                     checked = torboxCachedOnly,
                     onToggle = {
                         torboxCachedOnly = it
@@ -3071,8 +3038,8 @@ fun SettingsScreen(
                 // exists, so nothing is added to a list that did not ask for it.
                 Spacer(modifier = Modifier.height(12.dp))
                 ToggleRow(
-                    label = "TorBox cloud files in stream picker",
-                    description = "Show files already in your TorBox cloud in the stream picker.",
+                    label = stringResource(R.string.settings_torbox_cloud_files_in_stream_picker),
+                    description = stringResource(R.string.settings_show_files_already_in_your_torbox_cloud),
                     checked = torboxCloudRows,
                     onToggle = {
                         torboxCloudRows = it
@@ -3081,12 +3048,11 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 NavigationRow(
-                    label = "TorBox cloud files",
+                    label = stringResource(R.string.settings_torbox_cloud_files),
                     description = if (torboxKeySaved) {
-                        "See everything in your TorBox cloud, play finished files, and " +
-                            "delete what you don't need."
+                        stringResource(R.string.settings_see_everything_in_your_torbox_cloud_play)
                     } else {
-                        "Add a TorBox API key first."
+                        stringResource(R.string.settings_add_a_torbox_api_key_first)
                     },
                     enabled = torboxKeySaved,
                     onClick = { if (torboxKeySaved) torboxCloudOpen = true }
@@ -3105,11 +3071,11 @@ fun SettingsScreen(
                 val torboxWebScope = rememberCoroutineScope()
                 var torboxWebOpen by remember { mutableStateOf(false) }
                 NavigationRow(
-                    label = "Add a web download",
+                    label = stringResource(R.string.settings_add_a_web_download),
                     description = if (torboxKeySaved) {
-                        "Paste a file-host link and TorBox will fetch it to your cloud."
+                        stringResource(R.string.settings_paste_a_file_host_link_and_torbox)
                     } else {
-                        "Add a TorBox API key first."
+                        stringResource(R.string.settings_add_a_torbox_api_key_first)
                     },
                     enabled = torboxKeySaved,
                     focusRequester = torboxWebRowFocus,
@@ -3155,18 +3121,16 @@ fun SettingsScreen(
                 SettingsSectionHeader("Collections", first = true)
 
                 NavigationRow(
-                    label = "Home / Collections",
-                    description = "Import a collections profile and arrange, pin or hide " +
-                        "the rails Home draws",
+                    label = stringResource(R.string.settings_home_collections),
+                    description = stringResource(R.string.settings_import_a_collections_profile_and_arrange_pin),
                     onClick = onOpenCatalogManager
                 )
 
                 SettingsSectionHeader("Rule-based Catalogs")
 
                 NavigationRow(
-                    label = "Catalogs",
-                    description = "Build a catalog from filters and sort order, and Home " +
-                        "draws it as its own rail",
+                    label = stringResource(R.string.settings_catalogs),
+                    description = stringResource(R.string.settings_build_a_catalog_from_filters_and_sort),
                     onClick = onOpenCatalogBuilder
                 )
                 }
@@ -3175,8 +3139,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Backup & Restore", first = true)
 
                 NavigationRow(
-                    label = "Export Backup",
-                    description = "Save this profile to an encrypted file",
+                    label = stringResource(R.string.settings_export_backup),
+                    description = stringResource(R.string.settings_save_this_profile_to_an_encrypted_file),
                     onClick = {
                         exportPassphrase = null
                         exportPlaintextChoice = false
@@ -3185,8 +3149,8 @@ fun SettingsScreen(
                 )
 
                 NavigationRow(
-                    label = "Import Backup",
-                    description = "Restore from a KBStream backup file",
+                    label = stringResource(R.string.settings_import_backup),
+                    description = stringResource(R.string.settings_restore_from_a_kbstream_backup_file),
                     onClick = {
                         launchImportBackup()
                     }
@@ -3197,9 +3161,8 @@ fun SettingsScreen(
                 // set up from the phone that already has everything without
                 // typing a manifest URL or a tracker code on a remote.
                 NavigationRow(
-                    label = "Set Up From Another Device",
-                    description = "Show a code and scan it on the device that has " +
-                        "your setup",
+                    label = stringResource(R.string.settings_set_up_from_another_device),
+                    description = stringResource(R.string.settings_show_a_code_and_scan_it_on),
                     onClick = {
                         backupStatus = null
                         showSetupTransfer = true
@@ -3231,8 +3194,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Viewing Stats")
 
                 NavigationRow(
-                    label = "Viewing stats",
-                    description = "Finished episodes, movies, runtime and your streak.",
+                    label = stringResource(R.string.settings_viewing_stats),
+                    description = stringResource(R.string.settings_finished_episodes_movies_runtime_and_your_streak),
                     onClick = onOpenStats
                 )
 
@@ -3240,19 +3203,19 @@ fun SettingsScreen(
                 // January) and a review someone wants to look back on in June
                 // must not depend on the calendar.
                 NavigationRow(
-                    label = "Year in review",
-                    description = "This year, or any past year, with a card to share.",
+                    label = stringResource(R.string.settings_year_in_review),
+                    description = stringResource(R.string.settings_this_year_or_any_past_year_with),
                     onClick = { onOpenYearReview(null) }
                 )
 
                 SettingsSectionHeader("History")
 
                 NavigationRow(
-                    label = if (clearingHistory) "Clearing…" else "Clear Continue Watching",
+                    label = if (clearingHistory) stringResource(R.string.settings_clearing) else stringResource(R.string.settings_clear_continue_watching),
                     description = if (clearingHistory)
-                        "Erasing local resume positions and watched markers…"
+                        stringResource(R.string.settings_erasing_local_resume_positions_and_watched_markers)
                     else
-                        "Reset all resume positions and watched markers (Simkl link is kept)",
+                        stringResource(R.string.settings_reset_all_resume_positions_and_watched_markers),
                     onClick = {
                         if (clearingHistory) return@NavigationRow
                         showClearHistoryConfirm = true
@@ -3261,7 +3224,7 @@ fun SettingsScreen(
 
                 if (historyClearedAt != null) {
                     Text(
-                        text = "Continue watching cleared.",
+                        text = stringResource(R.string.settings_continue_watching_cleared),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
@@ -3292,7 +3255,7 @@ fun SettingsScreen(
                 }
 
                 Text(
-                    text = "Playback engine",
+                    text = stringResource(R.string.settings_playback_engine),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     // A chip row, not a primitive: the entry alone would be a
@@ -3302,10 +3265,7 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Text(
-                    text = "Which engine opens a title. ExoPlayer drives the full player panel, this " +
-                        "app's Dolby Vision layer and its audio chain. MPV (libmpv) is the backup: it " +
-                        "plays files this TV's decoders cannot handle at all, and renders ASS/SSA " +
-                        "subtitles the way the fansub styled them.",
+                    text = stringResource(R.string.settings_which_engine_opens_a_title_exoplayer_drives),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -3342,11 +3302,9 @@ fun SettingsScreen(
                 Text(
                     text = when (shownEngine) {
                         AppPreferences.PLAYER_ENGINE_EXO ->
-                            "ExoPlayer, switching to MPV on its own when a stream cannot be decoded at " +
-                                "all \u2014 out of decoder resources, or a codec this TV has no decoder for."
+                            stringResource(R.string.settings_exoplayer_switching_to_mpv_on_its_own)
                         AppPreferences.PLAYER_ENGINE_EXO_ONLY ->
-                            "ExoPlayer only. A stream it cannot decode shows the error instead of " +
-                                "changing engine mid-title."
+                            stringResource(R.string.settings_exoplayer_only_a_stream_it_cannot_decode)
                         AppPreferences.PLAYER_ENGINE_EXTERNAL ->
                             "Hands the title to any video app installed on this device - you " +
                                 "pick which one below. Everything around playback stays here: " +
@@ -3373,9 +3331,7 @@ fun SettingsScreen(
                     // there instead of leaving the setting silently overridden.
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "This profile uses a kids lock, so titles open in ExoPlayer: " +
-                            "the time limits are enforced inside the app's own player and " +
-                            "cannot follow a title into another app.",
+                        text = stringResource(R.string.settings_this_profile_uses_a_kids_lock_so),
                         color = KBDanger,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -3386,9 +3342,7 @@ fun SettingsScreen(
                 ) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "No video player app was detected on this device, so ExoPlayer " +
-                            "plays instead. Install VLC, MX Player or Kodi, or pick the app by " +
-                            "hand below if it is installed and simply not being found.",
+                        text = stringResource(R.string.settings_no_video_player_app_was_detected_on),
                         color = KBDanger,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -3397,8 +3351,10 @@ fun SettingsScreen(
                 if (!PlayerEngine.isMpvAvailable()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "This device runs Android ${Build.VERSION.RELEASE}. The MPV engine " +
-                            "needs Android 8 or newer, so ExoPlayer is what plays here.",
+                        text = stringResource(
+                            R.string.settings_device_android_mpv_engine,
+                            Build.VERSION.RELEASE
+                        ),
                         color = KBDanger,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -3409,15 +3365,8 @@ fun SettingsScreen(
                 if (PlayerEngine.isMpvAvailable()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     ToggleRow(
-                        label = "Play Anime in MPV",
-                        description = "Opens anime in the MPV engine even when the picker above " +
-                            "says ExoPlayer (including \"ExoPlayer only\"). Anime is what this " +
-                            "engine is for: libass renders fansub ASS/SSA typesetting the way it was " +
-                            "authored, and its FFmpeg decoders play the 10-bit and 4:4:4 profiles " +
-                            "release groups ship, which this TV's own decoders often refuse. A " +
-                            "title counts as anime when it comes from an anime catalog, carries " +
-                            "TMDB's \"anime\" keyword, or is Animation with a Japanese original " +
-                            "language.",
+                        label = stringResource(R.string.settings_play_anime_in_mpv),
+                        description = stringResource(R.string.settings_opens_anime_in_the_mpv_engine_even),
                         checked = mpvForAnime,
                         onToggle = {
                             mpvForAnime = it
@@ -3433,9 +3382,8 @@ fun SettingsScreen(
                     // a release name - see PlayerEngine.routesFilmCadenceToMpv.
                     Spacer(modifier = Modifier.height(8.dp))
                     ToggleRow(
-                        label = "Play 24 fps titles in MPV",
-                        description = "Play 24 fps titles in MPV for smooth motion on panels without " +
-                            "a 24 Hz mode.",
+                        label = stringResource(R.string.settings_play_24_fps_titles_in_mpv),
+                        description = stringResource(R.string.settings_play_24_fps_titles_in_mpv_for),
                         checked = mpvFor24Fps1080,
                         onToggle = {
                             mpvFor24Fps1080 = it
@@ -3451,19 +3399,13 @@ fun SettingsScreen(
                     // configuration, which is the whole point of the row.
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "MPV video output",
+                        text = stringResource(R.string.settings_mpv_video_output),
                         color = KBTextHi,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                     Text(
-                        text = "Which video output mpv opens with. Auto picks by device: the " +
-                            "MediaCodec path on boxes whose GPU output blacks out (the Fire TV " +
-                            "Stick 4K Plus after the 6.51 engine update), the OpenGL GPU path " +
-                            "everywhere else. If MPV plays sound over a black picture, try the " +
-                            "other options: MediaCodec bypasses the GPU entirely, and Vulkan is " +
-                            "the GPU path on the Vulkan API. A change applies the next time a " +
-                            "title opens in MPV, not to the one playing.",
+                        text = stringResource(R.string.settings_which_video_output_mpv_opens_with_auto),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -3504,17 +3446,13 @@ fun SettingsScreen(
                 ) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "External player",
+                        text = stringResource(R.string.settings_external_player),
                         color = KBTextHi,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                     Text(
-                        text = "Which app plays a title when the engine above is \"External " +
-                            "player\". KBStream keeps the session either way: the playhead is " +
-                            "measured while the other app is in front, so watch history, Continue " +
-                            "Watching, scrobbling and the Up Next / because-you-watched cards all " +
-                            "keep working.",
+                        text = stringResource(R.string.settings_which_app_plays_a_title_when_the),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -3602,10 +3540,11 @@ fun SettingsScreen(
                     Text(
                         text = when {
                             externalAsk ->
-                                "Titles will ask which app to use, every time."
-                            rememberedName != null ->
-                                "Remembered - titles play in $rememberedName with no " +
-                                    "prompt."
+                                stringResource(R.string.settings_titles_will_ask_which_app_to_use)
+                            rememberedName != null -> stringResource(
+                                R.string.settings_remembered_player,
+                                rememberedName
+                            )
                             else ->
                                 "Nothing picked yet: the first title opens the system chooser, " +
                                     "and whatever you pick there is remembered."
@@ -3615,9 +3554,8 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     ToggleRow(
-                        label = "Ask every time",
-                        description = "Show the system's own chooser for each title instead of " +
-                            "going straight to the app picked above.",
+                        label = stringResource(R.string.settings_ask_every_time),
+                        description = stringResource(R.string.settings_show_the_systems_own_chooser_for_each),
                         checked = externalAsk,
                         // Gated on the engine (settings reorg §4.1.4, O1c): this
                         // row describes a hand-off that only happens on External,
@@ -3633,10 +3571,10 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     ToggleRow(
-                        label = "Treat coming back as the end",
+                        label = stringResource(R.string.settings_treat_coming_back_as_the_end),
                         // Same gate, same reason (§4.1.4, O1c).
                         enabled = shownEngine == AppPreferences.PLAYER_ENGINE_EXTERNAL,
-                        description = "Count leaving the player as finishing the title.",
+                        description = stringResource(R.string.settings_count_leaving_the_player_as_finishing_the),
                         checked = externalTrustReturn,
                         onToggle = {
                             externalTrustReturn = it
@@ -3650,13 +3588,13 @@ fun SettingsScreen(
                 SettingsSectionHeader("Dolby Vision & HDR")
 
                 Text(
-                    text = "Dolby Vision",
+                    text = stringResource(R.string.settings_dolby_vision),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 Text(
-                    text = "Handling for Dolby Vision files on TVs that don't support every profile",
+                    text = stringResource(R.string.settings_handling_for_dolby_vision_files_on_tvs),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -3678,8 +3616,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = when (dvCompatMode) {
-                        AppPreferences.DV_COMPAT_AUTO -> "Chooses by your display: Dolby Vision passthrough on DV TVs (P7 \u2192 8.1 for compatibility); HDR10 with HDR10+ removed on non-DV TVs. P5 follows its toggle below"
-                        AppPreferences.DV_COMPAT_OFF -> "Play files exactly as provided (device must handle DV)"
+                        AppPreferences.DV_COMPAT_AUTO -> stringResource(R.string.settings_chooses_by_your_display_dolby_vision_passthrough)
+                        AppPreferences.DV_COMPAT_OFF -> stringResource(R.string.settings_play_files_exactly_as_provided_device_must)
                         AppPreferences.DV_COMPAT_ALL -> "Strips every DV profile (P4/P5/P7/P8) \u2192 HDR10/HEVC for non-DV TVs. P5 colors are corrected on the GPU automatically"
                         else -> ""
                     },
@@ -3691,9 +3629,9 @@ fun SettingsScreen(
                     Text(
                         text = when (dvCompatMode) {
                             AppPreferences.DV_COMPAT_OFF ->
-                                "None passes everything through — the P5 \u2192 HDR10 toggle below is ignored"
+                                stringResource(R.string.settings_none_passes_everything_through_the_p5_hdr10)
                             else ->
-                                "Strip All strips every profile — the P5 \u2192 HDR10 toggle below is ignored"
+                                stringResource(R.string.settings_strip_all_strips_every_profile_the_p5)
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
@@ -3703,11 +3641,11 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "P5 \u2192 HDR10",
+                    label = stringResource(R.string.settings_p5_hdr10),
                     description = if (p5ConversionRequired) {
-                        "Always on: this device has no Dolby Vision decoder, so Profile 5 (ICtCp) is stripped to HDR10 and corrected on the GPU. Passing it through would show green and purple"
+                        stringResource(R.string.settings_always_on_this_device_has_no_dolby)
                     } else {
-                        "Strips Profile 5 (ICtCp) to HDR10 and converts the colors on the GPU, for displays that cannot show ICtCp P5. Profile 5 has no HDR10 base layer, so relabeling it 8.1 alone shows green and purple. Off = P5 plays as native Dolby Vision. Applies only in P7 \u2192 8.1 mode"
+                        stringResource(R.string.settings_strips_profile_5_ictcp_to_hdr10_and)
                     },
                     checked = convertP5To81,
                     enabled = dvCompatMode == AppPreferences.DV_COMPAT_AUTO &&
@@ -3727,7 +3665,7 @@ fun SettingsScreen(
                 // player view with no renderer able to feed the GL view (a
                 // black screen with audio).
                 Text(
-                    text = "P5 color correction has no separate switch: Profile 5 (ICtCp) is converted on the GPU whenever it is stripped — automatically in Strip All and on a device with no Dolby Vision decoder, or with the P5 → HDR10 toggle above",
+                    text = stringResource(R.string.settings_p5_color_correction_has_no_separate_switch),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -3735,11 +3673,11 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Strip HDR10+",
+                    label = stringResource(R.string.settings_strip_hdr10),
                     description = if (dvCompatMode == AppPreferences.DV_COMPAT_OFF) {
-                        "Remove ST 2094-40 (HDR10+) metadata from plain-HDR10+ files for TVs that black-screen on it. Only this mode needs the switch — every DV rewrite below drops it automatically"
+                        stringResource(R.string.settings_remove_st_2094_40_hdr10_metadata_from)
                     } else {
-                        "Remove ST 2094-40 (HDR10+) metadata. Plain-HDR10+ files follow this switch; every DV rewrite (P7 \u2192 8.1, P5 \u2192 HDR10, Strip All) drops HDR10+ automatically, because those output static HDR10"
+                        stringResource(R.string.settings_remove_st_2094_40_hdr10_metadata_plain)
                     },
                     checked = stripHdr10Plus,
                     onToggle = {
@@ -3754,9 +3692,8 @@ fun SettingsScreen(
                 // overlay dimming was the thing they did not like). Both engines
                 // share this chrome, so the one switch gates Exo and mpv alike.
                 ToggleRow(
-                    label = "Dim Controls on HDR",
-                    description = "Lower the player overlay's brightness while HDR is " +
-                        "engaged, so a bright bar stops blooming over the picture.",
+                    label = stringResource(R.string.settings_dim_controls_on_hdr),
+                    description = stringResource(R.string.settings_lower_the_player_overlays_brightness_while_hdr),
                     checked = hdrChromeDim,
                     onToggle = {
                         hdrChromeDim = it
@@ -3773,8 +3710,8 @@ fun SettingsScreen(
                 // manual "play next" paths, so gating them on it would switch off
                 // work no auto-play setting is involved in.
                 ToggleRow(
-                    label = "Auto-play Next Episode",
-                    description = "Continue to the next episode when one ends",
+                    label = stringResource(R.string.settings_auto_play_next_episode),
+                    description = stringResource(R.string.settings_continue_to_the_next_episode_when_one),
                     checked = autoPlayNext,
                     onToggle = {
                         autoPlayNext = it
@@ -3792,9 +3729,8 @@ fun SettingsScreen(
                 // link that mints is the one the handoff reuses, so this spends
                 // no plan storage or slot and no second request.
                 ToggleRow(
-                    label = "Prewarm Next Episode",
-                    description = "Resolve the next episode's sources and cache its opening " +
-                        "seconds during the credits, so it starts instantly.",
+                    label = stringResource(R.string.settings_prewarm_next_episode),
+                    description = stringResource(R.string.settings_resolve_the_next_episodes_sources_and_cache),
                     checked = prewarmNext,
                     onToggle = {
                         prewarmNext = it
@@ -3805,8 +3741,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Auto-select Stream",
-                    description = "Automatically play the top source when streams load",
+                    label = stringResource(R.string.settings_auto_select_stream),
+                    description = stringResource(R.string.settings_automatically_play_the_top_source_when_streams),
                     checked = autoSelectStream,
                     onToggle = {
                         autoSelectStream = it
@@ -3836,12 +3772,11 @@ fun SettingsScreen(
                         .searchAnchor(SettingsSearchIndex.entryFor("playback.autoplay-addons"))
                 ) {
                     SettingsRowContent(
-                        label = "Autoplay Add-ons",
+                        label = stringResource(R.string.settings_autoplay_add_ons),
                         // One sentence, and no value in it: the value is drawn
                         // at the trailing edge where the toggles put their
                         // switch, so repeating it here would say it twice.
-                        description = "Only ticked add-ons may be picked " +
-                            "automatically; the source list keeps every one.",
+                        description = stringResource(R.string.settings_only_ticked_add_ons_may_be_picked),
                         // The search jump's flash (audit of the 2026-12-14 spec,
                         // item 3). Every other row on this page paints it -
                         // ToggleRow and NavigationRow both ask this question -
@@ -3871,8 +3806,8 @@ fun SettingsScreen(
                 // only ever guessing at, so the description has to say which
                 // side wins instead of implying the ranker is strictly better.
                 ToggleRow(
-                    label = "Stream Ranker",
-                    description = "Reorder sources by availability, resolution and release type.",
+                    label = stringResource(R.string.settings_stream_ranker),
+                    description = stringResource(R.string.settings_reorder_sources_by_availability_resolution_and_release),
                     checked = useStreamRanker,
                     onToggle = {
                         useStreamRanker = it
@@ -3894,7 +3829,7 @@ fun SettingsScreen(
                 // streams C1 - it was three fixed chips and nothing to read
                 // them).
                 Text(
-                    text = "Auto-play Wait",
+                    text = stringResource(R.string.settings_auto_play_wait),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -3916,7 +3851,10 @@ fun SettingsScreen(
                     }
                     SettingsPillCard(onClick = { nudgeWait(-1) }) { PillChip("\u2212", false) }
                     Text(
-                        text = "${autoPlayWaitSec}s",
+                        text = stringResource(
+                            R.string.settings_seconds_short,
+                            autoPlayWaitSec
+                        ),
                         color = KBTextHi,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
@@ -3936,10 +3874,11 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "How long Play keeps collecting sources after the first one it " +
-                        "can start: longer can find a better source, shorter starts sooner. " +
-                        "${AppPreferences.AUTO_PLAY_WAIT_SEC_MIN}–" +
-                        "${AppPreferences.AUTO_PLAY_WAIT_SEC_MAX} seconds, this device only.",
+                    text = stringResource(
+                        R.string.settings_auto_play_wait_description,
+                        AppPreferences.AUTO_PLAY_WAIT_SEC_MIN,
+                        AppPreferences.AUTO_PLAY_WAIT_SEC_MAX
+                    ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -3952,7 +3891,7 @@ fun SettingsScreen(
                 // picker is untouched - every source stays listed and playable
                 // by hand; only the automatic head is capped.
                 Text(
-                    text = "Max Auto-play Quality",
+                    text = stringResource(R.string.settings_max_auto_play_quality),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -3981,9 +3920,9 @@ fun SettingsScreen(
                 Text(
                     text = when (maxAutoPlayQuality) {
                         AutoPlayQuality.CAP_2160 ->
-                            "Auto-play may start anything up to 4K. Taller sources are still listed."
+                            stringResource(R.string.settings_auto_play_may_start_anything_up_to)
                         AutoPlayQuality.CAP_1080 ->
-                            "Auto-play never starts above 1080p: a 4K remux stays in the picker, but the automatic pick takes the best 1080p or lower copy. If every copy is taller, the picker opens instead of starting one."
+                            stringResource(R.string.settings_auto_play_never_starts_above_1080p_a)
                         AutoPlayQuality.CAP_720 ->
                             "Auto-play never starts above 720p: the automatic pick takes the best 720p or lower copy, and the picker opens instead when every copy is taller. A taller copy can still be chosen by hand."
                         else ->
@@ -3996,8 +3935,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Next Episode Popup",
-                    description = "Show the next episode with a countdown as the credits roll.",
+                    label = stringResource(R.string.settings_next_episode_popup),
+                    description = stringResource(R.string.settings_show_the_next_episode_with_a_countdown),
                     checked = nextEpisodePopup,
                     onToggle = {
                         nextEpisodePopup = it
@@ -4008,8 +3947,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 EndPanelPointRow(
-                    label = "Next Episode Popup Point",
-                    hint = "How far into the episode the card opens, as a percentage of its runtime. The -0.5 / +0.5 chips nudge it in half-percent steps. A title that carries its own credits marker opens as the credits start instead.",
+                    label = stringResource(R.string.settings_next_episode_popup_point),
+                    hint = stringResource(R.string.settings_how_far_into_the_episode_the_card),
                     selected = nextEpisodePopupPoint,
                     enabled = nextEpisodePopup,
                     chip = { text, isSelected -> PillChip(text, isSelected) },
@@ -4022,8 +3961,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 ToggleRow(
-                    label = "Because You Watched",
-                    description = "Recommend what to watch next as a movie's credits roll.",
+                    label = stringResource(R.string.settings_because_you_watched),
+                    description = stringResource(R.string.settings_recommend_what_to_watch_next_as_a),
                     checked = becauseYouWatched,
                     onToggle = {
                         becauseYouWatched = it
@@ -4034,8 +3973,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 EndPanelPointRow(
-                    label = "Because You Watched Point",
-                    hint = "How far into the title the picks open. The -0.5 / +0.5 chips nudge it in half-percent steps.",
+                    label = stringResource(R.string.settings_because_you_watched_point),
+                    hint = stringResource(R.string.settings_how_far_into_the_title_the_picks),
                     selected = becauseYouWatchedPoint,
                     enabled = becauseYouWatched,
                     chip = { text, isSelected -> PillChip(text, isSelected) },
@@ -4048,8 +3987,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Prefer Binge Group",
-                    description = "Continue on the same link as the episode you just finished.",
+                    label = stringResource(R.string.settings_prefer_binge_group),
+                    description = stringResource(R.string.settings_continue_on_the_same_link_as_the),
                     checked = bingeGroupPrefer,
                     onToggle = {
                         bingeGroupPrefer = it
@@ -4060,8 +3999,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Reuse Binge Group",
-                    description = "When no stream carries the previous group tag, reuse the same addon's stream anyway.",
+                    label = stringResource(R.string.settings_reuse_binge_group),
+                    description = stringResource(R.string.settings_when_no_stream_carries_the_previous_group),
                     checked = bingeGroupReuse,
                     // Gated on the master above (settings reorg §4.3.10, O1b): a
                     // fallback for a preference that is off is a switch that
@@ -4077,8 +4016,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Binge Fallback",
-                    description = "Auto-play the top-ranked source when no matching one is found.",
+                    label = stringResource(R.string.settings_binge_fallback),
+                    description = stringResource(R.string.settings_auto_play_the_top_ranked_source_when),
                     checked = bingeGroupFallback,
                     // Same master, same reason (§4.3.11, O1b).
                     enabled = bingeGroupPrefer,
@@ -4091,8 +4030,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 ToggleRow(
-                    label = "Are You Still There",
-                    description = "After several auto-played episodes in a row, hold on a confirmation prompt so it doesn't play all night.",
+                    label = stringResource(R.string.settings_are_you_still_there),
+                    description = stringResource(R.string.settings_after_several_auto_played_episodes_in_a),
                     checked = stillTherePrompt,
                     onToggle = {
                         stillTherePrompt = it
@@ -4103,7 +4042,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Still-There Prompt After",
+                    text = stringResource(R.string.settings_still_there_prompt_after),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -4133,8 +4072,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Skipping & Frame Rate")
 
                 ToggleRow(
-                    label = "Auto-skip Intros",
-                    description = "Skip intros and recaps as they start.",
+                    label = stringResource(R.string.settings_auto_skip_intros),
+                    description = stringResource(R.string.settings_skip_intros_and_recaps_as_they_start),
                     checked = autoSkipIntro,
                     onToggle = {
                         autoSkipIntro = it
@@ -4145,8 +4084,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Auto-skip Credits",
-                    description = "Skip end credits and stop on any post-credits scene.",
+                    label = stringResource(R.string.settings_auto_skip_credits),
+                    description = stringResource(R.string.settings_skip_end_credits_and_stop_on_any),
                     checked = autoSkipCredits,
                     onToggle = {
                         autoSkipCredits = it
@@ -4159,13 +4098,16 @@ fun SettingsScreen(
                 // F4: per-profile wrong-timing suppressions; Clear restores
                 // every hidden segment on this profile (synced like the toggles).
                 NavigationRow(
-                    label = "Hidden skip segments: $hiddenSkipCount — Clear",
+                    label = stringResource(
+                        R.string.settings_hidden_skip_segments_clear,
+                        hiddenSkipCount
+                    ),
                     description = if (hiddenSkipCount > 0) {
-                        "Restore segments hidden with Wrong timing."
+                        stringResource(R.string.settings_restore_segments_hidden_with_wrong_timing)
                     } else {
-                        "No skip segments are hidden for this profile."
+                        stringResource(R.string.settings_no_skip_segments_are_hidden_for_this)
                     },
-                    searchLabel = "Hidden skip segments",
+                    searchLabel = stringResource(R.string.settings_hidden_skip_segments),
                     onClick = {
                         if (hiddenSkipCount > 0) {
                             AppPreferences.clearHiddenSkipSegments(context)
@@ -4177,8 +4119,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Match Content Frame Rate",
-                    description = "Match the TV's refresh rate to the title for smooth motion.",
+                    label = stringResource(R.string.settings_match_content_frame_rate),
+                    description = stringResource(R.string.settings_match_the_tvs_refresh_rate_to_the),
                     checked = matchFrameRate,
                     onToggle = {
                         matchFrameRate = it
@@ -4189,8 +4131,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Prefer 24 Hz Over 23.976 Hz",
-                    description = "Ask for 24 Hz instead of 23.976 Hz when your TV offers both.",
+                    label = stringResource(R.string.settings_prefer_24_hz_over_23_976_hz),
+                    description = stringResource(R.string.settings_ask_for_24_hz_instead_of_23),
                     checked = preferWholeFrameRate,
                     onToggle = {
                         preferWholeFrameRate = it
@@ -4225,13 +4167,12 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Stream Badges",
+                            text = stringResource(R.string.settings_stream_badges),
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = "Import a KB-compatible badge pack JSON — matched " +
-                                "badges show on sources and in the player overlay.",
+                            text = stringResource(R.string.settings_import_a_kb_compatible_badge_pack_json),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -4311,7 +4252,7 @@ fun SettingsScreen(
                                     badgePackInput = it.trim()
                                     badgeStatus = null
                                 },
-                                placeholder = "https://…/stream-badges.json",
+                                placeholder = stringResource(R.string.settings_https_stream_badges_json),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = badgeFocusRequester,
                                 onDone = { importBadgePack() }
@@ -4333,7 +4274,7 @@ fun SettingsScreen(
                                     .background(KBSurfaceRaised, KBShapeSmall)
                             ) {
                                 Text(
-                                    text = if (badgeImporting) "Importing…" else "Import",
+                                    text = if (badgeImporting) stringResource(R.string.bingecat_lists_importing_line) else stringResource(R.string.settings_import),
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -4356,7 +4297,7 @@ fun SettingsScreen(
                                         .background(KBSurfaceRaised, KBShapeSmall)
                                 ) {
                                     Text(
-                                        text = "Remove",
+                                        text = stringResource(R.string.settings_remove),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -4368,7 +4309,7 @@ fun SettingsScreen(
                         badgeStatusLine?.let {
                             Text(
                                 text = it,
-                                color = if (it.startsWith("Badge pack imported")) KBAccent else KBTextLo,
+                                color = if (it.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccent else KBTextLo,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 5.dp)
                             )
@@ -4384,8 +4325,8 @@ fun SettingsScreen(
                 // neighbours did.
                 Spacer(modifier = Modifier.height(8.dp))
                 ToggleRow(
-                    label = "Badges above the file name",
-                    description = "Show badge chips above a source's name.",
+                    label = stringResource(R.string.settings_badges_above_the_file_name),
+                    description = stringResource(R.string.settings_show_badge_chips_above_a_sources_name),
                     checked = badgesAboveFile,
                     onToggle = {
                         badgesAboveFile = it
@@ -4399,15 +4340,11 @@ fun SettingsScreen(
                 SettingsSectionHeader("Notifications", first = true)
 
                 ToggleRow(
-                    label = "New Episode Notifications",
+                    label = stringResource(R.string.settings_new_episode_notifications),
                     description = if (!notificationsAllowed) {
-                        "Alerts when a new episode of a show you watch has aired. " +
-                            "Blocked by the system — allow notifications for KBStream in your " +
-                            "device settings."
+                        stringResource(R.string.settings_alerts_when_a_new_episode_of_a)
                     } else {
-                        "Alerts when a new episode of a show you watch has aired. " +
-                            "Checked twice a day for the profile in use; each episode is " +
-                            "announced once."
+                        stringResource(R.string.settings_alerts_when_a_new_episode_of_a_2)
                     },
                     checked = newEpisodeNotifications,
                     onToggle = { enabled ->
@@ -4438,15 +4375,11 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Live TV Reminder Alerts",
+                    label = stringResource(R.string.settings_live_tv_reminder_alerts),
                     description = if (!notificationsAllowed) {
-                        "Alerts when a program you set a reminder for starts. " +
-                            "Blocked by the system — allow notifications for KBStream in your " +
-                            "device settings."
+                        stringResource(R.string.settings_alerts_when_a_program_you_set_a)
                     } else {
-                        "Alerts when a program you set a reminder for starts (REMIND ME in " +
-                            "the guide). Without this you'd only see the reminder if the " +
-                            "guide happened to be open at that moment."
+                        stringResource(R.string.settings_alerts_when_a_program_you_set_a_2)
                     },
                     checked = liveReminderNotifications,
                     onToggle = { enabled ->
@@ -4480,8 +4413,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "AMOLED Black",
-                    description = "Use true black backgrounds on OLED screens.",
+                    label = stringResource(R.string.settings_amoled_black),
+                    description = stringResource(R.string.settings_use_true_black_backgrounds_on_oled_screens),
                     checked = amoledBlack,
                     onToggle = {
                         amoledBlack = it
@@ -4492,8 +4425,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Pure Black Surface",
-                    description = "Also paint cards and panels true black (needs AMOLED Black).",
+                    label = stringResource(R.string.settings_pure_black_surface),
+                    description = stringResource(R.string.settings_also_paint_cards_and_panels_true_black),
                     checked = pureBlackSurface && amoledBlack,
                     checkedOverride = if (amoledBlack) null else false,
                     onToggle = {
@@ -4508,9 +4441,8 @@ fun SettingsScreen(
                 // A display-format choice, not a hero-trailer one: moved here
                 // from the Hero section (settings reorg §8.2, M8).
                 ToggleRow(
-                    label = "24-Hour Clock",
-                    description = "Show every clock in 24-hour format - the player, the guide " +
-                        "and the sports hub (off = 12-hour AM/PM).",
+                    label = stringResource(R.string.settings_24_hour_clock),
+                    description = stringResource(R.string.settings_show_every_clock_in_24_hour_format),
                     checked = use24hClock,
                     onToggle = {
                         use24hClock = it
@@ -4529,8 +4461,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Hero Trailers")
 
                 ToggleRow(
-                    label = "Hero Trailer Autoplay",
-                    description = "Auto-play the Home hero trailer after a short pause.",
+                    label = stringResource(R.string.settings_hero_trailer_autoplay),
+                    description = stringResource(R.string.settings_auto_play_the_home_hero_trailer_after),
                     checked = heroTrailerAutoplay,
                     onToggle = {
                         heroTrailerAutoplay = it
@@ -4553,8 +4485,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Mute Hero Trailers",
-                    description = "Play hero trailers without sound.",
+                    label = stringResource(R.string.settings_mute_hero_trailers),
+                    description = stringResource(R.string.settings_play_hero_trailers_without_sound),
                     checked = heroTrailerMuted,
                     onToggle = {
                         heroTrailerMuted = it
@@ -4574,12 +4506,11 @@ fun SettingsScreen(
                 SettingsSectionHeader("Screensaver")
 
                 ToggleRow(
-                    label = "TV Screensaver",
+                    label = stringResource(R.string.settings_tv_screensaver),
                     // Every surface the host arms on: Home's rails, the
                     // Library and the Browse pages (spec 2026-11-29), the TV
                     // Detail page and this page.
-                    description = "Show title artwork when Home, Library, Browse, a title's " +
-                        "page or Settings is left idle.",
+                    description = stringResource(R.string.settings_show_title_artwork_when_home_library_browse),
                     checked = screensaverEnabled,
                     onToggle = { enabled ->
                         screensaverEnabled = enabled
@@ -4612,9 +4543,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Navigation")
 
                 ToggleRow(
-                    label = "Hold to glide",
-                    description = "Hold a direction to glide through rows on every screen — " +
-                        "focus lands when you let go.",
+                    label = stringResource(R.string.settings_hold_to_glide),
+                    description = stringResource(R.string.settings_hold_a_direction_to_glide_through_rows),
                     checked = holdToGlide,
                     onToggle = {
                         holdToGlide = it
@@ -4627,8 +4557,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Home Rails")
 
                 ToggleRow(
-                    label = "Show Catalog Type on Home Rails",
-                    description = "Add Movies / Series / All after each rail name.",
+                    label = stringResource(R.string.settings_show_catalog_type_on_home_rails),
+                    description = stringResource(R.string.settings_add_movies_series_all_after_each_rail),
                     checked = railShowType,
                     onToggle = {
                         railShowType = it
@@ -4639,8 +4569,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Show Addon Name on Home Rails",
-                    description = "Start each rail title with its add-on's name.",
+                    label = stringResource(R.string.settings_show_addon_name_on_home_rails),
+                    description = stringResource(R.string.settings_start_each_rail_title_with_its_add),
                     checked = railShowAddon,
                     onToggle = {
                         railShowAddon = it
@@ -4654,12 +4584,12 @@ fun SettingsScreen(
                 // §8.4, M7): they act on the Home catalog rails, not on how a
                 // poster is drawn, so they no longer sit under Posters.
                 ToggleRow(
-                    label = "Hide Unreleased Titles",
+                    label = stringResource(R.string.settings_hide_unreleased_titles),
                     // Series, too, since 2026-12-07: the switch used to say
                     // "movies" and exempt shows, which is how an unreleased
                     // series reached the billboard. A series is hidden only
                     // when it has not started airing.
-                    description = "Hides movies still in theaters or not yet released digitally, and series that have not started airing, across all screens.",
+                    description = stringResource(R.string.settings_hides_movies_still_in_theaters_or_not),
                     checked = railHideUpcoming,
                     onToggle = {
                         railHideUpcoming = it
@@ -4673,8 +4603,8 @@ fun SettingsScreen(
                 // Upcoming schedule stay, because a title that is finished is
                 // exactly the one whose next episode someone came home for.
                 ToggleRow(
-                    label = "Hide Watched Titles on Home Rails",
-                    description = "Hide finished titles from the Home catalog rails.",
+                    label = stringResource(R.string.settings_hide_watched_titles_on_home_rails),
+                    description = stringResource(R.string.settings_hide_finished_titles_from_the_home_catalog),
                     checked = railHideWatched,
                     onToggle = {
                         railHideWatched = it
@@ -4689,8 +4619,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Search Rails")
 
                 ToggleRow(
-                    label = "Show Catalog Type on Search Rails",
-                    description = "Add Movies / Series / All after add-on search rail names.",
+                    label = stringResource(R.string.settings_show_catalog_type_on_search_rails),
+                    description = stringResource(R.string.settings_add_movies_series_all_after_add_on),
                     checked = searchRailShowType,
                     onToggle = {
                         searchRailShowType = it
@@ -4701,8 +4631,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Show Addon Name on Search Rails",
-                    description = "Start add-on search rail titles with the add-on's name.",
+                    label = stringResource(R.string.settings_show_addon_name_on_search_rails),
+                    description = stringResource(R.string.settings_start_add_on_search_rail_titles_with),
                     checked = searchRailShowAddon,
                     onToggle = {
                         searchRailShowAddon = it
@@ -4732,13 +4662,11 @@ fun SettingsScreen(
                     mutableStateOf(AppPreferences.getSoftwareImageBitmaps(context))
                 }
                 ToggleRow(
-                    label = "Software Image Decoding",
+                    label = stringResource(R.string.settings_software_image_decoding),
                     description = if (softwareImageBitmaps) {
-                        "Home and Detail backdrops decode in software. Posters and " +
-                            "rails are software either way. Applies from the next launch."
+                        stringResource(R.string.settings_home_and_detail_backdrops_decode_in_software)
                     } else {
-                        "Home and Detail backdrops decode as hardware bitmaps. Posters " +
-                            "and rails are software either way. Applies from the next launch."
+                        stringResource(R.string.settings_home_and_detail_backdrops_decode_as_hardware)
                     },
                     checked = softwareImageBitmaps,
                     onToggle = { enabled ->
@@ -4748,8 +4676,8 @@ fun SettingsScreen(
                 )
 
                 ToggleRow(
-                    label = "Poster Titles",
-                    description = "Show the title under posters.",
+                    label = stringResource(R.string.settings_poster_titles),
+                    description = stringResource(R.string.settings_show_the_title_under_posters),
                     checked = captionTitle,
                     onToggle = {
                         captionTitle = it
@@ -4760,8 +4688,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Poster Years",
-                    description = "Show the release year under posters.",
+                    label = stringResource(R.string.settings_poster_years),
+                    description = stringResource(R.string.settings_show_the_release_year_under_posters),
                     checked = captionYear,
                     onToggle = {
                         captionYear = it
@@ -4772,8 +4700,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Poster Star Ratings",
-                    description = "Show the star rating under posters.",
+                    label = stringResource(R.string.settings_poster_star_ratings),
+                    description = stringResource(R.string.settings_show_the_star_rating_under_posters),
                     checked = captionRating,
                     onToggle = {
                         captionRating = it
@@ -4784,7 +4712,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Poster Size",
+                    text = stringResource(R.string.settings_poster_size),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -4818,7 +4746,7 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "Home layout",
+                    text = stringResource(R.string.settings_home_layout),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -4847,7 +4775,7 @@ fun SettingsScreen(
                 // The Spotlight card's dwell. "No expand" changes nothing else
                 // about the layout - the billboard and the rails stay.
                 Text(
-                    text = "Card expand delay",
+                    text = stringResource(R.string.settings_card_expand_delay),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -4855,8 +4783,7 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Text(
-                    text = "How long a card holds focus in Spotlight before its preview opens. " +
-                        "No expand turns the preview off and leaves the layout as it is.",
+                    text = stringResource(R.string.settings_how_long_a_card_holds_focus_in),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -4887,13 +4814,13 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Poster Border",
+                    text = stringResource(R.string.settings_poster_border),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 Text(
-                    text = "A faint edge around every poster, so dark artwork separates on the near-black background.",
+                    text = stringResource(R.string.settings_a_faint_edge_around_every_poster_so),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -4914,13 +4841,13 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Poster Edges",
+                    text = stringResource(R.string.settings_poster_edges),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 Text(
-                    text = "The corner shape of every poster tile — squared off, the usual rounded corners, or a fully rounded pill.",
+                    text = stringResource(R.string.settings_the_corner_shape_of_every_poster_tile),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -4941,8 +4868,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Landscape Cards on Home Rails",
-                    description = "Show landscape cards with a small logo instead of posters on Home.",
+                    label = stringResource(R.string.settings_landscape_cards_on_home_rails),
+                    description = stringResource(R.string.settings_show_landscape_cards_with_a_small_logo),
                     checked = landscapeCards,
                     onToggle = {
                         landscapeCards = it
@@ -4953,8 +4880,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Landscape Posters Everywhere",
-                    description = "Use landscape cards with a small logo on every poster surface.",
+                    label = stringResource(R.string.settings_landscape_posters_everywhere),
+                    description = stringResource(R.string.settings_use_landscape_cards_with_a_small_logo),
                     checked = landscapePosters,
                     onToggle = {
                         landscapePosters = it
@@ -4965,8 +4892,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Eye Badge for In-Progress Shows",
-                    description = "Mark posters for shows you have started but not finished.",
+                    label = stringResource(R.string.settings_eye_badge_for_in_progress_shows),
+                    description = stringResource(R.string.settings_mark_posters_for_shows_you_have_started),
                     checked = partialWatchBadge,
                     onToggle = {
                         partialWatchBadge = it
@@ -4981,8 +4908,8 @@ fun SettingsScreen(
                 SettingsSectionHeader("Detail, Episodes & Browse")
 
                 ToggleRow(
-                    label = "Where to Watch",
-                    description = "Show where this title is available on Detail",
+                    label = stringResource(R.string.settings_where_to_watch),
+                    description = stringResource(R.string.settings_show_where_this_title_is_available_on),
                     checked = watchProviders,
                     onToggle = {
                         watchProviders = it
@@ -4993,8 +4920,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Spoiler-free Episodes",
-                    description = "Hide titles and stills of episodes you have not reached.",
+                    label = stringResource(R.string.settings_spoiler_free_episodes),
+                    description = stringResource(R.string.settings_hide_titles_and_stills_of_episodes_you),
                     checked = spoilerFree,
                     onToggle = {
                         spoilerFree = it
@@ -5005,8 +4932,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "English-Only Browse & Discover",
-                    description = "Limit browse chips to English-language catalogs.",
+                    label = stringResource(R.string.settings_english_only_browse_discover),
+                    description = stringResource(R.string.settings_limit_browse_chips_to_english_language_catalogs),
                     checked = browseEnglishOnly,
                     onToggle = {
                         browseEnglishOnly = it
@@ -5031,7 +4958,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Audio", first = true)
 
                 Text(
-                    text = "Audio Decoder",
+                    text = stringResource(R.string.settings_audio_decoder),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5056,9 +4983,9 @@ fun SettingsScreen(
                 Text(
                     text = when (audioDecoder) {
                         AppPreferences.AUDIO_DECODER_DEVICE_ONLY ->
-                            "Only built-in hardware decoders. Most compatible but may not support all formats."
+                            stringResource(R.string.settings_only_built_in_hardware_decoders_most_compatible)
                         AppPreferences.AUDIO_DECODER_PREFER_DEVICE ->
-                            "Hardware when available, falls back to FFmpeg. Recommended for most devices."
+                            stringResource(R.string.settings_hardware_when_available_falls_back_to_ffmpeg)
                         AppPreferences.AUDIO_DECODER_PREFER_APP ->
                             "FFmpeg audio first — decodes DTS/TrueHD to PCM. Best format support but higher CPU usage."
                         else -> ""
@@ -5070,16 +4997,12 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 AudioTuningRow(
-                    label = "Audio Output",
+                    label = stringResource(R.string.settings_audio_output),
                     description = when (audioOutput) {
                         PlayerAudioTuning.AUDIO_OUTPUT_PASSTHROUGH ->
-                            "Send the original format (Dolby/DTS) to your receiver to decode. " +
-                                "Best when an AVR or soundbar handles the surround, but Downmix, " +
-                                "Dialogue boost and Volume boost are ignored while this is on."
+                            stringResource(R.string.settings_send_the_original_format_dolby_dts_to)
                         PlayerAudioTuning.AUDIO_OUTPUT_DECODE ->
-                            "Always decode in the app to PCM, so Downmix, Dialogue boost and " +
-                                "Volume boost apply. Surround plays as multichannel PCM rather " +
-                                "than a bitstream."
+                            stringResource(R.string.settings_always_decode_in_the_app_to_pcm)
                         else ->
                             "Decode automatically when Downmix, Dialogue boost or Volume boost " +
                                 "is in use (so they apply), otherwise pass the original format " +
@@ -5096,14 +5019,12 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 AudioTuningRow(
-                    label = "Audio Downmix",
+                    label = stringResource(R.string.settings_audio_downmix),
                     description = when (audioDownmix) {
                         PlayerAudioTuning.DOWNMIX_STEREO ->
-                            "Fold 5.1/7.1 into stereo with the center channel (dialogue) lifted and " +
-                                "the surrounds trimmed. Best for a TV's own speakers."
+                            stringResource(R.string.settings_fold_5_1_7_1_into_stereo)
                         PlayerAudioTuning.DOWNMIX_SURROUND ->
-                            "Keep 5.1 (7.1 folds into it). Use with an AVR or a device that really has " +
-                                "six channels."
+                            stringResource(R.string.settings_keep_5_1_7_1_folds_into)
                         else ->
                             "Fold multichannel down to what this device can carry — stereo on a TV's " +
                                 "own speakers, 5.1 kept on an AVR — lifting the center channel as it " +
@@ -5137,12 +5058,11 @@ fun SettingsScreen(
                 // than greying the row out for passthrough users (F1/F4): the
                 // choice stays theirs, and the decode it forces is stated.
                 ToggleRow(
-                    label = "Night Mode",
+                    label = stringResource(R.string.settings_night_mode),
                     // One sentence, and it still states the cost (F4): Night Mode
                     // decodes the audio itself, so the bitstream passthrough is
                     // off while it is on.
-                    description = "Even out loud and quiet scenes so dialogue stays audible; " +
-                        "passthrough is off while it's on.",
+                    description = stringResource(R.string.settings_even_out_loud_and_quiet_scenes_so),
                     checked = audioNightMode,
                     onToggle = {
                         audioNightMode = it
@@ -5153,8 +5073,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 AudioTuningRow(
-                    label = "Volume Boost",
-                    description = "Raise the volume of quiet mixes without distortion.",
+                    label = stringResource(R.string.settings_volume_boost),
+                    description = stringResource(R.string.settings_raise_the_volume_of_quiet_mixes_without),
                     options = PlayerAudioTuning.VOLUME_OPTIONS,
                     selected = audioVolumeBoostDb,
                     onSelect = {
@@ -5167,11 +5087,7 @@ fun SettingsScreen(
                 // The footnote travelled with the section (settings reorg §5.2) and
                 // now points at the toggle in this pane rather than across panes.
                 Text(
-                    text = "Applies to the app's PCM audio path. Tunneled playback, below, is " +
-                        "skipped while any of these are on (a tunnel bypasses the audio chain). " +
-                        "They apply while a film is playing, downmix included. Any title " +
-                        "can override the tuning rows from the player's own panel; Night Mode " +
-                        "is global.",
+                    text = stringResource(R.string.settings_applies_to_the_apps_pcm_audio_path),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -5181,7 +5097,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Buffering & Playback")
 
                 Text(
-                    text = "Network Buffer",
+                    text = stringResource(R.string.settings_network_buffer),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5205,9 +5121,9 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = when (bufferMode) {
-                        0 -> "15s/60s buffer \u2014 best for movies & series"
-                        1 -> "2.5s/10s buffer \u2014 best for live IPTV"
-                        else -> "Auto-detects IPTV vs movies & series"
+                        0 -> stringResource(R.string.settings_15s_60s_buffer_best_for_movies_series)
+                        1 -> stringResource(R.string.settings_2_5s_10s_buffer_best_for_live)
+                        else -> stringResource(R.string.settings_auto_detects_iptv_vs_movies_series)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
@@ -5232,7 +5148,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Tunneled Playback",
+                                text = stringResource(R.string.settings_tunneled_playback),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier
@@ -5247,8 +5163,7 @@ fun SettingsScreen(
                                 // Content Frame Rate asks the TV for - and
                                 // that pairing is the judder this line warns
                                 // about (field, 2026-10-30).
-                                text = "A/V sync for HDR + AVR setups \u00b7 " +
-                                    "off while frame-rate matching is on",
+                                text = stringResource(R.string.settings_a_v_sync_for_hdr_avr_setups),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -5288,7 +5203,7 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Picture-in-Picture",
+                                    text = stringResource(R.string.settings_picture_in_picture),
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier
@@ -5297,7 +5212,7 @@ fun SettingsScreen(
                                         )
                                 )
                                 Text(
-                                    text = "Auto-enter PiP when pressing Home",
+                                    text = stringResource(R.string.settings_auto_enter_pip_when_pressing_home),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.labelSmall
                                 )
@@ -5314,7 +5229,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Picture")
 
                 Text(
-                    text = "Default Aspect Ratio",
+                    text = stringResource(R.string.settings_default_aspect_ratio),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5341,7 +5256,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Audio Language", first = true)
 
                 Text(
-                    text = "Preferred Audio Language",
+                    text = stringResource(R.string.settings_preferred_audio_language),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5370,7 +5285,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Language & Fetching", first = true)
 
                 Text(
-                    text = "Preferred Subtitle Language",
+                    text = stringResource(R.string.settings_preferred_subtitle_language),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5390,11 +5305,11 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = "Auto-fetch Subtitles",
+                    label = stringResource(R.string.settings_auto_fetch_subtitles),
                     // Citation fixed with the move (settings reorg §7.3): it named
                     // a "Player settings" pane that does not exist, and the language
                     // it depends on is now the row directly above.
-                    description = "Attach a matching subtitle when a stream has none.",
+                    description = stringResource(R.string.settings_attach_a_matching_subtitle_when_a_stream),
                     checked = autoFetchSubtitles,
                     onToggle = {
                         autoFetchSubtitles = it
@@ -5405,7 +5320,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Behavior")
 
                 Text(
-                    text = "Mode",
+                    text = stringResource(R.string.settings_mode),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5424,9 +5339,7 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Off never shows subtitles on its own; Forced only shows " +
-                        "foreign dialogue and signs when the file marks them; On follows " +
-                        "the preferred subtitle language above.",
+                    text = stringResource(R.string.settings_off_never_shows_subtitles_on_its_own),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -5437,7 +5350,7 @@ fun SettingsScreen(
                 // content filter, not appearance - it drops invented sound
                 // descriptions, it does not draw anything differently.
                 Text(
-                    text = "Clean SDH",
+                    text = stringResource(R.string.settings_clean_sdh),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5456,10 +5369,7 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "A caption track for the deaf and hard of hearing also " +
-                        "describes the soundtrack and names who is speaking. On " +
-                        "keeps the dialogue and drops [sound effects], ♪ lyrics ♪ " +
-                        "and SPEAKER: names.",
+                    text = stringResource(R.string.settings_a_caption_track_for_the_deaf_and),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -5469,7 +5379,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Appearance")
 
                 Text(
-                    text = "Default Size",
+                    text = stringResource(R.string.settings_default_size),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5490,7 +5400,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Default Background",
+                    text = stringResource(R.string.settings_default_background),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5511,7 +5421,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Position",
+                    text = stringResource(R.string.settings_position),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
@@ -5531,7 +5441,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Lifts captions above letterbox bars or burned-in signage.",
+                    text = stringResource(R.string.settings_lifts_captions_above_letterbox_bars_or_burned),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -5839,7 +5749,7 @@ private fun SettingsNavRail(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "SETTINGS",
+            text = stringResource(R.string.settings_settings),
             color = KBAccentText,
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(bottom = 8.dp)
@@ -5853,7 +5763,7 @@ private fun SettingsNavRail(
         KBTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            placeholder = "Search settings",
+            placeholder = stringResource(R.string.settings_search_settings),
             modifier = Modifier.fillMaxWidth().settingsTextEntryHold(),
             // A picked result hands focus back here (see the jump), so the
             // field needs a requester of its own.
@@ -6201,7 +6111,7 @@ private fun SettingsSearchResults(
 ) {
     if (results.isEmpty()) {
         Text(
-            text = "No settings match",
+            text = stringResource(R.string.settings_no_settings_match),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(start = 14.dp, top = 4.dp)
@@ -6386,7 +6296,7 @@ private fun AboutSection(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "VERSION",
+                    text = stringResource(R.string.addons_detail_version),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -6472,7 +6382,7 @@ private fun AboutSection(
                             .focusable()
                     )
                     Text(
-                        text = "WHAT'S NEW",
+                        text = stringResource(R.string.settings_whats_new),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -6503,11 +6413,9 @@ private fun AboutSection(
             // update path. The Play copy says where updates actually come from.
             text = when {
                 com.kennyb1201.kbstream.BuildConfig.PLAY_BUILD ->
-                    "Updates are delivered by the Play Store. Check for updates there — " +
-                        "the app itself never replaces its own build on this install."
+                    stringResource(R.string.settings_updates_are_delivered_by_the_play_store)
                 com.kennyb1201.kbstream.BuildConfig.DEBUG ->
-                    "This is a debug build installed alongside the release. It is " +
-                        "updated from the CI artifact, not by the in-app updater."
+                    stringResource(R.string.settings_this_is_a_debug_build_installed_alongside)
                 else ->
                     "Updates are published with every build. Check manually above — " +
                         "KBStream also checks on launch every 12 hours and installs " +
@@ -6556,7 +6464,7 @@ private fun AboutSection(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "CREDITS",
+                    text = stringResource(R.string.settings_credits),
                     color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -6622,7 +6530,7 @@ private fun AboutSection(
                 .focusable()
         ) {
             Text(
-                text = "Made with ❤️ by Kenny B",
+                text = stringResource(R.string.settings_made_with_by_kenny_b),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
@@ -6729,7 +6637,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
 
     Column(modifier = modifier) {
         Text(
-            text = "SYNC HEALTH",
+            text = stringResource(R.string.settings_sync_health),
             color = KBAccentText,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(bottom = 4.dp)
@@ -6778,13 +6686,9 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             val plain = !tokenStore.startsWith("session-only")
             Text(
                 text = if (plain) {
-                    "This device couldn't build the token key, so sign-ins are kept " +
-                        "in the app's private storage and encryption is retried on " +
-                        "each start."
+                    stringResource(R.string.settings_this_device_couldnt_build_the_token_key)
                 } else {
-                    "This device couldn't build the token key. Trackers stay signed " +
-                        "in for this session and need reconnecting after the app " +
-                        "restarts."
+                    stringResource(R.string.settings_this_device_couldnt_build_the_token_key_2)
                 },
                 color = KBDanger,
                 style = MaterialTheme.typography.bodySmall,
@@ -6817,13 +6721,12 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = if (syncing) "SYNCING…" else "FORCE FULL RESYNC",
+                    text = if (syncing) stringResource(R.string.settings_syncing) else stringResource(R.string.settings_force_full_resync),
                     color = if (syncing) KBTextLo else KBAccent,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
-                    text = "Uploads pending changes, then pulls the account's " +
-                        "history, watched marks and settings for this profile.",
+                    text = stringResource(R.string.settings_uploads_pending_changes_then_pulls_the_accounts),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -6832,7 +6735,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                         text = outcome,
                         color = when {
                             outcome.startsWith(SupabaseSync.RESYNC_FAILED) -> KBDanger
-                            outcome.startsWith("resync skipped") -> KBTextLo
+                            outcome.startsWith(stringResource(R.string.settings_resync_skipped)) -> KBTextLo
                             else -> KBAccent
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -6871,7 +6774,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "COPY DIAGNOSTICS",
+                    text = stringResource(R.string.settings_copy_diagnostics),
                     color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -6911,17 +6814,15 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             ) {
                 Text(
                     text = if (crashReportsOn) {
-                        "SEND CRASH REPORTS: ON"
+                        stringResource(R.string.settings_send_crash_reports_on)
                     } else {
-                        "SEND CRASH REPORTS: OFF"
+                        stringResource(R.string.settings_send_crash_reports_off)
                     },
                     color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
-                    text = "Crash reports, and a 10% sample of performance timings, " +
-                        "with URLs reduced to their host and credentials masked. " +
-                        "Changing this takes effect the next time the app starts.",
+                    text = stringResource(R.string.settings_crash_reports_and_a_10_sample_of),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -6959,25 +6860,24 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             ) {
                 Text(
                     text = if (confirmClearBadges) {
-                        "TAP AGAIN TO CLEAR EYE BADGES"
+                        stringResource(R.string.settings_tap_again_to_clear_eye_badges)
                     } else {
-                        "CLEAR EYE BADGES · ${activeProfile?.name ?: "this profile"}"
+                        stringResource(
+                            R.string.settings_clear_eye_badges_profile,
+                            activeProfile?.name ?: stringResource(R.string.settings_this_profile)
+                        )
                     },
                     color = if (confirmClearBadges) KBAccent else KBAccent.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
                     text = if (confirmClearBadges) {
-                        "Deletes this profile's started-but-unfinished (eye) badges " +
-                            "and their resume positions — here and on the other " +
-                            "devices. Completed history and checkmarks are kept. A " +
-                            "show still in progress in this profile's own " +
-                            "Simkl/MDBList comes back, because that badge is real."
+                        stringResource(R.string.settings_deletes_this_profiles_started_but_unfinished_eye)
                     } else {
-                        clearBadgesStatus?.let { "Last run: $it" }
-                            ?: "Removes the started-but-unfinished (eye) badges for " +
-                            "this profile only. Use this when a badge survives the " +
-                            "cleanup above."
+                        clearBadgesStatus?.let {
+                            stringResource(R.string.settings_last_run, it)
+                        }
+                            ?: stringResource(R.string.settings_removes_the_started_but_unfinished_eye_badges)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
@@ -6986,10 +6886,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "Pull timestamps update when remote changes are merged; push " +
-                "when local writes reach the cloud. \"Realtime\" is the live " +
-                "change channel — if it reads stopped while signed in, use " +
-                "Force full resync (remote changes still arrive on the next pull).",
+            text = stringResource(R.string.settings_pull_timestamps_update_when_remote_changes_are),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp)
@@ -7069,37 +6966,53 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
         else -> ""
     }
     val label = when (val s = updateState) {
-        is AppUpdater.UpdateState.Available -> "Update available — ${s.versionName}"
-        is AppUpdater.UpdateState.Downloading ->
-            "Downloading update… ${s.percent}%"
+        is AppUpdater.UpdateState.Available -> stringResource(
+            R.string.settings_update_available,
+            s.versionName
+        )
+        is AppUpdater.UpdateState.Downloading -> stringResource(
+            R.string.settings_update_downloading,
+            s.percent
+        )
         is AppUpdater.UpdateState.ReadyToInstall ->
             // A background download that is waiting for an idle box says so
             // (spec 2026-12-08, F2) instead of pretending it is installing now.
-            if (s.waitingForIdle) "Update ready — installs when idle"
-            else "Update ready — installing…"
-        is AppUpdater.UpdateState.Checking -> "Checking for updates…"
-        is AppUpdater.UpdateState.Updated -> "Updated to ${s.versionName}"
-        is AppUpdater.UpdateState.Failed -> "Update check failed — tap to retry"
-        AppUpdater.UpdateState.UpToDate -> "You're up to date — check again"
-        AppUpdater.UpdateState.Idle -> "Check for updates"
+            if (s.waitingForIdle) {
+                stringResource(R.string.settings_update_ready_idle)
+            } else {
+                stringResource(R.string.settings_update_ready_installing)
+            }
+        is AppUpdater.UpdateState.Checking ->
+            stringResource(R.string.settings_update_checking)
+        is AppUpdater.UpdateState.Updated -> stringResource(
+            R.string.settings_update_updated,
+            s.versionName
+        )
+        is AppUpdater.UpdateState.Failed ->
+            stringResource(R.string.settings_update_failed)
+        AppUpdater.UpdateState.UpToDate ->
+            stringResource(R.string.settings_update_up_to_date)
+        AppUpdater.UpdateState.Idle ->
+            stringResource(R.string.settings_update_check)
     }
     val description = when (val s = updateState) {
-        is AppUpdater.UpdateState.Available ->
-            "New KBStream ${s.versionName} is available — select to download and install"
+        is AppUpdater.UpdateState.Available -> stringResource(
+            R.string.settings_update_available_description,
+            s.versionName
+        )
         is AppUpdater.UpdateState.Downloading ->
-            "Fetching the new APK — the app relaunches when done"
+            stringResource(R.string.settings_fetching_the_new_apk_the_app_relaunches)
         is AppUpdater.UpdateState.ReadyToInstall ->
             if (s.waitingForIdle) {
-                "Downloaded in the background — it installs once playback and the guide are idle. " +
-                    "Select to install now."
+                stringResource(R.string.settings_update_downloaded_background)
             } else {
-                "Handing the file to the system installer…"
+                stringResource(R.string.settings_update_handing)
             }
         is AppUpdater.UpdateState.Updated ->
-            "The last install finished — this is the new build"
+            stringResource(R.string.settings_update_new_build)
         is AppUpdater.UpdateState.Failed ->
             s.message
-        else -> "KBStream updates are published with each build"
+        else -> stringResource(R.string.settings_update_published)
     }
     Column {
         KBCard(
@@ -7203,18 +7116,14 @@ private fun SettingsImportBackupDialog(
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = "Import this backup?") {
+        KBDialogPanel(title = stringResource(R.string.settings_import_this_backup)) {
             Text(
-                text = "Importing replaces this profile's watch history, watched " +
-                    "marks and settings with the file's — and its add-ons when the " +
-                    "file carries them. Anything this profile has now that the " +
-                    "file does not is gone, and it cannot be undone.",
+                text = stringResource(R.string.settings_importing_replaces_this_profiles_watch_history_watched),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                text = "A file from a newer version is refused, and so is one whose " +
-                    "history is unreadable. An empty library is imported as empty.",
+                text = stringResource(R.string.settings_a_file_from_a_newer_version_is),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
@@ -7223,10 +7132,10 @@ private fun SettingsImportBackupDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBButton(label = "IMPORT", danger = true, onClick = onConfirm)
-                KBButton(label = "EXPORT FIRST", onClick = onExportFirst)
+                KBButton(label = stringResource(R.string.action_import), danger = true, onClick = onConfirm)
+                KBButton(label = stringResource(R.string.settings_export_first), onClick = onExportFirst)
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.focusRequester(cancelFocusRequester),
                     onClick = onDismiss
                 )
@@ -7270,15 +7179,13 @@ private fun SettingsClearHistoryDialog(
         // heading that was headlineSmall but NOT SemiBold, so the dialog sat
         // 2dp tighter vertically and its heading lighter than every other
         // dialog in the app.
-        KBDialogPanel(title = "Clear Continue Watching?") {
+        KBDialogPanel(title = stringResource(R.string.settings_clear_continue_watching_2)) {
             Text(
                 // "on this device" understated it: onConfirm clears the SYNCED
                 // half first (SupabaseSync.clearWatchStateForActiveProfile), so
                 // every other TV signed into this account loses the same state -
                 // the copy promised less than the code does.
-                text = "This erases every resume position and watched marker " +
-                    "stored on this device, and for this profile on every other " +
-                    "device synced to this account. It cannot be undone.",
+                text = stringResource(R.string.settings_this_erases_every_resume_position_and_watched),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -7289,9 +7196,9 @@ private fun SettingsClearHistoryDialog(
                 // The app's one button, and the destructive one carries the
                 // danger tint: the CLEAR row was accent-on-accent with no
                 // affordance saying it wipes data that cannot come back.
-                KBButton(label = "CLEAR", danger = true, onClick = onConfirm)
+                KBButton(label = stringResource(R.string.addons_clear), danger = true, onClick = onConfirm)
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.focusRequester(cancelFocusRequester),
                     onClick = onDismiss
                 )
@@ -7328,12 +7235,13 @@ private fun TorBoxRemoveSyncedDialog(
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onKeep) {
         SettingsModalHold()
-        KBDialogPanel(title = "Remove the synced titles?") {
+        KBDialogPanel(title = stringResource(R.string.settings_remove_the_synced_titles)) {
             Text(
-                text = "The TorBox library sync added $count " +
-                    (if (count == 1) "title" else "titles") +
-                    " to this profile's list. Remove them as well? Titles you added " +
-                    "yourself stay exactly where they are.",
+                text = pluralStringResource(
+                    R.plurals.settings_torbox_sync_added,
+                    count,
+                    count
+                ),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -7342,12 +7250,16 @@ private fun TorBoxRemoveSyncedDialog(
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 KBButton(
-                    label = "KEEP",
+                    label = stringResource(R.string.settings_keep),
                     modifier = Modifier.focusRequester(keepFocusRequester),
                     onClick = onKeep
                 )
                 KBButton(
-                    label = if (count == 1) "REMOVE IT" else "REMOVE $count",
+                    label = pluralStringResource(
+                        R.plurals.settings_torbox_remove_count,
+                        count,
+                        count
+                    ),
                     danger = true,
                     onClick = onRemove
                 )
@@ -7391,14 +7303,9 @@ private fun SettingsExternalPlayerDialog(
         // The shared dialog plate, at this dialog's own width: it was drawn by
         // hand here too, which is where the 2dp-tighter vertical rhythm and the
         // lighter heading came from.
-        KBDialogPanel(title = "Play titles in which app?", width = 640.dp) {
+        KBDialogPanel(title = stringResource(R.string.settings_play_titles_in_which_app), width = 640.dp) {
             Text(
-                text = "Every video player installed on this device. Your pick is remembered " +
-                    "for every title - no prompt each time - and KBStream keeps the session " +
-                    "either way: watch history, scrobbling and the end-of-episode cards all " +
-                    "stay here. Change it any time under Playback, or pick Ask every time to " +
-                    "be shown the system chooser instead. External players choose their own " +
-                    "audio track and do not accept KBStream's preferred-language hint.",
+                text = stringResource(R.string.settings_every_video_player_installed_on_this_device),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -7431,7 +7338,7 @@ private fun SettingsExternalPlayerDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBButton(label = "DONE", onClick = onDismiss)
+                KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
         }
     }
@@ -7460,12 +7367,9 @@ private fun SettingsCustomPlayerDialog(
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = "Pick the app by hand", width = 640.dp) {
+        KBDialogPanel(title = stringResource(R.string.settings_pick_the_app_by_hand), width = 640.dp) {
             Text(
-                text = "Every app installed on this device, including the one the picker " +
-                    "above cannot see. KBStream hands titles to the app you pick; an app " +
-                    "that cannot take a video link just opens, and you choose the title " +
-                    "there - history, Continue Watching and scrobbling still run here.",
+                text = stringResource(R.string.settings_every_app_installed_on_this_device_including),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -7497,7 +7401,7 @@ private fun SettingsCustomPlayerDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBButton(label = "DONE", onClick = onDismiss)
+                KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
         }
     }
@@ -7678,7 +7582,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
     // The on/off row leads the section: every row under it configures the hero
     // this one switches off.
     Text(
-        text = "Billboard",
+        text = stringResource(R.string.settings_billboard),
         color = KBTextHi,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier
@@ -7696,8 +7600,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         }
     }
     Text(
-        text = "Off hides the Spotlight hero and starts the Home rails at the top. " +
-            "The catalogs, hold and trailer below are kept, not cleared.",
+        text = stringResource(R.string.settings_off_hides_the_spotlight_hero_and_starts),
         color = KBTextLo,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
@@ -7724,7 +7627,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         // Ordered by the options, not by the stored list, so the summary reads in
         // the same order the dialog lists.
         val summary = if (catalogOptions.isEmpty()) {
-            "Reading your Home rails…"
+            stringResource(R.string.settings_reading_your_home_rails)
         } else {
             com.kennyb1201.kbstream.ui.home.billboardFeedsSummary(
                 selectedLabels = catalogOptions.filter { (key, _) -> key in feeds }
@@ -7746,7 +7649,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Billboard catalogs",
+                    text = stringResource(R.string.settings_billboard_catalogs),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -7762,7 +7665,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
             }
         }
         Text(
-            text = "Which catalogs feed the Spotlight hero. Pick several to merge them.",
+            text = stringResource(R.string.settings_which_catalogs_feed_the_spotlight_hero_pick),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
@@ -7784,7 +7687,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Billboard hold",
+            text = stringResource(R.string.settings_billboard_hold),
             color = KBTextHi,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier
@@ -7792,7 +7695,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
                 .padding(bottom = 4.dp)
         )
         Text(
-            text = "Syncs between TVs",
+            text = stringResource(R.string.settings_syncs_between_tvs),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(bottom = 4.dp)
@@ -7819,7 +7722,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Billboard trailer",
+            text = stringResource(R.string.settings_billboard_trailer),
             color = KBTextHi,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier
@@ -7827,8 +7730,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
                 .padding(bottom = 4.dp)
         )
         Text(
-            text = "Auto-play waits the billboard trailer delay. " +
-                "The expanded card's trailer follows the same mode.",
+            text = stringResource(R.string.settings_auto_play_waits_the_billboard_trailer_delay),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(bottom = 6.dp)
@@ -7857,11 +7759,11 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         val delayEnabled = billboardOn &&
             trailerMode == com.kennyb1201.kbstream.data.settings.BillboardTrailerMode.AUTO
         Text(
-            text = "Billboard trailer delay",
+            text = stringResource(R.string.settings_billboard_trailer_delay),
             color = if (delayEnabled) KBTextHi else KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier
-                .searchAnchor(SettingsSearchIndex.entryForLabel("Billboard trailer delay"))
+                .searchAnchor(SettingsSearchIndex.entryForLabel(stringResource(R.string.settings_billboard_trailer_delay)))
                 .padding(bottom = 4.dp)
         )
         Row(
@@ -7891,8 +7793,8 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         Spacer(modifier = Modifier.height(8.dp))
 
         ToggleRow(
-            label = "Mute billboard trailer",
-            description = "Play billboard trailers without sound.",
+            label = stringResource(R.string.settings_mute_billboard_trailer),
+            description = stringResource(R.string.settings_play_billboard_trailers_without_sound),
             checked = trailerMuted,
             enabled = billboardOn,
             onToggle = {
@@ -7931,16 +7833,15 @@ private fun BillboardCatalogsDialog(
     var draft by remember { mutableStateOf(selected) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = "Billboard catalogs", width = 640.dp) {
+        KBDialogPanel(title = stringResource(R.string.settings_billboard_catalogs), width = 640.dp) {
             Text(
-                text = "Which catalogs feed the Spotlight hero. Pick several to merge them; " +
-                    "unchecking every catalog restores the default.",
+                text = stringResource(R.string.settings_which_catalogs_feed_the_spotlight_hero_pick_2),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
             if (options.isEmpty()) {
                 Text(
-                    text = "Reading your Home rails…",
+                    text = stringResource(R.string.settings_reading_your_home_rails),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 16.dp)
@@ -7971,8 +7872,8 @@ private fun BillboardCatalogsDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBButton(label = "CANCEL", onClick = onDismiss)
-                KBButton(label = "DONE", onClick = { onConfirm(draft) })
+                KBButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
+                KBButton(label = stringResource(R.string.action_done), onClick = { onConfirm(draft) })
             }
         }
     }
@@ -8102,13 +8003,12 @@ private fun AccentColorPicker() {
 
     Column {
         Text(
-            text = "Accent Color",
+            text = stringResource(R.string.settings_accent_color),
             color = KBTextHi,
             style = MaterialTheme.typography.titleSmall
         )
         Text(
-            text = "The highlight used across the whole app - buttons, badges, " +
-                "progress bars and focus rings. Applies instantly.",
+            text = stringResource(R.string.settings_the_highlight_used_across_the_whole_app),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -8137,13 +8037,12 @@ private fun AccentColorPicker() {
         // is MIXED on three bars - each focused with up/down and nudged with
         // left/right - and applies on every step.
         Text(
-            text = "Custom color",
+            text = stringResource(R.string.settings_custom_color),
             color = KBTextHi,
             style = MaterialTheme.typography.titleSmall
         )
         Text(
-            text = "Nudge the bars with left and right until the highlight looks " +
-                "right - no color code needed.",
+            text = stringResource(R.string.settings_nudge_the_bars_with_left_and_right),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -8164,9 +8063,9 @@ private fun AccentColorPicker() {
             )
             Text(
                 text = if (selectedIndex == CUSTOM_ACCENT_INDEX) {
-                    "In use"
+                    stringResource(R.string.settings_in_use)
                 } else {
-                    "Move a bar to apply"
+                    stringResource(R.string.settings_move_a_bar_to_apply)
                 },
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
@@ -8175,17 +8074,18 @@ private fun AccentColorPicker() {
         val pickedContrast = minContrastAgainstSurfaces(mixedColor())
         if (pickedContrast < KB_ACCENT_TEXT_MIN_CONTRAST) {
             Text(
-                text = "Low contrast (${(pickedContrast * 10).roundToInt() / 10f}:1). " +
-                    "Text and focus use the nearest readable shade " +
-                    "${customAccentHexText(readableAccentShade(mixedColor()))}; " +
-                    "your chosen color still fills and glows.",
+                text = stringResource(
+                    R.string.settings_low_contrast_warning,
+                    (pickedContrast * 10).roundToInt() / 10f,
+                    customAccentHexText(readableAccentShade(mixedColor()))
+                ),
                 color = KBDangerHi,
                 style = MaterialTheme.typography.bodySmall
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
         KBColorSlider(
-            label = "Hue",
+            label = stringResource(R.string.settings_hue),
             valueText = "$hue\u00B0",
             fraction = hue / 360f,
             brush = CustomAccentHueBrush,
@@ -8195,7 +8095,7 @@ private fun AccentColorPicker() {
             }
         )
         KBColorSlider(
-            label = "Saturation",
+            label = stringResource(R.string.settings_saturation),
             valueText = "$saturation%",
             fraction = saturation / 100f,
             brush = Brush.horizontalGradient(
@@ -8210,7 +8110,7 @@ private fun AccentColorPicker() {
             }
         )
         KBColorSlider(
-            label = "Brightness",
+            label = stringResource(R.string.settings_brightness),
             valueText = "$brightness%",
             fraction = brightness / 100f,
             brush = Brush.horizontalGradient(
@@ -8834,8 +8734,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
 
     if (entries.isEmpty()) {
         Text(
-            text = "Nothing is hidden. Long-press any poster and choose HIDE " +
-                "to take that title off every screen.",
+            text = stringResource(R.string.settings_nothing_is_hidden_long_press_any_poster),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -8843,8 +8742,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
     }
 
     Text(
-        text = "${entries.size} hidden " +
-            if (entries.size == 1) "title" else "titles",
+        text = pluralStringResource(
+            R.plurals.settings_hidden_count,
+            entries.size,
+            entries.size
+        ),
         color = KBTextHi,
         style = MaterialTheme.typography.bodySmall
     )
@@ -8901,13 +8803,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
-                            text = if (entry.mediaType == "series") "Series" else "Movie",
+                            text = if (entry.mediaType == stringResource(R.string.settings_series)) stringResource(R.string.settings_series_2) else stringResource(R.string.settings_movie),
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
                     Text(
-                        text = "SHOW",
+                        text = stringResource(R.string.settings_show),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 12.dp)
@@ -8925,9 +8827,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
             // its own line instead of interrupting the press that ends the
             // hidden state.
             NavigationRow(
-                label = "Show everything again",
-                description = "Unhide all ${entries.size} of them — hiding them again " +
-                    "is one press per title",
+                label = stringResource(R.string.settings_show_everything_again),
+                description = stringResource(
+                    R.string.settings_unhide_all_count,
+                    entries.size
+                ),
                 onClick = { HiddenTitles.unhideAll(context) }
             )
         }
@@ -9090,7 +8994,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
     val shown = remember(entries, filter) { ratedList(entries, filter) }
 
     Text(
-        text = "${shown.size} rated " + if (shown.size == 1) "title" else "titles",
+        text = pluralStringResource(
+            R.plurals.settings_rated_count,
+            shown.size,
+            shown.size
+        ),
         color = KBTextHi,
         style = MaterialTheme.typography.bodySmall
     )
@@ -9162,9 +9070,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                     val removed = TasteSignals.clearSignal(context, entry.keys)
                     feedback.show(
                         text = if (removed) {
-                            "Rating removed: ${entry.title.ifBlank { "Untitled" }}"
+                            context.getString(
+                                R.string.settings_rating_removed,
+                                entry.title.ifBlank {
+                                    context.getString(R.string.settings_untitled)
+                                }
+                            )
                         } else {
-                            "Couldn't save your rating"
+                            context.getString(R.string.settings_couldnt_save_your_rating)
                         },
                         isError = !removed
                     )
@@ -9214,7 +9127,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         )
                     }
                     Text(
-                        text = "REMOVE",
+                        text = stringResource(R.string.action_remove),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 12.dp)
@@ -9253,9 +9166,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                 ) {
                     Text(
                         text = if (armed) {
-                            "TAP AGAIN TO CLEAR ALL RATINGS"
+                            stringResource(R.string.settings_tap_again_to_clear_all_ratings)
                         } else {
-                            "CLEAR ALL RATINGS"
+                            stringResource(R.string.settings_clear_all_ratings)
                         },
                         color = if (armed) KBAccent else KBAccent.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall
@@ -9264,8 +9177,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         text = if (armed) {
                             RATED_CLEAR_DESCRIPTION
                         } else {
-                            clearStatus?.let { outcome -> "Last run: $outcome" }
-                                ?: RATED_CLEAR_DESCRIPTION
+                            clearStatus?.let { outcome ->
+                                stringResource(R.string.settings_last_run, outcome)
+                            } ?: RATED_CLEAR_DESCRIPTION
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall

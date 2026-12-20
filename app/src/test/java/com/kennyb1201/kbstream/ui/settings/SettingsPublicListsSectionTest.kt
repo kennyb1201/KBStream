@@ -194,24 +194,26 @@ class SettingsPublicListsSectionTest {
         )
         assertTrue(
             "with a key: browse Top / Curated / Official",
-            section.contains("Browse MDBList's Top, Curated and Official lists, search them by ")
+            section.contains("R.string.settings_browse_mdblists_top_curated_and_official_lists")
         )
         assertTrue(
             "without one: paste a key first",
-            section.contains("Paste an MDBList key first: public lists are read with your own ")
+            section.contains("R.string.settings_paste_an_mdblist_key_first_public_lists")
         )
         assertEquals(
             "the key-gated description must not be duplicated by the move",
             1,
-            tv.count("Paste an MDBList key first")
+            tv.count("Paste an MDBList key first") + tv.count(
+                "R.string.settings_paste_an_mdblist_key_first_public_lists"
+            )
         )
 
         val keys = tv.slice("SettingsSectionHeader(\"API Keys\")", "SettingsSectionHeader(\"TorBox & Library\")")
         assertTrue(
             "the MDBList key card stays in API Keys",
-            keys.contains("Connects your mdblist.com account")
+            keys.contains("R.string.settings_connects_your_mdblist_com_account_critic_ratings")
         )
-        assertTrue("the OMDb key card stays", keys.contains("OMDb API Key"))
+        assertTrue("the OMDb key card stays", keys.contains("R.string.settings_omdb_api_key"))
     }
 
     @Test

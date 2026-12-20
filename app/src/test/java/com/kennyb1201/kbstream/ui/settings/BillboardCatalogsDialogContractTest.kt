@@ -175,7 +175,8 @@ class BillboardCatalogsDialogContractTest {
         )
         assertTrue(
             "the dialog says so, so the rule is not a surprise",
-            dialog().contains("unchecking every catalog restores the default")
+            dialog().contains("unchecking every catalog restores the default") ||
+                dialog().contains("R.string.settings_which_catalogs_feed_the_spotlight_hero_pick_2")
         )
     }
 

@@ -69,7 +69,7 @@ class TorBoxLibraryContractTest {
         )
         assertTrue(
             "the setting needs a control in Settings",
-            source(SETTINGS).contains("Add TorBox Cloud to Library")
+            source(SETTINGS).contains("R.string.settings_add_torbox_cloud_to_library")
         )
     }
 

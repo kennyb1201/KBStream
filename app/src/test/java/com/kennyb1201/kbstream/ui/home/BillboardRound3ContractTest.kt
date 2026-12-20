@@ -85,7 +85,10 @@ class BillboardRound3ContractTest {
         val manager = source("com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt")
         val settings = source("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt")
         assertTrue(manager.contains("This phone only"))
-        assertTrue(settings.contains("Syncs between TVs"))
+        assertTrue(
+            settings.contains("Syncs between TVs") ||
+                settings.contains("R.string.settings_syncs_between_tvs")
+        )
     }
 
     @Test

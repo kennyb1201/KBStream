@@ -114,7 +114,11 @@ class ReleasePrivacyContractTest {
     @Test
     fun bothSurfacesOfferTheSwitch() {
         listOf("TV" to tv, "phone" to phone).forEach { (name, text) ->
-            assertTrue("$name: the toggle is gone", text.contains("SEND CRASH REPORTS: ON"))
+            assertTrue(
+                "$name: the toggle is gone",
+                text.contains("SEND CRASH REPORTS: ON") ||
+                    text.contains("R.string.settings_send_crash_reports_on")
+            )
             assertTrue("$name: it writes the pref", text.contains("CrashReportPrefs.setEnabled("))
         }
     }

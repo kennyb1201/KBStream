@@ -144,7 +144,7 @@ class AutoplayAddonSelectionContractTest {
         val dialog = source(DIALOG)
         assertTrue(
             "and the panel says which way it goes",
-            dialog.contains("Unticking the last add-on switches back to All")
+            dialog.contains("R.string.autoplay_addons_footer")
         )
     }
 
@@ -319,7 +319,10 @@ class AutoplayAddonSelectionContractTest {
         val phone = source(SETTINGS_PHONE)
         assertTrue(
             "the TV row sits directly under Auto-select",
-            tv.indexOf("Autoplay Add-ons") > tv.indexOf("Auto-select Stream")
+            tv.indexOf("Autoplay Add-ons") > tv.indexOf("Auto-select Stream") ||
+                tv.indexOf("R.string.settings_autoplay_add_ons") > tv.indexOf(
+                    "R.string.settings_auto_select_stream"
+                )
         )
         assertTrue("and opens the shared checklist", tv.contains("AutoplayAddonsDialog("))
         assertTrue(

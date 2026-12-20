@@ -103,11 +103,20 @@ class DetailTrailerWiringContractTest {
         assertFalse(dialog.contains("Deliberately no delay and no mute control"))
 
         val tv = read("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt")
-        assertTrue(tv.contains("Billboard trailer delay"))
-        assertTrue(tv.contains("Mute billboard trailer"))
+        assertTrue(
+            tv.contains("Billboard trailer delay") ||
+                tv.contains("R.string.settings_billboard_trailer_delay")
+        )
+        assertTrue(
+            tv.contains("Mute billboard trailer") ||
+                tv.contains("R.string.settings_mute_billboard_trailer")
+        )
         assertTrue(tv.contains("AppPreferences.setHomeBillboardTrailerDelayMs(context, ms)"))
         assertTrue(tv.contains("AppPreferences.setHomeBillboardTrailerMuted(context, it)"))
-        assertTrue(tv.contains("Auto-play waits the billboard trailer delay."))
+        assertTrue(
+            tv.contains("Auto-play waits the billboard trailer delay.") ||
+                tv.contains("R.string.settings_auto_play_waits_the_billboard_trailer_delay")
+        )
         assertFalse(tv.contains("Auto-play waits the hero-trailer delay; mute is in Settings"))
 
         val search = read("com/kennyb1201/kbstream/ui/settings/SettingsSearch.kt")

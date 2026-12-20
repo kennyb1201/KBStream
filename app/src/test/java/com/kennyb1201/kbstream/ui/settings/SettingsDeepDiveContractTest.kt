@@ -621,8 +621,9 @@ class SettingsDeepDiveContractTest {
             assertTrue(
                 "$path: putting titles back is one press per title, so the row says " +
                     "so - no dialog, because nothing is lost",
-                src.contains("— hiding them") &&
-                    src.contains("is one press per title")
+                (src.contains("— hiding them") &&
+                    src.contains("is one press per title")) ||
+                    src.contains("R.string.settings_unhide_all_count")
             )
         }
     }

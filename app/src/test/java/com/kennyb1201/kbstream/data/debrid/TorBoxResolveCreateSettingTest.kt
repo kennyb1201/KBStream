@@ -86,11 +86,17 @@ class TorBoxResolveCreateSettingTest {
             val body = readSource(pane)
             assertTrue(
                 "$pane must draw the row, named cached-only (spec S2/D7)",
-                body.contains("Add cached torrents to TorBox on play")
+                body.contains("Add cached torrents to TorBox on play") ||
+                    body.contains("R.string.settings_add_cached_torrents_to_torbox_on_play")
             )
             assertTrue(
                 "$pane must write the preference",
                 body.contains("getTorboxResolveCreate") && body.contains("setTorboxResolveCreate")
+            )
+            assertTrue(
+                "$pane keeps the cached-only guarantee",
+                body.contains("Nothing that is not already cached is ever added.") ||
+                    body.contains("settings_add_cached_torrents_to_torbox_on_play_2")
             )
         }
         val search = readSource(SEARCH)

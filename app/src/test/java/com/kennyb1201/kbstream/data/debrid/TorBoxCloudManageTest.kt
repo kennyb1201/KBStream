@@ -152,8 +152,8 @@ class TorBoxCloudManageTest {
         assertTrue(dialog.contains("TorBoxManageRules.deleteConfirmBody(item)"))
         assertTrue(dialog.contains("Nothing in your TorBox cloud yet."))
         assertTrue(dialog.contains("focusRequester"))
-        assertTrue(tv.contains("See everything in your TorBox cloud, play finished files, and"))
-        assertTrue(tv.contains("Add a TorBox API key first."))
+        assertTrue(tv.contains("R.string.settings_see_everything_in_your_torbox_cloud_play"))
+        assertTrue(tv.contains("R.string.settings_add_a_torbox_api_key_first"))
         assertTrue(mobile.contains("See everything in your TorBox cloud, play finished files, and delete"))
         assertTrue(mobile.contains("Add a TorBox API key first."))
     }

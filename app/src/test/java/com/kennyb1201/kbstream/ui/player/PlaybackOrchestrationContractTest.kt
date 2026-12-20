@@ -234,8 +234,14 @@ class PlaybackOrchestrationContractTest {
             assertTrue(
                 "$path must call the toggle cached-only: the old name promised a " +
                     "power the API does not have (spec 9.2)",
-                source.contains("Add cached torrents to TorBox on play") &&
-                    source.contains("Nothing that is not already cached is ever added.")
+                (
+                    source.contains("Add cached torrents to TorBox on play") ||
+                        source.contains("R.string.settings_add_cached_torrents_to_torbox_on_play")
+                    ) &&
+                    (
+                        source.contains("Nothing that is not already cached is ever added.") ||
+                            source.contains("R.string.settings_add_cached_torrents_to_torbox_on_play_2")
+                        )
             )
             assertFalse(
                 "$path still names the old power",

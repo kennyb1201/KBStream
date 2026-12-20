@@ -328,7 +328,8 @@ class TorBoxOwnershipReviewTest {
             )
             assertTrue(
                 "$pane names the result on the spot",
-                text.contains("Removed 1 title")
+                text.contains("Removed 1 title") ||
+                    text.contains("R.plurals.settings_torbox_review_removed")
             )
         }
     }

@@ -114,7 +114,7 @@ class SetupTransferWiringContractTest {
     @Test
     fun `approve and deny are separate doors, and deny sends nothing`() {
         // The receiver's gate has its own DENY; the sender's is the last one.
-        val denyArm = dialog.substringAfterLast("label = \"DENY\"")
+        val denyArm = dialog.substringAfterLast("stringResource(R.string.setup_deny)")
         assertTrue(
             "DENY has to forget the request...",
             denyArm.contains("SetupTransfer.deny()")
@@ -126,12 +126,13 @@ class SetupTransferWiringContractTest {
         assertTrue(
             "the payload is built after APPROVE is pressed, not before it",
             dialog.contains("SetupTransfer.approve(context)") &&
-                dialog.substringAfter("label = \"APPROVE\"").contains("SetupTransfer.approve(context)")
+                dialog.substringAfter("stringResource(R.string.setup_approve)")
+                    .contains("SetupTransfer.approve(context)")
         )
         assertTrue(
             "and approve cannot be pressed before the fingerprints are affirmed",
             dialog.contains("enabled = affirmed") &&
-                dialog.contains("FINGERPRINTS MATCH")
+                dialog.contains("R.string.setup_fingerprints_match")
         )
         assertTrue(
             "the rule lives in the sender: no READY approval, no export at all",
@@ -231,12 +232,12 @@ class SetupTransferWiringContractTest {
         )
         assertTrue(
             "and a dead code offers a fresh one, not a retry of the old",
-            dialog.contains("KBButton(label = \"SHOW A NEW CODE\")") &&
-                dialog.contains("KBButton(label = \"NEW CODE\")")
+            dialog.contains("KBButton(label = stringResource(R.string.setup_show_new_code))") &&
+                dialog.contains("KBButton(label = stringResource(R.string.setup_new_code))")
         )
         assertTrue(
             "both settings surfaces can be the new device",
-            tvSettings.contains("Set Up From Another Device") &&
+            tvSettings.contains("R.string.settings_set_up_from_another_device") &&
                 mobileSettings.contains("Set up from another device")
         )
     }
