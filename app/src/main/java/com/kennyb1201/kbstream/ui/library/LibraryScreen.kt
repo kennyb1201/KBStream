@@ -245,13 +245,19 @@ fun LibraryScreen(
     val stripState = rememberLazyListState()
     val typeState = rememberLazyListState()
     val sortState = rememberLazyListState()
-    // C2: one focus requester per segmented row. Each RailRow carries
-    // requester + focusGroup + focusRestorer, so the row is a focus-group
-    // boundary of its own instead of falling back to the root restorer.
-    val filterRowRequester = remember { FocusRequester() }
-    val typeRowRequester = remember { FocusRequester() }
-    val sortRowRequester = remember { FocusRequester() }
+    // C2: each segmented row is a focus-group boundary of its own, and the
+    // addressable node is a CHIP, not the row group. The filter row's landing
+    // chip is its selected chip (topFocusRequester below); the type and sort
+    // rows carry one landing requester each on their selected (or first) chip.
+    // A group is not an address - the row modifiers keep focusGroup +
+    // focusRestorer for restore semantics, with no row-level requester.
+    val typeLandingRequester = remember { FocusRequester() }
+    val sortLandingRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    val typeLandingIndex = TitleTypeFilter.entries.indexOf(state.typeFilter)
+        .takeIf { it >= 0 } ?: 0
+    val sortLandingIndex = LibrarySort.entries.indexOf(state.sort)
+        .takeIf { it >= 0 } ?: 0
 
     // The grid state and the return record, both owned here rather than inside
     // the grid: a Back out of Detail disposes THIS composable and everything in
@@ -294,6 +300,36 @@ fun LibraryScreen(
         }
         // C4: cancel the retry loop the moment any direction is pressed.
         landFocusOn(topFocusRequester) { viewerNavigatedDuringEntry }
+    }
+
+    // The landing-chip request shared by the explicit strip legs: scroll the
+    // row to its landing chip first (a LazyRow only composes its window), then
+    // request with [landFocusOn]'s retry. The press is consumed by the
+    // handler whether this lands this frame or is still retrying, so a refused
+    // request can never fall through to geometric search or the root restorer.
+    suspend fun landOnRowChip(
+        rowState: LazyListState,
+        index: Int,
+        requester: FocusRequester
+    ) {
+        if (index >= 0) {
+            runCatching { rowState.scrollToItem(index) }
+        }
+        landFocusOn(requester)
+    }
+
+    fun moveToFilterChip() {
+        val index = LibraryFilter.entries.indexOf(state.filter)
+            .takeIf { it >= 0 } ?: 0
+        scope.launch { landOnRowChip(stripState, index, topFocusRequester) }
+    }
+
+    fun moveToTypeChip() {
+        scope.launch { landOnRowChip(typeState, typeLandingIndex, typeLandingRequester) }
+    }
+
+    fun moveToSortChip() {
+        scope.launch { landOnRowChip(sortState, sortLandingIndex, sortLandingRequester) }
     }
     // What the grid reports when it has finished with the record: the place is
     // spent either way, and a return this page could not put back (the poster
@@ -570,21 +606,22 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(filterRowRequester)
                         .focusGroup()
                         .focusRestorer()
                         // C3: painted chain filter -> type (CALENDAR: -> sort).
+                        // The press is consumed whether the landing chip is
+                        // attached now or still being retried.
                         .onPreviewKeyEvent { event ->
                             if (
                                 event.type == KeyEventType.KeyDown &&
                                 event.key == Key.DirectionDown
                             ) {
-                                val target = if (state.filter == LibraryFilter.CALENDAR) {
-                                    sortRowRequester
+                                if (state.filter == LibraryFilter.CALENDAR) {
+                                    moveToSortChip()
                                 } else {
-                                    typeRowRequester
+                                    moveToTypeChip()
                                 }
-                                runCatching { target.requestFocus() }.getOrDefault(false)
+                                true
                             } else {
                                 false
                             }
@@ -632,34 +669,41 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(typeRowRequester)
                             .focusGroup()
                             .focusRestorer()
-                            // C3: up -> filter, down -> sort.
+                            // C3: up -> filter, down -> sort. Both consume the
+                            // press even while their landing chip retries.
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) {
                                     false
                                 } else {
                                     when (event.key) {
-                                        Key.DirectionUp -> runCatching {
-                                            filterRowRequester.requestFocus()
-                                        }.getOrDefault(false)
-                                        Key.DirectionDown -> runCatching {
-                                            sortRowRequester.requestFocus()
-                                        }.getOrDefault(false)
+                                        Key.DirectionUp -> {
+                                            moveToFilterChip()
+                                            true
+                                        }
+                                        Key.DirectionDown -> {
+                                            moveToSortChip()
+                                            true
+                                        }
                                         else -> false
                                     }
                                 }
                             }
                     ) {
-                        items(
+                        itemsIndexed(
                             TitleTypeFilter.entries,
-                            key = { "type_${it.name.lowercase()}" }
-                        ) { type ->
+                            key = { _, type -> "type_${type.name.lowercase()}" }
+                        ) { index, type ->
                             LibraryFilterChip(
                                 label = libraryTypeFilterLabel(type),
                                 selected = state.typeFilter == type,
-                                onClick = { viewModel.setTypeFilter(type) }
+                                onClick = { viewModel.setTypeFilter(type) },
+                                modifier = if (index == typeLandingIndex) {
+                                    Modifier.focusRequester(typeLandingRequester)
+                                } else {
+                                    Modifier
+                                }
                             )
                         }
                     }
@@ -681,28 +725,31 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(sortRowRequester)
                         .focusGroup()
                         .focusRestorer()
                         // C3: up -> type (CALENDAR: -> filter); DOWN stays the
-                        // geometric hand-off to the grid.
+                        // geometric hand-off to the grid (addressed explicitly
+                        // in Batch B). Up consumes the press even while retrying.
                         .onPreviewKeyEvent { event ->
                             if (
                                 event.type == KeyEventType.KeyDown &&
                                 event.key == Key.DirectionUp
                             ) {
-                                val target = if (state.filter == LibraryFilter.CALENDAR) {
-                                    filterRowRequester
+                                if (state.filter == LibraryFilter.CALENDAR) {
+                                    moveToFilterChip()
                                 } else {
-                                    typeRowRequester
+                                    moveToTypeChip()
                                 }
-                                runCatching { target.requestFocus() }.getOrDefault(false)
+                                true
                             } else {
                                 false
                             }
                         }
                 ) {
-                    items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
+                    itemsIndexed(
+                        LibrarySort.entries,
+                        key = { _, sort -> "sort_${sort.name}" }
+                    ) { index, sort ->
                         val selected = state.sort == sort
                         LibraryFilterChip(
                             label = if (selected) {
@@ -715,7 +762,12 @@ fun LibraryScreen(
                                 sort.label
                             },
                             selected = selected,
-                            onClick = { viewModel.setSort(sort) }
+                            onClick = { viewModel.setSort(sort) },
+                            modifier = if (index == sortLandingIndex) {
+                                Modifier.focusRequester(sortLandingRequester)
+                            } else {
+                                Modifier
+                            }
                         )
                     }
                 }
