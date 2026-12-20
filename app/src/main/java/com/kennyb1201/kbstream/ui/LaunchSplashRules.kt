@@ -17,7 +17,7 @@ internal enum class LaunchSplashTarget {
 }
 
 internal enum class LaunchSplashMode(val wire: String) {
-    /** Cold open: icon-only first frame, then the animated lockup. */
+    /** Cold open: icon-only first frame, then the full brand-moment entrance. */
     ANIMATED_COLD("cold"),
 
     /** Profile pick: settled lockup from frame one, loading capsule only. */
@@ -61,10 +61,10 @@ internal const val LAUNCH_SPLASH_PUBLISH_QUIET_MS = 350L
  *
  * This is the one deliberate exception to "readiness dismisses, never a timer".
  * It applies only to the initial cold open with animation enabled - never to
- * profile picks, warm returns, restore/recreate, or reduced motion - and one
- * skip press ends it early.
+ * profile picks, restore/recreate, or reduced motion - and one skip press ends
+ * it early.
  */
-internal const val LAUNCH_SPLASH_COLD_FLOOR_MS = 700L
+internal const val LAUNCH_SPLASH_COLD_FLOOR_MS = 1_600L
 
 /** How the hero/billboard leg of Home readiness landed. */
 internal enum class LaunchSplashHeroLeg(val wire: String) {

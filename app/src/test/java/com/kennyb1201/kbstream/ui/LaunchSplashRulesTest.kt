@@ -276,6 +276,7 @@ class LaunchSplashRulesTest {
         assertEquals(2_500L, LAUNCH_SPLASH_HOME_CAP_MS)
         assertEquals(8_000L, LAUNCH_SPLASH_TIMEOUT_MS)
         assertEquals(350L, LAUNCH_SPLASH_PUBLISH_QUIET_MS)
+        assertEquals(1_600L, LAUNCH_SPLASH_COLD_FLOOR_MS)
     }
 
     @Test
@@ -302,7 +303,7 @@ class LaunchSplashRulesTest {
     }
 
     @Test
-    fun `the cold floor holds a ready beat for 700ms then releases it`() {
+    fun `the cold floor holds a ready beat for 1600ms then releases it`() {
         fun visibleAt(elapsedMs: Long, readyBeforeFloor: Boolean = true) = launchSplashVisible(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = true,
@@ -313,7 +314,7 @@ class LaunchSplashRulesTest {
             readyBeforeFloor = readyBeforeFloor
         )
         assertTrue("holds at 300ms while animation is still running", visibleAt(300))
-        assertTrue("holds just before the floor deadline", visibleAt(699))
+        assertTrue("holds just before the floor deadline", visibleAt(1_599))
         assertFalse("releases at the floor deadline", visibleAt(LAUNCH_SPLASH_COLD_FLOOR_MS))
         assertEquals(
             "a dismiss at the floor edge reports floor when readiness was already true",
@@ -336,12 +337,13 @@ class LaunchSplashRulesTest {
                 profilesEmitted = true,
                 homeLoading = false,
                 railsPresent = true,
-                elapsedMs = 900,
+                elapsedMs = 1_700,
                 coldFloor = true,
                 readyBeforeFloor = false
             ).dismissReason
         )
     }
+
 
     @Test
     fun `the cold floor never applies to profile, restore or reduced-motion arms`() {

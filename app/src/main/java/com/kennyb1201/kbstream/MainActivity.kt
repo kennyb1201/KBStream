@@ -1852,9 +1852,10 @@ fun AppRoot(
     //
     // Armed for the launch and LATCHED off the moment the content it stands in
     // front of is ready. Readiness is the normal exit; the one deliberate timer
-    // exception is the cold-open brand floor (700ms, animation enabled), so the
+    // exception is the cold-open brand floor (1.6s, animation enabled), so the
     // entrance is actually seen. A profile pick re-arms it, since choosing an
     // identity is an entry into Home.
+    val splashReducedMotion = rememberReducedMotion()
     var splashArmed by rememberSaveable { mutableStateOf(true) }
     // How the beat paints, chosen at arm time and never changed mid-beat.
     var splashMode by rememberSaveable { mutableStateOf(LaunchSplashMode.ANIMATED_COLD) }
@@ -1884,7 +1885,6 @@ fun AppRoot(
     val splashArmedAtMs = remember(splashArmKey) {
         android.os.SystemClock.elapsedRealtime()
     }
-    val splashReducedMotion = rememberReducedMotion()
 
     val shellActiveProfileId =
         com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
@@ -1912,6 +1912,7 @@ fun AppRoot(
     } else {
         LAUNCH_SPLASH_TIMEOUT_MS
     }
+    val splashFloorMs = LAUNCH_SPLASH_COLD_FLOOR_MS
     var splashDeadlinePassed by remember(splashArmKey) { mutableStateOf(false) }
     var splashFloorPassed by remember(splashArmKey) { mutableStateOf(false) }
     LaunchedEffect(splashArmKey, splashTarget) {
@@ -1919,12 +1920,12 @@ fun AppRoot(
         splashDeadlinePassed = true
     }
     LaunchedEffect(splashArmKey) {
-        delay(LAUNCH_SPLASH_COLD_FLOOR_MS)
+        delay(splashFloorMs)
         splashFloorPassed = true
     }
     val splashElapsedMs = when {
         splashDeadlinePassed -> splashCapMs
-        splashFloorPassed -> LAUNCH_SPLASH_COLD_FLOOR_MS
+        splashFloorPassed -> splashFloorMs
         else -> 0L
     }
 
@@ -2065,7 +2066,7 @@ fun AppRoot(
     // a dismiss at the floor edge is reported as `floor`, not `ready`.
     var splashReadyBeforeFloor by remember(splashArmKey) { mutableStateOf(false) }
     LaunchedEffect(splashReady, splashElapsedMs, splashArmKey) {
-        if (splashReady && splashElapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS) {
+        if (splashReady && splashElapsedMs < splashFloorMs) {
             splashReadyBeforeFloor = true
         }
     }
@@ -6856,7 +6857,7 @@ fun AppRoot(
         }
     }
 
-    val splashExitMs = rememberMotionMs(200)
+    val splashExitMs = rememberMotionMs(250)
 
     // Emitted LAST - after the screen-transition container, so it is the
     // topmost child of the shell's Box and a screen can never be seen

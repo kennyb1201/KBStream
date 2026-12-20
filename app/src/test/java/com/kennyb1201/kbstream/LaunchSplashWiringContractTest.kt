@@ -184,13 +184,14 @@ class LaunchSplashWiringContractTest {
                 splash.contains("if (animate && !started)")
         )
         assertTrue(
-            "the settled lockup switches to the picker's tight brand mark",
+            "the settled lockup switches to the picker's tight brand mark at the larger splash size",
             splash.contains("painterResource(R.drawable.ic_brand_mark)") &&
-                splash.contains("private val TightMarkSize = 92.dp")
+                splash.contains("private val TightMarkSize = 144.dp")
         )
         assertTrue(
-            "the tight box matches the inset mark's ~92dp painted ring, so no jump",
-            splash.contains("private val WordmarkGap = 8.dp") &&
+            "the lockup gap scales with the larger lockup and the handoff starts at the inset ring",
+            splash.contains("private val WordmarkGap = 12.dp") &&
+                splash.contains("private const val MarkHandoffScale = 0.64f") &&
                 splash.contains("translationX") &&
                 splash.contains("translationY")
         )
@@ -203,13 +204,14 @@ class LaunchSplashWiringContractTest {
             "the pulse is disabled until the entrance settles and gated on reduced motion",
             splash.contains("if (!enabled || rememberReducedMotion()) return remember") &&
                 splash.contains("rememberInfiniteTransition(") &&
-                splash.contains("rememberSplashPulse(enabled = animate && entranceComplete)")
+                splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)")
         )
         assertTrue(
-            "the entrance is the 650ms original choreography, pulse held past the floor",
-            splash.contains("private const val SplashEntranceMs = 650") &&
+            "the entrance is the 1100ms brand beat, pulse held past the floor",
+            splash.contains("private const val SplashEntranceMs = 1100") &&
                 splash.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)") &&
-                splash.contains("SplashProgress(")
+                splash.contains("SplashProgress(") &&
+                splash.contains("private const val MarkOvershootScale = 1.04f")
         )
     }
 
@@ -273,7 +275,8 @@ class LaunchSplashWiringContractTest {
         assertTrue(
             "the cold floor is an explicit arm-keyed timer input, never a ticker",
             activity.contains("splashFloorPassed") &&
-                activity.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS)") &&
+                activity.contains("splashFloorMs") &&
+                activity.contains("delay(splashFloorMs)") &&
                 activity.contains("coldFloor = splashColdFloor") &&
                 activity.contains("mode = splashMode") &&
                 activity.contains("reducedMotion = splashReducedMotion") &&
@@ -470,14 +473,14 @@ class LaunchSplashWiringContractTest {
     fun `the Compose splash paints the profile cover settled from frame one`() {
         val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
         assertTrue(
-            "only the cold mode animates; the profile cover starts settled",
-            splash.contains("val animate = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion") &&
-                splash.contains("var started by remember { mutableStateOf(!animate) }") &&
-                splash.contains("var entranceComplete by remember { mutableStateOf(!animate) }")
+            "only the cold mode runs the full entrance; the profile cover starts settled",
+            splash.contains("val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion") &&
+                splash.contains("var started by remember(mode) { mutableStateOf(!animate) }") &&
+                splash.contains("var entranceComplete by remember(mode) { mutableStateOf(!animateCold) }")
         )
         assertTrue(
             "the pulse is disabled until the entrance settles, and never in static mode",
-            splash.contains("rememberSplashPulse(enabled = animate && entranceComplete)")
+            splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)")
         )
         val rules = flat(source("com/kennyb1201/kbstream/ui/LaunchSplashRules.kt"))
         assertTrue(
@@ -495,8 +498,8 @@ class LaunchSplashWiringContractTest {
             splash.contains("LinearProgressIndicator(")
         )
         assertTrue(
-            "a slim capsule track: 96dp wide, 4dp tall, clipped to the shared pill",
-            splash.contains("private val TrackWidth = 96.dp") &&
+            "a slim capsule track: 160dp wide, 4dp tall, clipped to the shared pill",
+            splash.contains("private val TrackWidth = 160.dp") &&
                 splash.contains("private val TrackHeight = 4.dp") &&
                 splash.contains(".clip(KBShapePill)")
         )
@@ -555,6 +558,10 @@ class LaunchSplashWiringContractTest {
             "and it is the composable the theme half hands over to, in the arm's mode",
             activity.contains("LaunchSplash(") &&
                 activity.contains("mode = splashMode")
+        )
+        assertTrue(
+            "the shell fade-out is raised to 250ms",
+            activity.contains("val splashExitMs = rememberMotionMs(250)")
         )
     }
 }
