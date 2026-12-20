@@ -155,37 +155,72 @@ class SyncAuthContractTest {
 
     @Test
     fun `exact ui copy is present`() {
-        for (copy in listOf(
-            "SET A SYNC PASSWORD",
-            "UNLOCK YOUR KEYS",
-            "Enter your sync password to unlock your keys on this device. This is not your ",
-            "Google password.",
-            "NOT NOW",
-            "Sync will work, but your connected services and API keys won't sync to this ",
-            "device until you unlock.",
-            "This Google account created a new, empty KBStream account."
-        )) {
-            assertTrue("gate copy missing: $copy", gateUi.contains(copy))
+        val strings = source("app/src/main/res/values/strings.xml")
+        listOf(
+            "sync_password_create_title" to "SET A SYNC PASSWORD",
+            "sync_password_unlock_title" to "UNLOCK YOUR KEYS",
+            "sync_password_not_now" to "NOT NOW",
+            "empty_account_notice_title" to "New KBStream account"
+        ).forEach { (key, copy) ->
+            assertTrue("gate key missing: $key", gateUi.contains("R.string.$key"))
+            assertTrue("gate copy missing: $copy", strings.contains(copy))
         }
+        listOf(
+            "This password encrypts your synced keys and connected services. Google signs ",
+            "Enter your sync password to unlock your keys on this device. This is not your ",
+            "Sync will work, but your connected services and API keys ",
+            "This Google account created a new, empty KBStream account."
+        ).forEach { copy ->
+            assertTrue("gate copy missing: $copy", strings.contains(copy))
+        }
+        assertTrue(
+            "the gate reads its long copy from resources",
+            gateUi.contains("R.string.sync_password_create_body") &&
+                gateUi.contains("R.string.sync_password_unlock_body") &&
+                gateUi.contains("R.string.sync_password_skip_consequence") &&
+                gateUi.contains("R.string.empty_account_notice_body")
+        )
         assertTrue(controls.contains("CONTINUE WITH GOOGLE"))
         assertTrue(controls.contains("Use the same email as your existing KBStream account"))
-        assertTrue(pairingUi.contains("SIGN IN WITH GOOGLE"))
-        assertTrue(pairingUi.contains("Scan with your phone, or open KBStream on your phone"))
-        assertTrue(pairingUi.contains("Sign in the TV as "))
-        assertTrue(pairingUi.contains("APPROVE"))
-        assertTrue(pairingUi.contains("DENY"))
+        assertTrue(pairingUi.contains("R.string.tv_pairing_google_button"))
+        assertTrue(pairingUi.contains("R.string.tv_pairing_body"))
+        assertTrue(pairingUi.contains("R.string.tv_pairing_approve_title"))
+        assertTrue(pairingUi.contains("R.string.setup_approve"))
+        assertTrue(pairingUi.contains("R.string.setup_deny"))
+        listOf(
+            "SIGN IN WITH GOOGLE",
+            "Scan with your phone, or open KBStream on your phone",
+            "Sign in the TV as ",
+            "APPROVE",
+            "DENY"
+        ).forEach { copy ->
+            assertTrue("pairing copy missing: $copy", strings.contains(copy))
+        }
         val tvSync = source(
             "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SyncSection.kt"
         )
         val mobileSettings = source(
             "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt"
         )
-        for (surface in listOf(tvSync, mobileSettings)) {
-            assertTrue(surface.contains("SIGN-IN METHODS"))
-            assertTrue(surface.contains("Email + password: "))
-            assertTrue(surface.contains("UNLINK GOOGLE"))
+        listOf("sync_sign_in_methods", "sync_email_password_line", "sync_unlink_google")
+            .forEach { key ->
+                assertTrue("TV sync method row missing $key", tvSync.contains("R.string.$key"))
+            }
+        listOf(
+            "SIGN-IN METHODS" to "sync_sign_in_methods",
+            "Email + password: " to "sync_email_password_line",
+            "UNLINK GOOGLE" to "sync_unlink_google"
+        ).forEach { (copy, key) ->
+            assertTrue("sync method copy missing: $copy", strings.contains(copy))
+            assertTrue(
+                "phone settings lost: $copy",
+                mobileSettings.contains(copy) || mobileSettings.contains("R.string.$key")
+            )
         }
-        assertTrue(mobileSettings.contains("LINK GOOGLE"))
+        assertTrue(
+            mobileSettings.contains("LINK GOOGLE") ||
+                mobileSettings.contains("R.string.sync_link_google")
+        )
         val mobileOnboarding = source(
             "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/OnboardingScreenMobile.kt"
         )

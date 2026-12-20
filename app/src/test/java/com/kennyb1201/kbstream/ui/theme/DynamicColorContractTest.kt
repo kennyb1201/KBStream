@@ -156,10 +156,11 @@ class DynamicColorContractTest {
         )
         assertTrue(
             "the row is a real toggle beside the accent picker it overrides",
-            phoneSettings.contains("label = \"Dynamic color\"") &&
+            (phoneSettings.contains("label = \"Dynamic color\"") ||
+                phoneSettings.contains("R.string.settings_dynamic_color")) &&
                 phoneSettings.contains("AppPreferences.setDynamicColor(context, it)") &&
                 phoneSettings.indexOf("AccentColorPickerMobile()") <
-                phoneSettings.indexOf("label = \"Dynamic color\"")
+                phoneSettings.indexOf("R.string.settings_dynamic_color")
         )
         assertFalse(
             "turning it on writes nothing about the accent, so turning it off restores it exactly",

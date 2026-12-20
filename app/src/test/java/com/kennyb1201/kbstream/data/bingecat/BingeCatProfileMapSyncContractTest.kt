@@ -492,7 +492,8 @@ class BingeCatProfileMapSyncContractTest {
             val squashed = squash(text)
             assertTrue(
                 "$name: the row's label names the missing step",
-                squashed.contains("\"BingeCat — profile not selected\"")
+                squashed.contains("\"BingeCat — profile not selected\"") ||
+                    squashed.contains("R.string.settings_bingecat_profile_not_selected")
             )
             assertTrue(
                 "$name: the row is only qualified while a token exists and no profile is mapped",

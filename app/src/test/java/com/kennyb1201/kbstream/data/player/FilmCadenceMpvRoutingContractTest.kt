@@ -164,7 +164,9 @@ class FilmCadenceMpvRoutingContractTest {
 
         val mobile = mobileSettings
         val mobileAnime = mobile.indexOf("label = \"Open anime in MPV\"")
+            .takeIf { it >= 0 } ?: mobile.indexOf("R.string.settings_open_anime_in_mpv")
         val mobileFilm = mobile.indexOf("label = \"Open 24 fps titles in MPV\"")
+            .takeIf { it >= 0 } ?: mobile.indexOf("R.string.settings_open_24_fps_titles_in_mpv")
         assertTrue("the phone row must exist", mobileFilm >= 0)
         assertTrue("directly under the anime row there too", mobileAnime in 0 until mobileFilm)
         assertTrue(

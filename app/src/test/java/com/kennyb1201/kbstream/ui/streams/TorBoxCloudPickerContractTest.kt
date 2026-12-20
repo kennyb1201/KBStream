@@ -156,7 +156,8 @@ class TorBoxCloudPickerContractTest {
     fun `both settings panes offer the toggle and the cloud list`() {
         assertTrue(
             "the TV pane renders the switch beside the other TorBox rows",
-            source(TV_SETTINGS).contains("label = \"TorBox cloud files in stream picker\"") &&
+            (source(TV_SETTINGS).contains("label = \"TorBox cloud files in stream picker\"") ||
+                source(TV_SETTINGS).contains("R.string.settings_torbox_cloud_files_in_stream_picker")) &&
                 source(TV_SETTINGS).contains("AppPreferences.setTorboxCloudRows(context, it)")
         )
         assertTrue(
@@ -166,7 +167,8 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "the phone pane has the same switch and the same list",
-            source(MOBILE_SETTINGS).contains("label = \"TorBox cloud files in stream picker\"") &&
+            (source(MOBILE_SETTINGS).contains("label = \"TorBox cloud files in stream picker\"") ||
+                source(MOBILE_SETTINGS).contains("R.string.settings_torbox_cloud_files_in_stream_picker")) &&
                 source(MOBILE_SETTINGS).contains("AppPreferences::setTorboxCloudRows") &&
                 source(MOBILE_SETTINGS).contains("TorBoxCloudListDialog(")
         )

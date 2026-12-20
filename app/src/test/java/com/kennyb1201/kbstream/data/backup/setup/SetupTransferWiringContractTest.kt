@@ -238,7 +238,8 @@ class SetupTransferWiringContractTest {
         assertTrue(
             "both settings surfaces can be the new device",
             tvSettings.contains("R.string.settings_set_up_from_another_device") &&
-                mobileSettings.contains("Set up from another device")
+                mobileSettings.contains("Set up from another device") ||
+                    mobileSettings.contains("R.string.settings_set_up_from_another_device_2")
         )
     }
 

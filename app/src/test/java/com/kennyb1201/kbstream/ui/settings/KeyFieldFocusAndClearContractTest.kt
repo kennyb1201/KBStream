@@ -164,7 +164,8 @@ class KeyFieldFocusAndClearContractTest {
         )
         assertTrue(
             "a CLEAR button clears through onSave, so the store and other device are updated",
-            card.contains("label = \"CLEAR\"") &&
+            (card.contains("label = \"CLEAR\"") ||
+                card.contains("R.string.addons_clear")) &&
                 card.contains("onClick = { clear() }") &&
                 card.contains("fun clear()") &&
                 card.contains("onSave(\"\")")
@@ -173,7 +174,7 @@ class KeyFieldFocusAndClearContractTest {
         assertTrue(
             "the phone TVDB cards also carry a Clear button",
             mobile.substringAfter("private fun TvdbKeyCardMobile(")
-                .contains("label = \"CLEAR\"")
+                .contains("R.string.addons_clear")
         )
     }
 
@@ -187,8 +188,16 @@ class KeyFieldFocusAndClearContractTest {
                 mobile.contains("TvdbKeyCardMobile(pin = true)")
         )
         val card = mobile.substringAfter("private fun TvdbKeyCardMobile(")
-        assertTrue("the key card names TheTVDB API Key", card.contains("\"TheTVDB API Key\""))
-        assertTrue("the PIN card names TheTVDB Subscriber PIN", card.contains("\"TheTVDB Subscriber PIN\""))
+        assertTrue(
+            "the key card names TheTVDB API Key",
+            card.contains("R.string.settings_thetvdb_api_key") ||
+                card.contains("\"TheTVDB API Key\"")
+        )
+        assertTrue(
+            "the PIN card names TheTVDB Subscriber PIN",
+            card.contains("R.string.settings_thetvdb_subscriber_pin") ||
+                card.contains("\"TheTVDB Subscriber PIN\"")
+        )
         assertTrue(
             "both write through the profile-scoped synced setters",
             card.contains("AppPreferences.setTvdbApiKey(context, next)") &&
@@ -212,7 +221,7 @@ class KeyFieldFocusAndClearContractTest {
     fun `the phone TVDB rows show the same status lines as the TV rows`() {
         val card = mobile.substringAfter("private fun TvdbKeyCardMobile(")
         listOf(
-            "\"Checking…\"",
+            "R.string.settings_checking",
             "\"Working — TVDB accepted this key.\"",
             "\"Rejected — TVDB refused it; orders use the app's key.\"",
             "tvdbAppKeyLine(appKey)"

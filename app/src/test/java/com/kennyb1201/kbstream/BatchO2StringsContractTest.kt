@@ -111,7 +111,8 @@ class BatchO2StringsContractTest {
             "ui/addons/AddonsComponents.kt",
             "ui/addons/AddonsScreen.kt",
             "ui/mobile/AddonsScreenMobile.kt",
-            "ui/settings/SettingsScreen.kt"
+            "ui/settings/SettingsScreen.kt",
+            "ui/mobile/SettingsScreenMobile.kt"
         ).forEach { relative ->
             val source = File(main, relative).readText()
             if (relative == "ui/settings/SettingsScreen.kt") {

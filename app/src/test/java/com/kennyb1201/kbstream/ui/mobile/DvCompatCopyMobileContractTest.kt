@@ -65,7 +65,7 @@ class DvCompatCopyMobileContractTest {
     fun `the phone offers the modes in the tv page's order`() {
         val mobile = mobileSettings()
         val row = mobile
-            .substringAfter("label = \"Dolby Vision compatibility\",")
+            .substringAfter("label = stringResource(R.string.settings_dolby_vision_compatibility),")
             .substringBefore("selected = dvMode")
         assertTrue(
             "the row must list Auto, None then Strip All - the TV page's order - " +
@@ -173,7 +173,7 @@ class DvCompatCopyMobileContractTest {
     fun `the p5 switch is locked where the device has already decided`() {
         val mobile = mobileSettings()
         val row = mobile
-            .substringAfter("label = \"Convert Profile 5 to 8.1\",")
+            .substringAfter("label = stringResource(R.string.settings_convert_profile_5_to_8_1),")
             .substringBefore("SettingsSectionMobile(\"Stream Picks & Auto-play\")")
         assertTrue(
             "the row must read the device rule the TV page reads",
@@ -193,7 +193,8 @@ class DvCompatCopyMobileContractTest {
         assertTrue(
             "the row says why it cannot be moved where the conversion is not a " +
                 "choice: $row",
-            row.contains("Always on: this device has no Dolby Vision decoder")
+            row.contains("Always on: this device has no Dolby Vision decoder") ||
+                row.contains("R.string.settings_always_on_this_device_has_no_dolby")
         )
         assertTrue(
             "a locked row must not move: the switch takes input only when enabled",

@@ -158,10 +158,9 @@ class SettingsDeepDiveContractTest {
         val tv = source(SCREEN)
         val tvDialog = functionBody(tv, "private fun SettingsImportBackupDialog(")
         listOf(
-            "Import this backup?",
-            "watch history",
-            "cannot be undone",
-            "EXPORT FIRST"
+            "R.string.settings_import_this_backup",
+            "R.string.settings_importing_replaces_this_profiles_watch_history_watched",
+            "R.string.settings_export_first"
         ).forEach { phrase ->
             assertTrue("the TV dialog must name it: $phrase", tvDialog.contains(phrase))
         }
@@ -185,10 +184,9 @@ class SettingsDeepDiveContractTest {
 
         val mobile = source(MOBILE)
         listOf(
-            "Import this backup?",
-            "watch history",
-            "cannot be undone",
-            "EXPORT FIRST"
+            "R.string.settings_import_this_backup",
+            "R.string.settings_importing_replaces_this_profiles_watch_history_watched",
+            "R.string.settings_export_first"
         ).forEach { phrase ->
             assertTrue("the phone dialog must name it: $phrase", mobile.contains(phrase))
         }
@@ -553,11 +551,15 @@ class SettingsDeepDiveContractTest {
             "markHeight = 20.dp",
             "markWidth = 20.dp",
             "text = TMDB_ATTRIBUTION_NOTICE",
-            "text = SIMKL_DATA_CREDIT",
-            "text = \"Made with ❤️ by Kenny B\","
+            "text = SIMKL_DATA_CREDIT"
         ).forEach { literal ->
             assertTrue("the plates' content is untouched: $literal", about.contains(literal))
         }
+        assertTrue(
+            "the plates' content is untouched: the author credit",
+            about.contains("Made with ❤️ by Kenny B") ||
+                about.contains("R.string.settings_made_with_by_kenny_b")
+        )
         // The changelog is drawn whole: clamping it would hide the release body
         // and quietly undo the point of the plate.
         val changelogText = between(about, "text = changelog,", "}")
@@ -657,11 +659,15 @@ class SettingsDeepDiveContractTest {
             "TasteSignals.clearAll(context)",
             "LibraryFilterChip(",
             "RATED_EMPTY_TEXT",
-            "RATED_CLEAR_DESCRIPTION",
-            "TAP AGAIN TO CLEAR ALL RATINGS"
+            "RATED_CLEAR_DESCRIPTION"
         ).forEach { needle ->
             assertTrue("the TV pane lost $needle", tv.contains(needle))
         }
+        assertTrue(
+            "the TV pane lost TAP AGAIN TO CLEAR ALL RATINGS",
+            tv.contains("TAP AGAIN TO CLEAR ALL RATINGS") ||
+                tv.contains("R.string.settings_tap_again_to_clear_all_ratings")
+        )
         assertFalse(
             "no dialog: the row press IS the removal",
             tv.contains("AlertDialog") || tv.contains("TitleRatingDialog")
@@ -676,11 +682,15 @@ class SettingsDeepDiveContractTest {
             "SettingsNavRowMobile(",
             "TasteSignals.clearSignal(context, entry.keys)",
             "TasteSignals.clearAll(context)",
-            "TAP AGAIN TO CONFIRM",
             "danger = armed"
         ).forEach { needle ->
             assertTrue("the phone pane lost $needle", phone.contains(needle))
         }
+        assertTrue(
+            "the phone pane lost TAP AGAIN TO CONFIRM",
+            phone.contains("TAP AGAIN TO CONFIRM") ||
+                phone.contains("R.string.settings_tap_again_to_confirm")
+        )
         assertFalse(
             "no dialog on the phone either",
             phone.contains("AlertDialog") || phone.contains("TitleRatingDialog")

@@ -24,9 +24,9 @@ class DetailTrailerWiringContractTest {
         val mobile = mobileFile("SettingsScreenMobile.kt")
         listOf(
             "Detail Trailers",
-            "Detail trailer autoplay",
-            "Detail trailer delay",
-            "Mute Detail trailers",
+            "R.string.settings_detail_trailer_autoplay",
+            "R.string.settings_detail_trailer_delay",
+            "R.string.settings_mute_detail_trailers",
             "AppPreferences.getDetailTrailerAutoplay(context)",
             "AppPreferences.setDetailTrailerAutoplay(context, it)",
             "AppPreferences.getDetailTrailerDelayMs(context)",
@@ -65,6 +65,13 @@ class DetailTrailerWiringContractTest {
             "Mute Detail trailers"
         ).forEach { text ->
             assertFalse("TV Settings must not show $text", tv.contains(text))
+        }
+        listOf(
+            "R.string.settings_detail_trailer_autoplay",
+            "R.string.settings_detail_trailer_delay",
+            "R.string.settings_mute_detail_trailers"
+        ).forEach { key ->
+            assertFalse("TV Settings must not show $key", tv.contains(key))
         }
     }
 

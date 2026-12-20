@@ -139,7 +139,7 @@ class SettingsMinorsContractTest {
     @Test
     fun `the mobile pure-black row is gated the way the TV row is`() {
         val row = mobile
-            .substringAfter("label = \"Pure black surfaces\",")
+            .substringAfter("label = stringResource(R.string.settings_pure_black_surfaces),")
             .substringBefore("// 24-hour clock is a display-format choice")
         assertTrue("F3: it is disabled with AMOLED off", row.contains("enabled = amoled,"))
         assertTrue(
@@ -148,7 +148,8 @@ class SettingsMinorsContractTest {
         )
         assertTrue(
             "F3: the requirement is stated, in the TV page's own words",
-            row.contains("Requires AMOLED Black.")
+            row.contains("Requires AMOLED Black.") ||
+                row.contains("R.string.settings_also_paints_card_plates_black_requires_amoled")
         )
         assertTrue(
             "F3: the stored value is still written when the row is moved",
@@ -240,23 +241,23 @@ class SettingsMinorsContractTest {
     @Test
     fun `the phone's own wording finds those rows by key, and the TV's chips carry anchors`() {
         listOf(
-            "video.audio-decoder" to "Decoder priority",
-            "video.audio-output" to "Output",
-            "video.audio-downmix" to "Downmix",
-            "video.volume-boost" to "Volume boost",
-            "video.network-buffer" to "Network buffer",
-            "video.aspect-ratio" to "Default aspect ratio",
-            "playback.engine" to "Engine",
-            "language.audio" to "Preferred audio language",
-            "subtitles.language" to "Preferred subtitle language",
-            "subtitles.size" to "Default size",
-            "subtitles.background" to "Default background"
-        ).forEach { (key, label) ->
-            val start = mobile.indexOf("label = \"$label\",")
-            assertTrue("F4: the phone row \"$label\" is gone", start >= 0)
+            "video.audio-decoder" to "settings_decoder_priority",
+            "video.audio-output" to "settings_output",
+            "video.audio-downmix" to "settings_downmix",
+            "video.volume-boost" to "settings_volume_boost_2",
+            "video.network-buffer" to "settings_network_buffer_2",
+            "video.aspect-ratio" to "settings_default_aspect_ratio_2",
+            "playback.engine" to "settings_engine",
+            "language.audio" to "settings_preferred_audio_language_2",
+            "subtitles.language" to "settings_preferred_subtitle_language_2",
+            "subtitles.size" to "settings_default_size_2",
+            "subtitles.background" to "settings_default_background_2"
+        ).forEach { (key, labelKey) ->
+            val start = mobile.indexOf("R.string.$labelKey")
+            assertTrue("F4: the phone row $labelKey is gone", start >= 0)
             val window = mobile.substring(start, minOf(start + 300, mobile.length))
             assertTrue(
-                "F4: the phone row \"$label\" does not name $key, so its entry can never be " +
+                "F4: the phone row $labelKey does not name $key, so its entry can never be " +
                     "found there",
                 window.contains("searchKey = \"$key\"")
             )

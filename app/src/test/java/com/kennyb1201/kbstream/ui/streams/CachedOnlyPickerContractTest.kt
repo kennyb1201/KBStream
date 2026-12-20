@@ -212,12 +212,14 @@ class CachedOnlyPickerContractTest {
     fun `both settings screens offer the row`() {
         assertTrue(
             "the TV pane renders it beside the other TorBox rows",
-            source(TV_SETTINGS).contains("label = \"Cached sources only\"") &&
+            (source(TV_SETTINGS).contains("label = \"Cached sources only\"") ||
+                source(TV_SETTINGS).contains("R.string.settings_cached_sources_only")) &&
                 source(TV_SETTINGS).contains("AppPreferences.setTorboxCachedOnly(context, it)")
         )
         assertTrue(
             "and the phone pane too - one setting, not one per form factor",
-            source(MOBILE_SETTINGS).contains("label = \"Cached sources only\"") &&
+            (source(MOBILE_SETTINGS).contains("label = \"Cached sources only\"") ||
+                source(MOBILE_SETTINGS).contains("R.string.settings_cached_sources_only")) &&
                 source(MOBILE_SETTINGS).contains("AppPreferences::setTorboxCachedOnly")
         )
     }

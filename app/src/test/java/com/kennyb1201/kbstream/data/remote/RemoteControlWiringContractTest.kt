@@ -256,7 +256,8 @@ class RemoteControlWiringContractTest {
     fun `the phone's entry is its Settings row, not Home and not the bottom bar`() {
         assertTrue(
             "a Remote row exists in the phone's Settings",
-            phoneSettings.contains("label = \"Remote\"") &&
+            (phoneSettings.contains("label = \"Remote\"") ||
+                phoneSettings.contains("R.string.settings_remote")) &&
                 phoneSettings.contains("onClick = onOpenRemote")
         )
         assertTrue(
@@ -301,12 +302,12 @@ class RemoteControlWiringContractTest {
     fun `a dead channel is a message with a retry, never a crash`() {
         assertTrue(
             "no TV found says so",
-            screen.contains("\"No TV found on this Wi-Fi\"") &&
+            screen.contains("R.string.remote_no_tv_found") &&
                 client.contains("NO_TV_MESSAGE")
         )
         assertTrue(
             "with a retry",
-            screen.contains("KBButton(label = \"TRY AGAIN\"")
+            screen.contains("stringResource(R.string.remote_try_again)")
         )
         assertTrue(
             "mobile data is refused before discovery even starts",
@@ -318,7 +319,7 @@ class RemoteControlWiringContractTest {
             "a dropped socket retries by itself and says reconnecting",
             client.contains("RemotePhase.RECONNECTING") &&
                 client.contains("private fun scheduleReconnect(") &&
-                screen.contains("Reconnecting")
+                screen.contains("R.string.remote_status_reconnecting")
         )
         assertTrue(
             "animating and joining are wrapped, never thrown at the viewer",
@@ -351,7 +352,7 @@ class RemoteControlWiringContractTest {
         assertTrue(
             "the phone is told which of the two happened",
             server.contains("val mode = if (plan.resume != null) \"resume\" else \"detail\"") &&
-                screen.contains("Connected to")
+                screen.contains("R.string.remote_status_connected")
         )
         assertTrue(
             "the confirmation the viewer sees",

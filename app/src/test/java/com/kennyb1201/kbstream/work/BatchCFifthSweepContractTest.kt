@@ -100,7 +100,10 @@ class BatchCFifthSweepContractTest {
         assertTrue(torbox.contains(battery))
         assertEquals(2, Regex(Regex.escape(battery)).findAll(mainApp).count())
         assertFalse(tvSettings.contains("label = \"Updates on mobile data\""))
-        assertTrue(mobileSettings.contains("label = \"Updates on mobile data\""))
+        assertTrue(
+            mobileSettings.contains("label = \"Updates on mobile data\"") ||
+                mobileSettings.contains("R.string.settings_updates_on_mobile_data")
+        )
         assertFalse(tvSettings.contains("AppPreferences.setAllowMeteredUpdates(meteredContext, enabled)"))
         assertTrue(mobileSettings.contains("AppPreferences.setAllowMeteredUpdates(context, enabled)"))
     }

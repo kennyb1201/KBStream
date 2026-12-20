@@ -62,12 +62,14 @@ class PublicListsWiringContractTest {
             assertTrue(
                 "$path must carry the Trakt row: without it Settings has no way into " +
                     "the surface spec F1 puts there",
-                src.contains("\"Trakt public lists\"") &&
+                (src.contains("\"Trakt public lists\"") ||
+                    src.contains("R.string.settings_trakt_public_lists")) &&
                     src.contains("onOpenPublicLists(\"trakt\")")
             )
             assertTrue(
                 "$path must carry the MDBList row beside its key card",
-                src.contains("\"MDBList public lists\"") &&
+                (src.contains("\"MDBList public lists\"") ||
+                    src.contains("R.string.settings_mdblist_public_lists")) &&
                     src.contains("onOpenPublicLists(\"mdblist\")")
             )
         }

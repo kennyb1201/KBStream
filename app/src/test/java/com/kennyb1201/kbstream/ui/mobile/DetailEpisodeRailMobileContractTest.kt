@@ -115,7 +115,8 @@ class DetailEpisodeRailMobileContractTest {
         )
         assertTrue(
             "Settings offers the two named layouts",
-            settings.contains("label = \"Episode layout\"") &&
+            (settings.contains("label = \"Episode layout\"") ||
+                settings.contains("R.string.settings_episode_layout")) &&
                 settings.contains("options = listOf(\"List\" to 0, \"Rail\" to 1)")
         )
         assertTrue(
@@ -199,10 +200,10 @@ class DetailEpisodeRailMobileContractTest {
         assertTrue(
             "the card carries the episode badge, the watched marker, the resume " +
                 "bar and the UNAVAILABLE mark",
-            twin.contains("EPISODE \$number") &&
+            twin.contains("R.string.episode_number_badge") &&
                 twin.contains("WatchedCheckBadge(") &&
                 twin.contains("fraction.coerceIn") &&
-                twin.contains("\"UNAVAILABLE\"")
+                twin.contains("R.string.episode_unavailable")
         )
     }
 

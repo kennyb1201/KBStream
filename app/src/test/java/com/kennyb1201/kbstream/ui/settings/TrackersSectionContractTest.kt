@@ -48,7 +48,11 @@ class TrackersSectionContractTest {
         // The two labels name the connected account since spec 2026-11-14 (F1),
         // so the anchor is the label builder, not a bare string literal.
         val simkl = tv.indexOf("connectedAsLabel(\"Simkl\", simklAccount)")
+            .takeIf { it >= 0 }
+            ?: tv.indexOf("connectedAsLabel(stringResource(R.string.settings_simkl), simklAccount)")
         val trakt = tv.indexOf("connectedAsLabel(\"Trakt\", traktAccount)")
+            .takeIf { it >= 0 }
+            ?: tv.indexOf("connectedAsLabel(stringResource(R.string.settings_trakt), traktAccount)")
         val resume = tv.indexOf("ResumeAuthorityRow(")
 
         listOf(simkl, trakt, resume).forEach { index ->
@@ -144,7 +148,11 @@ class TrackersSectionContractTest {
         assertTrue("and precedes API Keys", trackers < keys)
 
         val simkl = mobile.indexOf("connectedAsLabel(\"Simkl\", simklAccount)")
+            .takeIf { it >= 0 }
+            ?: mobile.indexOf("connectedAsLabel(stringResource(R.string.settings_simkl), simklAccount)")
         val trakt = mobile.indexOf("connectedAsLabel(\"Trakt\", traktAccount)")
+            .takeIf { it >= 0 }
+            ?: mobile.indexOf("connectedAsLabel(stringResource(R.string.settings_trakt), traktAccount)")
         val resume = mobile.indexOf("ResumeAuthorityMobile(")
         listOf(simkl, trakt, resume).forEach { index ->
             assertTrue("every item must be inside the Trackers section", index in trackers until keys)
@@ -152,8 +160,8 @@ class TrackersSectionContractTest {
         assertTrue("Simkl, then Trakt, then Resume Source", simkl < trakt && trakt < resume)
 
         // The MDBList card, by contrast, is inside the key block now.
-        val mdbList = mobile.indexOf("title = \"MDBList API Key\"")
-        val omdb = mobile.indexOf("title = \"OMDb API Key\"")
+        val mdbList = mobile.indexOf("title = stringResource(R.string.settings_mdblist_api_key)")
+        val omdb = mobile.indexOf("title = stringResource(R.string.settings_omdb_api_key)")
         assertTrue("the MDBList card lives inside API Keys", mdbList in keys until mobile.length)
         assertTrue("and leads it, before OMDb", mdbList < omdb)
         assertFalse(

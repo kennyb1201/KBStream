@@ -327,15 +327,19 @@ class BingeCatContractTest {
         assertTrue(
             "the TV row exists and is wired",
             tv.contains("label = when {") &&
-                tv.contains("bingecatNeedsProfile -> \"BingeCat — profile not selected\"") &&
-                tv.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)") &&
+                (tv.contains("bingecatNeedsProfile -> \"BingeCat — profile not selected\"") ||
+                    tv.contains("R.string.settings_bingecat_profile_not_selected")) &&
+                (tv.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)") ||
+                    tv.contains("connectedAsLabel(stringResource(R.string.settings_bingecat)")) &&
                 tv.contains("onClick = onOpenBingeCat")
         )
         assertTrue(
             "the phone row exists and is wired",
             mobile.contains("label = when {") &&
-                mobile.contains("bingecatNeedsProfile -> \"BingeCat — profile not selected\"") &&
-                mobile.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)") &&
+                (mobile.contains("bingecatNeedsProfile -> \"BingeCat — profile not selected\"") ||
+                    mobile.contains("R.string.settings_bingecat_profile_not_selected")) &&
+                (mobile.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)") ||
+                    mobile.contains("connectedAsLabel(stringResource(R.string.settings_bingecat)")) &&
                 mobile.contains("onClick = onOpenBingeCat")
         )
         val nav = source("com/kennyb1201/kbstream/NavStateSerialization.kt")

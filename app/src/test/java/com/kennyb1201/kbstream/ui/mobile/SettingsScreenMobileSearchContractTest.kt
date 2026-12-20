@@ -58,7 +58,9 @@ class SettingsScreenMobileSearchContractTest {
         val text = squash(source(MOBILE))
         assertTrue(
             "no search field on the settings home, so nothing can be searched",
-            text.contains("value = query") && text.contains("placeholder = \"Search settings\"")
+            text.contains("value = query") &&
+                (text.contains("placeholder = \"Search settings\"") ||
+                    text.contains("R.string.settings_search_settings"))
         )
         assertTrue(
             "the field must render the shared index's results, not a second list",

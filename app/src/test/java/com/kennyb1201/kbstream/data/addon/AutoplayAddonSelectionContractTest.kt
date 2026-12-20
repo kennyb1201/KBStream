@@ -330,8 +330,10 @@ class AutoplayAddonSelectionContractTest {
             // The copy became one phone-sized sentence on 0.9.920: the value
             // leads, then what it means. The pin follows the wording it now
             // carries; the rule is unchanged - the row must say its setting.
-            phone.contains("label = \"Autoplay add-ons\"") &&
-                phone.contains("\$autoplayAddonsValue - autoplay asks only these; the source ")
+            (phone.contains("label = \"Autoplay add-ons\"") ||
+                phone.contains("R.string.autoplay_addons_title")) &&
+                (phone.contains("\$autoplayAddonsValue - autoplay asks only these; the source ") ||
+                    phone.contains("R.string.settings_autoplay_addons_summary"))
         )
         assertTrue("and opens the same one", phone.contains("AutoplayAddonsDialog("))
         assertTrue(

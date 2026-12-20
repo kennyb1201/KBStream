@@ -213,7 +213,8 @@ class SettingsScreenMobileContractTest {
         assertTrue(
             "the eye-badge clear is still two taps and still confirmed by its result",
             mobile.contains("SupabaseSync.clearInProgressForActiveProfile(context)") &&
-                mobile.contains("TAP AGAIN TO CONFIRM")
+                mobile.contains("TAP AGAIN TO CONFIRM") ||
+                    mobile.contains("R.string.settings_tap_again_to_confirm")
         )
         assertTrue(
             "diagnostics go through the one press path both pages share, so the " +
@@ -605,7 +606,10 @@ class SettingsScreenMobileContractTest {
         assertTrue("then the watched markers", markers > rows)
         assertTrue(
             "clearing is confirmed before it runs",
-            mobile.contains("Clear Continue Watching?") && mobile.contains("confirmClear = true")
+            (
+                mobile.contains("Clear Continue Watching?") ||
+                    mobile.contains("R.string.settings_clear_continue_watching_2")
+                ) && mobile.contains("confirmClear = true")
         )
 
         // Hidden titles are enumerated and reversibly restored.
@@ -633,7 +637,8 @@ class SettingsScreenMobileContractTest {
         )
         assertTrue(
             "a missing picker is reported, not crashed on",
-            mobile.contains("No file picker on this device")
+            mobile.contains("No file picker on this device") ||
+                mobile.contains("R.string.settings_no_file_picker_on_this_device")
         )
 
         // About: the updater row is the TV one, with the debug/Play gate.
@@ -657,7 +662,7 @@ class SettingsScreenMobileContractTest {
     fun `the mobile quality ceiling names the top tier 4K`() {
         val mobile = mobileSettings()
         val options = mobile
-            .substringAfter("label = \"Maximum auto-play quality\"")
+            .substringAfter("label = stringResource(R.string.settings_maximum_auto_play_quality),")
             .substringBefore("description =")
 
         assertTrue(
@@ -681,9 +686,9 @@ class SettingsScreenMobileContractTest {
         val mobile = mobileSettings()
         listOf(
             "Detail Trailers",
-            "Detail trailer autoplay",
-            "Detail trailer delay",
-            "Mute Detail trailers",
+            "R.string.settings_detail_trailer_autoplay",
+            "R.string.settings_detail_trailer_delay",
+            "R.string.settings_mute_detail_trailers",
             "AppPreferences.getDetailTrailerAutoplay",
             "AppPreferences.setDetailTrailerAutoplay",
             "AppPreferences.getDetailTrailerDelayMs",
@@ -712,7 +717,8 @@ class SettingsScreenMobileContractTest {
 
         assertTrue(
             "the phone's About pane must carry the TV pane's author credit: $about",
-            about.contains("Made with ❤️ by Kenny B")
+            about.contains("Made with ❤️ by Kenny B") ||
+                about.contains("R.string.settings_made_with_by_kenny_b")
         )
         assertTrue(
             "centred and muted, as on the TV",

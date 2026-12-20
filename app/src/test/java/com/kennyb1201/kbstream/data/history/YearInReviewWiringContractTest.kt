@@ -83,14 +83,14 @@ class YearInReviewWiringContractTest {
 
     @Test
     fun `the hours figure is labelled approximate, with the reason on screen`() {
-        assertTrue("the headline carries the mark", screen.contains("\"≈ \${hoursLabel(review.approxRuntimeMs)} watched\""))
-        assertTrue("the reason is printed, not buried", screen.contains("Approximate: history keeps one row per title"))
-        assertTrue("a minute-scale figure stays a minute figure", screen.contains("minutes"))
+        assertTrue("the headline carries the mark", screen.contains("R.string.year_review_watched_approximate"))
+        assertTrue("the reason is printed, not buried", screen.contains("R.string.year_review_approximate_reason"))
+        assertTrue("a minute-scale figure stays a minute figure", screen.contains("R.string.year_review_minutes"))
     }
 
     @Test
     fun `a year with no history is an empty state, not an error`() {
-        assertTrue(screen.contains("Nothing watched in \$year."))
+        assertTrue(screen.contains("R.string.year_review_empty_title"))
         assertTrue("the year picker offers only the years with history", screen.contains("viewModel.load(candidate)"))
     }
 
@@ -149,8 +149,16 @@ class YearInReviewWiringContractTest {
             "and neither library screen takes the callback it used to open it",
             library.contains("onOpenYearReview") || phoneLibrary.contains("onOpenYearReview")
         )
-        assertTrue("the TV settings row", settings.contains("label = \"Year in review\""))
-        assertTrue("the phone settings row", phoneSettings.contains("label = \"Year in review\""))
+        assertTrue(
+            "the TV settings row",
+            settings.contains("label = \"Year in review\"") ||
+                settings.contains("R.string.settings_year_in_review")
+        )
+        assertTrue(
+            "the phone settings row",
+            phoneSettings.contains("label = \"Year in review\"") ||
+                phoneSettings.contains("R.string.settings_year_in_review")
+        )
     }
 
     @Test

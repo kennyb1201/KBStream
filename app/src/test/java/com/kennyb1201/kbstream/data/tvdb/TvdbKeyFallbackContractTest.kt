@@ -255,9 +255,12 @@ class TvdbKeyFallbackContractTest {
         )
         assertTrue(
             "the three words the spec names",
-            settings.contains("\"Checking…\"") &&
-                settings.contains("\"Working — TVDB accepted this key.\"") &&
-                settings.contains("\"Rejected — TVDB refused it; orders use the app's key.\"")
+            (settings.contains("\"Checking…\"") ||
+                settings.contains("R.string.settings_checking")) &&
+                (settings.contains("\"Working — TVDB accepted this key.\"") ||
+                    settings.contains("R.string.settings_working_tvdb_accepted_this_key")) &&
+                (settings.contains("\"Rejected — TVDB refused it; orders use the app's key.\"") ||
+                    settings.contains("R.string.settings_rejected_tvdb_refused_it_orders_use_the"))
         )
         assertTrue(
             "a commit probes the new pair",

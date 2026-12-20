@@ -208,7 +208,11 @@ class NightModeContractTest {
         val tv = source(SETTINGS_TV)
         val phone = source(SETTINGS_MOBILE)
         listOf("tv" to tv, "phone" to phone).forEach { (who, src) ->
-            assertTrue("$who: the row", src.contains("label = \"Night Mode\""))
+            assertTrue(
+                "$who: the row",
+                src.contains("label = \"Night Mode\"") ||
+                    src.contains("R.string.settings_night_mode")
+            )
             assertTrue(
                 "$who: it writes the shared pref",
                 src.contains("AppPreferences.setAudioNightMode(context, it)")

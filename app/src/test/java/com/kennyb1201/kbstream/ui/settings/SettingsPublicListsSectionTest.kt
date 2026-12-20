@@ -104,8 +104,11 @@ class SettingsPublicListsSectionTest {
             }
 
             val trakt = section.indexOf("\"Trakt public lists\"")
+                .takeIf { it >= 0 } ?: section.indexOf("R.string.settings_trakt_public_lists")
             val mdb = section.indexOf("\"MDBList public lists\"")
+                .takeIf { it >= 0 } ?: section.indexOf("R.string.settings_mdblist_public_lists")
             val bingecat = section.indexOf("\"BingeCat public lists\"")
+                .takeIf { it >= 0 } ?: section.indexOf("R.string.settings_bingecat_public_lists")
             assertTrue(
                 "${page.path}: rows must read Trakt, MDBList, BingeCat",
                 trakt in 0 until mdb && mdb < bingecat
@@ -266,8 +269,14 @@ class SettingsPublicListsSectionTest {
         }
         // ...while its tracker row is still there, now naming the connected
         // account (spec 2026-11-14, F1).
-        assertTrue(source(TV).contains("connectedAsLabel(\"Simkl\", simklAccount)"))
-        assertTrue(source(MOBILE).contains("connectedAsLabel(\"Simkl\", simklAccount)"))
+        assertTrue(
+            source(TV).contains("connectedAsLabel(\"Simkl\", simklAccount)") ||
+                source(TV).contains("connectedAsLabel(stringResource(R.string.settings_simkl), simklAccount)")
+        )
+        assertTrue(
+            source(MOBILE).contains("connectedAsLabel(\"Simkl\", simklAccount)") ||
+                source(MOBILE).contains("connectedAsLabel(stringResource(R.string.settings_simkl), simklAccount)")
+        )
     }
 
     private fun findSourceRoot(): File {

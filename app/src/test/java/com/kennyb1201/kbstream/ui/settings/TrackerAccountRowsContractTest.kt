@@ -54,7 +54,7 @@ class TrackerAccountRowsContractTest {
         )
         assertTrue(
             "MAL's own helper already did exactly this, and is not duplicated away",
-            read("ui/settings/MalConnectDialog.kt").contains("\"MyAnimeList — connected as \$name\"")
+            read("ui/settings/MalConnectDialog.kt").contains("R.string.mal_label_connected_as")
         )
     }
 
@@ -95,7 +95,8 @@ class TrackerAccountRowsContractTest {
         assertTrue(
             "the dialog says which account as well",
             animeRows.contains("viewerName = kitsuViewer,") &&
-                read("ui/settings/KitsuConnectDialog.kt").contains("\" as \$connectedAs\"")
+                read("ui/settings/KitsuConnectDialog.kt")
+                    .contains("R.string.kitsu_dialog_connected_with_viewer")
         )
     }
 
@@ -186,11 +187,20 @@ class TrackerAccountRowsContractTest {
         listOf("Simkl" to tvPane, "Simkl" to phonePane, "Trakt" to tvPane, "Trakt" to phonePane).forEach { pair ->
             assertTrue(
                 "${pair.first} names its account on this surface",
-                pair.second.contains("connectedAsLabel(\"${pair.first}\", ")
+                pair.second.contains("connectedAsLabel(\"${pair.first}\", ") ||
+                    pair.second.contains(
+                        "connectedAsLabel(stringResource(R.string.settings_${pair.first.lowercase()})"
+                    )
             )
         }
-        assertTrue(tvPane.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)"))
-        assertTrue(phonePane.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)"))
+        assertTrue(
+            tvPane.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)") ||
+                tvPane.contains("connectedAsLabel(stringResource(R.string.settings_bingecat)")
+        )
+        assertTrue(
+            phonePane.contains("connectedAsLabel(\"BingeCat\", bingecatProfileName)") ||
+                phonePane.contains("connectedAsLabel(stringResource(R.string.settings_bingecat)")
+        )
         assertTrue(
             "the phone has the shared anime rows, Kitsu included",
             phonePane.contains("AnimeTrackerRows(phone = true) {")

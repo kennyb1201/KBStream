@@ -126,9 +126,20 @@ class AccountDeletionContractTest {
 
     @Test
     fun bothSettingsSurfacesOfferTheRowAndBothGatesHold() {
+        val strings = file("app/src/main/res/values/strings.xml")
+        assertTrue(
+            "TV: the extracted delete row copy changed",
+            strings.contains("<string name=\"sync_delete_account_button\">DELETE ACCOUNT…</string>")
+        )
+        assertTrue(
+            "TV: the extracted confirm copy changed",
+            strings.contains("<string name=\"sync_delete_forever\">DELETE FOREVER</string>")
+        )
         for ((name, source) in listOf("TV" to tvSection, "phone" to mobile)) {
-            assertTrue("$name: the delete row is gone", source.contains("DELETE ACCOUNT…"))
-            assertTrue("$name: the confirm press is gone", source.contains("DELETE FOREVER"))
+            val deleteRow = "R.string.sync_delete_account_button"
+            val confirmPress = "R.string.sync_delete_forever"
+            assertTrue("$name: the delete row is gone", source.contains(deleteRow))
+            assertTrue("$name: the confirm press is gone", source.contains(confirmPress))
             assertTrue("$name: the confirm gate is gone", source.contains("deleteEmail.trim().equals(state.email, ignoreCase = true)"))
             assertTrue("$name: it must call the one shared flow", source.contains("SupabaseSync.deleteAccount("))
         }
