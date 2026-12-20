@@ -121,11 +121,27 @@ class BatchFFinishContractTest {
             "the old comment claiming every pull reads ALL profiles must be gone",
             sync.contains("ALL profiles")
         )
-        assertEquals(
-            "history, watched and overrides each pass their profile scope",
-            3,
-            Regex("SyncPullScopes\\.forProfile\\(pid\\)").findAll(sync).count()
+        val scopedLegs = listOf(
+            "clearWatchStateForProfile" to "TABLE_HISTORY",
+            "clearWatchStateForProfile" to "TABLE_WATCHED",
+            "clearPrefsForProfile" to "TABLE_PREFS",
+            "pullHistory" to "TABLE_HISTORY",
+            "pullWatched" to "TABLE_WATCHED",
+            "pullOverrides" to "TABLE_OVERRIDES",
+            "pushOverrides" to "TABLE_OVERRIDES",
+            "cloudHistoryTombstones" to "TABLE_HISTORY",
+            "cloudMarkerTimestamps" to "TABLE_WATCHED"
         )
+        scopedLegs.forEach { (leg, table) ->
+            val start = sync.indexOf("suspend fun $leg(")
+            assertTrue("$leg missing", start >= 0)
+            val next = sync.indexOf("\n    private suspend fun ", start + 1)
+            val body = if (next > start) sync.substring(start, next) else sync.substring(start)
+            assertTrue(
+                "$leg ($table) must pass its profile scope to pullRows",
+                body.contains(table) && body.contains("SyncPullScopes.forProfile(pid)")
+            )
+        }
         assertTrue(
             "prefs scopes to the exact profile/secret/blob set",
             sync.contains("SyncPullScopes.forPrefs(pid, known, gone, secretKeys)")
