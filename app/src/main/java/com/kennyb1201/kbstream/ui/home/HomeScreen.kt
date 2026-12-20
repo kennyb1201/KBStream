@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.os.SystemClock
 import android.util.Log
@@ -85,6 +86,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2695,7 +2698,7 @@ private fun HomeHero(
                         durationMillis = rememberMotionMs(KB_HERO_FADE_MS),
                         easing = KB_EASE
                     ),
-                    label = "hero_backdrop_crossfade"
+                    label = stringResource(R.string.home_hero_backdrop_crossfade)
                 ) { trailerPlayback ->
                     if (trailerPlayback != null) {
                         // The pooled player is an unpainted SurfaceView: until
@@ -2929,7 +2932,7 @@ private fun HomeHero(
                                     durationMillis = rememberMotionMs(KB_HERO_FADE_MS),
                                     easing = KB_EASE
                                 ),
-                                label = "hero_first_frame_reveal",
+                                label = stringResource(R.string.home_hero_first_frame_reveal),
                                 modifier = Modifier.fillMaxSize()
                             ) { rendered ->
                                 if (!rendered) {
@@ -3189,7 +3192,7 @@ private fun HomeHero(
                     heroSecondaryParts.forEachIndexed { index, part ->
                         if (index > 0) {
                             Text(
-                                text = " \u00b7 ",
+                                text = stringResource(R.string.home_copy),
                                 color = KBTextHi.copy(alpha = 0.94f),
                                 style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary
                             )
@@ -3537,7 +3540,7 @@ private fun UpcomingEpisodeCard(
             // "NEW SEASON / Thu, Sep 18" instead of "TODAY".
             if (upcoming.isSeasonPremiere && upcoming.airDateLabel != "Today") {
                 Text(
-                    text = "NEW SEASON",
+                    text = stringResource(R.string.home_new_season),
                     color = KBTextHi,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
@@ -5658,11 +5661,11 @@ private fun CompactUpNextCard(
             item.episodesRemaining
     ?.takeIf { it > 0 }
     ?.let { remaining ->
-        Text(text = if (remaining == 1) {
-    "1 ep. left"
-} else {
-    "$remaining ep. left"
-},
+        Text(text = pluralStringResource(
+            R.plurals.episodes_left,
+            remaining,
+            remaining
+        ),
             color = KBTextHi,
             // The two corner chips on this card ("3 ep. left" and "42m
             // left") are the same chip: one label style, one fill, one
@@ -8310,15 +8313,15 @@ fun HomeScreen(
                                     )
 
                                     railsRawForProfile.isNotEmpty() -> KBStatusMessage(
-                                        message = "All titles on your rails are hidden.",
+                                        message = stringResource(R.string.library_all_titles_on_your_rails_are_hidden),
                                         icon = KB_STATUS_ICON_EMPTY,
                                         onRetry = { HiddenTitles.unhideAll(context) },
-                                        actionLabel = "UNHIDE ALL",
+                                        actionLabel = stringResource(R.string.guide_unhide_all),
                                         modifier = Modifier.fillParentMaxSize()
                                     )
 
                                     else -> KBStatusMessage(
-                                        message = "No catalogs available. Add an addon to get started.",
+                                        message = stringResource(R.string.library_no_catalogs_available_add_an_addon_to),
                                         icon = KB_STATUS_ICON_EMPTY,
                                         onRetry = { viewModel.refreshRailsOnly() },
                                         modifier = Modifier.fillParentMaxSize()
@@ -8338,10 +8341,10 @@ fun HomeScreen(
                         mergedEntries.isEmpty() && !isLoading -> {
                             item(key = "all-hidden", contentType = "status") {
                                 KBStatusMessage(
-                                    message = "All rails are hidden.",
+                                    message = stringResource(R.string.library_all_rails_are_hidden),
                                     icon = KB_STATUS_ICON_EMPTY,
                                     onRetry = onManageRails,
-                                    actionLabel = "MANAGE RAILS",
+                                    actionLabel = stringResource(R.string.library_manage_rails),
                                     modifier = Modifier.fillParentMaxSize()
                                 )
                             }
@@ -8358,7 +8361,7 @@ fun HomeScreen(
                             if (error != null) {
                                 item(key = "error", contentType = "status") {
                                     KBStatusMessage(
-                                        message = "Error: $error",
+                                        message = stringResource(R.string.error_with_detail, error),
                                         modifier = Modifier.padding(24.dp)
                                     )
                                 }
@@ -8387,9 +8390,7 @@ fun HomeScreen(
                             if (bingecatNeedsReconnect) {
                                 item(key = "bingecat_reconnect", contentType = "status") {
                                     KBStatusMessage(
-                                        message = "BingeCat needs reconnecting: your pinned " +
-                                            "BingeCat rails are kept but cannot load until you " +
-                                            "sign in again (Settings > BingeCat).",
+                                        message = stringResource(R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails),
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )
                                 }
@@ -9166,8 +9167,8 @@ fun HomeScreen(
                 }.ifBlank { null },
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         val selectedItem = menuItem
                         continueWatchingMenu = null
@@ -9177,11 +9178,11 @@ fun HomeScreen(
                         )
                     },
                     PosterContextAction(
-                        label = "Play Manually",
+                        label = stringResource(R.string.detail_play_manually),
                         description = if (menuItem.startPositionMs > 0L) {
-                            "Open the streams picker - still resumes at your progress"
+                            stringResource(R.string.library_open_the_streams_picker_still_resumes_at)
                         } else {
-                            "Open the streams picker"
+                            stringResource(R.string.library_open_the_streams_picker)
                         }
                     ) {
                         val selectedItem = menuItem
@@ -9193,8 +9194,8 @@ fun HomeScreen(
                         )
                     },
                     PosterContextAction(
-                        label = "Play from Beginning",
-                        description = "Start over from the beginning"
+                        label = stringResource(R.string.detail_play_from_beginning),
+                        description = stringResource(R.string.library_start_over_from_the_beginning)
                     ) {
                         val selectedItem = menuItem
                         continueWatchingMenu = null
@@ -9204,14 +9205,14 @@ fun HomeScreen(
                         )
                     },
                     PosterContextAction(
-                        label = "Mark as Watched",
+                        label = stringResource(R.string.detail_mark_as_watched),
                         description = if (
                             upNextWatchedTarget(menuItem) is
                                 UpNextWatchedTarget.Episode
                         ) {
-                            "Mark this episode watched and move past it"
+                            stringResource(R.string.library_mark_this_episode_watched_and_move_past)
                         } else {
-                            "Mark this title watched"
+                            stringResource(R.string.library_mark_this_title_watched)
                         }
                     ) {
                         val selectedItem = menuItem
@@ -9232,8 +9233,8 @@ fun HomeScreen(
                         // directly below it: the two verbs used to be swapped
                         // between label and description, and a viewer aiming
                         // for "off this rail" could not tell which row did it.
-                        label = "Remove from Continue Watching",
-                        description = "Hide this from Continue Watching",
+                        label = stringResource(R.string.library_remove_from_continue_watching),
+                        description = stringResource(R.string.library_hide_this_from_continue_watching),
                         isDestructive = true
                     ) {
                         val selectedItem = menuItem
@@ -9252,8 +9253,8 @@ fun HomeScreen(
                     if (upNextMediaType(menuItem.parentType) != "movie") {
                         add(
                             PosterContextAction(
-                                label = "Put on hold",
-                                description = "Progress stays saved on Simkl"
+                                label = stringResource(R.string.library_put_on_hold),
+                                description = stringResource(R.string.library_progress_stays_saved_on_simkl)
                             ) {
                                 val selectedItem = menuItem
                                 continueWatchingMenu = null
@@ -9267,12 +9268,12 @@ fun HomeScreen(
                     }
                     add(
                         PosterContextAction(
-                            label = if (upNextMediaType(menuItem.parentType) == "movie") {
-                                "Drop movie"
+                            label = if (upNextMediaType(menuItem.parentType) == stringResource(R.string.library_movie)) {
+                                stringResource(R.string.library_drop_movie)
                             } else {
-                                "Drop show"
+                                stringResource(R.string.library_drop_show)
                             },
-                            description = "Progress stays saved on Simkl"
+                            description = stringResource(R.string.library_progress_stays_saved_on_simkl)
                         ) {
                             val selectedItem = menuItem
                             continueWatchingMenu = null
@@ -9323,8 +9324,8 @@ fun HomeScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         upcomingMenu = null
                         openUpNext(upcomingHero, openDetailsOnly = true)
@@ -9367,16 +9368,16 @@ fun HomeScreen(
                 when {
                     target.pinnedRail != null ->
                         PosterContextAction(
-                            label = "Open in Grid",
-                            description = "Browse this whole list as a poster grid"
+                            label = stringResource(R.string.library_open_in_grid),
+                            description = stringResource(R.string.library_browse_this_whole_list_as_a_poster)
                         ) {
                             posterMenu = null
                             target.pinnedRail?.let(onOpenPinnedListGrid)
                         }
                     target.rail != null ->
                         PosterContextAction(
-                            label = "Open in Grid",
-                            description = "Browse this whole catalog as a poster grid"
+                            label = stringResource(R.string.library_open_in_grid),
+                            description = stringResource(R.string.library_browse_this_whole_catalog_as_a_poster)
                         ) {
                             posterMenu = null
                             target.rail?.let(onOpenCatalogGrid)
@@ -9411,8 +9412,8 @@ fun HomeScreen(
                 actions = listOfNotNull(
                     openInGridAction,
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         posterMenu = null
                         selectHero(target.meta)
@@ -9457,11 +9458,14 @@ fun HomeScreen(
                     ?: "Browse"
             PosterContextMenu(
                 title = shortcut.name,
-                subtitle = "Browse chip",
+                subtitle = stringResource(R.string.library_browse_chip),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Remove from Home",
-                        description = "Take this chip off the $railTitle rail",
+                        label = stringResource(R.string.library_remove_from_home),
+                        description = stringResource(
+                            R.string.home_take_chip_off_rail,
+                            railTitle
+                        ),
                         isDestructive = true
                     ) {
                         // Decide the successor BEFORE the removal: once the

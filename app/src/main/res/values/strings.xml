@@ -1943,4 +1943,38 @@
     <string name="library_rename_list_2">RENAME LIST</string>
     <string name="library_simkl">SIMKL</string>
     <string name="library_trakt">TRAKT</string>
+
+    <!-- Batch O2: HomeScreen.kt -->
+    <string name="home_copy">" · "</string>
+    <string name="home_hero_backdrop_crossfade">hero_backdrop_crossfade</string>
+    <string name="home_hero_first_frame_reveal">hero_first_frame_reveal</string>
+    <string name="home_new_season">NEW SEASON</string>
+    <string name="library_all_rails_are_hidden">All rails are hidden.</string>
+    <string name="library_all_titles_on_your_rails_are_hidden">All titles on your rails are hidden.</string>
+    <string name="library_bingecat_needs_reconnecting_your_pinned_bingecat_rails">BingeCat needs reconnecting: your pinned BingeCat rails are kept but cannot load until you sign in again (Settings &gt; BingeCat).</string>
+    <string name="library_browse_chip">Browse chip</string>
+    <string name="library_browse_this_whole_catalog_as_a_poster">Browse this whole catalog as a poster grid</string>
+    <string name="library_browse_this_whole_list_as_a_poster">Browse this whole list as a poster grid</string>
+    <string name="library_drop_movie">Drop movie</string>
+    <string name="library_drop_show">Drop show</string>
+    <string name="library_hide_this_from_continue_watching">Hide this from Continue Watching</string>
+    <string name="library_manage_rails">MANAGE RAILS</string>
+    <string name="library_mark_this_episode_watched_and_move_past">Mark this episode watched and move past it</string>
+    <string name="library_mark_this_title_watched">Mark this title watched</string>
+    <string name="library_no_catalogs_available_add_an_addon_to">No catalogs available. Add an addon to get started.</string>
+    <string name="library_open_in_grid">Open in Grid</string>
+    <string name="library_open_the_streams_picker">Open the streams picker</string>
+    <string name="library_open_the_streams_picker_still_resumes_at">Open the streams picker - still resumes at your progress</string>
+    <string name="library_progress_stays_saved_on_simkl">Progress stays saved on Simkl</string>
+    <string name="library_put_on_hold">Put on hold</string>
+    <string name="library_remove_from_continue_watching">Remove from Continue Watching</string>
+    <string name="library_remove_from_home">Remove from Home</string>
+    <string name="library_start_over_from_the_beginning">Start over from the beginning</string>
+
+    <!-- Batch O2: HomeScreen.kt manuals -->
+    <plurals name="episodes_left">
+        <item quantity="one">%1$d ep. left</item>
+        <item quantity="other">%1$d ep. left</item>
+    </plurals>
+    <string name="home_take_chip_off_rail">Take this chip off the %1$s rail</string>
 </resources>

@@ -35,16 +35,19 @@ class HomeRailColumnStatusContractTest {
             .substringBefore("mergedEntries.isEmpty() && !isLoading ->")
         assertTrue(
             "an emptied rail column is named as such",
-            emptyBranch.contains("All titles on your rails are hidden.")
+            emptyBranch.contains("All titles on your rails are hidden.") ||
+                emptyBranch.contains("R.string.library_all_titles_on_your_rails_are_hidden")
         )
         assertTrue(
             "with the recovery that actually works: Undo the hiding, in place",
-            emptyBranch.contains("actionLabel = \"UNHIDE ALL\"") &&
+            (emptyBranch.contains("actionLabel = \"UNHIDE ALL\"") ||
+                emptyBranch.contains("R.string.guide_unhide_all")) &&
                 emptyBranch.contains("onRetry = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(
             "and a first run with no add-ons still gets the add-an-addon card",
-            emptyBranch.contains("No catalogs available. Add an addon to get started.")
+            emptyBranch.contains("No catalogs available. Add an addon to get started.") ||
+                emptyBranch.contains("R.string.library_no_catalogs_available_add_an_addon_to")
         )
         assertTrue(
             "and a failed build keeps its network retry",

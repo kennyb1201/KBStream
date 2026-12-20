@@ -194,16 +194,18 @@ class PinnedListGridContractTest {
                 menu.contains("else -> null") &&
                 menu.contains("listOfNotNull(") &&
                 menu.contains("openInGridAction,") &&
-                count(menu, "label = \"Open in Grid\"") == 2
+                count(menu, "R.string.library_open_in_grid") == 2
         )
         assertTrue(
             "pinned copy speaks of the list and calls the pinned grid callback",
-            menu.contains("description = \"Browse this whole list as a poster grid\"") &&
+            (menu.contains("description = \"Browse this whole list as a poster grid\"") ||
+                menu.contains("R.string.library_browse_this_whole_list_as_a_poster")) &&
                 menu.contains("target.pinnedRail?.let(onOpenPinnedListGrid)")
         )
         assertTrue(
             "catalog copy and callback are unchanged",
-            menu.contains("description = \"Browse this whole catalog as a poster grid\"") &&
+            (menu.contains("description = \"Browse this whole catalog as a poster grid\"") ||
+                menu.contains("R.string.library_browse_this_whole_catalog_as_a_poster")) &&
                 menu.contains("target.rail?.let(onOpenCatalogGrid)")
         )
         assertTrue(

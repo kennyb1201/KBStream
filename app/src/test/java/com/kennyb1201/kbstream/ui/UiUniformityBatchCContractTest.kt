@@ -99,7 +99,7 @@ class UiUniformityBatchCContractTest {
         )
         assertTrue(
             "and Home's non-retry action is too",
-            source("ui/home/HomeScreen.kt").contains("actionLabel = \"MANAGE RAILS\",")
+            source("ui/home/HomeScreen.kt").contains("R.string.library_manage_rails")
         )
         val sentenceCase = File(mainDir, "java/com/kennyb1201/kbstream/ui")
             .walkTopDown()

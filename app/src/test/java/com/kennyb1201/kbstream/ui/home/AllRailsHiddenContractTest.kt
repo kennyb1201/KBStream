@@ -78,11 +78,13 @@ class AllRailsHiddenCardContractTest {
         val block = home.substring(start, home.indexOf("else -> {", start))
         assertTrue(
             "the card says what happened",
-            block.contains("message = \"All rails are hidden.\"")
+            block.contains("message = \"All rails are hidden.\"") ||
+                block.contains("R.string.library_all_rails_are_hidden")
         )
         assertTrue(
             "and offers the way out",
-            block.contains("actionLabel = \"MANAGE RAILS\"") &&
+            (block.contains("actionLabel = \"MANAGE RAILS\"") ||
+                block.contains("R.string.library_manage_rails")) &&
                 block.contains("onRetry = onManageRails")
         )
         assertTrue(

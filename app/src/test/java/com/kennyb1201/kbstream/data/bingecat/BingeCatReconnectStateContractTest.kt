@@ -215,8 +215,14 @@ class BingeCatReconnectStateContractTest {
             loader.contains("fun rememberBingeCatReconnectNotice()") &&
                 loader.contains("BingeCatRepository.getInstance(context).needsReconnect()") &&
                 tvHome.contains("val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()") &&
-                tvHome.contains("BingeCat needs reconnecting: your pinned ") &&
-                tvHome.contains("rails are kept but cannot load") &&
+                (tvHome.contains("BingeCat needs reconnecting: your pinned ") ||
+                    tvHome.contains(
+                        "R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails"
+                    )) &&
+                (tvHome.contains("rails are kept but cannot load") ||
+                    tvHome.contains(
+                        "R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails"
+                    )) &&
                 mobileHome.contains(
                     "val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()"
                 ) &&

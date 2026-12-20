@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1006,
+    "candidates": 964,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 542,
+      "AUTO": 505,
       "CANVAS": 10,
-      "FORMAT": 174,
+      "FORMAT": 170,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
-      "PLURAL": 15
+      "PLURAL": 14
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 668,
-    "collapsed_duplicates": 338,
-    "duplicate_groups": 203,
+    "unique_copy_groups": 655,
+    "collapsed_duplicates": 309,
+    "duplicate_groups": 191,
     "ambiguous": 80
   },
   "categories": {
@@ -47,16 +47,6 @@
         "AUTO": 42,
         "FORMAT": 20,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 6
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "count": 43,
-      "by_category": {
-        "AUTO": 37,
-        "FORMAT": 4,
-        "PLAYER_NOTIFICATION_WIDGET_A11Y": 1,
-        "PLURAL": 1
       }
     },
     {
@@ -845,6 +835,13 @@
       }
     },
     {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+      "count": 1,
+      "by_category": {
+        "PLAYER_NOTIFICATION_WIDGET_A11Y": 1
+      }
+    },
+    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreensaver.kt",
       "count": 1,
       "by_category": {
@@ -1300,17 +1297,6 @@
       "proposed_key": "home_nothing_to_show_here"
     },
     {
-      "id": "32ac5ad3ce",
-      "literal": "Remove from Continue Watching",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_remove_from_continue_watching"
-    },
-    {
       "id": "336048004b",
       "literal": "Show this movie as watched",
       "category": "AUTO",
@@ -1427,17 +1413,6 @@
       "proposed_key": "player_copy"
     },
     {
-      "id": "46a4efc16f",
-      "literal": "Drop movie",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_drop_movie"
-    },
-    {
       "id": "47493f3704",
       "literal": "View less",
       "category": "AUTO",
@@ -1458,17 +1433,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_hide_this_value_segment_for_this_episode"
-    },
-    {
-      "id": "4e933ae151",
-      "literal": "MANAGE RAILS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_manage_rails"
     },
     {
       "id": "4f0a5049b3",
@@ -1535,25 +1499,13 @@
       "proposed_key": "settings_deleting"
     },
     {
-      "id": "558e9a9e8a",
-      "literal": "Open the streams picker",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_open_the_streams_picker"
-    },
-    {
       "id": "5a86c0f751",
       "literal": "Error: $error",
       "category": "FORMAT",
-      "count": 6,
+      "count": 5,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
@@ -1570,18 +1522,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt"
       ],
       "proposed_key": "detail_network_2"
-    },
-    {
-      "id": "5e1e5a5808",
-      "literal": "Open in Grid",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_open_in_grid"
     },
     {
       "id": "5eab2ad664",
@@ -1608,17 +1548,6 @@
       "proposed_key": "app_1_movie"
     },
     {
-      "id": "6189dad312",
-      "literal": "Open the streams picker - still resumes at your progress",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_open_the_streams_picker_still_resumes_at"
-    },
-    {
       "id": "66a8a90b8f",
       "literal": " · ",
       "category": "ALLOWLIST",
@@ -1640,17 +1569,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/profiles/ProfileEditScreen.kt"
       ],
       "proposed_key": "profiles_12_value_am"
-    },
-    {
-      "id": "6767aa2d2b",
-      "literal": "NEW SEASON",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "home_new_season"
     },
     {
       "id": "6859af0b9a",
@@ -1792,29 +1710,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "settings_delete"
-    },
-    {
-      "id": "75348bc930",
-      "literal": "Browse chip",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "library_browse_chip"
-    },
-    {
-      "id": "7611ea7866",
-      "literal": "Put on hold",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_put_on_hold"
     },
     {
       "id": "7685608d77",
@@ -2020,17 +1915,6 @@
       "proposed_key": "detail_show_this_still_on_the_loading_splash"
     },
     {
-      "id": "94e18b2e0a",
-      "literal": "Browse this whole catalog as a poster grid",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_browse_this_whole_catalog_as_a_poster"
-    },
-    {
       "id": "98db2bf00e",
       "literal": "You'll be alerted on the day a new episode airs",
       "category": "AUTO",
@@ -2218,17 +2102,6 @@
       "proposed_key": "player_are_you_still_there_press_play_next"
     },
     {
-      "id": "af09862f44",
-      "literal": "Drop show",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_drop_show"
-    },
-    {
       "id": "afe95d3b44",
       "literal": "SOURCES",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2315,19 +2188,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
       ],
       "proposed_key": "app_torbox_could_not_prepare_this_source"
-    },
-    {
-      "id": "bb321f7518",
-      "literal": "Remove from Home",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "detail_remove_from_home"
     },
     {
       "id": "bd62f3e10b",
@@ -2657,17 +2517,6 @@
       "proposed_key": "app_all"
     },
     {
-      "id": "e5f0522cde",
-      "literal": "1 ep. left",
-      "category": "PLURAL",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "home_1_ep_left"
-    },
-    {
       "id": "e61485bf36",
       "literal": "Favorite channel",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2711,18 +2560,6 @@
       "proposed_key": "app_rank_value"
     },
     {
-      "id": "ec3f3f9c98",
-      "literal": "Progress stays saved on Simkl",
-      "category": "AUTO",
-      "count": 5,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/SimklStatusMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "simkl_progress_stays_saved_on_simkl"
-    },
-    {
       "id": "edcbbf1c58",
       "literal": "Clear watched status on this device and Simkl",
       "category": "AUTO",
@@ -2759,13 +2596,12 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 18,
+      "count": 15,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
@@ -2783,12 +2619,11 @@
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 16,
+      "count": 13,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
@@ -2930,13 +2765,12 @@
       "id": "existing:detail_mark_as_watched",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "count": 6,
+      "count": 5,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
       ],
       "proposed_key": "detail_mark_as_watched"
@@ -2967,13 +2801,12 @@
       "id": "existing:detail_play_from_beginning",
       "literal": "Play from Beginning",
       "category": "AUTO",
-      "count": 6,
+      "count": 5,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
       ],
       "proposed_key": "detail_play_from_beginning"
@@ -2982,13 +2815,12 @@
       "id": "existing:detail_play_manually",
       "literal": "Play Manually",
       "category": "AUTO",
-      "count": 6,
+      "count": 5,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
       ],
       "proposed_key": "detail_play_manually"
@@ -3028,12 +2860,11 @@
       "id": "existing:guide_unhide_all",
       "literal": "UNHIDE ALL",
       "category": "AUTO",
-      "count": 11,
+      "count": 10,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
@@ -3041,6 +2872,17 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
       "proposed_key": "guide_unhide_all"
+    },
+    {
+      "id": "existing:library_browse_chip",
+      "literal": "Browse chip",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
+      ],
+      "proposed_key": "library_browse_chip"
     },
     {
       "id": "existing:library_loading",
@@ -3054,15 +2896,38 @@
       "proposed_key": "library_loading"
     },
     {
-      "id": "existing:library_movie",
-      "literal": "movie",
+      "id": "existing:library_open_in_grid",
+      "literal": "Open in Grid",
       "category": "AUTO",
       "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
       ],
-      "proposed_key": "library_movie"
+      "proposed_key": "library_open_in_grid"
+    },
+    {
+      "id": "existing:library_progress_stays_saved_on_simkl",
+      "literal": "Progress stays saved on Simkl",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/SimklStatusMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
+      ],
+      "proposed_key": "library_progress_stays_saved_on_simkl"
+    },
+    {
+      "id": "existing:library_remove_from_home",
+      "literal": "Remove from Home",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
+      ],
+      "proposed_key": "library_remove_from_home"
     },
     {
       "id": "existing:library_unwatched",
@@ -3203,17 +3068,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "detail_keep_this_chip_on_home_in_the"
-    },
-    {
-      "id": "f61abf4a26",
-      "literal": "All rails are hidden.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "library_all_rails_are_hidden"
     },
     {
       "id": "f8a8048f29",
@@ -5670,9 +5524,9 @@
       "shape": "named:description",
       "literal": "Progress stays saved on Simkl",
       "category": "AUTO",
-      "proposed_key": "simkl_progress_stays_saved_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "ec3f3f9c98",
+      "proposed_key": "library_progress_stays_saved_on_simkl",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_progress_stays_saved_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -7490,9 +7344,9 @@
       "shape": "named:label",
       "literal": "Remove from Home",
       "category": "AUTO",
-      "proposed_key": "detail_remove_from_home",
-      "key_status": "new",
-      "duplicate_group": "bb321f7518",
+      "proposed_key": "library_remove_from_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_home",
       "ambiguous": false,
       "reason": null
     },
@@ -8174,59 +8028,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 2698,
-      "function": "requestTrailerRetry",
-      "shape": "named:label",
-      "literal": "hero_backdrop_crossfade",
-      "category": "AUTO",
-      "proposed_key": "home_hero_backdrop_crossfade",
-      "key_status": "new",
-      "duplicate_group": "283e4e2a6c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 2932,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "hero_first_frame_reveal",
-      "category": "AUTO",
-      "proposed_key": "home_hero_first_frame_reveal",
-      "key_status": "new",
-      "duplicate_group": "d551d49fe2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 3192,
-      "function": "that",
-      "shape": "Text",
-      "literal": " \\u00b7 ",
-      "category": "AUTO",
-      "proposed_key": "home_u00b7",
-      "key_status": "new",
-      "duplicate_group": "b56a037f44",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 3540,
-      "function": "UpcomingEpisodeCard",
-      "shape": "Text",
-      "literal": "NEW SEASON",
-      "category": "AUTO",
-      "proposed_key": "home_new_season",
-      "key_status": "new",
-      "duplicate_group": "6767aa2d2b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 5432,
+      "line": 5435,
       "function": "SectionTitle",
       "shape": "contentDescription",
       "literal": "Open calendar",
@@ -8234,500 +8036,6 @@
       "proposed_key": "home_open_calendar",
       "key_status": "new",
       "duplicate_group": "85238c2038",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 5662,
-      "function": "CompactUpNextCard",
-      "shape": "named:text",
-      "literal": "1 ep. left",
-      "category": "PLURAL",
-      "proposed_key": "home_1_ep_left",
-      "key_status": "new",
-      "duplicate_group": "e5f0522cde",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 5664,
-      "function": "CompactUpNextCard",
-      "shape": "named:text",
-      "literal": "$remaining ep. left",
-      "category": "FORMAT",
-      "proposed_key": "home_value_ep_left",
-      "key_status": "new",
-      "duplicate_group": "74b8748110",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8313,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:message",
-      "literal": "All titles on your rails are hidden.",
-      "category": "AUTO",
-      "proposed_key": "library_all_titles_on_your_rails_are_hidden",
-      "key_status": "new",
-      "duplicate_group": "be1825478c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8316,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:actionLabel",
-      "literal": "UNHIDE ALL",
-      "category": "AUTO",
-      "proposed_key": "guide_unhide_all",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_unhide_all",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8321,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:message",
-      "literal": "No catalogs available. Add an addon to get started.",
-      "category": "AUTO",
-      "proposed_key": "library_no_catalogs_available_add_an_addon_to",
-      "key_status": "new",
-      "duplicate_group": "1ee232414f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8341,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:message",
-      "literal": "All rails are hidden.",
-      "category": "AUTO",
-      "proposed_key": "library_all_rails_are_hidden",
-      "key_status": "new",
-      "duplicate_group": "f61abf4a26",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8344,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:actionLabel",
-      "literal": "MANAGE RAILS",
-      "category": "AUTO",
-      "proposed_key": "library_manage_rails",
-      "key_status": "new",
-      "duplicate_group": "4e933ae151",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8361,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:message",
-      "literal": "Error: $error",
-      "category": "FORMAT",
-      "proposed_key": "library_error_value",
-      "key_status": "new",
-      "duplicate_group": "5a86c0f751",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 8390,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:message",
-      "literal": "BingeCat needs reconnecting: your pinned ",
-      "category": "FORMAT",
-      "proposed_key": "library_bingecat_needs_reconnecting_your_pinned",
-      "key_status": "new",
-      "duplicate_group": "0db55c81dd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9169,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9170,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9180,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "proposed_key": "detail_play_manually",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_play_manually",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9182,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Open the streams picker - still resumes at your progress",
-      "category": "AUTO",
-      "proposed_key": "library_open_the_streams_picker_still_resumes_at",
-      "key_status": "new",
-      "duplicate_group": "6189dad312",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9184,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Open the streams picker",
-      "category": "AUTO",
-      "proposed_key": "library_open_the_streams_picker",
-      "key_status": "new",
-      "duplicate_group": "558e9a9e8a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9196,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_play_from_beginning",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_play_from_beginning",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9197,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Start over from the beginning",
-      "category": "AUTO",
-      "proposed_key": "library_start_over_from_the_beginning",
-      "key_status": "new",
-      "duplicate_group": "57993ad675",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9207,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9212,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Mark this episode watched and move past it",
-      "category": "AUTO",
-      "proposed_key": "library_mark_this_episode_watched_and_move_past",
-      "key_status": "new",
-      "duplicate_group": "d0f4f4fb7f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9214,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Mark this title watched",
-      "category": "AUTO",
-      "proposed_key": "library_mark_this_title_watched",
-      "key_status": "new",
-      "duplicate_group": "95b2f3a9d0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9235,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Remove from Continue Watching",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_continue_watching",
-      "key_status": "new",
-      "duplicate_group": "32ac5ad3ce",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9236,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Hide this from Continue Watching",
-      "category": "AUTO",
-      "proposed_key": "library_hide_this_from_continue_watching",
-      "key_status": "new",
-      "duplicate_group": "a4bde142b6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9255,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Put on hold",
-      "category": "AUTO",
-      "proposed_key": "library_put_on_hold",
-      "key_status": "new",
-      "duplicate_group": "7611ea7866",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9256,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Progress stays saved on Simkl",
-      "category": "AUTO",
-      "proposed_key": "library_progress_stays_saved_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "ec3f3f9c98",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9270,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "movie",
-      "category": "AUTO",
-      "proposed_key": "library_movie",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_movie",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9271,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Drop movie",
-      "category": "AUTO",
-      "proposed_key": "library_drop_movie",
-      "key_status": "new",
-      "duplicate_group": "46a4efc16f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9273,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Drop show",
-      "category": "AUTO",
-      "proposed_key": "library_drop_show",
-      "key_status": "new",
-      "duplicate_group": "af09862f44",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9275,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Progress stays saved on Simkl",
-      "category": "AUTO",
-      "proposed_key": "library_progress_stays_saved_on_simkl",
-      "key_status": "reused-new",
-      "duplicate_group": "ec3f3f9c98",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9326,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9327,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9370,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Open in Grid",
-      "category": "AUTO",
-      "proposed_key": "library_open_in_grid",
-      "key_status": "new",
-      "duplicate_group": "5e1e5a5808",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9371,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Browse this whole list as a poster grid",
-      "category": "AUTO",
-      "proposed_key": "library_browse_this_whole_list_as_a_poster",
-      "key_status": "new",
-      "duplicate_group": "fc0a8acd1e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9378,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Open in Grid",
-      "category": "AUTO",
-      "proposed_key": "library_open_in_grid",
-      "key_status": "reused-new",
-      "duplicate_group": "5e1e5a5808",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9379,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Browse this whole catalog as a poster grid",
-      "category": "AUTO",
-      "proposed_key": "library_browse_this_whole_catalog_as_a_poster",
-      "key_status": "new",
-      "duplicate_group": "94e18b2e0a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9414,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9415,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9460,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:subtitle",
-      "literal": "Browse chip",
-      "category": "AUTO",
-      "proposed_key": "library_browse_chip",
-      "key_status": "new",
-      "duplicate_group": "75348bc930",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9463,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:label",
-      "literal": "Remove from Home",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_home",
-      "key_status": "new",
-      "duplicate_group": "bb321f7518",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 9464,
-      "function": "pinnedLibraryRailFor",
-      "shape": "named:description",
-      "literal": "Take this chip off the $railTitle rail",
-      "category": "FORMAT",
-      "proposed_key": "library_take_this_chip_off_the_value_rail",
-      "key_status": "new",
-      "duplicate_group": "ad79654c42",
       "ambiguous": false,
       "reason": null
     },
@@ -8764,7 +8072,7 @@
       "shape": "named:detail",
       "literal": ":",
       "category": "ALLOWLIST",
-      "proposed_key": "home_copy",
+      "proposed_key": "home_copy_2",
       "key_status": "new",
       "duplicate_group": "3d5bc156b9",
       "ambiguous": false,
@@ -9245,9 +8553,9 @@
       "shape": "named:label",
       "literal": "Open in Grid",
       "category": "AUTO",
-      "proposed_key": "app_open_in_grid",
-      "key_status": "new",
-      "duplicate_group": "5e1e5a5808",
+      "proposed_key": "library_open_in_grid",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_open_in_grid",
       "ambiguous": false,
       "reason": null
     },
@@ -10272,9 +9580,9 @@
       "shape": "Text",
       "literal": "All rails are hidden.",
       "category": "AUTO",
-      "proposed_key": "home_all_rails_are_hidden",
-      "key_status": "new",
-      "duplicate_group": "f61abf4a26",
+      "proposed_key": "library_all_rails_are_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_all_rails_are_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -10298,9 +9606,9 @@
       "shape": "named:label",
       "literal": "MANAGE RAILS",
       "category": "AUTO",
-      "proposed_key": "home_manage_rails",
-      "key_status": "new",
-      "duplicate_group": "4e933ae151",
+      "proposed_key": "library_manage_rails",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_manage_rails",
       "ambiguous": false,
       "reason": null
     },
@@ -10363,9 +9671,9 @@
       "shape": "named:description",
       "literal": "Open the streams picker - still resumes at your progress",
       "category": "AUTO",
-      "proposed_key": "home_open_the_streams_picker_still_resumes_at",
-      "key_status": "new",
-      "duplicate_group": "6189dad312",
+      "proposed_key": "library_open_the_streams_picker_still_resumes_at",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_open_the_streams_picker_still_resumes_at",
       "ambiguous": false,
       "reason": null
     },
@@ -10376,9 +9684,9 @@
       "shape": "named:description",
       "literal": "Open the streams picker",
       "category": "AUTO",
-      "proposed_key": "home_open_the_streams_picker",
-      "key_status": "new",
-      "duplicate_group": "558e9a9e8a",
+      "proposed_key": "library_open_the_streams_picker",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_open_the_streams_picker",
       "ambiguous": false,
       "reason": null
     },
@@ -10415,9 +9723,9 @@
       "shape": "named:label",
       "literal": "Remove from Continue Watching",
       "category": "AUTO",
-      "proposed_key": "home_remove_from_continue_watching",
-      "key_status": "new",
-      "duplicate_group": "32ac5ad3ce",
+      "proposed_key": "library_remove_from_continue_watching",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_continue_watching",
       "ambiguous": false,
       "reason": null
     },
@@ -10441,9 +9749,9 @@
       "shape": "named:label",
       "literal": "Put on hold",
       "category": "AUTO",
-      "proposed_key": "home_put_on_hold",
-      "key_status": "new",
-      "duplicate_group": "7611ea7866",
+      "proposed_key": "library_put_on_hold",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_put_on_hold",
       "ambiguous": false,
       "reason": null
     },
@@ -10454,9 +9762,9 @@
       "shape": "named:description",
       "literal": "Progress stays saved on Simkl",
       "category": "AUTO",
-      "proposed_key": "home_progress_stays_saved_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "ec3f3f9c98",
+      "proposed_key": "library_progress_stays_saved_on_simkl",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_progress_stays_saved_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -10480,9 +9788,9 @@
       "shape": "named:label",
       "literal": "Drop movie",
       "category": "AUTO",
-      "proposed_key": "home_drop_movie",
-      "key_status": "new",
-      "duplicate_group": "46a4efc16f",
+      "proposed_key": "library_drop_movie",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_drop_movie",
       "ambiguous": false,
       "reason": null
     },
@@ -10493,9 +9801,9 @@
       "shape": "named:label",
       "literal": "Drop show",
       "category": "AUTO",
-      "proposed_key": "home_drop_show",
-      "key_status": "new",
-      "duplicate_group": "af09862f44",
+      "proposed_key": "library_drop_show",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_drop_show",
       "ambiguous": false,
       "reason": null
     },
@@ -10506,9 +9814,9 @@
       "shape": "named:description",
       "literal": "Progress stays saved on Simkl",
       "category": "AUTO",
-      "proposed_key": "home_progress_stays_saved_on_simkl",
-      "key_status": "reused-new",
-      "duplicate_group": "ec3f3f9c98",
+      "proposed_key": "library_progress_stays_saved_on_simkl",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_progress_stays_saved_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -10519,9 +9827,9 @@
       "shape": "named:label",
       "literal": "Open in Grid",
       "category": "AUTO",
-      "proposed_key": "home_open_in_grid",
-      "key_status": "new",
-      "duplicate_group": "5e1e5a5808",
+      "proposed_key": "library_open_in_grid",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_open_in_grid",
       "ambiguous": false,
       "reason": null
     },
@@ -10532,9 +9840,9 @@
       "shape": "named:description",
       "literal": "Browse this whole catalog as a poster grid",
       "category": "AUTO",
-      "proposed_key": "home_browse_this_whole_catalog_as_a_poster",
-      "key_status": "new",
-      "duplicate_group": "94e18b2e0a",
+      "proposed_key": "library_browse_this_whole_catalog_as_a_poster",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_browse_this_whole_catalog_as_a_poster",
       "ambiguous": false,
       "reason": null
     },
@@ -10728,7 +10036,7 @@
       "literal": "1 ep. left",
       "category": "PLURAL",
       "proposed_key": "home_1_ep_left",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "e5f0522cde",
       "ambiguous": false,
       "reason": null
@@ -10741,7 +10049,7 @@
       "literal": "$remaining ep. left",
       "category": "PLURAL",
       "proposed_key": "home_value_ep_left",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "4a7f6366d1",
       "ambiguous": false,
       "reason": null
@@ -10754,8 +10062,8 @@
       "literal": "NEW SEASON",
       "category": "AUTO",
       "proposed_key": "home_new_season",
-      "key_status": "reused-new",
-      "duplicate_group": "6767aa2d2b",
+      "key_status": "existing",
+      "duplicate_group": "existing:home_new_season",
       "ambiguous": false,
       "reason": null
     },
@@ -11377,9 +10685,9 @@
       "shape": "named:subtitle",
       "literal": "Browse chip",
       "category": "AUTO",
-      "proposed_key": "search_browse_chip",
-      "key_status": "new",
-      "duplicate_group": "75348bc930",
+      "proposed_key": "library_browse_chip",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_browse_chip",
       "ambiguous": false,
       "reason": null
     },
@@ -11390,9 +10698,9 @@
       "shape": "named:label",
       "literal": "Remove from Home",
       "category": "AUTO",
-      "proposed_key": "search_remove_from_home",
-      "key_status": "new",
-      "duplicate_group": "bb321f7518",
+      "proposed_key": "library_remove_from_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_home",
       "ambiguous": false,
       "reason": null
     },
@@ -14718,9 +14026,9 @@
       "shape": "named:subtitle",
       "literal": "Browse chip",
       "category": "AUTO",
-      "proposed_key": "search_browse_chip",
-      "key_status": "reused-new",
-      "duplicate_group": "75348bc930",
+      "proposed_key": "library_browse_chip",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_browse_chip",
       "ambiguous": false,
       "reason": null
     },
@@ -14731,9 +14039,9 @@
       "shape": "named:label",
       "literal": "Remove from Home",
       "category": "AUTO",
-      "proposed_key": "search_remove_from_home",
-      "key_status": "reused-new",
-      "duplicate_group": "bb321f7518",
+      "proposed_key": "library_remove_from_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_home",
       "ambiguous": false,
       "reason": null
     },
