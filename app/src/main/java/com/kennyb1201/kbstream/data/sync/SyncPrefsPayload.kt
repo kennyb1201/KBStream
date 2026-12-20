@@ -329,6 +329,8 @@ object PrefsPayloadBuilder {
         "poster_caption_rating",
         "home_rail_hide_upcoming",
         "home_rail_hide_watched",            // hide finished titles on Home: a viewing preference
+        "app_language",                      // whole-app language: per profile, synced TV/phone
+        "app_language_defaults_seeded",      // one-time audio/subtitle seed flag: follows the profile
         "browse_english_only",               // catalog language filter, not device-specific
         "poster_partial_watch_badge",
         "poster_border_strength",           // poster edge strength: same look on every device

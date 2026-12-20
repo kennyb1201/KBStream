@@ -50,6 +50,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
@@ -5344,16 +5345,16 @@ class TmdbRepository private constructor(context: Context) :
 
     /**
      * The `with_original_language` value every browse/discover rail should
-     * filter with: "en" while Settings' English-only switch is on (the
-     * default), null when it is off.
+     * filter with: Auto/English returns "en" while the browse-language switch
+     * is on (the default), an explicit App language returns its code, and the
+     * value is null when the switch is off.
      *
      * Deliberately not applied to free-text search — a search for a title by
      * name must still find it whatever its original language. This gates the
      * discover surfaces only: the Search browse chips (Genre / Keyword /
      * Service / Network / Studio / Decade) and the rails they open.
      */
-    internal fun browseLanguage(): String? =
-        if (AppPreferences.getBrowseEnglishOnly(appContext)) "en" else null
+    internal fun browseLanguage(): String? = AppLanguage.browseFilter(appContext)
 
     /**
      * App-wide availability filter (Hide Unreleased Titles). Given items keyed by

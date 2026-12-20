@@ -96,6 +96,7 @@ import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayerEngine
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.settings.apiKeyValueRejection
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
@@ -3169,12 +3170,37 @@ private fun VideoPaneMobile() {
 private fun LanguagePaneMobile() {
     val context = LocalContext.current
     val syncedRevision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
+    var appLanguage by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAppLanguage(context))
+    }
+    var showAppLanguagePicker by rememberSaveable { mutableStateOf(false) }
     var audioLang by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPreferredAudioLanguage(context))
     }
 
     PaneScroll {
-        SettingsSectionMobile("Audio Language", first = true)
+        SettingsSectionMobile("App Language", first = true)
+        SettingsNavRowMobile(
+            label = stringResource(R.string.settings_app_language),
+            description = AppLanguage.label(appLanguage) + " · " +
+                stringResource(R.string.settings_app_language_description),
+            onClick = { showAppLanguagePicker = true },
+            searchKey = "language.app"
+        )
+        Text(
+            text = if (appLanguage.isEmpty()) {
+                stringResource(R.string.settings_app_language_coverage_auto)
+            } else {
+                stringResource(
+                    R.string.settings_app_language_coverage_note,
+                    AppLanguage.label(appLanguage)
+                )
+            },
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+        )
+        SettingsSectionMobile("Audio Language")
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_preferred_audio_language_2),
             searchKey = "language.audio",
@@ -3188,6 +3214,83 @@ private fun LanguagePaneMobile() {
         // The subtitle language left this pane (settings reorg §7.1, M1): it is
         // a subtitle setting, and it now opens the Subtitles pane. The pane
         // keeps its name and its rail position, and is audio-only now.
+    }
+
+    if (showAppLanguagePicker) {
+        Dialog(onDismissRequest = { showAppLanguagePicker = false }) {
+            KBDialogPanel(title = stringResource(R.string.settings_app_language)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AppLanguage.PICKER_OPTIONS.forEach { (label, code) ->
+                        KBCard(
+                            onClick = {
+                                appLanguage = code
+                                AppPreferences.setAppLanguage(context, code)
+                                audioLang = AppPreferences.getPreferredAudioLanguage(context)
+                                showAppLanguagePicker = false
+                            },
+                            shape = KBShapeRow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (code == appLanguage) KBAccent.copy(alpha = 0.18f)
+                                        else Color.Transparent,
+                                        KBShapeRow
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (code == appLanguage) KBAccent.copy(alpha = 0.35f)
+                                        else Color.Transparent,
+                                        KBShapeRow
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (code == appLanguage) KBAccent else KBTextHi,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = if (appLanguage.isEmpty()) {
+                        stringResource(R.string.settings_app_language_coverage_auto)
+                    } else {
+                        stringResource(
+                            R.string.settings_app_language_coverage_note,
+                            AppLanguage.label(appLanguage)
+                        )
+                    },
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    KBButton(
+                        label = stringResource(R.string.action_close),
+                        onClick = { showAppLanguagePicker = false }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -3398,6 +3501,9 @@ private fun InterfacePaneMobile() {
     }
     var hideWatchedOnRails by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHomeRailHideWatched(context))
+    }
+    var appLanguage by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAppLanguage(context))
     }
     var englishOnly by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getBrowseEnglishOnly(context))
@@ -3759,8 +3865,14 @@ private fun InterfacePaneMobile() {
             description = stringResource(R.string.settings_detail_page_vertical_episode_rows_or_the)
         )
         SettingsToggleMobile(
-            label = stringResource(R.string.settings_english_only_browse),
-            description = stringResource(R.string.settings_hide_non_english_titles_from_the_browse),
+            label = stringResource(
+                R.string.settings_only_show_language_titles,
+                AppLanguage.filterLanguageName(appLanguage)
+            ),
+            description = stringResource(
+                R.string.settings_limit_browse_chips_to_language_catalogs,
+                AppLanguage.filterLanguageName(appLanguage)
+            ),
             checked = englishOnly,
             onChange = {
                 englishOnly = it

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -146,6 +147,7 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxCloudStore
 import com.kennyb1201.kbstream.data.debrid.torboxSyncStatusLine
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayerEngine
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.simkl.SIMKL_DATA_CREDIT
@@ -814,6 +816,9 @@ fun SettingsScreen(
     }
     // Set when the engine pill below is picked and there is more than one
     // installed player to hand a title to.
+    var showAppLanguagePicker by remember { mutableStateOf(false) }
+    val appLanguageRowFocus = remember { FocusRequester() }
+    val appLanguageScope = rememberCoroutineScope()
     var showExternalPlayerPicker by remember { mutableStateOf(false) }
     // Set by the "choose custom app" row. The list behind it is a full package
     // query, so it is read when that dialog opens rather than here, where this
@@ -833,6 +838,9 @@ fun SettingsScreen(
     }
     var aspectRatio by remember(profileRowKey) {
         mutableIntStateOf(AppPreferences.getDefaultAspectRatio(context))
+    }
+    var appLanguage by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAppLanguage(context))
     }
     var preferredAudioLang by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPreferredAudioLanguage(context))
@@ -1190,6 +1198,7 @@ fun SettingsScreen(
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
         blocked = settingsModalGate.blocked ||
+            showAppLanguagePicker ||
             showExternalPlayerPicker ||
             showCustomPlayerPicker ||
             pendingImportUri != null ||
@@ -4919,8 +4928,14 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
-                    label = stringResource(R.string.settings_english_only_browse_discover),
-                    description = stringResource(R.string.settings_limit_browse_chips_to_english_language_catalogs),
+                    label = stringResource(
+                        R.string.settings_only_show_language_titles,
+                        AppLanguage.filterLanguageName(appLanguage)
+                    ),
+                    description = stringResource(
+                        R.string.settings_limit_browse_chips_to_language_catalogs,
+                        AppLanguage.filterLanguageName(appLanguage)
+                    ),
                     checked = browseEnglishOnly,
                     onToggle = {
                         browseEnglishOnly = it
@@ -5238,11 +5253,34 @@ fun SettingsScreen(
                 }
 
                 if (selectedPane == SettingsPane.LANGUAGE) {
+                SettingsSectionHeader("App Language", first = true)
+                NavigationRow(
+                    label = stringResource(R.string.settings_app_language),
+                    description = AppLanguage.label(appLanguage) + " · " +
+                        stringResource(R.string.settings_app_language_description),
+                    onClick = { showAppLanguagePicker = true },
+                    focusRequester = appLanguageRowFocus
+                )
+                Text(
+                    text = if (appLanguage.isEmpty()) {
+                        stringResource(R.string.settings_app_language_coverage_auto)
+                    } else {
+                        stringResource(
+                            R.string.settings_app_language_coverage_note,
+                            AppLanguage.label(appLanguage)
+                        )
+                    },
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // "Audio Language", not "Audio": the PLAYBACK pane already has a
                 // section headed AUDIO (decoder, output, downmix, boost), and two
                 // identically-headed sections in different panes is a search
                 // result that cannot be told apart from the heading alone.
-                SettingsSectionHeader("Audio Language", first = true)
+                SettingsSectionHeader("Audio Language")
 
                 Text(
                     text = stringResource(R.string.settings_preferred_audio_language),
@@ -5508,6 +5546,30 @@ fun SettingsScreen(
                     com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
                         AppPreferences.autoplayAddonSelection(context)
                     )
+            }
+        )
+    }
+
+    if (showAppLanguagePicker) {
+        AppLanguagePickerDialog(
+            selected = appLanguage,
+            onSelect = { code ->
+                appLanguage = code
+                AppPreferences.setAppLanguage(context, code)
+                preferredAudioLang = AppPreferences.getPreferredAudioLanguage(context)
+                preferredSubtitleLang = AppPreferences.getPreferredSubtitleLanguage(context)
+                showAppLanguagePicker = false
+                appLanguageScope.launch {
+                    awaitFrame()
+                    runCatching { appLanguageRowFocus.requestFocus() }
+                }
+            },
+            onDismiss = {
+                showAppLanguagePicker = false
+                appLanguageScope.launch {
+                    awaitFrame()
+                    runCatching { appLanguageRowFocus.requestFocus() }
+                }
             }
         )
     }
@@ -7933,6 +7995,74 @@ private fun BillboardCatalogsDialog(
  * scroll a row sideways with a TV remote, so nothing may be laid out off the
  * end of one.
  */
+@Composable
+private fun AppLanguagePickerDialog(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val selectedFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < 12) {
+            awaitFrame()
+            landed = runCatching { selectedFocus.requestFocus() }.getOrDefault(false)
+            attempts++
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        SettingsModalHold()
+        KBDialogPanel(title = stringResource(R.string.settings_app_language), width = 560.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppLanguage.PICKER_OPTIONS.forEach { (label, code) ->
+                    KBCard(
+                        onClick = { onSelect(code) },
+                        shape = KBShapeRow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (code == selected) Modifier.focusRequester(selectedFocus)
+                                else Modifier
+                            )
+                    ) {
+                        KBChoiceChip(
+                            label = label,
+                            selected = code == selected,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = KBShapeRow
+                        )
+                    }
+                }
+            }
+            Text(
+                text = if (selected.isEmpty()) {
+                    stringResource(R.string.settings_app_language_coverage_auto)
+                } else {
+                    stringResource(
+                        R.string.settings_app_language_coverage_note,
+                        AppLanguage.label(selected)
+                    )
+                },
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LanguageChipGrid(

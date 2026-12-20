@@ -50,14 +50,29 @@ object TmdbLanguage {
         return "$language,$ENGLISH_IMAGE_LANGUAGE"
     }
 
-    fun currentLanguageTag(): String {
-        val preferred = appContext
-            ?.let { AppPreferences.getPreferredAudioLanguage(it) }
-            ?.trim()
-            .orEmpty()
+    /**
+     * Resolution order: explicit App language first; under Auto only, the
+     * legacy preferred-audio preference, then the device locale. Explicit
+     * English therefore ignores a non-English audio preference, while Auto
+     * stays byte-identical to the pre-selector app.
+     */
+    fun resolveLanguageTag(
+        explicitAppLanguage: String?,
+        audioPreference: String?,
+        deviceTag: String?
+    ): String {
+        val explicit = explicitAppLanguage?.trim().orEmpty()
+        if (explicit.isNotEmpty()) return explicit
+        val preferred = audioPreference?.trim().orEmpty()
         if (preferred.isNotEmpty()) return preferred
-        return Locale.getDefault().toLanguageTag().ifBlank { "en" }
+        return deviceTag?.trim().orEmpty().ifBlank { "en" }
     }
+
+    fun currentLanguageTag(): String = resolveLanguageTag(
+        explicitAppLanguage = appContext?.let { AppPreferences.getAppLanguage(it) },
+        audioPreference = appContext?.let { AppPreferences.getPreferredAudioLanguage(it) },
+        deviceTag = Locale.getDefault().toLanguageTag()
+    )
 
     /** Null for English so the English URL has no language parameter at all. */
     fun metadataLanguage(): String? = metadataLanguageFor(currentLanguageTag())

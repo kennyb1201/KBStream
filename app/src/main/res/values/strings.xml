@@ -2161,6 +2161,14 @@
     <string name="library_today">TODAY</string>
     <string name="library_watched">WATCHED</string>
 
+    <!-- Whole-app language selector -->
+    <string name="settings_app_language">App Language</string>
+    <string name="settings_app_language_description">Interface, metadata, rails and ranking for this profile</string>
+    <string name="settings_app_language_coverage_auto">Auto keeps today\'s English interface and existing metadata language behaviour.</string>
+    <string name="settings_app_language_coverage_note">%1$s: metadata, rails and ranking follow this language. Interface text falls back to English where a translation is missing.</string>
+    <string name="settings_only_show_language_titles">Only show %1$s titles</string>
+    <string name="settings_limit_browse_chips_to_language_catalogs">Limit browse chips to %1$s-language catalogs.</string>
+
     <!-- Batch O2: LibraryCalendarPane.kt manuals -->
     <plurals name="library_episode_count">
         <item quantity="one">%1$d episode</item>

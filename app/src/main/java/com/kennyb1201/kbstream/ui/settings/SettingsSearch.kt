@@ -573,6 +573,12 @@ internal object SettingsSearchIndex {
         // The pane is one chip grid (audio language only since the subtitle
         // language moved to Subtitles), so it had no entry of its own.
         SettingSearchEntry(
+            "language.app",
+            SettingsPane.LANGUAGE,
+            "App Language",
+            "app language interface translation locale metadata rails region",
+        ),
+        SettingSearchEntry(
             "language.audio",
             SettingsPane.LANGUAGE,
             "Preferred Audio Language",

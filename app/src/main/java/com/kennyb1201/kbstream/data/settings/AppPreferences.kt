@@ -150,6 +150,8 @@ object AppPreferences {
     private const val KEY_DV_PASSTHROUGH_FAILED_AT = "dv_passthrough_failed_at" // learned: box's DV decoder failed, 0 = none
     private const val KEY_P5_GLES_CORRECTION = "dv_p5_gles_correction"      // legacy: P5 GLES color path is derived now, see getP5GlesCorrection
     private const val KEY_DEFAULT_ASPECT_RATIO = "default_aspect_ratio"     // 0=fit, 1=zoom, 2=fill
+    private const val KEY_APP_LANGUAGE = "app_language" // "" = Auto, else supported 2-letter code
+    private const val KEY_APP_LANGUAGE_SEEDED = "app_language_defaults_seeded" // one-time audio/sub seed flag
     private const val KEY_PREFERRED_AUDIO_LANG = "preferred_audio_language"   // BCP-47 tag or "" for auto
     private const val KEY_PREFER_DESCRIPTIVE_AUDIO = "prefer_descriptive_audio" // prefer AD track when present
     private const val KEY_PREFERRED_SUBTITLE_LANG = "preferred_subtitle_language" // BCP-47 tag or "" for auto
@@ -3331,7 +3333,40 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
-    // ── Browse & discover: English-only catalogs ─────────────────────
+    // ── Whole-app language (per profile, synced, default Auto) ───────
+    //
+    // Auto returns "" and leaves every existing behaviour byte-identical.
+    // The one-time seeding rule fills audio/subtitle only on the first
+    // explicit pick when each is still Auto; deliberate choices are never
+    // overwritten and later picks never re-seed.
+    fun getAppLanguage(context: Context): String =
+        AppLanguage.normalize(prefs(context).getString(KEY_APP_LANGUAGE, AppLanguage.AUTO))
+
+    fun getAppLanguageDefaultsSeeded(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_APP_LANGUAGE_SEEDED, false)
+
+    fun setAppLanguage(context: Context, language: String) {
+        val after = AppLanguage.normalize(language)
+        val before = getAppLanguage(context)
+        val alreadySeeded = getAppLanguageDefaultsSeeded(context)
+        val plan = AppLanguage.seedDefaults(
+            explicitBefore = before,
+            explicitAfter = after,
+            alreadySeeded = alreadySeeded,
+            audioPreference = getPreferredAudioLanguage(context),
+            subtitlePreference = getPreferredSubtitleLanguage(context)
+        )
+        val editor = prefs(context).edit().putString(KEY_APP_LANGUAGE, after)
+        if (plan.seeded != alreadySeeded) {
+            editor.putBoolean(KEY_APP_LANGUAGE_SEEDED, plan.seeded)
+        }
+        plan.audio?.let { editor.putString(KEY_PREFERRED_AUDIO_LANG, it) }
+        plan.subtitle?.let { editor.putString(KEY_PREFERRED_SUBTITLE_LANG, it) }
+        editor.apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    // ── Browse & discover: original-language catalogs ────────────────
     //
     // On by default. Every discover rail behind the Search browse chips then
     // sends with_original_language=en, so a Studio/Service/Genre/Keyword/
