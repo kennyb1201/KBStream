@@ -23,9 +23,10 @@ internal enum class DetailFocusDirection { UP, DOWN }
  *
  * The order is the PAINTED order, which is not the order the rails are listed
  * in the source: under the fixed header's title/PLAY row the genre chips, then
- * the keyword chips (the fixed header tag cluster, visible on every tab except
- * Ratings, which hides both pill rows above the strip - spec 2026-12-19, Batch
- * A), then the tab strip, then the selected tab's first row (the overview toggle in
+ * the keyword chips (the fixed header tag cluster; they live on Details only -
+ * spec 2026-12-20 - so every other tab paints header, strip, content and its
+ * chain is HEADER -> TABS -> that tab's rows), then the tab strip, then the
+ * selected tab's first row (the overview toggle in
  * Details), then the episode-order row, the season posters, the episode cards,
  * the people rail, the network rail, the production companies, the collection
  * rail, More Like This, the review rail and finally the Media row (see the
@@ -55,9 +56,10 @@ internal enum class DetailRow {
 
     /**
      * The genre chips, painted in the fixed header just under the PLAY row and
-     * above the list. Hidden on the Ratings tab since spec 2026-12-19, Batch A
-     * (its scoped presence clears `hasGenreRow` and the paint gate skips the
-     * row), so Ratings' chain goes HEADER -> TABS -> RATINGS_GRID.
+     * above the list. Visible on the Details tab only since spec 2026-12-20:
+     * every non-Details tab clears `hasGenreRow` and the paint gate skips the
+     * row, so those chains go HEADER -> TABS -> their own rows (on Ratings, on
+     * to RATINGS_GRID).
      *
      * A named row rather than a header detail because a press out of the tag
      * rail below it must land on the genre chip in the same column, not jump
@@ -67,8 +69,8 @@ internal enum class DetailRow {
 
     /**
      * The keyword chips, painted in the fixed header just under the genres and
-     * above the strip - visible on every tab EXCEPT Ratings (spec 2026-12-18,
-     * Batch C; Ratings exception spec 2026-12-19, Batch A).
+     * above the strip - visible on the Details tab only (spec 2026-12-18, Batch
+     * C; Details-only rule spec 2026-12-20).
      */
     KEYWORDS,
 
@@ -77,8 +79,8 @@ internal enum class DetailRow {
      *
      * It is the page's only way into the content: LEFT/RIGHT switch tabs, DOWN
      * enters the selected tab's first row, and UP is the genre chips above it
-     * when present (on Ratings the score pill rows are hidden, so UP steps
-     * straight to HEADER).
+     * when present (on every non-Details tab the pill rows are hidden, so UP
+     * steps straight to HEADER).
      * Naming it in the chain is what replaced the eleven-row walk whose misses
      * were the reported "trapped on details pages": a press out of the strip
      * has one row to reach instead of a page's worth.

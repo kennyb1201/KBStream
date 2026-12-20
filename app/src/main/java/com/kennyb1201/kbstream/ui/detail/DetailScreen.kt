@@ -7923,14 +7923,14 @@ fun DetailScreen(
                             )
                         }
 
-                        // Batch A (spec 2026-12-19): Ratings hides both fixed-header
-                        // pill rows; the meta line above stays on every tab. This
-                        // gate mirrors DetailTabChain.rowPresence's RATINGS arm
-                        // (`hasGenreRow = false, hasKeywordsRow = false`), so
-                        // presence and paint cannot drift. The layout shift is
-                        // instant: no animated height to fight focus geometry.
-                        if (activeTab != DetailTab.RATINGS) {
-                        if (genreChips.isNotEmpty()) {
+                        // Genre and keyword pills live on Details only (spec
+                        // 2026-12-20); the meta line above stays on every tab.
+                        // Both gates mirror DetailTabChain.rowPresence's
+                        // non-Details post-scope (`hasGenreRow = false,
+                        // hasKeywordsRow = false`), so presence and paint cannot
+                        // drift. The layout shift is instant: no animated height
+                        // to fight focus geometry.
+                        if (activeTab == DetailTab.DETAILS && genreChips.isNotEmpty()) {
                             RailRow(
                                 state = genreRowState,
                                 // Start/end insets live INSIDE the row's clip
@@ -8039,7 +8039,7 @@ fun DetailScreen(
                                 }
                             }
                         }
-                        if (keywords.isNotEmpty()) {
+                        if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {
                             RailRow(
                                 state = keywordsRowState,
                                 contentPadding = PaddingValues(
@@ -8111,7 +8111,6 @@ fun DetailScreen(
                                     )
                                 }
                             }
-                        }
                         }
                         }
                         heroMetaAndGenres()
@@ -8393,13 +8392,15 @@ fun DetailScreen(
                     }
 
                     LaunchedEffect(activeTab) {
-                        // Batch A (spec 2026-12-19): a programmatic switch to Ratings
-                        // (history default or touch) can leave focus on a pill row
-                        // that Ratings hides. Move it to the keyed strip instead of
-                        // stranding it on a disposed chip; normal strip LEFT/RIGHT
-                        // switches already hold the strip and skip this guard.
+                        // Genre and keyword pills live on Details only (spec
+                        // 2026-12-20): a programmatic switch to any non-Details
+                        // tab (history default or touch) can leave focus on a
+                        // pill row that tab hides. Move it to the keyed strip
+                        // instead of stranding it on a disposed chip; normal
+                        // strip LEFT/RIGHT switches already hold the strip and
+                        // skip this guard.
                         if (
-                            activeTab == DetailTab.RATINGS &&
+                            activeTab != DetailTab.DETAILS &&
                             (focusedRowNow == DetailRow.GENRE ||
                                 focusedRowNow == DetailRow.KEYWORDS)
                         ) {

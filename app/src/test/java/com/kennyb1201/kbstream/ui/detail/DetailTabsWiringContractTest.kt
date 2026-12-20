@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.detail
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,29 +48,24 @@ class DetailTabsWiringContractTest {
         // The gating is ONE condition added to the guard each section already
         // had, so "the tab exists" (DetailTabPresence, read from the same row
         // presence) and "the section renders" cannot drift.
+        val genrePillGate =
+            "if (activeTab == DetailTab.DETAILS && genreChips.isNotEmpty()) {"
+        val keywordPillGate =
+            "if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {"
         assertTrue(
-            screen.contains("activeTab == DetailTab.DETAILS &&") &&
-                screen.contains("if (keywords.isNotEmpty()) {") &&
-                !screen.contains("if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {")
+            "both pill rows are in the fixed header above the strip, on Details only",
+            screen.contains(genrePillGate) &&
+                screen.contains(keywordPillGate) &&
+                screen.indexOf(genrePillGate) < screen.indexOf(keywordPillGate) &&
+                screen.indexOf(keywordPillGate) < screen.indexOf("DetailTabStrip(")
+        )
+        assertFalse(
+            "the old Ratings-only pill gate is gone",
+            screen.contains("if (activeTab != DetailTab.RATINGS) {")
         )
         assertTrue(
-            "the keyword rail is in the fixed header above the strip, on every tab except Ratings",
-            screen.contains("if (activeTab != DetailTab.RATINGS) {") &&
-                screen.indexOf("if (activeTab != DetailTab.RATINGS) {") in
-                0 until screen.indexOf("if (keywords.isNotEmpty()) {") &&
-                screen.indexOf("if (keywords.isNotEmpty()) {") <
-                screen.indexOf("DetailTabStrip(")
-        )
-        assertTrue(
-            "the same Ratings gate wraps the genre rail above the strip",
-            screen.indexOf("if (activeTab != DetailTab.RATINGS) {") in
-                0 until screen.indexOf("if (genreChips.isNotEmpty()) {") &&
-                screen.indexOf("if (genreChips.isNotEmpty()) {") <
-                screen.indexOf("DetailTabStrip(")
-        )
-        assertTrue(
-            "switching to Ratings with focus on a hidden pill row moves focus to the keyed strip",
-            screen.contains("activeTab == DetailTab.RATINGS && (focusedRowNow") &&
+            "switching to any non-Details tab with focus on a hidden pill row moves focus to the keyed strip",
+            screen.contains("activeTab != DetailTab.DETAILS && (focusedRowNow") &&
                 screen.contains(
                     "focusedRowNow == DetailRow.GENRE || focusedRowNow == DetailRow.KEYWORDS"
                 ) &&

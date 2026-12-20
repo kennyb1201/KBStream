@@ -199,25 +199,43 @@ class DetailTabsTest {
         assertFalse(details.hasReviewsRow)
         assertFalse(details.hasCollectionRow)
         assertFalse(details.hasMediaRow)
-        // The chips are painted in the fixed header and the strip above every
-        // tab, so both survive the narrowing.
+        // Genre and keyword pills live on Details only (spec 2026-12-20):
+        // Details keeps both, and the strip exists above the rows on every tab.
+        assertTrue("Details keeps the genre chip row", details.hasGenreRow)
+        assertTrue("Details keeps the keyword chip row", details.hasKeywordsRow)
         assertTrue(DetailFocusChain.exists(DetailRow.GENRE, details))
+        assertTrue(DetailFocusChain.exists(DetailRow.KEYWORDS, details))
         assertTrue(DetailFocusChain.exists(DetailRow.TABS, details))
+        assertEquals(
+            "HEADER DOWN enters the genre chips on Details",
+            DetailRow.GENRE,
+            DetailFocusChain.nextRow(DetailRow.HEADER, DetailFocusDirection.DOWN, details)
+        )
+        assertEquals(
+            DetailRow.KEYWORDS,
+            DetailFocusChain.nextRow(DetailRow.GENRE, DetailFocusDirection.DOWN, details)
+        )
+        assertEquals(
+            DetailRow.TABS,
+            DetailFocusChain.nextRow(DetailRow.KEYWORDS, DetailFocusDirection.DOWN, details)
+        )
 
         val episodes = DetailTabChain.rowPresence(DetailTab.EPISODES, page)
         assertTrue(episodes.hasEpisodesRow)
         assertTrue(episodes.hasEpisodeOrderRow)
         assertTrue(episodes.hasEpisodeCardsRow)
         assertFalse("the overview is Details content only", episodes.hasOverviewRow)
-        assertTrue("keywords are a fixed header row on every tab", episodes.hasKeywordsRow)
-        assertTrue(DetailFocusChain.exists(DetailRow.KEYWORDS, episodes))
+        assertFalse("Episodes hides the genre pill row", episodes.hasGenreRow)
+        assertFalse("Episodes hides the keyword pill row", episodes.hasKeywordsRow)
+        assertFalse(DetailFocusChain.exists(DetailRow.GENRE, episodes))
+        assertFalse(DetailFocusChain.exists(DetailRow.KEYWORDS, episodes))
         assertFalse(episodes.hasPeopleRow)
 
         val ratings = DetailTabChain.rowPresence(DetailTab.RATINGS, page)
         assertTrue(ratings.hasRatingsGridRow)
         assertFalse(ratings.hasEpisodesRow)
-        assertFalse("Ratings hides the genre pill row (Batch A)", ratings.hasGenreRow)
-        assertFalse("Ratings hides the keyword pill row (Batch A)", ratings.hasKeywordsRow)
+        assertFalse("Ratings hides the genre pill row", ratings.hasGenreRow)
+        assertFalse("Ratings hides the keyword pill row", ratings.hasKeywordsRow)
         assertFalse(DetailFocusChain.exists(DetailRow.GENRE, ratings))
         assertFalse(DetailFocusChain.exists(DetailRow.KEYWORDS, ratings))
         assertTrue(DetailFocusChain.exists(DetailRow.RATINGS_GRID, ratings))
@@ -242,16 +260,22 @@ class DetailTabsTest {
             DetailFocusChain.nextRow(DetailRow.RATINGS_GRID, DetailFocusDirection.DOWN, ratings)
         )
 
-        // Every other tab keeps the fixed-header chips; Ratings is the one
-        // exception (spec 2026-12-19, Batch A).
-        DetailTab.entries.filter { it != DetailTab.RATINGS }.forEach { tab ->
+        // Every non-Details tab hides the fixed-header pills, so its chain is
+        // HEADER -> TABS -> its own rows.
+        DetailTab.entries.filter { it != DetailTab.DETAILS }.forEach { tab ->
             val scoped = DetailTabChain.rowPresence(tab, page)
-            assertTrue("$tab keeps the genre chip row", scoped.hasGenreRow)
-            assertTrue("$tab keeps the keyword chip row", scoped.hasKeywordsRow)
+            assertFalse("$tab hides the genre chip row", scoped.hasGenreRow)
+            assertFalse("$tab hides the keyword chip row", scoped.hasKeywordsRow)
+            assertFalse(DetailFocusChain.exists(DetailRow.GENRE, scoped))
+            assertFalse(DetailFocusChain.exists(DetailRow.KEYWORDS, scoped))
+            assertEquals(
+                "$tab HEADER DOWN lands on the strip",
+                DetailRow.TABS,
+                DetailFocusChain.nextRow(DetailRow.HEADER, DetailFocusDirection.DOWN, scoped)
+            )
         }
 
         val cast = DetailTabChain.rowPresence(DetailTab.CAST, page)
-        assertTrue("keywords survive on every tab", cast.hasKeywordsRow)
         assertTrue(cast.hasPeopleRow)
         assertFalse(cast.hasEpisodesRow)
         assertFalse(cast.hasReviewsRow)

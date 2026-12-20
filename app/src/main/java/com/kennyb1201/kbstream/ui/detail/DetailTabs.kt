@@ -8,10 +8,12 @@ package com.kennyb1201.kbstream.ui.detail
  * vertical chain used to be eleven rows long (see [DetailRow]), so DOWN from
  * the genre chips had to walk past rows that were still loading to reach the
  * episodes, and a press that could not land spent its time in geometric search.
- * With the sections behind tabs the chain is HEADER -> GENRE -> TABS -> the
- * selected tab's own rows, which is at most four presses to any of them. In
- * the Details tab the overview's toggle is the first row under the strip, when
- * its text overflows the four collapsed lines.
+ * With the sections behind tabs the chain is HEADER -> GENRE -> KEYWORDS ->
+ * TABS -> the Details tab's own rows on Details, and HEADER -> TABS -> the
+ * selected tab's own rows on every other tab: the genre and keyword pills live
+ * on Details only (spec 2026-12-20). In the Details tab the overview's toggle
+ * is the first row under the strip, when its text overflows the four collapsed
+ * lines.
  *
  * [DETAILS] is first because it describes the title and is the default tab on
  * everything that is not a series. A series still OPENS on [EPISODES], but the
@@ -271,43 +273,49 @@ internal object DetailTabChain {
      * Everything outside the tab is answered `false`, which is what keeps a
      * press inside a tab from walking into a row that is painted in another
      * one: the chain steps over absent rows, so the first row of a tab is its
-     * own top and its last row its own bottom. The genre and keyword chips stay
-     * present because they are painted in the fixed header above the strip, not
-     * inside any tab (spec 2026-12-18, Batch C) - EXCEPT on Ratings, which hides
-     * both pill rows above the strip (spec 2026-12-19, Batch A). Its arm clears
-     * `hasGenreRow` and `hasKeywordsRow` after `only()`, so HEADER -> TABS ->
-     * RATINGS_GRID is the whole chain there.
+     * own top and its last row its own bottom. The genre and keyword chips live
+     * on Details only (spec 2026-12-20): they are painted in the fixed header
+     * above the strip on that tab, so every other tab clears both flags after
+     * its arm runs. The post-scope covers the hand-written EPISODES and
+     * MORE_LIKE_THIS arms as well as the `only()` arms: every non-Details chain
+     * goes HEADER -> TABS -> that tab's rows.
      */
-    fun rowPresence(tab: DetailTab, rows: DetailRowPresence): DetailRowPresence = when (tab) {
-        DetailTab.EPISODES -> rows.copy(
-            hasOverviewRow = false,
-            hasRatingsGridRow = false,
-            hasPeopleRow = false,
-            hasNetworkRow = false,
-            hasProductionRow = false,
-            hasReviewsRow = false,
-            hasCollectionRow = false,
-            hasMoreLikeThisRow = false,
-            hasMediaRow = false
-        )
-        DetailTab.RATINGS -> DetailTabPresenceScope.only(rows, DetailRow.RATINGS_GRID)
-            .copy(hasGenreRow = false, hasKeywordsRow = false)
-        DetailTab.DETAILS -> DetailTabPresenceScope.copyWithoutListSections(rows)
-        DetailTab.CAST -> DetailTabPresenceScope.only(rows, DetailRow.PEOPLE)
-        DetailTab.MORE_LIKE_THIS -> rows.copy(
-            hasOverviewRow = false,
-            hasEpisodesRow = false,
-            hasEpisodeOrderRow = false,
-            hasEpisodeCardsRow = false,
-            hasRatingsGridRow = false,
-            hasPeopleRow = false,
-            hasNetworkRow = false,
-            hasProductionRow = false,
-            hasReviewsRow = false,
-            hasMediaRow = false
-        )
-        DetailTab.REVIEWS -> DetailTabPresenceScope.only(rows, DetailRow.REVIEWS)
-        DetailTab.MEDIA -> DetailTabPresenceScope.only(rows, DetailRow.MEDIA)
+    fun rowPresence(tab: DetailTab, rows: DetailRowPresence): DetailRowPresence {
+        val scoped = when (tab) {
+            DetailTab.EPISODES -> rows.copy(
+                hasOverviewRow = false,
+                hasRatingsGridRow = false,
+                hasPeopleRow = false,
+                hasNetworkRow = false,
+                hasProductionRow = false,
+                hasReviewsRow = false,
+                hasCollectionRow = false,
+                hasMoreLikeThisRow = false,
+                hasMediaRow = false
+            )
+            DetailTab.RATINGS -> DetailTabPresenceScope.only(rows, DetailRow.RATINGS_GRID)
+            DetailTab.DETAILS -> DetailTabPresenceScope.copyWithoutListSections(rows)
+            DetailTab.CAST -> DetailTabPresenceScope.only(rows, DetailRow.PEOPLE)
+            DetailTab.MORE_LIKE_THIS -> rows.copy(
+                hasOverviewRow = false,
+                hasEpisodesRow = false,
+                hasEpisodeOrderRow = false,
+                hasEpisodeCardsRow = false,
+                hasRatingsGridRow = false,
+                hasPeopleRow = false,
+                hasNetworkRow = false,
+                hasProductionRow = false,
+                hasReviewsRow = false,
+                hasMediaRow = false
+            )
+            DetailTab.REVIEWS -> DetailTabPresenceScope.only(rows, DetailRow.REVIEWS)
+            DetailTab.MEDIA -> DetailTabPresenceScope.only(rows, DetailRow.MEDIA)
+        }
+        return if (tab == DetailTab.DETAILS) {
+            scoped
+        } else {
+            scoped.copy(hasGenreRow = false, hasKeywordsRow = false)
+        }
     }
 
     /**
@@ -338,12 +346,11 @@ internal object DetailTabChain {
 private object DetailTabPresenceScope {
 
     /**
-     * Every list row absent, the genre and keyword chips kept: they are painted
-     * in the fixed header above the strip on every tab EXCEPT Ratings, so a
-     * tab's own presence must never take them away elsewhere. The Ratings arm in
-     * [DetailTabChain.rowPresence] clears both after `only()` because that tab
-     * hides the pill rows (spec 2026-12-19, Batch A). The overview is CONTENT
-     * now, so its presence is added back only by the Details tab.
+     * Every list row absent, the genre and keyword chips left as passed in:
+     * they are painted in the fixed header above the strip on Details only, so
+     * [DetailTabChain.rowPresence] clears both on every non-Details tab after
+     * the tab's arm runs (spec 2026-12-20). The overview is CONTENT now, so its
+     * presence is added back only by the Details tab.
      */
     private fun bare(rows: DetailRowPresence): DetailRowPresence = rows.copy(
         hasOverviewRow = false,
@@ -360,7 +367,10 @@ private object DetailTabPresenceScope {
         hasMediaRow = false
     )
 
-    /** Only [row] survives, alongside the header chips. */
+    /**
+     * Only [row] survives; [DetailTabChain.rowPresence] post-scopes the header
+     * chips away on every non-Details tab.
+     */
     fun only(rows: DetailRowPresence, row: DetailRow): DetailRowPresence = when (row) {
         DetailRow.HEADER, DetailRow.GENRE, DetailRow.KEYWORDS, DetailRow.OVERVIEW,
         DetailRow.TABS -> bare(rows)
