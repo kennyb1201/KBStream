@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -214,6 +215,11 @@ fun LibraryScreen(
     // [LibraryCalendarEntry]): the Calendar pane then takes the D-pad instead of
     // the chip. Any chip press clears it, so an ordinary visit never does.
     var calendarTakeFocus by remember { mutableStateOf(false) }
+    // Explicit hand-offs from the sort row into the panes that are not a
+    // title grid: the Calendar pane lands on its selected day, the Lists pane
+    // on its selected/first rail row. Signals advance only on a sort Down.
+    var calendarFocusSignal by remember { mutableIntStateOf(0) }
+    var listsFocusSignal by remember { mutableIntStateOf(0) }
     // C4: set on the first directional press while the entry landing is still
     // retrying, so entry assistance can never steal focus back from a viewer
     // who is already navigating.
@@ -727,22 +733,60 @@ fun LibraryScreen(
                         .fillMaxWidth()
                         .focusGroup()
                         .focusRestorer()
-                        // C3: up -> type (CALENDAR: -> filter); DOWN stays the
-                        // geometric hand-off to the grid (addressed explicitly
-                        // in Batch B). Up consumes the press even while retrying.
+                        // C3: up -> type (CALENDAR: -> filter); down -> the
+                        // first visible card / the pane's landing node for
+                        // every filter. Every directional press is consumed
+                        // here, including an empty grid's Down: it must stay on
+                        // this chip rather than fall through to geometric search.
                         .onPreviewKeyEvent { event ->
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                event.key == Key.DirectionUp
-                            ) {
-                                if (state.filter == LibraryFilter.CALENDAR) {
-                                    moveToFilterChip()
-                                } else {
-                                    moveToTypeChip()
-                                }
-                                true
-                            } else {
+                            if (event.type != KeyEventType.KeyDown) {
                                 false
+                            } else {
+                                when (event.key) {
+                                    Key.DirectionUp -> {
+                                        if (state.filter == LibraryFilter.CALENDAR) {
+                                            moveToFilterChip()
+                                        } else {
+                                            moveToTypeChip()
+                                        }
+                                        true
+                                    }
+                                    Key.DirectionDown -> {
+                                        when (state.filter) {
+                                            LibraryFilter.ALL -> if (state.allItems.isNotEmpty()) {
+                                                scope.launch {
+                                                    landOnFirstVisibleGridCard(
+                                                        state.allItems,
+                                                        gridState,
+                                                        cardFocusRequesters
+                                                    )
+                                                }
+                                            }
+                                            LibraryFilter.MY_LIST -> if (state.localItems.isNotEmpty()) {
+                                                scope.launch {
+                                                    landOnFirstVisibleGridCard(
+                                                        state.localItems,
+                                                        gridState,
+                                                        cardFocusRequesters
+                                                    )
+                                                }
+                                            }
+                                            LibraryFilter.WATCHLIST -> if (state.watchlistItems.isNotEmpty()) {
+                                                scope.launch {
+                                                    landOnFirstVisibleGridCard(
+                                                        state.watchlistItems,
+                                                        gridState,
+                                                        cardFocusRequesters
+                                                    )
+                                                }
+                                            }
+                                            LibraryFilter.CALENDAR -> calendarFocusSignal++
+                                            LibraryFilter.LISTS -> listsFocusSignal++
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
                             }
                         }
                 ) {
@@ -815,7 +859,8 @@ fun LibraryScreen(
                     sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
-                    onReturnHandled = onReturnHandled
+                    onReturnHandled = onReturnHandled,
+                    onUpFromTopRow = { moveToSortChip() }
                 )
             }
 
@@ -846,7 +891,8 @@ fun LibraryScreen(
                     sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
-                    onReturnHandled = onReturnHandled
+                    onReturnHandled = onReturnHandled,
+                    onUpFromTopRow = { moveToSortChip() }
                 )
             }
 
@@ -891,7 +937,8 @@ fun LibraryScreen(
                     sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
-                    onReturnHandled = onReturnHandled
+                    onReturnHandled = onReturnHandled,
+                    onUpFromTopRow = { moveToSortChip() }
                 )
             }
 
@@ -900,7 +947,9 @@ fun LibraryScreen(
                     onOpenDetails = { navigationId ->
                         onItemClick("series", navigationId)
                     },
-                    takeInitialFocus = calendarTakeFocus
+                    takeInitialFocus = calendarTakeFocus,
+                    focusRequestSignal = calendarFocusSignal,
+                    onUpToSort = { moveToSortChip() }
                 )
             }
 
@@ -954,7 +1003,9 @@ fun LibraryScreen(
                     // ItemGrid's own parameter).
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
-                    onReturnHandled = onReturnHandled
+                    onReturnHandled = onReturnHandled,
+                    focusRequestSignal = listsFocusSignal,
+                    onUpToSort = { moveToSortChip() }
                 )
             }
         }
@@ -1128,6 +1179,41 @@ private fun libraryGridRows(state: LibraryUiState): List<LibraryItem> =
         // The calendar is a pane, not a grid of library rows.
         LibraryFilter.CALENDAR -> emptyList()
     }
+
+/**
+ * Lands the Library's explicit sort->grid leg on the first card of the grid's
+ * CURRENT top visible row, never on index 0: a scrolled grid must not teleport
+ * back to the top when the viewer presses Down from the sort strip.
+ *
+ * The cell is resolved through the grid's own dedupe keys and requested with
+ * the same bounded-retry shape as the return landing; an empty list answers
+ * nothing and leaves the D-pad where it is (the sort handler already consumed
+ * the press, so there is no geometric fallback to bounce to the filter row).
+ */
+private suspend fun landOnFirstVisibleGridCard(
+    items: List<LibraryItem>,
+    gridState: LazyGridState,
+    cardFocusRequesters: Map<String, FocusRequester>
+) {
+    if (items.isEmpty()) return
+    val keys = items.map { item -> LocalLibraryStore.dedupeKey(item) }
+    val firstVisibleIndex = gridState.layoutInfo.visibleItemsInfo
+        .minOfOrNull { it.index }
+        ?: gridState.firstVisibleItemIndex
+    val index = firstVisibleIndex.coerceIn(0, items.lastIndex)
+    withFrameNanos { }
+    runCatching { gridState.scrollToItem(index) }
+    val key = keys.getOrNull(index) ?: return
+    var attempts = 0
+    var landed = false
+    while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+        if (attempts > 0) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+        landed = runCatching {
+            cardFocusRequesters[key]?.requestFocus() ?: false
+        }.getOrDefault(false)
+        attempts++
+    }
+}
 
 /**
  * Long-press menu for one Library row, built on the app-wide
@@ -1727,7 +1813,12 @@ private fun ItemGrid(
     sortField: LibrarySort? = null,
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
-    onReturnHandled: (Boolean) -> Unit
+    onReturnHandled: (Boolean) -> Unit,
+    // Explicit return legs from the grid: Up on the grid's top row returns to
+    // the sort landing chip; Left on the first column returns to the Lists rail
+    // when this grid sits beside one. Deeper rows/columns stay untouched.
+    onUpFromTopRow: (() -> Unit)? = null,
+    onLeftFromStart: (() -> Unit)? = null
 ) {
     // The app-wide transient-message channel (see KBFeedback): a card with no
     // detail page says why instead of swallowing the press.
@@ -2019,12 +2110,22 @@ private fun ItemGrid(
             // whether it is the return target are, and a chain rebuilt per pass
             // is a changed parameter even with the lambdas above stable.
             val cardEntryMotion = kbAnimateItem()
+            val hasUpFromTopRow = onUpFromTopRow != null
+            val hasLeftFromStart = onLeftFromStart != null
+            val currentOnUpFromTopRow = rememberUpdatedState(onUpFromTopRow)
+            val currentOnLeftFromStart = rememberUpdatedState(onLeftFromStart)
             val cardModifier = remember(
                 cardKey,
                 cardRequester,
                 isReturnItem,
                 returnFocusRequester,
-                cardEntryMotion
+                cardEntryMotion,
+                index,
+                gridState,
+                hasUpFromTopRow,
+                hasLeftFromStart,
+                currentOnUpFromTopRow,
+                currentOnLeftFromStart
             ) {
                 Modifier
                     // A removal or a sort no longer teleports the grid: the
@@ -2038,6 +2139,59 @@ private fun ItemGrid(
                     // landed on (see [TrackFocusSteps]). Read inside a
                     // snapshotFlow, so this write composes nothing.
                     .onFocusChanged { if (it.isFocused) walkStep = cardKey }
+                    .then(
+                        if (hasUpFromTopRow || hasLeftFromStart) {
+                            Modifier.onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) {
+                                    false
+                                } else {
+                                    val info = gridState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.index == index }
+                                    when (event.key) {
+                                        Key.DirectionUp -> {
+                                            if (!hasUpFromTopRow || info == null) {
+                                                false
+                                            } else {
+                                                val atTopRow =
+                                                    gridState.firstVisibleItemIndex == 0 &&
+                                                        gridState.layoutInfo.visibleItemsInfo.none { other ->
+                                                            other.index != index &&
+                                                                other.offset.y < info.offset.y
+                                                        }
+                                                if (atTopRow) {
+                                                    currentOnUpFromTopRow.value?.invoke()
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                        }
+                                        Key.DirectionLeft -> {
+                                            if (!hasLeftFromStart || info == null) {
+                                                false
+                                            } else {
+                                                val firstColumn =
+                                                    gridState.layoutInfo.visibleItemsInfo.none { other ->
+                                                        other.index != index &&
+                                                            other.offset.y == info.offset.y &&
+                                                            other.offset.x < info.offset.x
+                                                    }
+                                                if (firstColumn) {
+                                                    currentOnLeftFromStart.value?.invoke()
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                        }
+                                        else -> false
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .then(
                         if (isReturnItem) {
                             Modifier.focusRequester(returnFocusRequester)
@@ -2129,7 +2283,11 @@ private fun ListsPane(
     gridState: LazyGridState,
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
-    onReturnHandled: (Boolean) -> Unit
+    onReturnHandled: (Boolean) -> Unit,
+    // Explicit hand-off from the sort row (selected/first rail row) and the
+    // return leg back to the sort landing chip.
+    focusRequestSignal: Int = 0,
+    onUpToSort: () -> Unit = {}
 ) {
     var newListName by remember { mutableStateOf("") }
     var tvdbListId by remember { mutableStateOf("") }
@@ -2153,6 +2311,21 @@ private fun ListsPane(
     // and kept rather than dropped.
     val listsRailState = rememberLazyListState()
     TrackScrollFrames(label = "library", state = listsRailState)
+    val scope = rememberCoroutineScope()
+    val railLandingRequester = remember { FocusRequester() }
+    val railLandingIndex = lists.indexOfFirst { it.sameListAs(selectedList) }
+        .takeIf { it >= 0 } ?: 0
+
+    suspend fun landOnRailRow() {
+        if (lists.isEmpty()) return
+        runCatching { listsRailState.scrollToItem(railLandingIndex) }
+        landFocusOn(railLandingRequester)
+    }
+
+    LaunchedEffect(focusRequestSignal) {
+        if (focusRequestSignal == 0) return@LaunchedEffect
+        landOnRailRow()
+    }
 
     Row(modifier = Modifier.fillMaxSize()) {
         RailListColumn(
@@ -2188,12 +2361,16 @@ private fun ListsPane(
             // Keyed on the list's own identity, not on its LibraryList.id: two
             // shelves can share that one number, and a key used twice is a
             // fatal crash in a lazy list (ANDROID-T). See libraryListRowKey.
-            items(lists, key = { list -> libraryListRowKey(list) }) { list ->
+            itemsIndexed(
+                lists,
+                key = { _, list -> libraryListRowKey(list) }
+            ) { index, list ->
                 var focused by remember { mutableStateOf(false) }
                 // F3b: by the list's IDENTITY, not its id - a BingeCat row's id
                 // is its slot in the snapshot, so a stale selection after a
                 // delete used to highlight the row that shifted into that slot.
                 val selected = list.sameListAs(selectedList)
+                val isLandingRow = index == railLandingIndex
                 // The manage gesture: rename and delete for a list this app
                 // can actually change - a local list, or one of the accounts'
                 // own managed lists. A source with neither (Simkl) gets no
@@ -2258,12 +2435,49 @@ private fun ListsPane(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (isLandingRow) {
+                                Modifier.focusRequester(railLandingRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
                         // A select-held gesture, so the row keeps its press and
                         // its focus: the modifier swallows only the long KeyUp
                         // (see KBCard), which is what leaves the short press
                         // opening the list as it always did.
                         .then(rememberLongPressModifier(onRowLongPress))
                         .onFocusChanged { focused = it.isFocused }
+                        // Explicit rail legs: the top row's Up returns to the
+                        // sort landing chip; Right enters the item grid's first
+                        // visible card (or stays on the rail when it has none).
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) {
+                                false
+                            } else {
+                                when (event.key) {
+                                    Key.DirectionUp -> if (index == 0) {
+                                        onUpToSort()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                    Key.DirectionRight -> {
+                                        if (listItems.isNotEmpty()) {
+                                            scope.launch {
+                                                landOnFirstVisibleGridCard(
+                                                    listItems,
+                                                    gridState,
+                                                    cardFocusRequesters
+                                                )
+                                            }
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                        }
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
@@ -2458,6 +2672,8 @@ private fun ListsPane(
             returnTarget = returnTarget,
             returnFocusRequester = returnFocusRequester,
             onReturnHandled = onReturnHandled,
+            onUpFromTopRow = onUpToSort,
+            onLeftFromStart = { scope.launch { landOnRailRow() } },
             // Takes the remaining width beside the list rail; fillMaxSize
             // inside a Row measured against the whole row.
             modifier = Modifier.weight(1f)

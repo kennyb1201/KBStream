@@ -125,6 +125,11 @@ fun LibraryCalendarPane(
     onOpenDetails: (navigationId: String) -> Unit,
     modifier: Modifier = Modifier,
     takeInitialFocus: Boolean = false,
+    // Sort Down hands focus to the pane's landing day; the signal only advances
+    // on that explicit press (the Home shortcut still uses takeInitialFocus).
+    focusRequestSignal: Int = 0,
+    // The pane's top controls hand Up back to the Library's sort landing chip.
+    onUpToSort: (() -> Unit)? = null,
     viewModel: LibraryCalendarViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -168,6 +173,13 @@ fun LibraryCalendarPane(
     var listLandRequest by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) { viewModel.open() }
+
+    LaunchedEffect(focusRequestSignal) {
+        if (focusRequestSignal == 0) return@LaunchedEffect
+        // Same landing node takeInitialFocus uses: the selected day cell.
+        landDay = state.selected
+        landRequest++
+    }
 
     LaunchedEffect(listLandRequest) {
         if (listLandRequest == 0) return@LaunchedEffect
@@ -232,6 +244,7 @@ fun LibraryCalendarPane(
         onEnterDayList = { listLandRequest++ },
         onOpenDetails = onOpenDetails,
         onRetryShows = viewModel::retryShowSet,
+        onUpToSort = onUpToSort,
         modifier = modifier
     )
 }
@@ -260,6 +273,7 @@ private fun CalendarPaneLayout(
     onOpenDetails: (String) -> Unit,
     /** The shows could not be loaded: ask again without leaving the tab. */
     onRetryShows: () -> Unit,
+    onUpToSort: (() -> Unit)?,
     modifier: Modifier
 ) {
     val backToGrid = {
@@ -291,6 +305,7 @@ private fun CalendarPaneLayout(
                     onNextMonth = onNextMonth,
                     onToday = onToday,
                     onEnterDayList = onEnterDayList,
+                    onUpToSort = onUpToSort,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -325,6 +340,7 @@ private fun CalendarPaneLayout(
                     onNextMonth = onNextMonth,
                     onToday = onToday,
                     onEnterDayList = onEnterDayList,
+                    onUpToSort = onUpToSort,
                     modifier = Modifier
                         .weight(1.1f)
                         .fillMaxHeight()
@@ -371,6 +387,7 @@ private fun CalendarMonthSection(
     onToday: () -> Unit,
     /** Down on the grid's bottom row: enter the day list. */
     onEnterDayList: () -> Unit,
+    onUpToSort: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -379,7 +396,8 @@ private fun CalendarMonthSection(
             touch = touch,
             onPrev = onPrevMonth,
             onNext = onNextMonth,
-            onToday = onToday
+            onToday = onToday,
+            onUpToSort = onUpToSort
         )
 
         CalendarWeekdayRow()
@@ -407,7 +425,8 @@ private fun CalendarHeader(
     touch: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onToday: () -> Unit
+    onToday: () -> Unit,
+    onUpToSort: (() -> Unit)? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -415,6 +434,23 @@ private fun CalendarHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
+            .then(
+                if (onUpToSort == null) {
+                    Modifier
+                } else {
+                    Modifier.onPreviewKeyEvent { event ->
+                        if (
+                            event.type == KeyEventType.KeyDown &&
+                            event.key == Key.DirectionUp
+                        ) {
+                            onUpToSort()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            )
     ) {
         CalendarChip(
             label = "‹",
