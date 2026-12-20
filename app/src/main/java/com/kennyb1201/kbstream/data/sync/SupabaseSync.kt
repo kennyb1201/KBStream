@@ -6218,6 +6218,8 @@ object SupabaseSync {
         // stage tombstones for resume rows only and leave every completed
         // cloud row to come back on the next sign-in - the clear would not be
         // a clear.
+        var historyCount = 0
+        var markersCount = 0
         runCatchingCancellable {
             val dao = db.watchHistoryDao()
             var offset = 0
@@ -6227,6 +6229,7 @@ object SupabaseSync {
                     offset
                 )
                 page.forEach { row ->
+                    historyCount++
                     SyncDeferredDeletes.stage(
                         context,
                         SyncDeferredDeletes.Staged(
@@ -6254,6 +6257,7 @@ object SupabaseSync {
                 )
                 page.filter { WatchedMarkerRules.shouldPublish(it.isWatched, it.isPartiallyWatched) }
                     .forEach { row ->
+                        markersCount++
                         SyncDeferredDeletes.stage(
                             context,
                             SyncDeferredDeletes.Staged(
@@ -6280,7 +6284,7 @@ object SupabaseSync {
         Log.i(
             TAG,
             "staged signed-out clear for $accountId " +
-                "(${history.size} history, ${markers.size} watched)"
+                "($historyCount history, $markersCount watched)"
         )
     }
 

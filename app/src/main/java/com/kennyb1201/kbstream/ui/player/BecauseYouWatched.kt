@@ -1771,7 +1771,7 @@ internal class BecauseYouWatchedUi(
                 gravity = Gravity.CENTER
             }
             val play = TextView(host).apply {
-                text = host.context.getString(R.string.action_play)
+                text = host.getString(R.string.action_play)
                 textSize = PILL_TEXT_PX
                 // An id of its own, so the thumbs' DOWN wiring can name this pill
                 // (see below); nothing else reads it.
@@ -1782,7 +1782,7 @@ internal class BecauseYouWatchedUi(
                 setTextColor(ContextCompat.getColor(host, R.color.kb_void))
             }
             val details = TextView(host).apply {
-                text = host.context.getString(R.string.public_lists_details)
+                text = host.getString(R.string.public_lists_details)
                 textSize = PILL_TEXT_PX
                 id = View.generateViewId()
                 isFocusable = true

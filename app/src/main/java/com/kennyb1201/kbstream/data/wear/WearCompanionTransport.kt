@@ -20,7 +20,7 @@ class WearDataClient(private val context: Context) {
         return WearCompanionRules.fromRows(state.profileId, activeProfileId ?: state.profileId, state.rows)
     }
 
-    fun publish(profileId: String?, activeProfileId: String?, rows: List<CwWidgetRow>): WearCompanionState =
+    internal fun publish(profileId: String?, activeProfileId: String?, rows: List<CwWidgetRow>): WearCompanionState =
         WearCompanionRules.fromRows(profileId, activeProfileId, rows)
 }
 
