@@ -107,8 +107,10 @@ class BrowseAllHiddenContractTest {
         )
         assertTrue(
             "with the same wording and the same one-press recovery",
-            phone.contains("message = \"Every film in this collection is hidden.\"") &&
-                phone.contains("actionLabel = \"UNHIDE ALL\"") &&
+            (phone.contains("message = \"Every film in this collection is hidden.\"") ||
+                phone.contains("R.string.app_every_film_in_this_collection_is_hidden")) &&
+                (phone.contains("actionLabel = \"UNHIDE ALL\"") ||
+                    phone.contains("actionLabel = stringResource(R.string.guide_unhide_all)")) &&
                 phone.contains("onAction = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(

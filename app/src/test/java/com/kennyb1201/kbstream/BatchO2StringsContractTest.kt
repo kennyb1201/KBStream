@@ -125,6 +125,7 @@ class BatchO2StringsContractTest {
             "ui/collection/CollectionScreen.kt",
             "ui/detail/DetailEpisodeMenu.kt",
             "MainActivity.kt",
+            "ui/mobile/CollectionScreenMobile.kt",
             "ui/mobile/LibraryScreenMobile.kt",
             "ui/home/HomeScreen.kt",
             "ui/mobile/HomeScreenMobile.kt",

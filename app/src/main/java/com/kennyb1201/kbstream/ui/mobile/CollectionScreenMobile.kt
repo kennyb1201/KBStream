@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -294,9 +297,9 @@ fun CollectionScreenMobile(
                         ) {
                             TouchChoiceChip(
                                 label = if (hideWatched) {
-                                    "WATCHED HIDDEN"
+                                    stringResource(R.string.library_watched_hidden)
                                 } else {
-                                    "UNWATCHED"
+                                    stringResource(R.string.library_unwatched)
                                 },
                                 selected = hideWatched,
                                 onClick = { viewModel.toggleHideWatched() }
@@ -318,8 +321,8 @@ fun CollectionScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = "We couldn't load this collection right now.",
-                            actionLabel = "TRY AGAIN",
+                            message = stringResource(R.string.app_we_couldnt_load_this_collection_right_now),
+                            actionLabel = stringResource(R.string.action_try_again),
                             onAction = { viewModel.load(collectionId) }
                         )
                     }
@@ -342,8 +345,8 @@ fun CollectionScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = "Every film in this collection is hidden.",
-                            actionLabel = "UNHIDE ALL",
+                            message = stringResource(R.string.app_every_film_in_this_collection_is_hidden),
+                            actionLabel = stringResource(R.string.guide_unhide_all),
                             onAction = { HiddenTitles.unhideAll(context) }
                         )
                     }
@@ -358,8 +361,8 @@ fun CollectionScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = "All watched. Tap UNWATCHED to show watched titles.",
-                            actionLabel = "UNWATCHED",
+                            message = stringResource(R.string.app_all_watched_tap_unwatched_to_show_watched),
+                            actionLabel = stringResource(R.string.library_unwatched),
                             onAction = { viewModel.toggleHideWatched() }
                         )
                     }
@@ -442,8 +445,8 @@ fun CollectionScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
-                            label = "Go to Details",
-                            description = "Open this movie's detail page"
+                            label = stringResource(R.string.action_go_to_details),
+                            description = stringResource(R.string.app_open_this_movies_detail_page)
                         ) {
                             menuPart = null
                             // Raise the record a card press would - this opens
@@ -469,11 +472,11 @@ fun CollectionScreenMobile(
                             onDismissFirst = { menuPart = null }
                         ),
                         PosterContextAction(
-                            label = if (watched) "Mark as Unwatched" else "Mark as Watched",
+                            label = if (watched) stringResource(R.string.detail_mark_as_unwatched) else stringResource(R.string.detail_mark_as_watched),
                             description = if (watched) {
-                                "Clear watched status on this device and Simkl"
+                                stringResource(R.string.app_clear_watched_status_on_this_device_and)
                             } else {
-                                "Show this movie as watched"
+                                stringResource(R.string.app_show_this_movie_as_watched)
                             }
                         ) {
                             menuPart = null
@@ -598,7 +601,11 @@ private fun CollectionHeaderMobile(
                 }
                 partCount?.let { count ->
                     Text(
-                        text = if (count == 1) "1 movie" else "$count movies",
+                        text = pluralStringResource(
+                            R.plurals.collection_movie_count,
+                            count,
+                            count
+                        ),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -653,7 +660,10 @@ private fun CollectionPartTile(
             )
             if (sequence != null) {
                 Text(
-                    text = "#$sequence",
+                    text = stringResource(
+                        R.string.detail_hash_name,
+                        sequence.toString()
+                    ),
                     color = KBTextHi,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier

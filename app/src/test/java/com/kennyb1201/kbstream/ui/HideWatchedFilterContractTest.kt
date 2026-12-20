@@ -319,7 +319,10 @@ class HideWatchedFilterContractTest {
             )
             assertTrue(
                 "$path: with Library's exact copy in both states",
-                screen.contains("\"WATCHED HIDDEN\"") && screen.contains("\"UNWATCHED\"")
+                (screen.contains("\"WATCHED HIDDEN\"") ||
+                    screen.contains("R.string.library_watched_hidden")) &&
+                    (screen.contains("\"UNWATCHED\"") ||
+                        screen.contains("R.string.library_unwatched"))
             )
             assertTrue(
                 "$path: wired to the toggle",
@@ -367,7 +370,8 @@ class HideWatchedFilterContractTest {
             val screen = code(path)
             assertTrue(
                 "$path: the phone says it in the same words",
-                screen.contains("All watched. Tap UNWATCHED to show watched titles.")
+                screen.contains("All watched. Tap UNWATCHED to show watched titles.") ||
+                    screen.contains("R.string.app_all_watched_tap_unwatched_to_show_watched")
             )
         }
     }

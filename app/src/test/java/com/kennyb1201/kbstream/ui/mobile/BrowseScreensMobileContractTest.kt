@@ -350,11 +350,13 @@ class BrowseScreensMobileContractTest {
         )
         assertTrue(
             "the count line reads as movies, singular and plural",
-            mobile.contains("\"1 movie\"") && mobile.contains("\"\$count movies\"")
+            (mobile.contains("\"1 movie\"") && mobile.contains("\"\$count movies\"")) ||
+                mobile.contains("R.plurals.collection_movie_count")
         )
         assertTrue(
             "the menu opens the part's Detail page and toggles its watched state",
-            mobile.contains("\"Go to Details\"") &&
+            (mobile.contains("\"Go to Details\"") ||
+                mobile.contains("R.string.action_go_to_details")) &&
                 mobile.contains("viewModel.markAsWatched(part.id)") &&
                 mobile.contains("viewModel.markUnwatched(part.id)")
         )
@@ -369,7 +371,8 @@ class BrowseScreensMobileContractTest {
         assertTrue(
             "a collection that fails to load can be retried",
             mobile.contains("viewModel.load(collectionId)") &&
-                mobile.contains("\"TRY AGAIN\"")
+                (mobile.contains("\"TRY AGAIN\"") ||
+                    mobile.contains("R.string.action_try_again"))
         )
     }
 }
