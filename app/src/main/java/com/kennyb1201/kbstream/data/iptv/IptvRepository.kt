@@ -1488,7 +1488,7 @@ class IptvRepository(
         // low-memory snapshot drop degrades to indexed lookups rather than a
         // rebuild stall. Kept as an empty list because the program read below
         // already falls back to the configured guide URLs.
-        val snapshots = if (unresolved.isEmpty() || skipResolve) {
+        val snapshots: List<GuideSnapshot> = if (unresolved.isEmpty() || skipResolve) {
             emptyList()
         } else {
             emptyList()

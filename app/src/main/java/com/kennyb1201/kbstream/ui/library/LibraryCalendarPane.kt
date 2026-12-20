@@ -976,7 +976,7 @@ private fun CalendarDayList(
                 // How many there are, in words, on the shared badge pill.
                 KBBadgePill(
                     text = pluralStringResource(
-                        R.string.library_episode_count,
+                        R.plurals.library_episode_count,
                         episodes.size,
                         episodes.size
                     )

@@ -601,7 +601,7 @@ fun DecadeScreen(
                 error != null -> {
                     item(key = "error") {
                         KBStatusMessage(
-                            message = stringResource(R.string.error_with_detail, error),
+                            message = stringResource(R.string.error_with_detail, error.orEmpty()),
                             // Re-runs the load the LaunchedEffect above runs:
                             // the VM's same-route guard only skips when it
                             // already holds sections, and a failed load holds

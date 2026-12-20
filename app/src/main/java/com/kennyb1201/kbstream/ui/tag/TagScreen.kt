@@ -580,7 +580,7 @@ fun TagScreen(
                 error != null -> {
                     item(key = "error") {
                         KBStatusMessage(
-                            message = stringResource(R.string.error_with_detail, error),
+                            message = stringResource(R.string.error_with_detail, error.orEmpty()),
                             // Same argument list as the LaunchedEffect above,
                             // plus the retry flag: a failed load leaves the VM
                             // with no sections, so its same-route guard lets

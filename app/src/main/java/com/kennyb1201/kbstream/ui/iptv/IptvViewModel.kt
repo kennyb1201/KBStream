@@ -64,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -1393,6 +1394,7 @@ class IptvViewModel @Inject constructor(
         _gridLoadingChannelIds.value = _gridLoadingChannelIds.value + missingIds
 
         viewModelScope.launch {
+          var staleRevisionRead = false
           try {
             // The viewport's rows answer and are published BEFORE the rest is
             // asked for (spec 2026-12-09, F1: "interactive first paint with
@@ -1416,7 +1418,6 @@ class IptvViewModel @Inject constructor(
              * when the read threw (nothing was marked read, so the next request
              * asks again - the rule this block has always had).
              */
-            var staleRevisionRead = false
             suspend fun readChunk(
                 chunkIds: List<String>,
                 cachedOnly: Boolean,

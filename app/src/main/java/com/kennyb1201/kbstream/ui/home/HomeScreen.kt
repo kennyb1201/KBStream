@@ -8361,7 +8361,7 @@ fun HomeScreen(
                             if (error != null) {
                                 item(key = "error", contentType = "status") {
                                     KBStatusMessage(
-                                        message = stringResource(R.string.error_with_detail, error),
+                                        message = stringResource(R.string.error_with_detail, error.orEmpty()),
                                         modifier = Modifier.padding(24.dp)
                                     )
                                 }

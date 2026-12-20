@@ -113,7 +113,7 @@ class LibraryCalendarSurfaceContractTest {
         assertTrue(
             "and the heading says how many, so the grid's count has a word beside it",
             pane.contains("pluralStringResource(") &&
-                pane.contains("R.string.library_episode_count,") &&
+                pane.contains("R.plurals.library_episode_count,") &&
                 pane.contains("episodes.size,")
         )
     }

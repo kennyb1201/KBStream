@@ -227,8 +227,8 @@ fun trailerMenuAction(
     /** The caller's own dismiss: clears its menu state before the fetch runs. */
     onDismissFirst: () -> Unit
 ): PosterContextAction = PosterContextAction(
-    label = stringResource(R.string.app_play_trailer),
-    description = stringResource(R.string.app_watch_this_titles_trailer)
+    label = context.getString(R.string.app_play_trailer),
+    description = context.getString(R.string.app_watch_this_titles_trailer)
 ) {
     // The contract (see [PosterContextAction]): dismiss, THEN fetch. The menu
     // is already animating out while the videos call is in flight.
@@ -890,6 +890,7 @@ fun PosterContextMenu(
         }
     }
 
+    val undoLabel = stringResource(R.string.app_undo)
     val rows = buildList {
         // The library rows are added here, but their PLACE in the menu is
         // decided by [contextMenuSectionRank] (the library section), not by
@@ -1063,7 +1064,7 @@ fun PosterContextMenu(
                         // kind of action that needs one.
                         feedback.show(
                             text = context.getString(R.string.poster_hidden_title, target.title),
-                            actionLabel = stringResource(R.string.app_undo),
+                            actionLabel = undoLabel,
                             onAction = { HiddenTitles.unhide(context, hiddenKeys) }
                         )
                     }

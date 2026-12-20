@@ -68,6 +68,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
  * The Compose half of the launch splash.
