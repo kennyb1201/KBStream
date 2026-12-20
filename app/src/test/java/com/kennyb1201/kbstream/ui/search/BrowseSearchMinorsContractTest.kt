@@ -76,7 +76,8 @@ class BrowseSearchMinorsContractTest {
     fun `the shared trailer contract is untouched, so a missing trailer still toasts`() {
         assertTrue(
             "F1: always shown, no pre-fetch per menu open",
-            menu.contains("label = \"Play trailer\"") &&
+            (menu.contains("label = \"Play trailer\"") ||
+                menu.contains("R.string.app_play_trailer")) &&
                 menu.contains("fun trailerMenuAction(")
         )
         assertTrue(

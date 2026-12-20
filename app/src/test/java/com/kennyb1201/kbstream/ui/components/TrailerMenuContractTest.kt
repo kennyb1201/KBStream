@@ -91,12 +91,20 @@ class TrailerMenuContractTest {
     @Test
     fun `the row is labelled and described once, for every surface`() {
         val row = builder
-        assertTrue("F2: label", row.contains("label = \"Play trailer\""))
-        assertTrue("F2: description", row.contains("description = \"Watch this title's trailer\""))
+        assertTrue(
+            "F2: label",
+            row.contains("label = \"Play trailer\"") ||
+                row.contains("R.string.app_play_trailer")
+        )
+        assertTrue(
+            "F2: description",
+            row.contains("description = \"Watch this title's trailer\"") ||
+                row.contains("R.string.app_watch_this_titles_trailer")
+        )
         assertEquals(
             "F2: one builder - the other surfaces must not spell the row out themselves",
             1,
-            menuSource.count("label = \"Play trailer\"")
+            menuSource.count("R.string.app_play_trailer")
         )
     }
 

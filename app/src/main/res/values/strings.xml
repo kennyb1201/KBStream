@@ -1988,4 +1988,40 @@
     <string name="home_see_all">SEE ALL</string>
     <string name="home_stop">Stop</string>
     <string name="home_trailer">Trailer</string>
+
+    <!-- Batch O2: PosterContextMenu.kt -->
+    <string name="app_add_to_library">Add to Library</string>
+    <string name="app_add_to_list">Add to list…</string>
+    <string name="app_already_disliked_on_this_profile">Already disliked on this profile</string>
+    <string name="app_already_liked_on_this_profile">Already liked on this profile</string>
+    <string name="app_already_on_this_profiles_my_list">Already on this profile\'s My List</string>
+    <string name="app_get_a_notification_on_the_day_a">Get a notification on the day a new episode airs</string>
+    <string name="app_hide_everywhere">Hide everywhere</string>
+    <string name="app_in_library">In Library</string>
+    <string name="app_keep_this_title_out_of_your_recommendations">Keep this title out of your recommendations</string>
+    <string name="app_pick_a_personal_list_or_watchlist">Pick a personal list or watchlist</string>
+    <string name="app_pick_a_source_instead_of_auto_selecting">Pick a source instead of auto-selecting</string>
+    <string name="app_play_trailer">Play trailer</string>
+    <string name="app_rate_this_title">Rate this title</string>
+    <string name="app_rate_this_title_from_1_to_10">Rate this title from 1 to 10</string>
+    <string name="app_remind_me_when_it_airs">Remind me when it airs</string>
+    <string name="app_reminder_on">Reminder on</string>
+    <string name="app_remove_this_title_from_every_screen">Remove this title from every screen</string>
+    <string name="app_start_this_title_over_ignoring_saved_progress">Start this title over, ignoring saved progress</string>
+    <string name="app_tell_the_recommendations_you_like_this_title">Tell the recommendations you like this title</string>
+    <string name="app_undo">UNDO</string>
+    <string name="app_watch_this_titles_trailer">Watch this title\'s trailer</string>
+    <string name="app_youll_be_alerted_on_the_day_a">You\'ll be alerted on the day a new episode airs</string>
+
+    <!-- Batch O2: PosterContextMenu.kt manuals -->
+    <string name="poster_liked_title">Liked: %1$s</string>
+    <string name="poster_disliked_title">Disliked: %1$s</string>
+    <string name="poster_already_rated_on_profile">Already rated %1$d out of 10 on this profile</string>
+    <string name="poster_save_to_my_list">Save to My List</string>
+    <string name="poster_added_to_my_list">Added to My List: %1$s</string>
+    <string name="poster_couldnt_add_title">Couldn\'t add %1$s</string>
+    <string name="poster_reminder_on">Reminder on: %1$s</string>
+    <string name="poster_reminder_off">Reminder off: %1$s</string>
+    <string name="poster_hidden_title">Hidden: %1$s</string>
+    <string name="poster_rated_title">Rated %1$d/10: %2$s</string>
 </resources>

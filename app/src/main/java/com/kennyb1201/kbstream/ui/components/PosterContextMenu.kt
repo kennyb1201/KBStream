@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -82,6 +83,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
@@ -225,8 +227,8 @@ fun trailerMenuAction(
     /** The caller's own dismiss: clears its menu state before the fetch runs. */
     onDismissFirst: () -> Unit
 ): PosterContextAction = PosterContextAction(
-    label = "Play trailer",
-    description = "Watch this title's trailer"
+    label = stringResource(R.string.app_play_trailer),
+    description = stringResource(R.string.app_watch_this_titles_trailer)
 ) {
     // The contract (see [PosterContextAction]): dismiss, THEN fetch. The menu
     // is already animating out while the videos call is in flight.
@@ -501,10 +503,12 @@ internal fun tasteMenuActions(
         )
         feedback.show(
             text = when {
-                !result.stored -> "Couldn't save your rating"
-                result.next == null -> "Rating removed: ${target.title}"
-                result.next == TasteSignals.LIKE -> "Liked: ${target.title}"
-                else -> "Disliked: ${target.title}"
+                !result.stored -> context.getString(R.string.settings_couldnt_save_your_rating)
+                result.next == null ->
+                    context.getString(R.string.settings_rating_removed, target.title)
+                result.next == TasteSignals.LIKE ->
+                    context.getString(R.string.poster_liked_title, target.title)
+                else -> context.getString(R.string.poster_disliked_title, target.title)
             },
             isError = !result.stored
         )
@@ -513,21 +517,21 @@ internal fun tasteMenuActions(
 
     return listOf(
         PosterContextAction(
-            label = "Like this title",
+            label = context.getString(R.string.detail_like_this_title),
             selected = current == TasteSignals.LIKE,
             description = if (current == TasteSignals.LIKE) {
-                "Already liked on this profile"
+                context.getString(R.string.app_already_liked_on_this_profile)
             } else {
-                "Tell the recommendations you like this title"
+                context.getString(R.string.app_tell_the_recommendations_you_like_this_title)
             }
         ) { press(TasteSignals.LIKE) },
         PosterContextAction(
-            label = "Dislike this title",
+            label = context.getString(R.string.detail_dislike_this_title),
             selected = current == TasteSignals.DISLIKE,
             description = if (current == TasteSignals.DISLIKE) {
-                "Already disliked on this profile"
+                context.getString(R.string.app_already_disliked_on_this_profile)
             } else {
-                "Keep this title out of your recommendations"
+                context.getString(R.string.app_keep_this_title_out_of_your_recommendations)
             }
         ) { press(TasteSignals.DISLIKE) },
         // The numeric rating, in the same taste section: the row OPENS the
@@ -536,13 +540,13 @@ internal fun tasteMenuActions(
         // the two menus' own hosting). That is what makes a title rateable from
         // a rail: no trip through Detail.
         PosterContextAction(
-            label = "Rate this title",
+            label = context.getString(R.string.app_rate_this_title),
             trailing = rating?.let { "$it/10" },
             submenu = true,
             description = if (rating != null) {
-                "Already rated $rating out of 10 on this profile"
+                context.getString(R.string.poster_already_rated_on_profile, rating)
             } else {
-                "Rate this title from 1 to 10"
+                context.getString(R.string.app_rate_this_title_from_1_to_10)
             }
         ) { onRate() }
     )
@@ -902,20 +906,21 @@ fun PosterContextMenu(
         libraryTarget?.let { target ->
             add(
                 PosterContextAction(
-                    label = if (librarySaved) "In Library" else "Add to Library",
+                    label = if (librarySaved) stringResource(R.string.app_in_library) else stringResource(R.string.app_add_to_library),
                     selected = librarySaved,
                     description = if (librarySaved) {
-                        "Already on this profile's My List"
+                        stringResource(R.string.app_already_on_this_profiles_my_list)
                     } else {
-                        "Save to My List" + LibraryAdds.mirrorSuffix(context)
+                        context.getString(R.string.poster_save_to_my_list) +
+                            LibraryAdds.mirrorSuffix(context)
                     }
                 ) {
                     LibraryAdds.add(context, target) { added ->
                         feedback.show(
                             text = if (added) {
-                                "Added to My List: ${target.title}"
+                                context.getString(R.string.poster_added_to_my_list, target.title)
                             } else {
-                                "Couldn't add ${target.title}"
+                                context.getString(R.string.poster_couldnt_add_title, target.title)
                             },
                             isError = !added
                         )
@@ -925,8 +930,8 @@ fun PosterContextMenu(
             )
             add(
                 PosterContextAction(
-                    label = "Add to list…",
-                    description = "Pick a personal list or watchlist",
+                    label = stringResource(R.string.app_add_to_list),
+                    description = stringResource(R.string.app_pick_a_personal_list_or_watchlist),
                     submenu = true
                 ) {
                     libraryPickTarget = target
@@ -950,12 +955,12 @@ fun PosterContextMenu(
         if (reminderShowId != null && libraryTarget != null) {
             add(
                 PosterContextAction(
-                    label = if (reminderOn) "Reminder on" else "Remind me when it airs",
+                    label = if (reminderOn) stringResource(R.string.app_reminder_on) else stringResource(R.string.app_remind_me_when_it_airs),
                     selected = reminderOn,
                     description = if (reminderOn) {
-                        "You'll be alerted on the day a new episode airs"
+                        stringResource(R.string.app_youll_be_alerted_on_the_day_a)
                     } else {
-                        "Get a notification on the day a new episode airs"
+                        stringResource(R.string.app_get_a_notification_on_the_day_a)
                     }
                 ) {
                     val nowOn = AirReminderStore(context).toggle(reminderShowId)
@@ -972,9 +977,9 @@ fun PosterContextMenu(
                     }
                     feedback.show(
                         text = if (nowOn) {
-                            "Reminder on: ${libraryTarget.title}"
+                            context.getString(R.string.poster_reminder_on, libraryTarget.title)
                         } else {
-                            "Reminder off: ${libraryTarget.title}"
+                            context.getString(R.string.poster_reminder_off, libraryTarget.title)
                         }
                     )
                 }
@@ -991,8 +996,8 @@ fun PosterContextMenu(
                 if (!alreadyOffered) {
                     add(
                         PosterContextAction(
-                            label = "Play Manually",
-                            description = "Pick a source instead of auto-selecting"
+                            label = stringResource(R.string.detail_play_manually),
+                            description = stringResource(R.string.app_pick_a_source_instead_of_auto_selecting)
                         ) {
                             action.onClick()
                         }
@@ -1001,9 +1006,9 @@ fun PosterContextMenu(
                 if (!alreadyOfferedFromBeginning) {
                     add(
                         PosterContextAction(
-                            label = "Play from Beginning",
+                            label = stringResource(R.string.detail_play_from_beginning),
                             description =
-                                "Start this title over, ignoring saved progress"
+                                stringResource(R.string.app_start_this_title_over_ignoring_saved_progress)
                         ) {
                             // Read by the detail screen this row navigates to
                             // (see PlayFromBeginningSelection), so the title
@@ -1029,8 +1034,8 @@ fun PosterContextMenu(
                     // sitting above it: those take the title off ONE row, this
                     // takes it off every screen, and the bare "Hide" read as the
                     // same kind of thing at a glance.
-                    label = "Hide everywhere",
-                    description = "Remove this title from every screen",
+                    label = stringResource(R.string.app_hide_everywhere),
+                    description = stringResource(R.string.app_remove_this_title_from_every_screen),
                     isDestructive = true
                 ) {
                     // The caller's hand-off runs FIRST: the subject is about to
@@ -1057,8 +1062,8 @@ fun PosterContextMenu(
                         // removes content from EVERY screen is precisely the
                         // kind of action that needs one.
                         feedback.show(
-                            text = "Hidden: ${target.title}",
-                            actionLabel = "UNDO",
+                            text = context.getString(R.string.poster_hidden_title, target.title),
+                            actionLabel = stringResource(R.string.app_undo),
                             onAction = { HiddenTitles.unhide(context, hiddenKeys) }
                         )
                     }
@@ -1525,9 +1530,9 @@ fun PosterContextMenu(
                 closeRating()
                 feedback.show(
                     text = if (stored) {
-                        "Rated $number/10: ${target.title}"
+                        context.getString(R.string.poster_rated_title, number, target.title)
                     } else {
-                        "Couldn't save your rating"
+                        context.getString(R.string.settings_couldnt_save_your_rating)
                     },
                     isError = !stored
                 )
@@ -1543,9 +1548,9 @@ fun PosterContextMenu(
                 closeRating()
                 feedback.show(
                     text = if (cleared) {
-                        "Rating removed: ${target.title}"
+                        context.getString(R.string.settings_rating_removed, target.title)
                     } else {
-                        "Couldn't save your rating"
+                        context.getString(R.string.settings_couldnt_save_your_rating)
                     },
                     isError = !cleared
                 )
