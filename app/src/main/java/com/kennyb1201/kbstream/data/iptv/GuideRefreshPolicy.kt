@@ -141,6 +141,27 @@ internal object GuideRefreshPolicy {
     fun needsImport(urgency: Urgency): Boolean = urgency != Urgency.NONE
 
     /**
+     * Batch D (guide instant-load spec 2026-12-19): the foreground app-open
+     * staleness check, using timestamps only - no database read.
+     *
+     * The import stores [EpgWindow.FUTURE_MS] ahead of the pass start, so the
+     * window end can be estimated from the last successful import stamp alone;
+     * feeding that estimate to [urgency] keeps the foreground kick on the same
+     * rule as the guide entry and the playback-end catch-up, without paying a
+     * "newest program end" query every time the app comes forward.
+     */
+    fun timestampOnlyUrgency(
+        lastImportMs: Long,
+        lastAttemptMs: Long,
+        nowMs: Long
+    ): Urgency = urgency(
+        endsAtMs = if (lastImportMs > 0L) lastImportMs + EpgWindow.FUTURE_MS else null,
+        nowMs = nowMs,
+        ageStale = ageStale(nowMs, lastImportMs),
+        lastAttemptMs = lastAttemptMs
+    )
+
+    /**
      * The age half of the rule, in one place: the marker is old enough that a
      * pass which stopped landing is invisible to the window test.
      *

@@ -59,6 +59,49 @@ internal object EpgRefreshCatchUp {
     }
 
     /**
+     * Batch D (guide instant-load spec 2026-12-19): app-open staleness check.
+     *
+     * Runs when the app comes to the foreground so a stale guide starts its
+     * background refresh early, before the viewer can open the Guide and stack
+     * an entry-triggered import on top of the first paint. Deliberately cheap:
+     * timestamps only (no database read); the enqueued worker still applies its
+     * own freshness, playback and metered constraints unchanged.
+     */
+    fun onAppForeground(context: Context) {
+        BackgroundWork.launch {
+            runCatchingCancellable { foregroundCheckIfStale(context) }
+                .onFailure {
+                    Log.w(TAG, "guide foreground check failed: ${it.javaClass.simpleName}")
+                }
+        }
+    }
+
+    internal suspend fun foregroundCheckIfStale(context: Context): Boolean {
+        if (GuideFiles.guideUrls(context).isEmpty()) return false
+        if (EpgWriteGate.isPlayerActive) return false
+        val prefs = Prefs.file(context, ProfileStorage.prefsName(context, PREFS_NAME))
+        val now = System.currentTimeMillis()
+        val lastImport = prefs.getLong(EpgRefreshWorker.KEY_EPG_UPDATED_AT, 0L)
+        val lastAttempt = prefs.getLong(EpgRefreshWorker.KEY_EPG_ATTEMPT_AT, 0L)
+        val urgency = GuideRefreshPolicy.timestampOnlyUrgency(
+            lastImportMs = lastImport,
+            lastAttemptMs = lastAttempt,
+            nowMs = now
+        )
+        if (!EpgCatchUpRules.shouldRun(urgency, now, lastAttempt)) return false
+        // Same one-time worker and constraints as the playback-end catch-up:
+        // playback deferral and the metered rule (UNMETERED unless allowed, TV
+        // exempt) stay exactly where they were.
+        EpgRefreshScheduler.enqueueCatchUp(context)
+        Log.i(
+            TAG,
+            "guide foreground refresh enqueued: urgency=$urgency " +
+                "age=${(now - lastImport) / 60_000}min"
+        )
+        return true
+    }
+
+    /**
      * A title just ended. The decision runs OFF the player's teardown path: it
      * reads the guide's own state (a database query for where the window ends),
      * and none of that belongs between the stop button and the launcher.

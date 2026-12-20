@@ -215,6 +215,29 @@ class IptvRepository(
      */
     private val matchWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * Batch D: listeners told after an import promotes a fresh guide. Both an
+     * in-app import and the background worker bump [GuideRevision] on this
+     * shared instance; the guide screen uses this to re-read its open grid
+     * rows in place instead of blanking them.
+     */
+    private val guidePromotionListeners =
+        java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addGuidePromotionListener(listener: () -> Unit) {
+        guidePromotionListeners.addIfAbsent(listener)
+    }
+
+    fun removeGuidePromotionListener(listener: () -> Unit) {
+        guidePromotionListeners.remove(listener)
+    }
+
+    private fun notifyGuidePromoted() {
+        guidePromotionListeners.forEach { listener ->
+            runCatching { listener() }
+        }
+    }
+
     /** Background lineup matching after import/restore; separate from entry reads. */
     private val backgroundMatchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val backgroundMatchMutex = Mutex()
@@ -801,6 +824,9 @@ class IptvRepository(
                     GuideImportStamp.record(appContext, normalizedUrl)
                 }
                 invalidateGuideSnapshot(normalizedUrl)
+                // Batch D: wake the guide screen's open grid so it re-reads
+                // rows in place behind first paint, without blanking them.
+                notifyGuidePromoted()
                 scheduleCachedPrimaryMatchWarmup()
             }
             outcome

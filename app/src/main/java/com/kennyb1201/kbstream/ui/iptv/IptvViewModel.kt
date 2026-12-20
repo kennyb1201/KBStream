@@ -782,6 +782,7 @@ class IptvViewModel @Inject constructor(
         // The shared score poll is ref-counted: a ViewModel that goes away while
         // its grid is open must not leave the loop holding a consumer.
         stopLiveScores()
+        repository.removeGuidePromotionListener(guidePromotionListener)
         hiddenIdsPrefs?.unregisterOnSharedPreferenceChangeListener(hiddenIdsPrefListener)
         hiddenIdsPrefs = null
         super.onCleared()
@@ -1168,6 +1169,32 @@ class IptvViewModel @Inject constructor(
      */
     private val gridWindowReads = LinkedHashSet<String>()
 
+    /** Batch D: the last grid window request, for an in-place re-read on promotion. */
+    private data class GuideGridRequestState(
+        val channelIds: List<String>,
+        val windowStart: Long,
+        val windowEnd: Long,
+        val perChannelLimit: Int
+    )
+
+    private var lastGuideGridRequest: GuideGridRequestState? = null
+    private var lastHandledGuideRevision =
+        com.kennyb1201.kbstream.data.iptv.GuideRevision.total()
+
+    /**
+     * Batch D: tells the open guide screen a guide import promoted fresh rows
+     * (in-app or the background worker, both on the shared repository). The
+     * UI refresh runs on the main dispatcher and never moves focus or axis.
+     */
+    private val guidePromotionListener: () -> Unit = {
+        viewModelScope.launch {
+            // An in-app pass refreshes rows itself when importGuideInternal
+            // returns; the listener covers the background worker's promotion.
+            if (guideImportJob?.isActive == true) return@launch
+            onGuidePromotionLanded()
+        }
+    }
+
     /**
      * The playlist [guideChannelIndex] was built from, and the map itself.
      *
@@ -1321,6 +1348,14 @@ class IptvViewModel @Inject constructor(
             .take(MAX_GUIDE_CHANNELS_PER_REQUEST)
             .toList()
         if (wanted.isEmpty()) return
+        // Batch D: remember the current grid window/rows so an import
+        // promotion can re-read them in place instead of clearing them.
+        lastGuideGridRequest = GuideGridRequestState(
+            channelIds = wanted.map { it.id },
+            windowStart = windowStart,
+            windowEnd = windowEnd,
+            perChannelLimit = perChannelLimit
+        )
 
         val missing = wanted.filter { channel ->
             val key = gridWindowKey(channel.id, windowStart, windowEnd)
@@ -1364,6 +1399,7 @@ class IptvViewModel @Inject constructor(
              * when the read threw (nothing was marked read, so the next request
              * asks again - the rule this block has always had).
              */
+            var staleRevisionRead = false
             suspend fun readChunk(
                 chunkIds: List<String>,
                 cachedOnly: Boolean,
@@ -1373,6 +1409,8 @@ class IptvViewModel @Inject constructor(
                 val chunk = chunkIds.mapNotNull { id -> byIdNow[id] }
                 if (chunk.isEmpty()) return emptySet()
                 val chunkKeyIds = chunk.map { it.id }.toSet()
+                val revisionAtReadStart =
+                    com.kennyb1201.kbstream.data.iptv.GuideRevision.total()
 
                 val result = runCatching {
                     repository.loadGuideGridWindow(
@@ -1414,9 +1452,17 @@ class IptvViewModel @Inject constructor(
                     if (chunkName == "head") {
                         GuideEntryTrace.markHeadAnswered(loaded.keys.size, chunkIds.size)
                     }
-                    chunk.forEach {
-                        if (it.id in answered) {
-                            gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd)
+                    val revisionChangedDuringRead =
+                        com.kennyb1201.kbstream.data.iptv.GuideRevision.total() !=
+                            revisionAtReadStart
+                    if (revisionChangedDuringRead) staleRevisionRead = true
+                    // Batch D: a read that crossed a promotion is not remembered
+                    // as current; the promotion re-read below asks again.
+                    if (!revisionChangedDuringRead) {
+                        chunk.forEach {
+                            if (it.id in answered) {
+                                gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd)
+                            }
                         }
                     }
                     while (gridWindowReads.size > GRID_WINDOW_READ_MEMORY) {
@@ -1544,8 +1590,78 @@ class IptvViewModel @Inject constructor(
             }
           } finally {
             synchronized(gridWindowInFlight) { gridWindowInFlight.removeAll(missingKeys) }
+            if (staleRevisionRead) refreshGuideGridAfterPromotion()
           }
         }
+    }
+
+    /**
+     * Batch D: re-reads the open grid window in place after a promotion. The
+     * rows on screen stay painted until the fresh answer merges over them
+     * ([mergeWindowAnswer] never blanks); focus and the axis are untouched.
+     */
+    private fun refreshGuideGridAfterPromotion() {
+        val state = lastGuideGridRequest ?: return
+        if (_gridPrograms.value.isEmpty() && _gridLoadingChannelIds.value.isEmpty()) return
+        gridWindowReads.clear()
+        val ids = (state.channelIds + _gridPrograms.value.keys).distinct()
+        if (ids.isEmpty()) return
+        requestGuideGridWindow(
+            channelIds = ids,
+            windowStart = state.windowStart,
+            windowEnd = state.windowEnd,
+            perChannelLimit = state.perChannelLimit
+        )
+    }
+
+    /**
+     * Batch D: a fresh guide was promoted while this ViewModel lives. Keeps
+     * the rows on screen (list items and grid programs), refreshes the list
+     * request and re-reads the open grid window in place behind first paint.
+     */
+    private fun onGuidePromotionLanded() {
+        val revision = com.kennyb1201.kbstream.data.iptv.GuideRevision.total()
+        if (revision == lastHandledGuideRevision) return
+        lastHandledGuideRevision = revision
+        val playlist = _playlist.value ?: return
+        val urls = allEpgUrls()
+        clearGuideMemory(
+            sourceKey = buildGuideSourceKey(
+                playlist = playlist,
+                guideUrls = urls,
+                refreshTick = _guideRefreshTick.value + 1
+            ),
+            keepItems = true,
+            keepGrid = true
+        )
+        _guideRefreshTick.value += 1
+        requestInitialGuideWindow()
+        refreshGuideGridAfterPromotion()
+        scheduleEntryHeadPrewarm()
+    }
+
+    /**
+     * Batch D: an entry-triggered import waits for the guide entry's first
+     * painted rows (already in the stored guide, however stale) before opening
+     * its download/write pass. Bounded so a blank guide or a viewer who never
+     * opens the Guide still gets its refresh.
+     */
+    private suspend fun awaitGuideFirstPaintBeforeImport() {
+        val graceStart = System.currentTimeMillis()
+        while (
+            !GuideEntryTrace.isEntryInFlight() &&
+            System.currentTimeMillis() - graceStart < GUIDE_IMPORT_FIRST_PAINT_GRACE_MS
+        ) {
+            delay(GUIDE_IMPORT_FIRST_PAINT_POLL_MS)
+        }
+        val waitStart = System.currentTimeMillis()
+        while (
+            GuideEntryTrace.isEntryInFlight() &&
+            System.currentTimeMillis() - waitStart < GUIDE_IMPORT_FIRST_PAINT_MAX_WAIT_MS
+        ) {
+            delay(GUIDE_IMPORT_FIRST_PAINT_POLL_MS)
+        }
+        delay(GUIDE_IMPORT_FIRST_PAINT_SETTLE_MS)
     }
 
     private fun gridWindowKey(channelId: String, windowStart: Long, windowEnd: Long): String =
@@ -1730,6 +1846,9 @@ class IptvViewModel @Inject constructor(
     init {
         repairFreeLineupGuideEntry()
         observeGuideImportPass()
+        // Batch D: an import promoted by either this screen or the background
+        // worker refreshes the open guide rows in place.
+        repository.addGuidePromotionListener(guidePromotionListener)
         viewModelScope.launch {
             lineupSource.collect { lineup ->
                 if (lineup.isNotEmpty()) {
@@ -2730,7 +2849,14 @@ class IptvViewModel @Inject constructor(
             }
             // On the shared guide handle, so the button can stop it - the
             // playlist half above keeps running on this job either way.
-            if (canImportGuide) launchGuideImport()
+            if (canImportGuide) {
+                // Batch D: paint the stored guide first; an entry-triggered
+                // import starts only after first paint (or a bounded wait).
+                awaitGuideFirstPaintBeforeImport()
+                if (guideImportJob?.isActive != true && !_isImportingGuide.value) {
+                    launchGuideImport()
+                }
+            }
         }
     }
 
@@ -2949,10 +3075,15 @@ class IptvViewModel @Inject constructor(
                 // XmltvImporter), so what is on screen is still a real guide -
                 // keep it while the window is re-requested rather than
                 // blanking every row.
-                keepItems = true
+                keepItems = true,
+                // Batch D: keep the grid's painted rows too; re-read in place.
+                keepGrid = true
             )
             _guideRefreshTick.value += 1
             requestInitialGuideWindow()
+            refreshGuideGridAfterPromotion()
+            lastHandledGuideRevision =
+                com.kennyb1201.kbstream.data.iptv.GuideRevision.total()
             // D3: after an import lands, pre-resolve the entry group's head
             // channels (and warm snapshot + display-name index) off entry.
             scheduleEntryHeadPrewarm()
@@ -3143,10 +3274,16 @@ class IptvViewModel @Inject constructor(
      * rows: there the old programs belong to a different guide entirely and
      * must not be shown for a moment.
      */
-    private fun clearGuideMemory(sourceKey: String? = null, keepItems: Boolean = false) {
+    private fun clearGuideMemory(
+        sourceKey: String? = null,
+        keepItems: Boolean = false,
+        keepGrid: Boolean = false
+    ) {
         if (!keepItems) _guideItemsByChannelId.value = emptyMap()
         // The grid's window reads belong to the programs that just went away.
-        clearGuideGrid()
+        // Batch D: on promotion the painted grid rows are kept on screen and
+        // only the read keys are dropped for an in-place re-read.
+        if (keepGrid) gridWindowReads.clear() else clearGuideGrid()
         _guideChannelIds.value = emptySet()
         _pendingGuideChannelIds.value = emptySet()
         // A new source, import or playlist can hold programs a run-out channel
@@ -3486,6 +3623,16 @@ class IptvViewModel @Inject constructor(
          * answers at once from the grid's own request path.
          */
         const val GUIDE_TAIL_PAINT_DEFER_MS = 120L
+
+        /**
+         * Batch D: how long the entry refresh gives a guide entry to compose
+         * and paint before the import starts, and the cap on waiting for an
+         * entry already in flight (a blank guide never draws first rows).
+         */
+        const val GUIDE_IMPORT_FIRST_PAINT_GRACE_MS = 600L
+        const val GUIDE_IMPORT_FIRST_PAINT_MAX_WAIT_MS = 5_000L
+        const val GUIDE_IMPORT_FIRST_PAINT_POLL_MS = 50L
+        const val GUIDE_IMPORT_FIRST_PAINT_SETTLE_MS = 32L
 
         // First catch-up refresh after the guide pipeline starts, and the
         // recurring cadence for recomputing now/next with a fresh clock.

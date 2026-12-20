@@ -147,7 +147,13 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                         val wasForeground =
                             com.kennyb1201.kbstream.data.update.AppPresence.isForeground
                         com.kennyb1201.kbstream.data.update.AppPresence.enter()
-                        if (!wasForeground) scheduleGuideRewarmIfNeeded()
+                        if (!wasForeground) {
+                            scheduleGuideRewarmIfNeeded()
+                            // Batch D: cheap app-open staleness check kicks the
+                            // background guide refresh early, before guide entry.
+                            com.kennyb1201.kbstream.data.iptv.EpgRefreshCatchUp
+                                .onAppForeground(this@MainApplication)
+                        }
                         com.kennyb1201.kbstream.data.update.AppUpdater.noteForeground(this@MainApplication)
                     }
 
