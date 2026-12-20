@@ -344,7 +344,9 @@ class DetailScreenMobileContractTest {
         )
         assertTrue(
             "a video the player cannot open says so instead of swallowing the press",
-            mobile.contains("unplayable") && mobile.contains("\"UNAVAILABLE\"")
+            mobile.contains("unplayable") &&
+                (mobile.contains("\"UNAVAILABLE\"") ||
+                    mobile.contains("R.string.episode_unavailable"))
         )
         assertTrue(
             "the long press offers the surface rows and writes the choice",
@@ -371,7 +373,9 @@ class DetailScreenMobileContractTest {
         )
         assertTrue(
             "a review opens full, and a spoiler starts gated",
-            mobile.contains("ReviewDialog(") && mobile.contains("REVEAL SPOILER")
+            mobile.contains("ReviewDialog(") &&
+                (mobile.contains("REVEAL SPOILER") ||
+                    mobile.contains("R.string.detail_reveal_spoiler"))
         )
         assertTrue(
             "a collection part opens its own detail page by IMDb id, as on TV",
@@ -501,7 +505,8 @@ class DetailScreenMobileContractTest {
         )
         assertTrue(
             "a keyword chip is the keyword page, and it keeps the TV chip's hash mark",
-            mobile.contains("label = \"#\" + keyword.name") &&
+            (mobile.contains("label = \"#\" + keyword.name") ||
+                mobile.contains("R.string.detail_hash_name")) &&
                 mobile.contains(
                     "onNavigateTag(keyword.id, keyword.name, true)"
                 )

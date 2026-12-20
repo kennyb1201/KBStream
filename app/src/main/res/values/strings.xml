@@ -1794,4 +1794,50 @@
     <string name="guide_groups_hidden_count">GROUPS (%1$d HIDDEN)</string>
     <string name="guide_remind_me_title">Remind me: %1$s</string>
     <string name="guide_hide_group_title">Hide group: %1$s</string>
+
+    <!-- Batch O2: DetailScreenMobile.kt -->
+    <string name="detail_1f">★ %%.1f</string>
+    <string name="detail_add_to_my_list">Add to My List</string>
+    <string name="detail_clear_every_season_on_this_device_and">Clear every season on this device and your trackers</string>
+    <string name="detail_clear_this_titles_watched_state">Clear this title\'s watched state</string>
+    <string name="detail_couldnt_load_episodes">Couldn\'t load episodes</string>
+    <string name="detail_dislike_this_title">Dislike this title</string>
+    <string name="detail_disliked_tap_to_remove_your_dislike">Disliked — tap to remove your dislike</string>
+    <string name="detail_every_season_at_once_not_just_this">Every season at once, not just this one</string>
+    <string name="detail_go_to_episode_card">Go to episode card</string>
+    <string name="detail_like_this_title">Like this title</string>
+    <string name="detail_liked_tap_to_remove_your_like">Liked — tap to remove your like</string>
+    <string name="detail_loading_episodes">Loading episodes…</string>
+    <string name="detail_mark_as_unwatched">Mark as Unwatched</string>
+    <string name="detail_mark_as_watched">Mark as Watched</string>
+    <string name="detail_mark_entire_series_as_unwatched">Mark Entire Series as Unwatched</string>
+    <string name="detail_mark_entire_series_as_watched">Mark Entire Series as Watched</string>
+    <string name="detail_mark_previous_as_unwatched">Mark Previous as Unwatched</string>
+    <string name="detail_mark_previous_as_watched">Mark Previous as Watched</string>
+    <string name="detail_mark_season_as_unwatched">Mark Season as Unwatched</string>
+    <string name="detail_mark_season_as_watched">Mark Season as Watched</string>
+    <string name="detail_mark_this_title_watched_everywhere">Mark this title watched everywhere</string>
+    <string name="detail_no_episodes_found_for_this_season">No episodes found for this season.</string>
+    <string name="detail_open_this_titles_page_on_simkl_com">Open this title\'s page on simkl.com</string>
+    <string name="detail_play_from_beginning">Play from Beginning</string>
+    <string name="detail_play_manually">Play Manually</string>
+    <string name="detail_play_on_tv">PLAY ON TV</string>
+    <string name="detail_remove_from_my_list">Remove from My List</string>
+    <string name="detail_reveal_spoiler">REVEAL SPOILER</string>
+    <string name="detail_review">Review</string>
+    <string name="detail_spoiler_tap_to_reveal">Spoiler — tap to reveal</string>
+    <string name="detail_start_over">START OVER</string>
+    <string name="detail_start_this_episode_over_from_the_beginning">Start this episode over from the beginning</string>
+    <string name="detail_stop_trailer">STOP TRAILER</string>
+    <string name="detail_tap_to_close">Tap to close</string>
+    <string name="detail_this_review_contains_spoilers">This review contains spoilers.</string>
+    <string name="detail_this_title_could_not_be_loaded">This title could not be loaded</string>
+    <string name="detail_trailer">TRAILER</string>
+    <string name="detail_view_on_simkl">View on Simkl</string>
+
+    <!-- Batch O2: DetailScreenMobile.kt manuals -->
+    <string name="detail_hash_name">#%1$s</string>
+    <string name="detail_season_airs_soon">Season %1$d airs soon</string>
+    <string name="detail_premieres_date_message">Premieres %1$s. Episodes will appear here once they\'re released.</string>
+    <string name="detail_season_episode_padded">S%1$s · E%2$s</string>
 </resources>

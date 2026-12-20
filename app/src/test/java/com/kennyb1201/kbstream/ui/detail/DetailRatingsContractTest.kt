@@ -285,10 +285,10 @@ class DetailRatingsContractTest {
             "Go to episode card is the sole phone jump caller",
             Regex(Regex.escape("jumpToRatingEpisode(")).findAll(phone).count() == 2
         )
-        assertTrue(phone.contains("label = \"Go to episode card\""))
-        assertTrue(phone.contains("label = \"Play\""))
-        assertTrue(phone.contains("label = \"Play Manually\""))
-        assertTrue(phone.contains("label = \"Play from Beginning\""))
+        assertTrue(phone.contains("R.string.detail_go_to_episode_card"))
+        assertTrue(phone.contains("R.string.picker_play"))
+        assertTrue(phone.contains("R.string.detail_play_manually"))
+        assertTrue(phone.contains("R.string.detail_play_from_beginning"))
         assertTrue(phone.contains("manual = true"))
         assertTrue(
             "grid-origin unaired cells offer only Go to episode card",

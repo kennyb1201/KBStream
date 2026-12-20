@@ -492,7 +492,7 @@ class DetailAuditContractTest {
         val bookmark = src.indexOf("R.drawable.ic_detail_bookmark_outline")
         val like = src.indexOf("pressTaste(TasteSignals.LIKE)")
         val dislike = src.indexOf("pressTaste(TasteSignals.DISLIKE)")
-        val startOver = src.indexOf("label = \"START OVER\"")
+        val startOver = src.indexOf("R.string.detail_start_over")
 
         assertTrue("the thumbs follow the Library toggle", bookmark >= 0 && like > bookmark)
         assertTrue("like and dislike stay in that order", dislike > like)

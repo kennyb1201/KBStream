@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1296,
+    "candidates": 1235,
     "by_category": {
       "ALLOWLIST": 33,
-      "AUTO": 798,
+      "AUTO": 741,
       "CANVAS": 10,
-      "FORMAT": 210,
+      "FORMAT": 206,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 15
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 818,
-    "collapsed_duplicates": 478,
-    "duplicate_groups": 272,
-    "ambiguous": 91
+    "unique_copy_groups": 799,
+    "collapsed_duplicates": 436,
+    "duplicate_groups": 260,
+    "ambiguous": 89
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -47,15 +47,6 @@
         "AUTO": 42,
         "FORMAT": 20,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 6
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "count": 63,
-      "by_category": {
-        "AUTO": 57,
-        "FORMAT": 4,
-        "PLAYER_NOTIFICATION_WIDGET_A11Y": 2
       }
     },
     {
@@ -667,6 +658,13 @@
       }
     },
     {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
+      "count": 2,
+      "by_category": {
+        "PLAYER_NOTIFICATION_WIDGET_A11Y": 2
+      }
+    },
+    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/BecauseYouWatched.kt",
       "count": 2,
       "by_category": {
@@ -988,18 +986,6 @@
       "proposed_key": "search_audio"
     },
     {
-      "id": "00d89e1528",
-      "literal": "Like this title",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "app_like_this_title"
-    },
-    {
       "id": "01d729518e",
       "literal": "movie",
       "category": "AUTO",
@@ -1105,17 +1091,6 @@
       "proposed_key": "player_stopping_here_sleep_timer"
     },
     {
-      "id": "09eac06561",
-      "literal": "Mark Season as Unwatched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_mark_season_as_unwatched"
-    },
-    {
       "id": "0b628d556e",
       "literal": "@",
       "category": "ALLOWLIST",
@@ -1136,22 +1111,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
       ],
       "proposed_key": "app_that_sources_pack_doesnt_contain_value"
-    },
-    {
-      "id": "0d4d3be01e",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "count": 9,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "app_mark_as_watched"
     },
     {
       "id": "0d7b35366d",
@@ -1257,7 +1216,7 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/PickerAdapter.kt"
       ],
-      "proposed_key": "detail_1f"
+      "proposed_key": "detail_1f_2"
     },
     {
       "id": "1903ab2eab",
@@ -1283,18 +1242,6 @@
       "proposed_key": "player_playing_next_in_value"
     },
     {
-      "id": "19cb8e4a65",
-      "literal": "Mark Entire Series as Watched",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_mark_entire_series_as_watched"
-    },
-    {
       "id": "1da4e5f348",
       "literal": "\\u26a0 $warning",
       "category": "FORMAT",
@@ -1314,17 +1261,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt"
       ],
       "proposed_key": "app_rating_removed_value"
-    },
-    {
-      "id": "1fdf293e36",
-      "literal": "No episodes found for this season.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_no_episodes_found_for_this_season"
     },
     {
       "id": "1fea575608",
@@ -1436,17 +1372,6 @@
       "proposed_key": "app_couldnt_add_value"
     },
     {
-      "id": "3091343bd1",
-      "literal": "Mark Previous as Unwatched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_mark_previous_as_unwatched"
-    },
-    {
       "id": "318461607b",
       "literal": "Nothing to show here.",
       "category": "AUTO",
@@ -1489,34 +1414,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_unpin_and_move_to_the_bottom"
-    },
-    {
-      "id": "3502a8e413",
-      "literal": "Dislike this title",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "app_dislike_this_title"
-    },
-    {
-      "id": "3615863e46",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "count": 8,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "app_play_manually"
     },
     {
       "id": "3665d9b879",
@@ -1608,17 +1505,6 @@
       "proposed_key": "addons_custom"
     },
     {
-      "id": "3c01f007f0",
-      "literal": "Add to My List",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_add_to_my_list"
-    },
-    {
       "id": "3d24c847d1",
       "literal": "Every title here is hidden.",
       "category": "AUTO",
@@ -1687,17 +1573,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_copy"
-    },
-    {
-      "id": "45dd8c4356",
-      "literal": "Mark Season as Watched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_mark_season_as_watched"
     },
     {
       "id": "46a4efc16f",
@@ -1770,17 +1645,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "search_best_match"
-    },
-    {
-      "id": "507b29988a",
-      "literal": "Mark Previous as Watched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_mark_previous_as_watched"
     },
     {
       "id": "513d01b8a8",
@@ -2065,34 +1929,6 @@
       "proposed_key": "detail_set_as_streams_backdrop"
     },
     {
-      "id": "6cf939daa5",
-      "literal": "View on Simkl",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "detail_view_on_simkl"
-    },
-    {
-      "id": "6d36eb90d5",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "count": 8,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "app_mark_as_unwatched"
-    },
-    {
       "id": "6e76f1adfa",
       "literal": "Return to Continue Watching on Simkl",
       "category": "AUTO",
@@ -2103,18 +1939,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "simkl_return_to_continue_watching_on_simkl"
-    },
-    {
-      "id": "7051aa523d",
-      "literal": "Clear every season on this device and your trackers",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_clear_every_season_on_this_device_and"
     },
     {
       "id": "70db1ab20c",
@@ -2135,16 +1959,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "settings_torbox_cloud"
-    },
-    {
-      "id": "718ffaaff1",
-      "literal": "★ %.1f",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_1f_2"
     },
     {
       "id": "72eb878332",
@@ -2322,22 +2136,6 @@
       "proposed_key": "search_resolving_value"
     },
     {
-      "id": "82ef3f2f34",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "count": 8,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "app_play_from_beginning"
-    },
-    {
       "id": "83cd34d7ef",
       "literal": "Hide everywhere",
       "category": "AUTO",
@@ -2447,17 +2245,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_show_on_home"
-    },
-    {
-      "id": "8c9f0e5ecb",
-      "literal": "Liked — tap to remove your like",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_liked_tap_to_remove_your_like"
     },
     {
       "id": "8c9fdaf891",
@@ -2789,17 +2576,6 @@
       "proposed_key": "search_recent_search"
     },
     {
-      "id": "aa776751e4",
-      "literal": "Loading episodes…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_loading_episodes"
-    },
-    {
       "id": "aad99dab83",
       "literal": "Games",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2877,17 +2653,6 @@
       "proposed_key": "search_speed"
     },
     {
-      "id": "b1d64490a8",
-      "literal": "Remove from My List",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_remove_from_my_list"
-    },
-    {
       "id": "b31acd60ef",
       "literal": "Playlist setup",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2908,18 +2673,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_value_if_state_sortascending"
-    },
-    {
-      "id": "b825c07acb",
-      "literal": "Start this episode over from the beginning",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "detail_start_this_episode_over_from_the_beginning"
     },
     {
       "id": "b8d1ad3d57",
@@ -3055,19 +2808,6 @@
       "proposed_key": "app_we_couldnt_load_this_collection_right_now"
     },
     {
-      "id": "c68d616ca5",
-      "literal": "Open this title's page on simkl.com",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "detail_open_this_titles_page_on_simkl_com"
-    },
-    {
       "id": "c6d11957bf",
       "literal": "FILE",
       "category": "AUTO",
@@ -3089,18 +2829,6 @@
       "proposed_key": "detail_show_this_still_on_the_titles_detail"
     },
     {
-      "id": "c878bb52b1",
-      "literal": "Mark Entire Series as Unwatched",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_mark_entire_series_as_unwatched"
-    },
-    {
       "id": "ca91941226",
       "literal": "FINDING SOURCES",
       "category": "AUTO",
@@ -3110,18 +2838,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
       ],
       "proposed_key": "app_finding_sources_2"
-    },
-    {
-      "id": "cc07bdf023",
-      "literal": "Every season at once, not just this one",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_every_season_at_once_not_just_this"
     },
     {
       "id": "ccbbff961f",
@@ -3419,17 +3135,6 @@
       "proposed_key": "search_remove_from_recents"
     },
     {
-      "id": "e9af0d30e5",
-      "literal": "Disliked — tap to remove your dislike",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
-      ],
-      "proposed_key": "detail_disliked_tap_to_remove_your_dislike"
-    },
-    {
       "id": "eb2d900965",
       "literal": "Rank $rank",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -3546,7 +3251,7 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 21,
+      "count": 20,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
@@ -3558,7 +3263,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
@@ -3585,7 +3289,7 @@
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 19,
+      "count": 18,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
@@ -3595,7 +3299,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
@@ -3646,10 +3349,9 @@
       "id": "existing:action_try_again",
       "literal": "TRY AGAIN",
       "category": "AUTO",
-      "count": 6,
+      "count": 4,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
@@ -3754,13 +3456,172 @@
       "proposed_key": "addons_studios"
     },
     {
+      "id": "existing:detail_clear_every_season_on_this_device_and",
+      "literal": "Clear every season on this device and your trackers",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+      ],
+      "proposed_key": "detail_clear_every_season_on_this_device_and"
+    },
+    {
+      "id": "existing:detail_dislike_this_title",
+      "literal": "Dislike this title",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+      ],
+      "proposed_key": "detail_dislike_this_title"
+    },
+    {
+      "id": "existing:detail_every_season_at_once_not_just_this",
+      "literal": "Every season at once, not just this one",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+      ],
+      "proposed_key": "detail_every_season_at_once_not_just_this"
+    },
+    {
+      "id": "existing:detail_like_this_title",
+      "literal": "Like this title",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+      ],
+      "proposed_key": "detail_like_this_title"
+    },
+    {
+      "id": "existing:detail_mark_as_unwatched",
+      "literal": "Mark as Unwatched",
+      "category": "AUTO",
+      "count": 5,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
+      ],
+      "proposed_key": "detail_mark_as_unwatched"
+    },
+    {
+      "id": "existing:detail_mark_as_watched",
+      "literal": "Mark as Watched",
+      "category": "AUTO",
+      "count": 6,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
+      ],
+      "proposed_key": "detail_mark_as_watched"
+    },
+    {
+      "id": "existing:detail_mark_entire_series_as_unwatched",
+      "literal": "Mark Entire Series as Unwatched",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+      ],
+      "proposed_key": "detail_mark_entire_series_as_unwatched"
+    },
+    {
+      "id": "existing:detail_mark_entire_series_as_watched",
+      "literal": "Mark Entire Series as Watched",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+      ],
+      "proposed_key": "detail_mark_entire_series_as_watched"
+    },
+    {
+      "id": "existing:detail_open_this_titles_page_on_simkl_com",
+      "literal": "Open this title's page on simkl.com",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+      ],
+      "proposed_key": "detail_open_this_titles_page_on_simkl_com"
+    },
+    {
+      "id": "existing:detail_play_from_beginning",
+      "literal": "Play from Beginning",
+      "category": "AUTO",
+      "count": 6,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
+      ],
+      "proposed_key": "detail_play_from_beginning"
+    },
+    {
+      "id": "existing:detail_play_manually",
+      "literal": "Play Manually",
+      "category": "AUTO",
+      "count": 6,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/PosterContextMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
+      ],
+      "proposed_key": "detail_play_manually"
+    },
+    {
+      "id": "existing:detail_start_this_episode_over_from_the_beginning",
+      "literal": "Start this episode over from the beginning",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
+      ],
+      "proposed_key": "detail_start_this_episode_over_from_the_beginning"
+    },
+    {
+      "id": "existing:detail_view_on_simkl",
+      "literal": "View on Simkl",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+      ],
+      "proposed_key": "detail_view_on_simkl"
+    },
+    {
       "id": "existing:episode_unavailable",
       "literal": "UNAVAILABLE",
       "category": "AUTO",
-      "count": 4,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
       ],
       "proposed_key": "episode_unavailable"
     },
@@ -3814,17 +3675,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_picker_new_list_placeholder"
-    },
-    {
-      "id": "existing:picker_play",
-      "literal": "Play",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
-      ],
-      "proposed_key": "picker_play"
     },
     {
       "id": "existing:picker_title",
@@ -6115,9 +5965,9 @@
       "shape": "named:label",
       "literal": "Mark as Unwatched",
       "category": "AUTO",
-      "proposed_key": "app_mark_as_unwatched",
-      "key_status": "new",
-      "duplicate_group": "6d36eb90d5",
+      "proposed_key": "detail_mark_as_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -6128,9 +5978,9 @@
       "shape": "named:label",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "proposed_key": "app_mark_as_watched",
-      "key_status": "new",
-      "duplicate_group": "0d4d3be01e",
+      "proposed_key": "detail_mark_as_watched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -6492,9 +6342,9 @@
       "shape": "named:label",
       "literal": "Like this title",
       "category": "AUTO",
-      "proposed_key": "app_like_this_title",
-      "key_status": "new",
-      "duplicate_group": "00d89e1528",
+      "proposed_key": "detail_like_this_title",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_like_this_title",
       "ambiguous": false,
       "reason": null
     },
@@ -6531,9 +6381,9 @@
       "shape": "named:label",
       "literal": "Dislike this title",
       "category": "AUTO",
-      "proposed_key": "app_dislike_this_title",
-      "key_status": "new",
-      "duplicate_group": "3502a8e413",
+      "proposed_key": "detail_dislike_this_title",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_dislike_this_title",
       "ambiguous": false,
       "reason": null
     },
@@ -6791,9 +6641,9 @@
       "shape": "named:label",
       "literal": "Play Manually",
       "category": "AUTO",
-      "proposed_key": "app_play_manually",
-      "key_status": "new",
-      "duplicate_group": "3615863e46",
+      "proposed_key": "detail_play_manually",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_manually",
       "ambiguous": false,
       "reason": null
     },
@@ -6817,9 +6667,9 @@
       "shape": "named:label",
       "literal": "Play from Beginning",
       "category": "AUTO",
-      "proposed_key": "app_play_from_beginning",
-      "key_status": "new",
-      "duplicate_group": "82ef3f2f34",
+      "proposed_key": "detail_play_from_beginning",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_from_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -7207,9 +7057,9 @@
       "shape": "named:label",
       "literal": "Play Manually",
       "category": "AUTO",
-      "proposed_key": "app_play_manually",
-      "key_status": "reused-new",
-      "duplicate_group": "3615863e46",
+      "proposed_key": "detail_play_manually",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_manually",
       "ambiguous": false,
       "reason": null
     },
@@ -7233,9 +7083,9 @@
       "shape": "named:label",
       "literal": "Play from Beginning",
       "category": "AUTO",
-      "proposed_key": "app_play_from_beginning",
-      "key_status": "reused-new",
-      "duplicate_group": "82ef3f2f34",
+      "proposed_key": "detail_play_from_beginning",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_from_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -7559,8 +7409,8 @@
       "literal": "Mark as Unwatched",
       "category": "AUTO",
       "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "new",
-      "duplicate_group": "6d36eb90d5",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -7572,8 +7422,8 @@
       "literal": "Mark as Watched",
       "category": "AUTO",
       "proposed_key": "detail_mark_as_watched",
-      "key_status": "new",
-      "duplicate_group": "0d4d3be01e",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -7585,8 +7435,8 @@
       "literal": "Mark Previous as Unwatched",
       "category": "AUTO",
       "proposed_key": "detail_mark_previous_as_unwatched",
-      "key_status": "new",
-      "duplicate_group": "3091343bd1",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_previous_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -7598,8 +7448,8 @@
       "literal": "Mark Previous as Watched",
       "category": "AUTO",
       "proposed_key": "detail_mark_previous_as_watched",
-      "key_status": "new",
-      "duplicate_group": "507b29988a",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_previous_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -7611,8 +7461,8 @@
       "literal": "Mark Season as Unwatched",
       "category": "AUTO",
       "proposed_key": "detail_mark_season_as_unwatched",
-      "key_status": "new",
-      "duplicate_group": "09eac06561",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_season_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -7624,8 +7474,8 @@
       "literal": "Mark Season as Watched",
       "category": "AUTO",
       "proposed_key": "detail_mark_season_as_watched",
-      "key_status": "new",
-      "duplicate_group": "45dd8c4356",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_season_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -7637,8 +7487,8 @@
       "literal": "Mark Entire Series as Unwatched",
       "category": "AUTO",
       "proposed_key": "detail_mark_entire_series_as_unwatched",
-      "key_status": "new",
-      "duplicate_group": "c878bb52b1",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_entire_series_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -7650,8 +7500,8 @@
       "literal": "Mark Entire Series as Watched",
       "category": "AUTO",
       "proposed_key": "detail_mark_entire_series_as_watched",
-      "key_status": "new",
-      "duplicate_group": "19cb8e4a65",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_entire_series_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -7663,8 +7513,8 @@
       "literal": "Clear every season on this device and your trackers",
       "category": "AUTO",
       "proposed_key": "detail_clear_every_season_on_this_device_and",
-      "key_status": "new",
-      "duplicate_group": "7051aa523d",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_clear_every_season_on_this_device_and",
       "ambiguous": false,
       "reason": null
     },
@@ -7676,8 +7526,8 @@
       "literal": "Every season at once, not just this one",
       "category": "AUTO",
       "proposed_key": "detail_every_season_at_once_not_just_this",
-      "key_status": "new",
-      "duplicate_group": "cc07bdf023",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_every_season_at_once_not_just_this",
       "ambiguous": false,
       "reason": null
     },
@@ -7689,8 +7539,8 @@
       "literal": "Play from Beginning",
       "category": "AUTO",
       "proposed_key": "detail_play_from_beginning",
-      "key_status": "new",
-      "duplicate_group": "82ef3f2f34",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_from_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -7702,8 +7552,8 @@
       "literal": "Start this episode over from the beginning",
       "category": "AUTO",
       "proposed_key": "detail_start_this_episode_over_from_the_beginning",
-      "key_status": "new",
-      "duplicate_group": "b825c07acb",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_start_this_episode_over_from_the_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -7728,8 +7578,8 @@
       "literal": "Play Manually",
       "category": "AUTO",
       "proposed_key": "detail_play_manually",
-      "key_status": "new",
-      "duplicate_group": "3615863e46",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_manually",
       "ambiguous": false,
       "reason": null
     },
@@ -8494,7 +8344,7 @@
       "shape": "contentDescription",
       "literal": "Trailer",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
-      "proposed_key": "detail_trailer",
+      "proposed_key": "detail_trailer_2",
       "key_status": "new",
       "duplicate_group": "e7a74fad74",
       "ambiguous": false,
@@ -8547,8 +8397,8 @@
       "literal": "Remove from My List",
       "category": "AUTO",
       "proposed_key": "detail_remove_from_my_list",
-      "key_status": "new",
-      "duplicate_group": "b1d64490a8",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_remove_from_my_list",
       "ambiguous": false,
       "reason": null
     },
@@ -8560,8 +8410,8 @@
       "literal": "Add to My List",
       "category": "AUTO",
       "proposed_key": "detail_add_to_my_list",
-      "key_status": "new",
-      "duplicate_group": "3c01f007f0",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_add_to_my_list",
       "ambiguous": false,
       "reason": null
     },
@@ -8573,8 +8423,8 @@
       "literal": "Liked — tap to remove your like",
       "category": "AUTO",
       "proposed_key": "detail_liked_tap_to_remove_your_like",
-      "key_status": "new",
-      "duplicate_group": "8c9f0e5ecb",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_liked_tap_to_remove_your_like",
       "ambiguous": false,
       "reason": null
     },
@@ -8586,8 +8436,8 @@
       "literal": "Like this title",
       "category": "AUTO",
       "proposed_key": "detail_like_this_title",
-      "key_status": "new",
-      "duplicate_group": "00d89e1528",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_like_this_title",
       "ambiguous": false,
       "reason": null
     },
@@ -8599,8 +8449,8 @@
       "literal": "Disliked — tap to remove your dislike",
       "category": "AUTO",
       "proposed_key": "detail_disliked_tap_to_remove_your_dislike",
-      "key_status": "new",
-      "duplicate_group": "e9af0d30e5",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_disliked_tap_to_remove_your_dislike",
       "ambiguous": false,
       "reason": null
     },
@@ -8612,8 +8462,8 @@
       "literal": "Dislike this title",
       "category": "AUTO",
       "proposed_key": "detail_dislike_this_title",
-      "key_status": "new",
-      "duplicate_group": "3502a8e413",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_dislike_this_title",
       "ambiguous": false,
       "reason": null
     },
@@ -8651,8 +8501,8 @@
       "literal": "Loading episodes…",
       "category": "AUTO",
       "proposed_key": "detail_loading_episodes",
-      "key_status": "new",
-      "duplicate_group": "aa776751e4",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_loading_episodes",
       "ambiguous": false,
       "reason": null
     },
@@ -8690,8 +8540,8 @@
       "literal": "No episodes found for this season.",
       "category": "AUTO",
       "proposed_key": "detail_no_episodes_found_for_this_season",
-      "key_status": "new",
-      "duplicate_group": "1fdf293e36",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_no_episodes_found_for_this_season",
       "ambiguous": false,
       "reason": null
     },
@@ -8872,8 +8722,8 @@
       "literal": "Mark as Unwatched",
       "category": "AUTO",
       "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "6d36eb90d5",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -8885,8 +8735,8 @@
       "literal": "Mark as Watched",
       "category": "AUTO",
       "proposed_key": "detail_mark_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "0d4d3be01e",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -8898,8 +8748,8 @@
       "literal": "Mark Entire Series as Unwatched",
       "category": "AUTO",
       "proposed_key": "detail_mark_entire_series_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "c878bb52b1",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_entire_series_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -8911,8 +8761,8 @@
       "literal": "Mark Entire Series as Watched",
       "category": "AUTO",
       "proposed_key": "detail_mark_entire_series_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "19cb8e4a65",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_entire_series_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -8924,8 +8774,8 @@
       "literal": "Clear every season on this device and your trackers",
       "category": "AUTO",
       "proposed_key": "detail_clear_every_season_on_this_device_and",
-      "key_status": "reused-new",
-      "duplicate_group": "7051aa523d",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_clear_every_season_on_this_device_and",
       "ambiguous": false,
       "reason": null
     },
@@ -8937,8 +8787,8 @@
       "literal": "Every season at once, not just this one",
       "category": "AUTO",
       "proposed_key": "detail_every_season_at_once_not_just_this",
-      "key_status": "reused-new",
-      "duplicate_group": "cc07bdf023",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_every_season_at_once_not_just_this",
       "ambiguous": false,
       "reason": null
     },
@@ -8950,8 +8800,8 @@
       "literal": "View on Simkl",
       "category": "AUTO",
       "proposed_key": "detail_view_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "6cf939daa5",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_view_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -8963,8 +8813,8 @@
       "literal": "Open this title's page on simkl.com",
       "category": "AUTO",
       "proposed_key": "detail_open_this_titles_page_on_simkl_com",
-      "key_status": "new",
-      "duplicate_group": "c68d616ca5",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_open_this_titles_page_on_simkl_com",
       "ambiguous": false,
       "reason": null
     },
@@ -8976,8 +8826,8 @@
       "literal": "Play from Beginning",
       "category": "AUTO",
       "proposed_key": "detail_play_from_beginning",
-      "key_status": "reused-new",
-      "duplicate_group": "82ef3f2f34",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_from_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -9002,8 +8852,8 @@
       "literal": "Play Manually",
       "category": "AUTO",
       "proposed_key": "detail_play_manually",
-      "key_status": "reused-new",
-      "duplicate_group": "3615863e46",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_manually",
       "ambiguous": false,
       "reason": null
     },
@@ -9079,7 +8929,7 @@
       "shape": "Text",
       "literal": "%.1f",
       "category": "AUTO",
-      "proposed_key": "detail_1f",
+      "proposed_key": "detail_1f_2",
       "key_status": "new",
       "duplicate_group": "188b0c80db",
       "ambiguous": false,
@@ -9171,8 +9021,8 @@
       "literal": "This review contains spoilers.",
       "category": "FORMAT",
       "proposed_key": "detail_this_review_contains_spoilers",
-      "key_status": "new",
-      "duplicate_group": "6a8be29e22",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_this_review_contains_spoilers",
       "ambiguous": false,
       "reason": null
     },
@@ -9365,9 +9215,9 @@
       "shape": "named:label",
       "literal": "Mark as Unwatched",
       "category": "AUTO",
-      "proposed_key": "home_mark_as_unwatched",
-      "key_status": "new",
-      "duplicate_group": "6d36eb90d5",
+      "proposed_key": "detail_mark_as_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -9378,9 +9228,9 @@
       "shape": "named:label",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "proposed_key": "home_mark_as_watched",
-      "key_status": "new",
-      "duplicate_group": "0d4d3be01e",
+      "proposed_key": "detail_mark_as_watched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -9690,9 +9540,9 @@
       "shape": "named:label",
       "literal": "Play Manually",
       "category": "AUTO",
-      "proposed_key": "library_play_manually",
-      "key_status": "new",
-      "duplicate_group": "3615863e46",
+      "proposed_key": "detail_play_manually",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_manually",
       "ambiguous": false,
       "reason": null
     },
@@ -9729,9 +9579,9 @@
       "shape": "named:label",
       "literal": "Play from Beginning",
       "category": "AUTO",
-      "proposed_key": "library_play_from_beginning",
-      "key_status": "new",
-      "duplicate_group": "82ef3f2f34",
+      "proposed_key": "detail_play_from_beginning",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_from_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -9755,9 +9605,9 @@
       "shape": "named:label",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "proposed_key": "library_mark_as_watched",
-      "key_status": "new",
-      "duplicate_group": "0d4d3be01e",
+      "proposed_key": "detail_mark_as_watched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -11146,9 +10996,9 @@
       "shape": "named:label",
       "literal": "View on Simkl",
       "category": "AUTO",
-      "proposed_key": "library_view_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "6cf939daa5",
+      "proposed_key": "detail_view_on_simkl",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_view_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -11159,9 +11009,9 @@
       "shape": "named:description",
       "literal": "Open this title's page on simkl.com",
       "category": "AUTO",
-      "proposed_key": "library_open_this_titles_page_on_simkl_com",
-      "key_status": "new",
-      "duplicate_group": "c68d616ca5",
+      "proposed_key": "detail_open_this_titles_page_on_simkl_com",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_open_this_titles_page_on_simkl_com",
       "ambiguous": false,
       "reason": null
     },
@@ -12524,9 +12374,9 @@
       "shape": "named:label",
       "literal": "Mark as Unwatched",
       "category": "AUTO",
-      "proposed_key": "app_mark_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "6d36eb90d5",
+      "proposed_key": "detail_mark_as_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -12537,9 +12387,9 @@
       "shape": "named:label",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "proposed_key": "app_mark_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "0d4d3be01e",
+      "proposed_key": "detail_mark_as_watched",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_mark_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -12623,683 +12473,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2036,
-      "function": "isPosterPartiallyWatched",
-      "shape": "named:title",
-      "literal": "This title could not be loaded",
-      "category": "AUTO",
-      "proposed_key": "detail_this_title_could_not_be_loaded",
-      "key_status": "new",
-      "duplicate_group": "f7670eb67c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2038,
-      "function": "isPosterPartiallyWatched",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2207,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "STOP TRAILER",
-      "category": "AUTO",
-      "proposed_key": "detail_stop_trailer",
-      "key_status": "new",
-      "duplicate_group": "e6be44d431",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2209,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "TRAILER",
-      "category": "AUTO",
-      "proposed_key": "detail_trailer_2",
-      "key_status": "new",
-      "duplicate_group": "d766191752",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2274,
-      "function": "that",
-      "shape": "named:contentDescription",
-      "literal": "Remove from My List",
-      "category": "AUTO",
-      "proposed_key": "detail_remove_from_my_list",
-      "key_status": "reused-new",
-      "duplicate_group": "b1d64490a8",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2276,
-      "function": "that",
-      "shape": "named:contentDescription",
-      "literal": "Add to My List",
-      "category": "AUTO",
-      "proposed_key": "detail_add_to_my_list",
-      "key_status": "reused-new",
-      "duplicate_group": "3c01f007f0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2317,
-      "function": "that",
-      "shape": "named:contentDescription",
-      "literal": "Liked — tap to remove your like",
-      "category": "AUTO",
-      "proposed_key": "detail_liked_tap_to_remove_your_like",
-      "key_status": "reused-new",
-      "duplicate_group": "8c9f0e5ecb",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2319,
-      "function": "that",
-      "shape": "named:contentDescription",
-      "literal": "Like this title",
-      "category": "AUTO",
-      "proposed_key": "detail_like_this_title",
-      "key_status": "reused-new",
-      "duplicate_group": "00d89e1528",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2345,
-      "function": "that",
-      "shape": "named:contentDescription",
-      "literal": "Disliked — tap to remove your dislike",
-      "category": "AUTO",
-      "proposed_key": "detail_disliked_tap_to_remove_your_dislike",
-      "key_status": "reused-new",
-      "duplicate_group": "e9af0d30e5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2347,
-      "function": "that",
-      "shape": "named:contentDescription",
-      "literal": "Dislike this title",
-      "category": "AUTO",
-      "proposed_key": "detail_dislike_this_title",
-      "key_status": "reused-new",
-      "duplicate_group": "3502a8e413",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2394,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "PLAY ON TV",
-      "category": "AUTO",
-      "proposed_key": "detail_play_on_tv",
-      "key_status": "new",
-      "duplicate_group": "70ce6f37aa",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2424,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "START OVER",
-      "category": "AUTO",
-      "proposed_key": "detail_start_over",
-      "key_status": "new",
-      "duplicate_group": "20a2d01728",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2609,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "#",
-      "category": "FORMAT",
-      "proposed_key": "detail_copy",
-      "key_status": "new",
-      "duplicate_group": "e150ef54c3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2881,
-      "function": "that",
-      "shape": "named:message",
-      "literal": "Loading episodes…",
-      "category": "AUTO",
-      "proposed_key": "detail_loading_episodes",
-      "key_status": "reused-new",
-      "duplicate_group": "aa776751e4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2885,
-      "function": "that",
-      "shape": "named:title",
-      "literal": "Couldn't load episodes",
-      "category": "AUTO",
-      "proposed_key": "detail_couldnt_load_episodes",
-      "key_status": "new",
-      "duplicate_group": "67dcb5b45d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2887,
-      "function": "that",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2900,
-      "function": "that",
-      "shape": "named:title",
-      "literal": "Season $currentSeason airs soon",
-      "category": "FORMAT",
-      "proposed_key": "detail_season_value_airs_soon",
-      "key_status": "new",
-      "duplicate_group": "a51591f4c1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2901,
-      "function": "that",
-      "shape": "named:message",
-      "literal": "Premieres ",
-      "category": "FORMAT",
-      "proposed_key": "detail_premieres",
-      "key_status": "new",
-      "duplicate_group": "dbbd0acbd9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 2912,
-      "function": "that",
-      "shape": "named:message",
-      "literal": "No episodes found for this season.",
-      "category": "AUTO",
-      "proposed_key": "detail_no_episodes_found_for_this_season",
-      "key_status": "reused-new",
-      "duplicate_group": "1fdf293e36",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3668,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "6d36eb90d5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3670,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "0d4d3be01e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3690,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Entire Series as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_entire_series_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "c878bb52b1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3692,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Entire Series as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_entire_series_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "19cb8e4a65",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3695,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Clear every season on this device and your trackers",
-      "category": "AUTO",
-      "proposed_key": "detail_clear_every_season_on_this_device_and",
-      "key_status": "reused-new",
-      "duplicate_group": "7051aa523d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3697,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Every season at once, not just this one",
-      "category": "AUTO",
-      "proposed_key": "detail_every_season_at_once_not_just_this",
-      "key_status": "reused-new",
-      "duplicate_group": "cc07bdf023",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3716,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "View on Simkl",
-      "category": "AUTO",
-      "proposed_key": "detail_view_on_simkl",
-      "key_status": "reused-new",
-      "duplicate_group": "6cf939daa5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3717,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Open this title's page on simkl.com",
-      "category": "AUTO",
-      "proposed_key": "detail_open_this_titles_page_on_simkl_com",
-      "key_status": "reused-new",
-      "duplicate_group": "c68d616ca5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3765,
-      "function": "that",
-      "shape": "named:subtitle",
-      "literal": "S",
-      "category": "FORMAT",
-      "proposed_key": "detail_s",
-      "key_status": "new",
-      "duplicate_group": "9a27672381",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3773,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Go to episode card",
-      "category": "AUTO",
-      "proposed_key": "detail_go_to_episode_card",
-      "key_status": "new",
-      "duplicate_group": "ab21cef9b0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3789,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Play",
-      "category": "AUTO",
-      "proposed_key": "picker_play",
-      "key_status": "existing",
-      "duplicate_group": "existing:picker_play",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3796,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "proposed_key": "detail_play_manually",
-      "key_status": "reused-new",
-      "duplicate_group": "3615863e46",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3808,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_play_from_beginning",
-      "key_status": "reused-new",
-      "duplicate_group": "82ef3f2f34",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3810,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Start this episode over from the beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_start_this_episode_over_from_the_beginning",
-      "key_status": "reused-new",
-      "duplicate_group": "b825c07acb",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3825,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "6d36eb90d5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3827,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "0d4d3be01e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3853,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Previous as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_previous_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "3091343bd1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3855,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Previous as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_previous_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "507b29988a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3876,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Season as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_season_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "09eac06561",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3878,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Season as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_season_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "45dd8c4356",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3898,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Entire Series as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_entire_series_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "c878bb52b1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3900,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark Entire Series as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_entire_series_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "19cb8e4a65",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3903,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Clear every season on this device and your trackers",
-      "category": "AUTO",
-      "proposed_key": "detail_clear_every_season_on_this_device_and",
-      "key_status": "reused-new",
-      "duplicate_group": "7051aa523d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3905,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Every season at once, not just this one",
-      "category": "AUTO",
-      "proposed_key": "detail_every_season_at_once_not_just_this",
-      "key_status": "reused-new",
-      "duplicate_group": "cc07bdf023",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3921,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_play_from_beginning",
-      "key_status": "reused-new",
-      "duplicate_group": "82ef3f2f34",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3923,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Start this episode over from the beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_start_this_episode_over_from_the_beginning",
-      "key_status": "reused-new",
-      "duplicate_group": "b825c07acb",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3936,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "proposed_key": "detail_play_manually",
-      "key_status": "reused-new",
-      "duplicate_group": "3615863e46",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3976,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3977,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3993,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "6d36eb90d5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3995,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "0d4d3be01e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 3998,
-      "function": "that",
-      "shape": "named:label",
-      "literal": "Clear this title's watched state",
-      "category": "AUTO",
-      "proposed_key": "detail_clear_this_titles_watched_state",
-      "key_status": "new",
-      "duplicate_group": "cd85f0d790",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4000,
-      "function": "that",
-      "shape": "named:description",
-      "literal": "Mark this title watched everywhere",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_this_title_watched_everywhere",
-      "key_status": "new",
-      "duplicate_group": "c136c01c5d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4204,
+      "line": 4213,
       "function": "MobileDetailHeader",
       "shape": "contentDescription",
       "literal": "Stop trailer",
@@ -13312,98 +12486,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4438,
-      "function": "EpisodeRow",
-      "shape": "Text",
-      "literal": "UNAVAILABLE",
-      "category": "AUTO",
-      "proposed_key": "episode_unavailable",
-      "key_status": "existing",
-      "duplicate_group": "existing:episode_unavailable",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4655,
-      "function": "ReviewTile",
-      "shape": "Text",
-      "literal": "★ %.1f",
-      "category": "AUTO",
-      "proposed_key": "detail_1f_2",
-      "key_status": "new",
-      "duplicate_group": "718ffaaff1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4665,
-      "function": "ReviewTile",
-      "shape": "Text",
-      "literal": "Spoiler — tap to reveal",
-      "category": "AUTO",
-      "proposed_key": "detail_spoiler_tap_to_reveal",
-      "key_status": "new",
-      "duplicate_group": "d48395ee1a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4699,
-      "function": "ReviewDialog",
-      "shape": "named:title",
-      "literal": "Review",
-      "category": "AUTO",
-      "proposed_key": "detail_review",
-      "key_status": "new",
-      "duplicate_group": "e453bf8722",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4702,
-      "function": "ReviewDialog",
-      "shape": "Text",
-      "literal": "★ %.1f",
-      "category": "AUTO",
-      "proposed_key": "detail_1f_2",
-      "key_status": "new",
-      "duplicate_group": "718ffaaff1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4717,
-      "function": "ReviewDialog",
-      "shape": "Text",
-      "literal": "This review contains spoilers.",
-      "category": "AUTO",
-      "proposed_key": "detail_this_review_contains_spoilers",
-      "key_status": "reused-new",
-      "duplicate_group": "99002b7a2c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4722,
-      "function": "ReviewDialog",
-      "shape": "named:label",
-      "literal": "REVEAL SPOILER",
-      "category": "AUTO",
-      "proposed_key": "detail_reveal_spoiler",
-      "key_status": "new",
-      "duplicate_group": "7e78c69b02",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4770,
+      "line": 4779,
       "function": "ImageViewerDialog",
       "shape": "contentDescription",
       "literal": "Close",
@@ -13411,32 +12494,6 @@
       "proposed_key": "detail_close",
       "key_status": "new",
       "duplicate_group": "6902d3781e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4776,
-      "function": "ImageViewerDialog",
-      "shape": "Text",
-      "literal": "Tap to close",
-      "category": "AUTO",
-      "proposed_key": "detail_tap_to_close",
-      "key_status": "new",
-      "duplicate_group": "de2571d86f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
-      "line": 4878,
-      "function": "MediaThumb",
-      "shape": "Text",
-      "literal": "UNAVAILABLE",
-      "category": "AUTO",
-      "proposed_key": "episode_unavailable",
-      "key_status": "existing",
-      "duplicate_group": "existing:episode_unavailable",
       "ambiguous": false,
       "reason": null
     },
@@ -14396,9 +13453,9 @@
       "shape": "named:label",
       "literal": "Play Manually",
       "category": "AUTO",
-      "proposed_key": "home_play_manually",
-      "key_status": "new",
-      "duplicate_group": "3615863e46",
+      "proposed_key": "detail_play_manually",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_manually",
       "ambiguous": false,
       "reason": null
     },
@@ -14435,9 +13492,9 @@
       "shape": "named:label",
       "literal": "Play from Beginning",
       "category": "AUTO",
-      "proposed_key": "home_play_from_beginning",
-      "key_status": "new",
-      "duplicate_group": "82ef3f2f34",
+      "proposed_key": "detail_play_from_beginning",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_play_from_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -14448,9 +13505,9 @@
       "shape": "named:description",
       "literal": "Start this episode over from the beginning",
       "category": "AUTO",
-      "proposed_key": "home_start_this_episode_over_from_the_beginning",
-      "key_status": "new",
-      "duplicate_group": "b825c07acb",
+      "proposed_key": "detail_start_this_episode_over_from_the_beginning",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_start_this_episode_over_from_the_beginning",
       "ambiguous": false,
       "reason": null
     },
@@ -15345,9 +14402,9 @@
       "shape": "named:label",
       "literal": "View on Simkl",
       "category": "AUTO",
-      "proposed_key": "library_view_on_simkl",
-      "key_status": "reused-new",
-      "duplicate_group": "6cf939daa5",
+      "proposed_key": "detail_view_on_simkl",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_view_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -15358,9 +14415,9 @@
       "shape": "named:description",
       "literal": "Open this title's page on simkl.com",
       "category": "AUTO",
-      "proposed_key": "library_open_this_titles_page_on_simkl_com",
-      "key_status": "reused-new",
-      "duplicate_group": "c68d616ca5",
+      "proposed_key": "detail_open_this_titles_page_on_simkl_com",
+      "key_status": "existing",
+      "duplicate_group": "existing:detail_open_this_titles_page_on_simkl_com",
       "ambiguous": false,
       "reason": null
     },

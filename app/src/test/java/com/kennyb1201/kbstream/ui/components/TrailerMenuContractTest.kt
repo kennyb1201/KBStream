@@ -190,7 +190,10 @@ class TrailerMenuContractTest {
     fun `the row sits directly after Go to Details`() {
         BROWSE.forEach { (path, _) ->
             val source = source(path)
-            val details = source.indexOf("label = \"Go to Details\"")
+            val details = listOf(
+                source.indexOf("label = \"Go to Details\""),
+                source.indexOf("R.string.action_go_to_details")
+            ).filter { it >= 0 }.minOrNull() ?: -1
             val row = source.indexOf("trailerMenuAction(")
             assertTrue("F3: $path has a Go to Details row first", details in 0 until row)
             val watched = source.indexOf("watchedMenuLabel(", row)

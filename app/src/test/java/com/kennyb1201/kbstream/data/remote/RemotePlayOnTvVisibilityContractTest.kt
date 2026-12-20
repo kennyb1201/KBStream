@@ -150,7 +150,7 @@ class RemotePlayOnTvVisibilityContractTest {
             detail.contains("val remoteConnected = remoteState.phase == RemotePhase.CONNECTED")
         )
         val gate = detail.indexOf("if (remoteConnected) {")
-        val button = detail.indexOf("label = \"PLAY ON TV\"")
+        val button = detail.indexOf("R.string.detail_play_on_tv")
         assertTrue(
             "the button is INSIDE that gate - absent, not disabled",
             gate in 0 until button
@@ -158,7 +158,7 @@ class RemotePlayOnTvVisibilityContractTest {
         assertEquals(
             "one button, and every render of it goes through that gate",
             1,
-            Regex("label = \"PLAY ON TV\"").findAll(detail).count()
+            Regex("R\\.string\\.detail_play_on_tv").findAll(detail).count()
         )
     }
 

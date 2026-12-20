@@ -116,7 +116,8 @@ class BatchO2StringsContractTest {
             "ui/mobile/SportsHubScreenMobile.kt",
             "ui/sports/SportsHubScreen.kt",
             "ui/iptv/GuideScreen.kt",
-            "ui/mobile/GuideScreenMobile.kt"
+            "ui/mobile/GuideScreenMobile.kt",
+            "ui/mobile/DetailScreenMobile.kt"
         ).forEach { relative ->
             val source = File(main, relative).readText()
             val allowed = when (relative) {
