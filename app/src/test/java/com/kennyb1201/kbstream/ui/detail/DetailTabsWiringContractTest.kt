@@ -53,9 +53,27 @@ class DetailTabsWiringContractTest {
                 !screen.contains("if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {")
         )
         assertTrue(
-            "the keyword rail is in the fixed header above the strip, on every tab",
-            screen.indexOf("if (keywords.isNotEmpty()) {") <
+            "the keyword rail is in the fixed header above the strip, on every tab except Ratings",
+            screen.contains("if (activeTab != DetailTab.RATINGS) {") &&
+                screen.indexOf("if (activeTab != DetailTab.RATINGS) {") in
+                0 until screen.indexOf("if (keywords.isNotEmpty()) {") &&
+                screen.indexOf("if (keywords.isNotEmpty()) {") <
                 screen.indexOf("DetailTabStrip(")
+        )
+        assertTrue(
+            "the same Ratings gate wraps the genre rail above the strip",
+            screen.indexOf("if (activeTab != DetailTab.RATINGS) {") in
+                0 until screen.indexOf("if (genreChips.isNotEmpty()) {") &&
+                screen.indexOf("if (genreChips.isNotEmpty()) {") <
+                screen.indexOf("DetailTabStrip(")
+        )
+        assertTrue(
+            "switching to Ratings with focus on a hidden pill row moves focus to the keyed strip",
+            screen.contains("activeTab == DetailTab.RATINGS && (focusedRowNow") &&
+                screen.contains(
+                    "focusedRowNow == DetailRow.GENRE || focusedRowNow == DetailRow.KEYWORDS"
+                ) &&
+                screen.contains("focusTabStrip()")
         )
         assertTrue(
             "the episode section is behind the Episodes tab",

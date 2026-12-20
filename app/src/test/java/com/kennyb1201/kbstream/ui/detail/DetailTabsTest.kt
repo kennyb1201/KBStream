@@ -216,11 +216,19 @@ class DetailTabsTest {
         val ratings = DetailTabChain.rowPresence(DetailTab.RATINGS, page)
         assertTrue(ratings.hasRatingsGridRow)
         assertFalse(ratings.hasEpisodesRow)
-        assertTrue("keywords survive on every tab", ratings.hasKeywordsRow)
+        assertFalse("Ratings hides the genre pill row (Batch A)", ratings.hasGenreRow)
+        assertFalse("Ratings hides the keyword pill row (Batch A)", ratings.hasKeywordsRow)
+        assertFalse(DetailFocusChain.exists(DetailRow.GENRE, ratings))
+        assertFalse(DetailFocusChain.exists(DetailRow.KEYWORDS, ratings))
         assertTrue(DetailFocusChain.exists(DetailRow.RATINGS_GRID, ratings))
         assertEquals(
             DetailRow.RATINGS_GRID,
             DetailTabChain.firstRow(DetailTab.RATINGS, page)
+        )
+        assertEquals(
+            "HEADER DOWN skips the hidden pill rows and lands on the strip",
+            DetailRow.TABS,
+            DetailFocusChain.nextRow(DetailRow.HEADER, DetailFocusDirection.DOWN, ratings)
         )
         assertEquals(
             DetailRow.RATINGS_GRID,
@@ -233,6 +241,14 @@ class DetailTabsTest {
         assertNull(
             DetailFocusChain.nextRow(DetailRow.RATINGS_GRID, DetailFocusDirection.DOWN, ratings)
         )
+
+        // Every other tab keeps the fixed-header chips; Ratings is the one
+        // exception (spec 2026-12-19, Batch A).
+        DetailTab.entries.filter { it != DetailTab.RATINGS }.forEach { tab ->
+            val scoped = DetailTabChain.rowPresence(tab, page)
+            assertTrue("$tab keeps the genre chip row", scoped.hasGenreRow)
+            assertTrue("$tab keeps the keyword chip row", scoped.hasKeywordsRow)
+        }
 
         val cast = DetailTabChain.rowPresence(DetailTab.CAST, page)
         assertTrue("keywords survive on every tab", cast.hasKeywordsRow)

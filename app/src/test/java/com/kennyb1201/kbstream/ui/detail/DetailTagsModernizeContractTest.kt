@@ -9,9 +9,11 @@ import org.junit.Test
 
 /**
  * Batch C (spec 2026-12-18, Detail tags restore + modernize): the header tag
- * cluster paints on every tab above the strip, the chain follows the painted
- * order HEADER -> GENRE -> KEYWORDS -> TABS, and both TV and phone chips carry
- * the modern filled/outline tokens while staying clickable.
+ * cluster paints on every tab above the strip EXCEPT the TV Ratings tab,
+ * which hides both pill rows (spec 2026-12-19, Batch A), the chain follows the
+ * painted order HEADER -> GENRE -> KEYWORDS -> TABS (HEADER -> TABS ->
+ * RATINGS_GRID on Ratings), and both TV and phone chips carry the modern
+ * filled/outline tokens while staying clickable.
  */
 class DetailTagsModernizeContractTest {
 
@@ -64,13 +66,23 @@ class DetailTagsModernizeContractTest {
     }
 
     @Test
-    fun `genre and keyword rows survive every tab`() {
+    fun `genre and keyword rows survive every tab except Ratings`() {
         val page = presence(genre = true, keywords = true, episodes = true)
-        DetailTab.entries.forEach { tab ->
+        DetailTab.entries.filter { it != DetailTab.RATINGS }.forEach { tab ->
             val rows = DetailTabChain.rowPresence(tab, page)
             assertTrue("$tab keeps GENRE", DetailFocusChain.exists(DetailRow.GENRE, rows))
             assertTrue("$tab keeps KEYWORDS", DetailFocusChain.exists(DetailRow.KEYWORDS, rows))
         }
+        val ratings = DetailTabChain.rowPresence(DetailTab.RATINGS, page)
+        assertFalse("Ratings excludes GENRE", DetailFocusChain.exists(DetailRow.GENRE, ratings))
+        assertFalse(
+            "Ratings excludes KEYWORDS",
+            DetailFocusChain.exists(DetailRow.KEYWORDS, ratings)
+        )
+        assertEquals(
+            DetailRow.TABS,
+            DetailFocusChain.nextRow(DetailRow.HEADER, DetailFocusDirection.DOWN, ratings)
+        )
     }
 
     @Test
@@ -126,13 +138,22 @@ class DetailTagsModernizeContractTest {
     }
 
     @Test
-    fun `TV paints one keyword rail in the header above the strip on every tab`() {
+    fun `TV paints one keyword rail in the header above the strip on every tab except Ratings`() {
+        val gate = tvNormalized.indexOf("if (activeTab != DetailTab.RATINGS) {")
         val genre = tvNormalized.indexOf("if (genreChips.isNotEmpty()) {")
         val keywords = tvNormalized.indexOf("if (keywords.isNotEmpty()) {")
         val strip = tvNormalized.indexOf("DetailTabStrip( tabs = availableTabs,")
+        val meta = tvNormalized.indexOf("if (metaLine.isNotBlank()) {")
         assertTrue("genre rail exists in header", genre >= 0)
         assertTrue("keyword rail exists in header", keywords > genre)
         assertTrue("keyword rail paints above the tab strip", keywords < strip)
+        assertTrue("Ratings render gate exists in the header", gate >= 0)
+        assertTrue("the gate wraps the genre rail", gate < genre)
+        assertTrue("the gate wraps the keyword rail", gate < keywords)
+        assertTrue(
+            "the meta line stays outside the Ratings gate (it paints on every tab)",
+            meta >= 0 && meta < gate
+        )
         assertTrue(
             "the DETAILS-tab keyword item was deleted (one home)",
             !tv.contains("item(key = KEYWORDS_ROW_KEY") &&

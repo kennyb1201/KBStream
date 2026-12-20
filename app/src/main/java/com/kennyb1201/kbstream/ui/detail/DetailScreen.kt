@@ -7923,6 +7923,13 @@ fun DetailScreen(
                             )
                         }
 
+                        // Batch A (spec 2026-12-19): Ratings hides both fixed-header
+                        // pill rows; the meta line above stays on every tab. This
+                        // gate mirrors DetailTabChain.rowPresence's RATINGS arm
+                        // (`hasGenreRow = false, hasKeywordsRow = false`), so
+                        // presence and paint cannot drift. The layout shift is
+                        // instant: no animated height to fight focus geometry.
+                        if (activeTab != DetailTab.RATINGS) {
                         if (genreChips.isNotEmpty()) {
                             RailRow(
                                 state = genreRowState,
@@ -8104,6 +8111,7 @@ fun DetailScreen(
                                     )
                                 }
                             }
+                        }
                         }
                         }
                         heroMetaAndGenres()
@@ -8385,6 +8393,18 @@ fun DetailScreen(
                     }
 
                     LaunchedEffect(activeTab) {
+                        // Batch A (spec 2026-12-19): a programmatic switch to Ratings
+                        // (history default or touch) can leave focus on a pill row
+                        // that Ratings hides. Move it to the keyed strip instead of
+                        // stranding it on a disposed chip; normal strip LEFT/RIGHT
+                        // switches already hold the strip and skip this guard.
+                        if (
+                            activeTab == DetailTab.RATINGS &&
+                            (focusedRowNow == DetailRow.GENRE ||
+                                focusedRowNow == DetailRow.KEYWORDS)
+                        ) {
+                            focusTabStrip()
+                        }
                         if (activeTab == DetailTab.RATINGS) {
                             runCatching { detailListState.scrollToItem(0, 0) }
                         }

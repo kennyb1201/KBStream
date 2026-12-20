@@ -273,7 +273,10 @@ internal object DetailTabChain {
      * one: the chain steps over absent rows, so the first row of a tab is its
      * own top and its last row its own bottom. The genre and keyword chips stay
      * present because they are painted in the fixed header above the strip, not
-     * inside any tab (spec 2026-12-18, Batch C).
+     * inside any tab (spec 2026-12-18, Batch C) - EXCEPT on Ratings, which hides
+     * both pill rows above the strip (spec 2026-12-19, Batch A). Its arm clears
+     * `hasGenreRow` and `hasKeywordsRow` after `only()`, so HEADER -> TABS ->
+     * RATINGS_GRID is the whole chain there.
      */
     fun rowPresence(tab: DetailTab, rows: DetailRowPresence): DetailRowPresence = when (tab) {
         DetailTab.EPISODES -> rows.copy(
@@ -288,6 +291,7 @@ internal object DetailTabChain {
             hasMediaRow = false
         )
         DetailTab.RATINGS -> DetailTabPresenceScope.only(rows, DetailRow.RATINGS_GRID)
+            .copy(hasGenreRow = false, hasKeywordsRow = false)
         DetailTab.DETAILS -> DetailTabPresenceScope.copyWithoutListSections(rows)
         DetailTab.CAST -> DetailTabPresenceScope.only(rows, DetailRow.PEOPLE)
         DetailTab.MORE_LIKE_THIS -> rows.copy(
@@ -335,9 +339,11 @@ private object DetailTabPresenceScope {
 
     /**
      * Every list row absent, the genre and keyword chips kept: they are painted
-     * in the fixed header above the strip on every tab, so a tab's own presence
-     * must never take them away. The overview is CONTENT now, so its presence is
-     * added back only by the Details tab.
+     * in the fixed header above the strip on every tab EXCEPT Ratings, so a
+     * tab's own presence must never take them away elsewhere. The Ratings arm in
+     * [DetailTabChain.rowPresence] clears both after `only()` because that tab
+     * hides the pill rows (spec 2026-12-19, Batch A). The overview is CONTENT
+     * now, so its presence is added back only by the Details tab.
      */
     private fun bare(rows: DetailRowPresence): DetailRowPresence = rows.copy(
         hasOverviewRow = false,
