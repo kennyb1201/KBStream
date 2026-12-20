@@ -399,6 +399,66 @@ class TheSportsDbContractTest {
         assertFalse("the error state is transient, not sticky", feed.client.lastFetchFailed("4332"))
     }
 
+    @Test
+    fun `a forced fixture read revalidates inside the day cache and a forced failure keeps the last good list`() = runBlocking {
+        val feed = FakeFeed(next = FIXTURES)
+        assertEquals(
+            listOf("2482248", "2482249"),
+            feed.client.fixtures("123", "4332").map { it.id }
+        )
+        val reads = feed.hits("eventsnextleague.php")
+
+        // Inside the day TTL an unforced read is a cache hit.
+        feed.client.fixtures("123", "4332")
+        assertEquals(reads, feed.hits("eventsnextleague.php"))
+
+        // A forced read skips only the cache hit, takes the new value, and rewrites the cache.
+        feed.next = RESULT
+        assertEquals(
+            listOf("2482138"),
+            feed.client.fixtures("123", "4332", force = true).map { it.id }
+        )
+        assertEquals(reads + 1, feed.hits("eventsnextleague.php"))
+        assertEquals(
+            listOf("2482138"),
+            feed.client.fixtures("123", "4332").map { it.id }
+        )
+        assertEquals("the forced success rewrote the cache expiry", reads + 1, feed.hits("eventsnextleague.php"))
+
+        // A forced failure serves the last good list and reports the failed attempt.
+        feed.next = "error code: 1015"
+        assertEquals(
+            listOf("2482138"),
+            feed.client.fixtures("123", "4332", force = true).map { it.id }
+        )
+        assertTrue(feed.client.lastFetchFailed("4332"))
+        assertEquals(reads + 2, feed.hits("eventsnextleague.php"))
+    }
+
+    @Test
+    fun `force inside the rate-limit block still answers the cache and sends nothing`() = runBlocking {
+        val feed = FakeFeed(next = FIXTURES)
+        assertEquals(2, feed.client.fixtures("123", "4332").size)
+        val reads = feed.hits("eventsnextleague.php")
+
+        // A 429 arms the block; the read that hit it still answers the cached list.
+        feed.statusCode = 429
+        feed.next = RESULT
+        assertEquals(
+            listOf("2482248", "2482249"),
+            feed.client.fixtures("123", "4332", force = true).map { it.id }
+        )
+        assertEquals(reads + 1, feed.hits("eventsnextleague.php"))
+
+        // Force never bypasses the block: the next forced read sends no request.
+        feed.statusCode = 200
+        assertEquals(
+            listOf("2482248", "2482249"),
+            feed.client.fixtures("123", "4332", force = true).map { it.id }
+        )
+        assertEquals(reads + 1, feed.hits("eventsnextleague.php"))
+    }
+
     /** The TSDB league every fixture/table case here is filed against. */
     private val serieA: SportsLeague = requireNotNull(SportsLeagues.byPath("tsdb:4332"))
 
@@ -416,6 +476,7 @@ class TheSportsDbContractTest {
         var table: String = EMPTY_TABLE,
     ) {
         var nowMs: Long = DAY_MS
+        var statusCode: Int = 200
         private val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
         val client: TheSportsDbClient = TheSportsDbClient(
@@ -431,8 +492,8 @@ class TheSportsDbContractTest {
                 Response.Builder()
                     .request(chain.request())
                     .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
+                    .code(statusCode)
+                    .message(if (statusCode == 200) "OK" else "RATE LIMITED")
                     .body(body.toResponseBody(JSON_MEDIA_TYPE))
                     .build()
             }.build(),
@@ -580,7 +641,7 @@ class TheSportsDbContractTest {
         val viewModel = code(VIEW_MODEL)
         assertTrue(
             "a tsdb league reads its fixtures from TheSportsDB",
-            viewModel.contains("theSportsDb.fixtures(theSportsDbKey(), leagueId)")
+            viewModel.contains("theSportsDb.fixtures(theSportsDbKey(), leagueId, force = force)")
         )
         assertTrue(
             "and its table from TheSportsDB, on the same six-hour path",
@@ -591,13 +652,13 @@ class TheSportsDbContractTest {
             // first, so the badge fill wraps whichever window answered - still
             // ESPN's cards with only the missing crest filled.
             "an ESPN league's cards still come from ESPN, with only the missing badge filled",
-            viewModel.contains("theSportsDb.withBadges(theSportsDbKey(), raw)") &&
-                viewModel.contains("espn.scoreboard(league.path)") &&
+                            viewModel.contains("theSportsDb.withBadges(theSportsDbKey(), raw)") &&
+                viewModel.contains("espn.scoreboard(league.path, force = force)") &&
                 viewModel.contains("espn.scoreboardForDay(")
         )
         assertTrue(
             "the reads happen inside fetchSection, which is only called for ENABLED leagues",
-            viewModel.contains("private suspend fun fetchSections(leagues: List<SportsLeague>)")
+            viewModel.contains("private suspend fun fetchSections(leagues: List<SportsLeague>, forcePaths: Set<String> = emptySet())")
         )
 
         val worker = code(WORKER)

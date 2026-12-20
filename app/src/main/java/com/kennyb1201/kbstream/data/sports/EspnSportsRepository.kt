@@ -88,10 +88,10 @@ class EspnSportsRepository(
      * scoreboard is the FBS division, and the FCS slate (group 81) is only
      * there under `?groups=81` - see [fcsWindow].
      */
-    suspend fun scoreboard(leaguePath: String): List<SportsGame> {
+    suspend fun scoreboard(leaguePath: String, force: Boolean = false): List<SportsGame> {
         val cached = scoreboards[leaguePath]
         val now = clock()
-        if (cached != null && now - cached.atMs < ttlMsForGames(cached.value, now)) {
+        if (!force && cached != null && now - cached.atMs < ttlMsForGames(cached.value, now)) {
             // A cache hit has no failed attempt behind it, so the flag is cleared
             // for the list being served: `failed` describes the attempt that
             // produced the list just returned (see [lastFetchFailed]). The case
@@ -318,10 +318,10 @@ class EspnSportsRepository(
         teamKey(leaguePath, teamId.trim()) in teamFailed
 
     /** The tournament events (golf, F1) in [leaguePath]. */
-    suspend fun tournamentEvents(leaguePath: String): List<TournamentEvent> {
+    suspend fun tournamentEvents(leaguePath: String, force: Boolean = false): List<TournamentEvent> {
         val cached = tournaments[leaguePath]
         val now = clock()
-        if (cached != null && now - cached.atMs < ttlMsForEvents(cached.value, now)) {
+        if (!force && cached != null && now - cached.atMs < ttlMsForEvents(cached.value, now)) {
             // Same clearing as the scoreboard's cache hit: a served tournament
             // list is good, so the shared league key must not still claim a
             // failure - and a failed day-chip read must not outlive a tournament
@@ -422,11 +422,15 @@ class EspnSportsRepository(
      * gets, because [parseGameSummary] reads every field with `opt*` and yields
      * an empty summary rather than throwing.
      */
-    suspend fun gameSummary(leaguePath: String, eventId: String): EspnGameSummary? {
+    suspend fun gameSummary(
+        leaguePath: String,
+        eventId: String,
+        force: Boolean = false,
+    ): EspnGameSummary? {
         if (eventId.isBlank()) return null
         val cached = summaries[eventId]
         val now = clock()
-        if (cached != null && now - cached.atMs < LIVE_TTL_MS) return cached.value
+        if (!force && cached != null && now - cached.atMs < LIVE_TTL_MS) return cached.value
         val fetched =
             fetchSummary(leaguePath, eventId)?.let { body -> parseGameSummary(body, leaguePath) }
         if (fetched == null) {

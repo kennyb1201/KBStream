@@ -736,7 +736,7 @@ fun SportsHubScreen(
                 },
                 searchActive = searchQuery.isNotEmpty(),
                 onLeaguesClick = { showLeagues = true },
-                onRefreshClick = { viewModel.refresh() },
+                onRefreshClick = { viewModel.refresh(force = true) },
                 searchFocusRequester = searchIconFocus,
             )
 
@@ -1021,7 +1021,7 @@ fun SportsHubScreen(
                     sections.any { it.failed } -> KBStatusMessage(
                         title = stringResource(R.string.sports_couldnt_reach_espn),
                         message = stringResource(R.string.sports_scores_are_unavailable_right_now),
-                        onRetry = { viewModel.refresh() },
+                        onRetry = { viewModel.refresh(force = true) },
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -1051,7 +1051,7 @@ fun SportsHubScreen(
                             R.string.sports_scores_for_league_unavailable,
                             section.league.label
                         ),
-                        onRetry = { viewModel.refresh() },
+                        onRetry = { viewModel.refresh(force = true) },
                         modifier = Modifier.fillMaxSize()
                     )
 

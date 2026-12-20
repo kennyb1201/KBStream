@@ -2190,6 +2190,8 @@ class EspnSportsRepositoryTest {
             .build()
 
         fun dayReads(): Int = urls.count { it.contains("dates=") }
+
+        fun primaryReads(): Int = urls.count { !it.contains("dates=") && !it.contains("groups=81") }
     }
 
     /** An out-of-season league: a valid scoreboard with no events. */
@@ -2674,5 +2676,63 @@ class EspnSportsRepositoryTest {
         now += 20 * 60_000L
         assertEquals(1, espn.scoreboard(league).size)
         assertFalse(espn.lastFetchFailed(league))
+    }
+
+    @Test
+    fun `a forced scoreboard revalidates inside the TTL and a forced failure keeps the last good slate`() = runBlocking {
+        val now = espnDateMs("2026-11-18T17:00Z")
+        val kickoff = kickoffOn(espnDayBack(now, 0))
+        val feed = StubFeed(
+            body = slateOf(event("501", kickoff, "pre")),
+            dayBody = noEvents,
+        )
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        assertEquals(listOf("501"), espn.scoreboard(league).map { it.id })
+        val reads = feed.primaryReads()
+
+        // Inside the TTL an unforced read is a cache hit and spends nothing.
+        assertEquals(listOf("501"), espn.scoreboard(league).map { it.id })
+        assertEquals(reads, feed.primaryReads())
+
+        // A forced read skips only the cache hit, takes the new value, and rewrites the cache.
+        feed.body = slateOf(event("502", kickoff, "pre"))
+        assertEquals(listOf("502"), espn.scoreboard(league, force = true).map { it.id })
+        assertEquals(reads + 1, feed.primaryReads())
+        assertEquals(listOf("502"), espn.scoreboard(league).map { it.id })
+        assertEquals("the forced success rewrote the cache timestamp", reads + 1, feed.primaryReads())
+
+        // A forced failure serves the last good slate and reports the failed attempt.
+        feed.failPrimary = true
+        assertEquals(listOf("502"), espn.scoreboard(league, force = true).map { it.id })
+        assertTrue(espn.lastFetchFailed(league))
+        assertEquals(reads + 2, feed.primaryReads())
+    }
+
+    @Test
+    fun `a forced tournament read revalidates inside the TTL and a forced failure keeps the last good list`() = runBlocking {
+        val now = espnDateMs("2026-11-18T17:00Z")
+        val kickoff = kickoffOn(espnDayBack(now, 0))
+        val feed = StubFeed(body = slateOf(event("t1", kickoff, "in")))
+        val espn = repository(feed) { now }
+        val league = "golf/pga"
+
+        assertEquals(listOf("t1"), espn.tournamentEvents(league).map { it.id })
+        assertEquals(1, feed.urls.size)
+
+        espn.tournamentEvents(league)
+        assertEquals("the unforced read inside the live TTL is a cache hit", 1, feed.urls.size)
+
+        feed.body = slateOf(event("t2", kickoff, "in"))
+        assertEquals(listOf("t2"), espn.tournamentEvents(league, force = true).map { it.id })
+        assertEquals(2, feed.urls.size)
+        assertEquals(listOf("t2"), espn.tournamentEvents(league).map { it.id })
+        assertEquals("the forced success rewrote the cache timestamp", 2, feed.urls.size)
+
+        feed.failPrimary = true
+        assertEquals(listOf("t2"), espn.tournamentEvents(league, force = true).map { it.id })
+        assertTrue(espn.lastFetchFailed(league))
+        assertEquals(3, feed.urls.size)
     }
 }

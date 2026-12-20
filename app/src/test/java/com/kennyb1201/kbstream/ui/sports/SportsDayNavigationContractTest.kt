@@ -71,7 +71,7 @@ class SportsDayNavigationContractTest {
             .substringBefore("val kept = SportsFinalWindowRules")
         assertTrue(
             "today keeps the old call with its carry-over windows",
-            fetch.contains("espn.scoreboard(league.path)")
+            fetch.contains("espn.scoreboard(league.path, force = force)")
         )
         assertTrue(
             "any other day goes through the per-day window",

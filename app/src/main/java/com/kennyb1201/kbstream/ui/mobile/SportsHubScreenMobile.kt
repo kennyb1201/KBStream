@@ -351,7 +351,7 @@ fun SportsHubScreenMobile(
                     onSearchClick = { searchExpanded = true },
                     searchActive = searchQuery.isNotEmpty(),
                     onLeaguesClick = { showLeagues = true },
-                    onRefreshClick = viewModel::refresh
+                    onRefreshClick = { viewModel.refresh(force = true) }
                 )
 
                 if (leagues.isEmpty()) {
@@ -604,7 +604,7 @@ fun SportsHubScreenMobile(
                             title = stringResource(R.string.sports_couldnt_reach_espn),
                             message = stringResource(R.string.sports_scores_are_unavailable_right_now),
                             actionLabel = stringResource(R.string.action_try_again),
-                            onAction = viewModel::refresh,
+                            onAction = { viewModel.refresh(force = true) },
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -629,7 +629,7 @@ fun SportsHubScreenMobile(
                             section.league.label
                         ),
                         actionLabel = stringResource(R.string.action_try_again),
-                        onAction = viewModel::refresh,
+                        onAction = { viewModel.refresh(force = true) },
                         modifier = Modifier.fillMaxSize()
                     )
 

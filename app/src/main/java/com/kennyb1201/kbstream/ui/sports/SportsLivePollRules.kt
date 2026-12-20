@@ -242,4 +242,27 @@ internal object SportsLivePollRules {
             emptyList()
         }
     }
+
+    /**
+     * The leagues an explicit refresh or return revalidates from the network.
+     *
+     * Only what the viewer can see is forced: the selected league on a league
+     * tab, the leagues [liveLeagues] picks on Favorites, and the open sheet's
+     * league when one is open. Every other enabled league keeps its cache.
+     */
+    fun forceRefreshLeagues(
+        sections: List<LeagueSection>,
+        selectedPath: String?,
+        favoriteKeys: Set<String>,
+        nowMs: Long = 0L,
+        sheetLeaguePath: String? = null,
+    ): Set<String> {
+        val base = when {
+            selectedPath == null -> emptyList()
+            selectedPath == SportsLeagues.FAVORITES_PATH ->
+                liveLeagues(sections, selectedPath, favoriteKeys, nowMs)
+            else -> listOf(selectedPath)
+        }
+        return if (sheetLeaguePath == null) base.toSet() else (base + sheetLeaguePath).toSet()
+    }
 }

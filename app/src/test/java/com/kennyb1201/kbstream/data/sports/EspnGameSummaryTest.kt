@@ -226,7 +226,7 @@ class EspnGameSummaryTest {
     // ── Fetching ────────────────────────────────────────────────────
 
     /** Counts the documents requested and can be told to fail the next call. */
-    private class CountingClient(private val body: String) {
+    private class CountingClient(var body: String) {
         val paths = mutableListOf<String>()
         var failing = false
 
@@ -352,6 +352,35 @@ class EspnGameSummaryTest {
             http.failing = true
             val stale = repo.gameSummary("football/nfl", "401")
             assertEquals(68, stale?.homeWinProbability)
+        }
+    }
+
+    @Test
+    fun `a forced summary revalidates inside the live minute and a forced failure keeps the last good copy`() {
+        var now = 1_000L
+        val http = CountingClient(stubbedBody)
+        val repo = EspnSportsRepository(client = http.client, clock = { now })
+
+        runBlocking {
+            assertEquals(68, repo.gameSummary("football/nfl", "401")?.homeWinProbability)
+            assertEquals(1, http.summaries())
+
+            // Inside the TTL an unforced read is a cache hit.
+            assertEquals(68, repo.gameSummary("football/nfl", "401")?.homeWinProbability)
+            assertEquals(1, http.summaries())
+
+            // A forced read skips only the cache hit, takes the new value, and rewrites the cache.
+            http.body = stubbedBody.replace("0.68", "0.81")
+            assertEquals(81, repo.gameSummary("football/nfl", "401", force = true)?.homeWinProbability)
+            assertEquals(2, http.summaries())
+            assertEquals(81, repo.gameSummary("football/nfl", "401")?.homeWinProbability)
+            assertEquals("the forced success rewrote the cache timestamp", 2, http.summaries())
+
+            // A forced failure serves the last good summary and reports the failed attempt.
+            http.failing = true
+            assertEquals(81, repo.gameSummary("football/nfl", "401", force = true)?.homeWinProbability)
+            assertTrue(repo.lastSummaryFetchFailed("401"))
+            assertEquals(3, http.summaries())
         }
     }
 

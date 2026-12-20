@@ -155,6 +155,81 @@ class SportsLivePollRulesTest {
         assertFalse(SportsLivePollRules.hasLive(null))
     }
 
+    // ── Force scope on return / manual refresh ───────────────────────────
+
+    @Test
+    fun `force refresh scope is the selected league, favorites live leagues and the open sheet`() {
+        val followed = team("NYY", id = "10")
+        val stranger = team("BOS", id = "11")
+        val mlb = section(
+            "baseball/mlb",
+            games = listOf(game("3", "baseball/mlb", GameState.LIVE, away = followed, home = stranger))
+        )
+        val nba = section(
+            "basketball/nba",
+            games = listOf(game("4", "basketball/nba", GameState.LIVE, away = stranger, home = team("LAL", id = "13")))
+        )
+        val nflFinal = section(
+            "football/nfl",
+            games = listOf(game("5", "football/nfl", GameState.FINAL))
+        )
+
+        assertEquals(
+            "a league tab forces the selected league even when it has nothing live",
+            setOf("football/nfl"),
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = listOf(mlb, nba, nflFinal),
+                selectedPath = "football/nfl",
+                favoriteKeys = emptySet()
+            )
+        )
+        assertEquals(
+            "Favorites forces the leagues liveLeagues picks for the followed games",
+            setOf("baseball/mlb"),
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = listOf(mlb, nba),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = setOf("10")
+            )
+        )
+        assertTrue(
+            "Favorites with nothing live and no sheet open has nothing on screen to force",
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = listOf(mlb, nflFinal),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = setOf("99")
+            ).isEmpty()
+        )
+        assertEquals(
+            "an open sheet adds its league on Favorites",
+            setOf("baseball/mlb", "basketball/nba"),
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = listOf(mlb, nba),
+                selectedPath = SportsLeagues.FAVORITES_PATH,
+                favoriteKeys = setOf("10"),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        assertEquals(
+            "an open sheet adds its league on a league tab",
+            setOf("football/nfl", "basketball/nba"),
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = listOf(nflFinal, nba),
+                selectedPath = "football/nfl",
+                favoriteKeys = emptySet(),
+                sheetLeaguePath = "basketball/nba"
+            )
+        )
+        assertTrue(
+            "no selection and no sheet forces nothing",
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = listOf(mlb),
+                selectedPath = null,
+                favoriteKeys = emptySet()
+            ).isEmpty()
+        )
+    }
+
     // ── Favorites is scoped to what it actually follows ────────────────────
 
     /** A followed game and a stranger's, both in one league. */

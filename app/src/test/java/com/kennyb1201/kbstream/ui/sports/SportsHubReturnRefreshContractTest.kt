@@ -36,7 +36,7 @@ class SportsHubReturnRefreshContractTest {
 
     /** The full load itself, from its declaration to the favourites migration. */
     private val refresh: String by lazy {
-        slice("fun refresh() {", "private fun adoptLegacyFavoriteKeys(")
+        slice("fun refresh(force: Boolean = false) {", "private fun adoptLegacyFavoriteKeys(")
     }
 
     /** The way out, which is what makes the next entry a return. */
@@ -49,8 +49,8 @@ class SportsHubReturnRefreshContractTest {
             resume.contains("val returning = pollPaused")
         )
         assertTrue(
-            "a return takes the full load - the hub's own path - not a partial one",
-            resume.contains("if (returning) refresh() else syncLivePoll()")
+            "a return takes the full forced load - the hub's own path - not a partial one",
+            resume.contains("if (returning) refresh(force = true) else syncLivePoll()")
         )
     }
 
@@ -65,17 +65,20 @@ class SportsHubReturnRefreshContractTest {
             resume.indexOf("val returning = pollPaused") < resume.indexOf("pollPaused = false")
         )
         assertFalse(
-            "and no bypass of that decision: an unconditional load here would re-fetch over the " +
-                "init's own refresh",
-            resume.contains("refresh() syncLivePoll()") || resume.contains("syncLivePoll() refresh()")
+            "and no bypass of that decision: an unconditional forced load here would re-fetch over " +
+                "the init's own refresh",
+            resume.contains("refresh(force = true) syncLivePoll()") ||
+                resume.contains("syncLivePoll() refresh(force = true)")
         )
     }
 
     @Test
     fun `the full load is the hub's own, one pass, cards kept, tick re-armed`() {
         assertTrue(
-            "every enabled league, in one pass",
-            refresh.contains("val fetched = fetchSections(leagues)")
+            "every enabled league, in one pass, with the visible force scope computed once",
+            refresh.contains("val forcePaths = if (force)") &&
+                refresh.contains("SportsLivePollRules.forceRefreshLeagues(") &&
+                refresh.contains("val fetched = fetchSections(leagues, forcePaths)")
         )
         assertTrue(
             "the cards stay on screen while it lands: a spinner only for a hub with nothing to show",

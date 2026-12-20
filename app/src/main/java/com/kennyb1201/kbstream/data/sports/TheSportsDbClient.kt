@@ -104,12 +104,12 @@ class TheSportsDbClient(
      * and everything else keeps the midnight rollover that makes "tomorrow"
      * appear without polling.
      */
-    suspend fun fixtures(key: String, leagueId: String): List<SportsGame> {
+    suspend fun fixtures(key: String, leagueId: String, force: Boolean = false): List<SportsGame> {
         syncKey(key)
         val cacheKey = "$key:$leagueId"
         val cached = fixtures[cacheKey]
         val now = clock()
-        if (cached != null && now < cached.expiresAtMs) return cached.value
+        if (!force && cached != null && now < cached.expiresAtMs) return cached.value
         if (now < blockedUntilMs) return cached?.value.orEmpty()
 
         val nextBody = httpGet(key, "eventsnextleague.php?id=$leagueId", "fixtures $leagueId")

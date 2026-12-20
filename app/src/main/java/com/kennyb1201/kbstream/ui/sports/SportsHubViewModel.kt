@@ -920,7 +920,7 @@ class SportsHubViewModel @Inject constructor(
         // Read before clearing: the paused flag is exactly "this hub was left".
         val returning = pollPaused
         pollPaused = false
-        if (returning) refresh() else syncLivePoll()
+        if (returning) refresh(force = true) else syncLivePoll()
     }
 
     /**
@@ -1318,8 +1318,14 @@ class SportsHubViewModel @Inject constructor(
 
     // ── Fetching ─────────────────────────────────────────────────────
 
-    /** Fetches every enabled league. What the screen's retry runs. */
-    fun refresh() {
+    /**
+     * Fetches every enabled league. What the screen's retry runs.
+     *
+     * With [force] true the visible leagues skip their repository cache once
+     * (the return path and the manual REFRESH/retry buttons); every other
+     * enabled league still answers from cache.
+     */
+    fun refresh(force: Boolean = false) {
         refreshJob?.cancel()
         // The tick is stopped for the duration of the full load, and re-aimed at
         // the fresh sections by the [syncLivePoll] at the end of this call. It
@@ -1341,8 +1347,19 @@ class SportsHubViewModel @Inject constructor(
         // Full-screen spinner only when there is nothing to show at all; a
         // refresh of a populated hub keeps its cards up and updates them.
         _isLoading.value = _sections.value.isEmpty()
+        val forcePaths = if (force) {
+            SportsLivePollRules.forceRefreshLeagues(
+                sections = _sections.value,
+                selectedPath = _selectedLeaguePath.value,
+                favoriteKeys = _favoriteTeamKeys.value,
+                nowMs = System.currentTimeMillis(),
+                sheetLeaguePath = detailRequest?.first,
+            )
+        } else {
+            emptySet()
+        }
         refreshJob = viewModelScope.launch {
-            val fetched = fetchSections(leagues)
+            val fetched = fetchSections(leagues, forcePaths)
             _sections.value = fetched
             adoptLegacyFavoriteKeys(fetched)
             _isLoading.value = false
@@ -1606,7 +1623,7 @@ class SportsHubViewModel @Inject constructor(
      * them together is the whole win: the screen is bound by the slowest single
      * feed rather than by their sum.
      */
-    private suspend fun fetchSections(leagues: List<SportsLeague>): List<LeagueSection> =
+    private suspend fun fetchSections(leagues: List<SportsLeague>, forcePaths: Set<String> = emptySet()): List<LeagueSection> =
         withContext(Dispatchers.IO) {
             // The day is read ONCE for the whole pass (Sports M2): every league in
             // one pass must answer for the same day, and a capture here is what
@@ -1617,7 +1634,7 @@ class SportsHubViewModel @Inject constructor(
             val sections = leagues.map { league ->
                 async {
                     val previous = _sections.value.firstOrNull { it.league.path == league.path }
-                    fetchSection(league, previous, day)
+                    fetchSection(league, previous, day, force = league.path in forcePaths)
                 }
             }.awaitAll()
             // Finals the feed could not date, KEPT rather than aged out (audit
@@ -1663,6 +1680,8 @@ class SportsHubViewModel @Inject constructor(
          * that skipped the placement on TODAY.
          */
         day: Int = SportsDayRules.TODAY,
+        /** Revalidate this league's live source once instead of reading its cache. */
+        force: Boolean = false,
     ): LeagueSection = when {
         league.isTheSportsDb -> {
             val leagueId = league.theSportsDbId.orEmpty()
@@ -1683,7 +1702,7 @@ class SportsHubViewModel @Inject constructor(
             // tick arms on kickoffs inside the day, the channel matcher matches
             // the cards on screen, and the screens draw the section they are
             // given.
-            val fixtures = theSportsDb.fixtures(theSportsDbKey(), leagueId)
+            val fixtures = theSportsDb.fixtures(theSportsDbKey(), leagueId, force = force)
             val now = System.currentTimeMillis()
             val games = fixtures.filter { game ->
                 SportsDayRules.containsMs(day, now, game.dateMs)
@@ -1705,7 +1724,7 @@ class SportsHubViewModel @Inject constructor(
                 SportsDayRules.dayParam(day, System.currentTimeMillis())
             }
             val raw = if (dayParam == null) {
-                espn.scoreboard(league.path)
+                espn.scoreboard(league.path, force = force)
             } else {
                 espn.scoreboardForDay(league.path, dayParam)
             }
@@ -1742,7 +1761,7 @@ class SportsHubViewModel @Inject constructor(
             LeagueSection(league = league)
         }
         else -> {
-            val events = espn.tournamentEvents(league.path)
+            val events = espn.tournamentEvents(league.path, force = force)
             LeagueSection(
                 league = league,
                 tournaments = events,
