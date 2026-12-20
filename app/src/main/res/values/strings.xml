@@ -2140,4 +2140,7 @@
     <!-- Batch O2: TagScreen.kt -->
     <string name="app_genre">GENRE</string>
     <string name="app_keyword">KEYWORD</string>
+
+    <!-- Batch O2: DecadeScreen.kt -->
+    <string name="app_decade">DECADE</string>
 </resources>

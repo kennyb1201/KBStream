@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 654,
+    "candidates": 642,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 258,
+      "AUTO": 248,
       "CANVAS": 10,
-      "FORMAT": 115,
+      "FORMAT": 113,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 6
     },
-    "files_with_candidates": 114,
-    "unique_copy_groups": 508,
-    "collapsed_duplicates": 146,
-    "duplicate_groups": 102,
+    "files_with_candidates": 113,
+    "unique_copy_groups": 505,
+    "collapsed_duplicates": 137,
+    "duplicate_groups": 100,
     "ambiguous": 58
   },
   "categories": {
@@ -100,14 +100,6 @@
         "ALLOWLIST": 1,
         "FORMAT": 6,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 5
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "count": 12,
-      "by_category": {
-        "AUTO": 10,
-        "FORMAT": 2
       }
     },
     {
@@ -910,9 +902,8 @@
       "id": "092d255053",
       "literal": "Nothing found for $name",
       "category": "FORMAT",
-      "count": 4,
+      "count": 3,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DecadeScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StudioScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/TagScreenMobile.kt"
@@ -1188,13 +1179,12 @@
       "id": "5a86c0f751",
       "literal": "Error: $error",
       "category": "FORMAT",
-      "count": 3,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt"
       ],
-      "proposed_key": "app_error_value"
+      "proposed_key": "detail_error_value"
     },
     {
       "id": "66a8a90b8f",
@@ -1807,9 +1797,8 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 7,
+      "count": 6,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
@@ -1823,9 +1812,8 @@
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 7,
+      "count": 6,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
@@ -1839,9 +1827,8 @@
       "id": "existing:app_every_title_here_is_hidden",
       "literal": "Every title here is hidden.",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
@@ -1895,9 +1882,8 @@
       "id": "existing:guide_unhide_all",
       "literal": "UNHIDE ALL",
       "category": "AUTO",
-      "count": 6,
+      "count": 5,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
@@ -1914,28 +1900,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
       ],
       "proposed_key": "library_loading"
-    },
-    {
-      "id": "existing:library_unwatched",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt"
-      ],
-      "proposed_key": "library_unwatched"
-    },
-    {
-      "id": "existing:library_watched_hidden",
-      "literal": "WATCHED HIDDEN",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt"
-      ],
-      "proposed_key": "library_watched_hidden"
     },
     {
       "id": "existing:settings_couldnt_save_your_rating",
@@ -3481,162 +3445,6 @@
       "proposed_key": "app_paste",
       "key_status": "new",
       "duplicate_group": "6d5a0e1b06",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 602,
-      "function": "focusFirstCard",
-      "shape": "named:message",
-      "literal": "Error: $error",
-      "category": "FORMAT",
-      "proposed_key": "app_error_value",
-      "key_status": "new",
-      "duplicate_group": "5a86c0f751",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 639,
-      "function": "focusFirstCard",
-      "shape": "named:message",
-      "literal": "Every title here is hidden.",
-      "category": "AUTO",
-      "proposed_key": "app_every_title_here_is_hidden",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_every_title_here_is_hidden",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 641,
-      "function": "focusFirstCard",
-      "shape": "named:actionLabel",
-      "literal": "UNHIDE ALL",
-      "category": "AUTO",
-      "proposed_key": "guide_unhide_all",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_unhide_all",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 654,
-      "function": "focusFirstCard",
-      "shape": "named:title",
-      "literal": "All watched.",
-      "category": "AUTO",
-      "proposed_key": "app_all_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_all_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 655,
-      "function": "focusFirstCard",
-      "shape": "named:message",
-      "literal": "Tap UNWATCHED to show watched titles.",
-      "category": "AUTO",
-      "proposed_key": "app_tap_unwatched_to_show_watched_titles",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_tap_unwatched_to_show_watched_titles",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 657,
-      "function": "focusFirstCard",
-      "shape": "named:actionLabel",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "proposed_key": "library_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 667,
-      "function": "focusFirstCard",
-      "shape": "named:message",
-      "literal": "Nothing found for $name",
-      "category": "FORMAT",
-      "proposed_key": "app_nothing_found_for_value",
-      "key_status": "new",
-      "duplicate_group": "092d255053",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 822,
-      "function": "focusFirstCard",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 823,
-      "function": "focusFirstCard",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 923,
-      "function": "DecadeHeader",
-      "shape": "Text",
-      "literal": "DECADE",
-      "category": "AUTO",
-      "proposed_key": "app_decade",
-      "key_status": "new",
-      "duplicate_group": "b9eae06e56",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 947,
-      "function": "DecadeHeader",
-      "shape": "named:label",
-      "literal": "WATCHED HIDDEN",
-      "category": "AUTO",
-      "proposed_key": "library_watched_hidden",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_watched_hidden",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 947,
-      "function": "DecadeHeader",
-      "shape": "named:label",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "proposed_key": "library_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -6248,7 +6056,7 @@
       "literal": "Error: $error",
       "category": "FORMAT",
       "proposed_key": "app_error_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "5a86c0f751",
       "ambiguous": false,
       "reason": null
@@ -6456,7 +6264,7 @@
       "literal": "Nothing found for $name",
       "category": "FORMAT",
       "proposed_key": "app_nothing_found_for_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "092d255053",
       "ambiguous": false,
       "reason": null
