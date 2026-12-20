@@ -58,7 +58,7 @@ internal object GuideGridPaintCacheRules {
      * [com.kennyb1201.kbstream.data.iptv.GuideRevision.total] counter restarts
      * on a cold process and must not invalidate a persisted window.
      */
-    fun durableGuideRevision(epgUpdatedAt: Long, stamps: Map<String, String>): String =
+    fun durableGuideRevision(epgUpdatedAt: Long, stamps: Map<String, Long>): String =
         epgUpdatedAt.toString() + "|" +
             stamps.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
 

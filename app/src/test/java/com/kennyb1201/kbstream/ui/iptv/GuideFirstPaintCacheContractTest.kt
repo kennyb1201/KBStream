@@ -165,7 +165,7 @@ class GuideFirstPaintCacheContractTest {
     fun `a persisted record survives a revision-counter reset`() {
         val start = GridWindow.opening(1_800_000_000_000L).startUtcMillis
         val end = GridWindow.opening(1_800_000_000_000L).endUtcMillis
-        val stamps = mapOf("https://example.test/a.xml" to "100")
+        val stamps = mapOf("https://example.test/a.xml" to 100L)
         val durable = GuideGridPaintCacheRules.durableGuideRevision(42L, stamps)
         val cachedKey = key(hourStart = start, guide = durable)
         val file = File.createTempFile("guide-grid-paint-reset", ".json")
