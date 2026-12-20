@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.library
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -503,7 +505,7 @@ fun LibraryScreen(
             verticalAlignment = Alignment.Bottom,
             modifier = Modifier.fillMaxWidth()
         ) {
-            KBPageTitle(text = "LIBRARY", color = KBAccentText
+            KBPageTitle(text = stringResource(R.string.addons_library), color = KBAccentText
 )
             Spacer(modifier = Modifier.weight(1f))
 
@@ -536,8 +538,7 @@ fun LibraryScreen(
         // back until they reconnect - and the pinned rails are waiting for them.
         if (state.bingecatNeedsReconnect) {
             Text(
-                text = "BINGECAT NEEDS RECONNECTING - Settings > BingeCat. Your profile " +
-                    "choice and pinned rails are kept.",
+                text = stringResource(R.string.library_bingecat_needs_reconnecting_settings_bingecat_your_profi),
                 style = MaterialTheme.typography.labelMedium,
                 color = KBAccentText,
                 maxLines = 2
@@ -608,7 +609,7 @@ fun LibraryScreen(
                     // UNWATCHED toggle: hides rows already marked watched.
                     item(key = "unwatched") {
                         LibraryFilterChip(
-                            label = if (state.hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                            label = if (state.hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                             selected = state.hideWatched,
                             onClick = { viewModel.toggleHideWatched() }
                         )
@@ -705,7 +706,11 @@ fun LibraryScreen(
                         val selected = state.sort == sort
                         LibraryFilterChip(
                             label = if (selected) {
-                                "${sort.label} ${if (state.sortAscending) "▲" else "▼"}"
+                                stringResource(
+                                    R.string.settings_status_with_result,
+                                    sort.label,
+                                    if (state.sortAscending) "▲" else "▼"
+                                )
                             } else {
                                 sort.label
                             },
@@ -735,13 +740,11 @@ fun LibraryScreen(
                 ItemGrid(
                     items = state.allItems,
                     emptyText = if (state.loading) {
-                        "Loading…"
+                        stringResource(R.string.library_loading)
                     } else if (typeEmptyText != null) {
                         typeEmptyText
                     } else {
-                        "Nothing here yet. Long-press any poster and choose " +
-                            "\"Add to list…\" — My List, watchlists and personal " +
-                            "lists all land in this merged view."
+                        stringResource(R.string.library_nothing_here_yet_long_press_any_poster)
                     },
                     loading = state.loading,
                     sourceLabel = { it.source.label },
@@ -768,12 +771,11 @@ fun LibraryScreen(
                 ItemGrid(
                     items = state.localItems,
                     emptyText = if (state.loading) {
-                        "Loading…"
+                        stringResource(R.string.library_loading)
                     } else if (typeEmptyText != null) {
                         typeEmptyText
                     } else {
-                        "Your list is empty. Long-press any poster on a " +
-                            "detail page and choose \"Add to Library\"."
+                        stringResource(R.string.library_your_list_is_empty_long_press_any)
                     },
                     loading = state.loading,
                     sourceLabel = { it.source.label },
@@ -1122,8 +1124,8 @@ private fun LibraryItemMenu(
             item.navigationId?.let { id ->
                 add(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         onOpenDetails(id)
                     }
@@ -1138,8 +1140,8 @@ private fun LibraryItemMenu(
                 // same action drops it there too (see removeItem).
                 LibrarySource.BINGECAT_WATCHLIST -> add(
                     PosterContextAction(
-                        label = "Remove from Library",
-                        description = "Remove it here and on every connected tracker",
+                        label = stringResource(R.string.library_remove_from_library),
+                        description = stringResource(R.string.library_remove_it_here_and_on_every_connected),
                         isDestructive = true
                     ) {
                         onRemove()
@@ -1156,7 +1158,7 @@ private fun LibraryItemMenu(
                 // And a BingeCat user-list row leaves that list by its own ref.
                 LibrarySource.BINGECAT_LIST -> add(
                     PosterContextAction(
-                        label = "Remove from this list",
+                        label = stringResource(R.string.library_remove_from_this_list),
                         description = item.listName?.let { "Take it out of \"$it\"" },
                         isDestructive = true
                     ) {
@@ -1176,8 +1178,8 @@ private fun LibraryItemMenu(
                 // keeps the explanatory copy.
                 LibrarySource.SIMKL_WATCHLIST -> add(
                     PosterContextAction(
-                        label = "Remove from Simkl",
-                        description = "Take it off your Simkl watchlist",
+                        label = stringResource(R.string.library_remove_from_simkl),
+                        description = stringResource(R.string.library_take_it_off_your_simkl_watchlist),
                         isDestructive = true
                     ) {
                         onRemove()
@@ -1189,15 +1191,15 @@ private fun LibraryItemMenu(
                 LibrarySource.SIMKL_ON_HOLD,
                 LibrarySource.SIMKL_DROPPED -> add(
                     PosterContextAction(
-                        label = if (item.mediaType.equals("movie", ignoreCase = true)) {
-                            "Move to Watchlist"
+                        label = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
+                            stringResource(R.string.library_move_to_watchlist)
                         } else {
-                            "Resume watching"
+                            stringResource(R.string.library_resume_watching)
                         },
-                        description = if (item.mediaType.equals("movie", ignoreCase = true)) {
-                            "Return to your Simkl watchlist"
+                        description = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
+                            stringResource(R.string.library_return_to_your_simkl_watchlist)
                         } else {
-                            "Return to Continue Watching on Simkl"
+                            stringResource(R.string.library_return_to_continue_watching_on_simkl)
                         }
                     ) {
                         onRemove()
@@ -1225,8 +1227,8 @@ private fun LibraryItemMenu(
                 simklItemUrl(item.mediaType, item.simklId, item.simklSlug)?.let { url ->
                     add(
                         PosterContextAction(
-                            label = "View on Simkl",
-                            description = "Open this title's page on simkl.com"
+                            label = stringResource(R.string.detail_view_on_simkl),
+                            description = stringResource(R.string.detail_open_this_titles_page_on_simkl_com)
                         ) {
                             try {
                                 context.startActivity(
@@ -1305,7 +1307,7 @@ private fun LibraryListActionsDialog(
                     modifier = Modifier.focusRequester(cancelFocusRequester)
                 ) {
                     Text(
-                        text = "CANCEL",
+                        text = stringResource(R.string.action_cancel),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -1319,7 +1321,7 @@ private fun LibraryListActionsDialog(
                 // and an account's own list behave the same here.
                 KBCard(onClick = onToggleHome) {
                     Text(
-                        text = if (onHome) "HIDE FROM HOME" else "SHOW ON HOME",
+                        text = if (onHome) stringResource(R.string.addons_hide_from_home) else stringResource(R.string.addons_show_on_home),
                         color = KBTextHi,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -1329,7 +1331,7 @@ private fun LibraryListActionsDialog(
                 onRename?.let { rename ->
                     KBCard(onClick = rename) {
                         Text(
-                            text = "RENAME",
+                            text = stringResource(R.string.addons_rename),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
@@ -1381,11 +1383,11 @@ private fun LibraryRenameListDialog(
 ) {
     var name by remember(list.id) { mutableStateOf(list.name) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Rename list", subtitle = list.locationLabel) {
+        KBDialogPanel(title = stringResource(R.string.library_rename_list), subtitle = list.locationLabel) {
             KBTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = "List name",
+                placeholder = stringResource(R.string.library_list_name),
                 modifier = Modifier.fillMaxWidth(),
                 onDone = {
                     if (name.isNotBlank() && name.trim() != list.name) {
@@ -1399,7 +1401,7 @@ private fun LibraryRenameListDialog(
             ) {
                 KBCard(onClick = onDismiss) {
                     Text(
-                        text = "CANCEL",
+                        text = stringResource(R.string.action_cancel),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -1414,7 +1416,7 @@ private fun LibraryRenameListDialog(
                     }
                 ) {
                     Text(
-                        text = "SAVE",
+                        text = stringResource(R.string.action_save),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -1481,7 +1483,7 @@ private fun LibraryDeleteListDialog(
                     modifier = Modifier.focusRequester(cancelFocusRequester)
                 ) {
                     Text(
-                        text = "CANCEL",
+                        text = stringResource(R.string.action_cancel),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -2280,7 +2282,7 @@ private fun ListsPane(
                         KBTextField(
                             value = newListName,
                             onValueChange = { newListName = it },
-                            placeholder = "New list name",
+                            placeholder = stringResource(R.string.library_picker_new_list_placeholder),
                             modifier = Modifier.fillMaxWidth(),
                             onDone = {
                                 if (newListName.isNotBlank()) {
@@ -2292,7 +2294,7 @@ private fun ListsPane(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         LibraryFilterChip(
-                            label = "CREATE",
+                            label = stringResource(R.string.library_picker_create),
                             selected = false,
                             // A blank name is disabled rather than refused after
                             // the press: the same rule the picker's create row
@@ -2309,7 +2311,7 @@ private fun ListsPane(
                     }
                 } else {
                     LibraryFilterChip(
-                        label = "+ NEW LIST",
+                        label = stringResource(R.string.library_new_list),
                         selected = false,
                         onClick = { onShowCreateFieldChange(true) },
                         modifier = Modifier.fillMaxWidth()
@@ -2323,7 +2325,7 @@ private fun ListsPane(
                         onValueChange = { value ->
                             tvdbListId = value.filter { it.isDigit() }
                         },
-                        placeholder = "TVDB list ID",
+                        placeholder = stringResource(R.string.library_tvdb_list_id),
                         modifier = Modifier.fillMaxWidth(),
                         onDone = {
                             tvdbListId.toIntOrNull()?.let(onImportTvdbList)
@@ -2333,7 +2335,7 @@ private fun ListsPane(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     LibraryFilterChip(
-                        label = "IMPORT",
+                        label = stringResource(R.string.action_import),
                         selected = false,
                         onClick = {
                             tvdbListId.toIntOrNull()?.let(onImportTvdbList)
@@ -2344,7 +2346,7 @@ private fun ListsPane(
                     )
                 } else {
                     LibraryFilterChip(
-                        label = "IMPORT TVDB LIST",
+                        label = stringResource(R.string.library_import_tvdb_list),
                         selected = false,
                         onClick = { onShowTvdbFieldChange(true) },
                         modifier = Modifier.fillMaxWidth()
@@ -2358,7 +2360,7 @@ private fun ListsPane(
         ItemGrid(
             items = listItems,
             emptyText = when {
-                loading && selectedList == null -> "Loading lists…"
+                loading && selectedList == null -> stringResource(R.string.library_picker_loading)
                 // m5: with no lists at all there is nothing to select, so "Select
                 // a list on the left" pointed at an empty rail and named no way
                 // out. The only path forward is the + NEW LIST chip above it.

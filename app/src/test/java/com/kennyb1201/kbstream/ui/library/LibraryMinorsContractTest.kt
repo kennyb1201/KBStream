@@ -64,7 +64,8 @@ class LibraryMinorsContractTest {
         assertTrue(
             "F1: the TV watchlist remove row the phone mirrors is unchanged",
             screen.contains("LibrarySource.SIMKL_WATCHLIST -> add(") &&
-                screen.contains("label = \"Remove from Simkl\"")
+                (screen.contains("label = \"Remove from Simkl\"") ||
+                    screen.contains("R.string.library_remove_from_simkl"))
         )
         assertTrue(
             "F1: Simkl's attribution link survives on both surfaces",

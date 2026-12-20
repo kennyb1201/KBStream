@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1089,
+    "candidates": 1047,
     "by_category": {
-      "ALLOWLIST": 33,
-      "AUTO": 617,
+      "ALLOWLIST": 34,
+      "AUTO": 580,
       "CANVAS": 10,
-      "FORMAT": 184,
+      "FORMAT": 178,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 15
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 705,
-    "collapsed_duplicates": 384,
-    "duplicate_groups": 229,
-    "ambiguous": 82
+    "unique_copy_groups": 699,
+    "collapsed_duplicates": 348,
+    "duplicate_groups": 208,
+    "ambiguous": 81
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -47,15 +47,6 @@
         "AUTO": 42,
         "FORMAT": 20,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 6
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "count": 44,
-      "by_category": {
-        "ALLOWLIST": 1,
-        "AUTO": 37,
-        "FORMAT": 6
       }
     },
     {
@@ -631,6 +622,13 @@
       }
     },
     {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+      "count": 2,
+      "by_category": {
+        "ALLOWLIST": 2
+      }
+    },
+    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryViewModel.kt",
       "count": 2,
       "by_category": {
@@ -981,30 +979,6 @@
       "proposed_key": "search_audio"
     },
     {
-      "id": "01d729518e",
-      "literal": "movie",
-      "category": "AUTO",
-      "count": 6,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_movie"
-    },
-    {
-      "id": "026fb7e9b3",
-      "literal": "Remove from Simkl",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_remove_from_simkl"
-    },
-    {
       "id": "027936fc23",
       "literal": "Paused - playing next when you resume",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1108,17 +1082,6 @@
       "proposed_key": "app_that_sources_pack_doesnt_contain_value"
     },
     {
-      "id": "0d7b35366d",
-      "literal": "Remove from Library",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_remove_from_library"
-    },
-    {
       "id": "0e0cd0bf27",
       "literal": "bingecat",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1173,23 +1136,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_copy"
-    },
-    {
-      "id": "174ac09de0",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "count": 13,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
-      ],
-      "proposed_key": "app_unwatched"
     },
     {
       "id": "188b0c80db",
@@ -1389,28 +1335,6 @@
       "proposed_key": "search_nothing_to_browse_here_yet"
     },
     {
-      "id": "37fb5800d7",
-      "literal": "Resume watching",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_resume_watching"
-    },
-    {
-      "id": "3819dd472f",
-      "literal": "Rename list",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_rename_list"
-    },
-    {
       "id": "39864e4343",
       "literal": "Wrong timing — hide for this episode",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1461,6 +1385,17 @@
       "proposed_key": "app_every_title_here_is_hidden"
     },
     {
+      "id": "3d7eaadc25",
+      "literal": "▲",
+      "category": "ALLOWLIST",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt"
+      ],
+      "proposed_key": "guide_copy"
+    },
+    {
       "id": "3f32ab9909",
       "literal": "No matches found.",
       "category": "AUTO",
@@ -1481,17 +1416,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt"
       ],
       "proposed_key": "app_added_to_my_list_value"
-    },
-    {
-      "id": "440fbefa47",
-      "literal": "Remove from this list",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_remove_from_this_list"
     },
     {
       "id": "44d9b26da3",
@@ -1524,23 +1448,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
       ],
       "proposed_key": "actor_view_less_2"
-    },
-    {
-      "id": "49672a7add",
-      "literal": "WATCHED HIDDEN",
-      "category": "AUTO",
-      "count": 8,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
-      ],
-      "proposed_key": "app_watched_hidden"
     },
     {
       "id": "4b3aa12e4d",
@@ -1611,13 +1518,12 @@
       "id": "5350043ff6",
       "literal": "}",
       "category": "ALLOWLIST",
-      "count": 3,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
-      "proposed_key": "library_copy_3"
+      "proposed_key": "addons_copy_3"
     },
     {
       "id": "538dd218b4",
@@ -1690,17 +1596,6 @@
       "proposed_key": "library_open_in_grid"
     },
     {
-      "id": "5e4b9e999f",
-      "literal": "IMPORT TVDB LIST",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_import_tvdb_list"
-    },
-    {
       "id": "5eab2ad664",
       "literal": "All watched.",
       "category": "AUTO",
@@ -1712,17 +1607,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
       "proposed_key": "app_all_watched"
-    },
-    {
-      "id": "5f429d9414",
-      "literal": "Move to Watchlist",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_move_to_watchlist"
     },
     {
       "id": "606e9bfb5b",
@@ -1845,18 +1729,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaRow.kt"
       ],
       "proposed_key": "detail_set_as_streams_backdrop"
-    },
-    {
-      "id": "6e76f1adfa",
-      "literal": "Return to Continue Watching on Simkl",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/SimklStatusMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "simkl_return_to_continue_watching_on_simkl"
     },
     {
       "id": "70db1ab20c",
@@ -2064,28 +1936,6 @@
       "proposed_key": "home_open_calendar"
     },
     {
-      "id": "854d61a732",
-      "literal": "Nothing here yet. Long-press any poster and choose ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_nothing_here_yet_long_press_any_poster"
-    },
-    {
-      "id": "8672cef5de",
-      "literal": "Return to your Simkl watchlist",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_return_to_your_simkl_watchlist"
-    },
-    {
       "id": "8689046f3f",
       "literal": "${selected.size} selected",
       "category": "FORMAT",
@@ -2130,17 +1980,6 @@
       "proposed_key": "sports_refresh"
     },
     {
-      "id": "8b6251a989",
-      "literal": " else ",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_else"
-    },
-    {
       "id": "8c9fdaf891",
       "literal": "Move down one",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2150,17 +1989,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_move_down_one"
-    },
-    {
-      "id": "8d9c112175",
-      "literal": "List name",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_list_name"
     },
     {
       "id": "8e640cfe36",
@@ -2312,18 +2140,6 @@
       "proposed_key": "guide_search"
     },
     {
-      "id": "a27d39169f",
-      "literal": "Loading…",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
-      ],
-      "proposed_key": "library_loading"
-    },
-    {
       "id": "a35fb30b35",
       "literal": "Tap UNWATCHED to show watched titles.",
       "category": "AUTO",
@@ -2457,6 +2273,17 @@
       "proposed_key": "search_speed"
     },
     {
+      "id": "b21aa89eeb",
+      "literal": "▼",
+      "category": "ALLOWLIST",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt"
+      ],
+      "proposed_key": "guide_copy_2"
+    },
+    {
       "id": "b31acd60ef",
       "literal": "Playlist setup",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2466,17 +2293,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
       ],
       "proposed_key": "guide_playlist_setup_2"
-    },
-    {
-      "id": "b43bfa997e",
-      "literal": "${sort.label} ${if (state.sortAscending) ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_value_if_state_sortascending"
     },
     {
       "id": "b8d1ad3d57",
@@ -2588,17 +2404,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_playing_next_when_this_episode_ends"
-    },
-    {
-      "id": "c2b0c087cf",
-      "literal": "Remove it here and on every connected tracker",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_remove_it_here_and_on_every_connected"
     },
     {
       "id": "c4c8996919",
@@ -2929,17 +2734,6 @@
       "proposed_key": "simkl_progress_stays_saved_on_simkl"
     },
     {
-      "id": "ecb9fbbb10",
-      "literal": "TVDB list ID",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_tvdb_list_id"
-    },
-    {
       "id": "edcbbf1c58",
       "literal": "Clear watched status on this device and Simkl",
       "category": "AUTO",
@@ -2966,9 +2760,8 @@
       "id": "existing:action_cancel",
       "literal": "CANCEL",
       "category": "AUTO",
-      "count": 6,
+      "count": 3,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "action_cancel"
@@ -2987,7 +2780,7 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 20,
+      "count": 19,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
@@ -2995,7 +2788,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
@@ -3010,28 +2802,16 @@
       "proposed_key": "action_go_to_details"
     },
     {
-      "id": "existing:action_import",
-      "literal": "IMPORT",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "action_import"
-    },
-    {
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 18,
+      "count": 17,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
@@ -3054,17 +2834,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
       ],
       "proposed_key": "action_retry"
-    },
-    {
-      "id": "existing:action_save",
-      "literal": "SAVE",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "action_save"
     },
     {
       "id": "existing:action_try_again",
@@ -3090,17 +2859,6 @@
       "proposed_key": "actor_movies"
     },
     {
-      "id": "existing:addons_hide_from_home",
-      "literal": "HIDE FROM HOME",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "addons_hide_from_home"
-    },
-    {
       "id": "existing:addons_keywords",
       "literal": "Keywords",
       "category": "AUTO",
@@ -3112,17 +2870,6 @@
       "proposed_key": "addons_keywords"
     },
     {
-      "id": "existing:addons_library",
-      "literal": "LIBRARY",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "addons_library"
-    },
-    {
       "id": "existing:addons_refresh",
       "literal": "REFRESH",
       "category": "AUTO",
@@ -3132,17 +2879,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "addons_refresh"
-    },
-    {
-      "id": "existing:addons_show_on_home",
-      "literal": "SHOW ON HOME",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "addons_show_on_home"
     },
     {
       "id": "existing:addons_studios",
@@ -3254,10 +2990,9 @@
       "id": "existing:detail_open_this_titles_page_on_simkl_com",
       "literal": "Open this title's page on simkl.com",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "detail_open_this_titles_page_on_simkl_com"
@@ -3307,10 +3042,9 @@
       "id": "existing:detail_view_on_simkl",
       "literal": "View on Simkl",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "detail_view_on_simkl"
@@ -3354,26 +3088,70 @@
       "proposed_key": "guide_unhide_all"
     },
     {
-      "id": "existing:library_picker_create",
-      "literal": "CREATE",
+      "id": "existing:library_loading",
+      "literal": "Loading…",
       "category": "AUTO",
       "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
       ],
-      "proposed_key": "library_picker_create"
+      "proposed_key": "library_loading"
     },
     {
-      "id": "existing:library_picker_new_list_placeholder",
-      "literal": "New list name",
+      "id": "existing:library_movie",
+      "literal": "movie",
+      "category": "AUTO",
+      "count": 4,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+      ],
+      "proposed_key": "library_movie"
+    },
+    {
+      "id": "existing:library_return_to_continue_watching_on_simkl",
+      "literal": "Return to Continue Watching on Simkl",
       "category": "AUTO",
       "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/SimklStatusMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
-      "proposed_key": "library_picker_new_list_placeholder"
+      "proposed_key": "library_return_to_continue_watching_on_simkl"
+    },
+    {
+      "id": "existing:library_unwatched",
+      "literal": "UNWATCHED",
+      "category": "AUTO",
+      "count": 12,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
+      ],
+      "proposed_key": "library_unwatched"
+    },
+    {
+      "id": "existing:library_watched_hidden",
+      "literal": "WATCHED HIDDEN",
+      "category": "AUTO",
+      "count": 7,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
+      ],
+      "proposed_key": "library_watched_hidden"
     },
     {
       "id": "existing:picker_title",
@@ -3497,17 +3275,6 @@
       "proposed_key": "library_all_rails_are_hidden"
     },
     {
-      "id": "f6a81c4922",
-      "literal": "+ NEW LIST",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_new_list"
-    },
-    {
       "id": "f8a8048f29",
       "literal": "$displayName S${selected.season} E${selected.episode}$epSuffix",
       "category": "FORMAT",
@@ -3547,17 +3314,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/data/bingecat/BingeCatListWrites.kt"
       ],
       "proposed_key": "bingecat_list_value_value"
-    },
-    {
-      "id": "ff8860d0a7",
-      "literal": "Take it off your Simkl watchlist",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_take_it_off_your_simkl_watchlist"
     }
   ],
   "sites": [
@@ -5063,9 +4819,9 @@
       "shape": "named:actionLabel",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -5193,9 +4949,9 @@
       "shape": "named:label",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "proposed_key": "app_watched_hidden",
-      "key_status": "new",
-      "duplicate_group": "49672a7add",
+      "proposed_key": "library_watched_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -5206,9 +4962,9 @@
       "shape": "named:label",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -5947,9 +5703,9 @@
       "shape": "named:description",
       "literal": "Return to Continue Watching on Simkl",
       "category": "AUTO",
-      "proposed_key": "simkl_return_to_continue_watching_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "6e76f1adfa",
+      "proposed_key": "library_return_to_continue_watching_on_simkl",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_return_to_continue_watching_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -6467,9 +6223,9 @@
       "shape": "named:actionLabel",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -6532,9 +6288,9 @@
       "shape": "named:label",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "proposed_key": "app_watched_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "49672a7add",
+      "proposed_key": "library_watched_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -6545,9 +6301,9 @@
       "shape": "named:label",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -8847,8 +8603,8 @@
       "literal": "movie",
       "category": "AUTO",
       "proposed_key": "library_movie",
-      "key_status": "new",
-      "duplicate_group": "01d729518e",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_movie",
       "ambiguous": false,
       "reason": null
     },
@@ -9803,575 +9559,29 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 506,
-      "function": "closeMenu",
-      "shape": "named:text",
-      "literal": "LIBRARY",
-      "category": "AUTO",
-      "proposed_key": "addons_library",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_library",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 539,
-      "function": "closeMenu",
-      "shape": "Text",
-      "literal": "BINGECAT NEEDS RECONNECTING - Settings > BingeCat. Your profile ",
-      "category": "FORMAT",
-      "proposed_key": "library_bingecat_needs_reconnecting_settings_bingecat_your_profi",
-      "key_status": "new",
-      "duplicate_group": "b2dfec38de",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 611,
+      "line": 712,
       "function": "closeMenu",
       "shape": "named:label",
-      "literal": "WATCHED HIDDEN",
-      "category": "AUTO",
-      "proposed_key": "library_watched_hidden",
-      "key_status": "new",
-      "duplicate_group": "49672a7add",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 611,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "proposed_key": "library_unwatched",
-      "key_status": "new",
-      "duplicate_group": "174ac09de0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 708,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "${sort.label} ${if (state.sortAscending) ",
-      "category": "FORMAT",
-      "proposed_key": "library_value_if_state_sortascending",
-      "key_status": "new",
-      "duplicate_group": "b43bfa997e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 708,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": " else ",
-      "category": "AUTO",
-      "proposed_key": "library_else",
-      "key_status": "new",
-      "duplicate_group": "8b6251a989",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 708,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "}",
+      "literal": "▲",
       "category": "ALLOWLIST",
       "proposed_key": "library_copy_3",
       "key_status": "new",
-      "duplicate_group": "5350043ff6",
+      "duplicate_group": "3d7eaadc25",
       "ambiguous": false,
       "reason": "symbol-only display glyph"
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 738,
+      "line": 712,
       "function": "closeMenu",
-      "shape": "named:emptyText",
-      "literal": "Loading…",
-      "category": "AUTO",
-      "proposed_key": "library_loading",
-      "key_status": "new",
-      "duplicate_group": "a27d39169f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 742,
-      "function": "closeMenu",
-      "shape": "named:emptyText",
-      "literal": "Nothing here yet. Long-press any poster and choose ",
-      "category": "FORMAT",
-      "proposed_key": "library_nothing_here_yet_long_press_any_poster",
-      "key_status": "new",
-      "duplicate_group": "854d61a732",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 743,
-      "function": "closeMenu",
-      "shape": "named:emptyText",
-      "literal": "\\\"Add to list…\\\" — My List, watchlists and personal ",
-      "category": "FORMAT",
-      "proposed_key": "library_add_to_list_my_list_watchlists_and",
-      "key_status": "new",
-      "duplicate_group": "5c614359c1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 771,
-      "function": "closeMenu",
-      "shape": "named:emptyText",
-      "literal": "Loading…",
-      "category": "AUTO",
-      "proposed_key": "library_loading",
-      "key_status": "reused-new",
-      "duplicate_group": "a27d39169f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 775,
-      "function": "closeMenu",
-      "shape": "named:emptyText",
-      "literal": "Your list is empty. Long-press any poster on a ",
-      "category": "FORMAT",
-      "proposed_key": "library_your_list_is_empty_long_press_any",
-      "key_status": "new",
-      "duplicate_group": "347512ed43",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 776,
-      "function": "closeMenu",
-      "shape": "named:emptyText",
-      "literal": "detail page and choose \\\"Add to Library\\\".",
-      "category": "FORMAT",
-      "proposed_key": "library_detail_page_and_choose_add_to_library",
-      "key_status": "new",
-      "duplicate_group": "e3536fb7ae",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1125,
-      "function": "LibraryItemMenu",
       "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1126,
-      "function": "LibraryItemMenu",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1141,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "Remove from Library",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_library",
+      "literal": "▼",
+      "category": "ALLOWLIST",
+      "proposed_key": "library_copy_4",
       "key_status": "new",
-      "duplicate_group": "0d7b35366d",
+      "duplicate_group": "b21aa89eeb",
       "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1142,
-      "function": "LibraryItemMenu",
-      "shape": "named:description",
-      "literal": "Remove it here and on every connected tracker",
-      "category": "AUTO",
-      "proposed_key": "library_remove_it_here_and_on_every_connected",
-      "key_status": "new",
-      "duplicate_group": "c2b0c087cf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1159,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "Remove from this list",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_this_list",
-      "key_status": "new",
-      "duplicate_group": "440fbefa47",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1179,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "Remove from Simkl",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_simkl",
-      "key_status": "new",
-      "duplicate_group": "026fb7e9b3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1180,
-      "function": "LibraryItemMenu",
-      "shape": "named:description",
-      "literal": "Take it off your Simkl watchlist",
-      "category": "AUTO",
-      "proposed_key": "library_take_it_off_your_simkl_watchlist",
-      "key_status": "new",
-      "duplicate_group": "ff8860d0a7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1192,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "movie",
-      "category": "AUTO",
-      "proposed_key": "library_movie",
-      "key_status": "reused-new",
-      "duplicate_group": "01d729518e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1193,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "Move to Watchlist",
-      "category": "AUTO",
-      "proposed_key": "library_move_to_watchlist",
-      "key_status": "new",
-      "duplicate_group": "5f429d9414",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1195,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "Resume watching",
-      "category": "AUTO",
-      "proposed_key": "library_resume_watching",
-      "key_status": "new",
-      "duplicate_group": "37fb5800d7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1197,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "movie",
-      "category": "AUTO",
-      "proposed_key": "library_movie",
-      "key_status": "reused-new",
-      "duplicate_group": "01d729518e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1198,
-      "function": "LibraryItemMenu",
-      "shape": "named:description",
-      "literal": "Return to your Simkl watchlist",
-      "category": "AUTO",
-      "proposed_key": "library_return_to_your_simkl_watchlist",
-      "key_status": "new",
-      "duplicate_group": "8672cef5de",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1200,
-      "function": "LibraryItemMenu",
-      "shape": "named:description",
-      "literal": "Return to Continue Watching on Simkl",
-      "category": "AUTO",
-      "proposed_key": "library_return_to_continue_watching_on_simkl",
-      "key_status": "new",
-      "duplicate_group": "6e76f1adfa",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1228,
-      "function": "LibraryItemMenu",
-      "shape": "named:label",
-      "literal": "View on Simkl",
-      "category": "AUTO",
-      "proposed_key": "detail_view_on_simkl",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_view_on_simkl",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1229,
-      "function": "LibraryItemMenu",
-      "shape": "named:description",
-      "literal": "Open this title's page on simkl.com",
-      "category": "AUTO",
-      "proposed_key": "detail_open_this_titles_page_on_simkl_com",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_open_this_titles_page_on_simkl_com",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1308,
-      "function": "LibraryListActionsDialog",
-      "shape": "Text",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1322,
-      "function": "LibraryListActionsDialog",
-      "shape": "named:text",
-      "literal": "HIDE FROM HOME",
-      "category": "AUTO",
-      "proposed_key": "addons_hide_from_home",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_hide_from_home",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1322,
-      "function": "LibraryListActionsDialog",
-      "shape": "named:text",
-      "literal": "SHOW ON HOME",
-      "category": "AUTO",
-      "proposed_key": "addons_show_on_home",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_show_on_home",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1332,
-      "function": "LibraryListActionsDialog",
-      "shape": "Text",
-      "literal": "RENAME",
-      "category": "AUTO",
-      "proposed_key": "addons_rename",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_rename",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1384,
-      "function": "LibraryRenameListDialog",
-      "shape": "named:title",
-      "literal": "Rename list",
-      "category": "AUTO",
-      "proposed_key": "library_rename_list",
-      "key_status": "new",
-      "duplicate_group": "3819dd472f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1388,
-      "function": "LibraryRenameListDialog",
-      "shape": "named:placeholder",
-      "literal": "List name",
-      "category": "AUTO",
-      "proposed_key": "library_list_name",
-      "key_status": "new",
-      "duplicate_group": "8d9c112175",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1402,
-      "function": "LibraryRenameListDialog",
-      "shape": "Text",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1417,
-      "function": "LibraryRenameListDialog",
-      "shape": "Text",
-      "literal": "SAVE",
-      "category": "AUTO",
-      "proposed_key": "action_save",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_save",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1484,
-      "function": "LibraryDeleteListDialog",
-      "shape": "Text",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2283,
-      "function": "ListsPane",
-      "shape": "named:placeholder",
-      "literal": "New list name",
-      "category": "AUTO",
-      "proposed_key": "library_picker_new_list_placeholder",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_picker_new_list_placeholder",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2295,
-      "function": "ListsPane",
-      "shape": "named:label",
-      "literal": "CREATE",
-      "category": "AUTO",
-      "proposed_key": "library_picker_create",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_picker_create",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2312,
-      "function": "ListsPane",
-      "shape": "named:label",
-      "literal": "+ NEW LIST",
-      "category": "AUTO",
-      "proposed_key": "library_new_list",
-      "key_status": "new",
-      "duplicate_group": "f6a81c4922",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2326,
-      "function": "ListsPane",
-      "shape": "named:placeholder",
-      "literal": "TVDB list ID",
-      "category": "AUTO",
-      "proposed_key": "library_tvdb_list_id",
-      "key_status": "new",
-      "duplicate_group": "ecb9fbbb10",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2336,
-      "function": "ListsPane",
-      "shape": "named:label",
-      "literal": "IMPORT",
-      "category": "AUTO",
-      "proposed_key": "action_import",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_import",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2347,
-      "function": "ListsPane",
-      "shape": "named:label",
-      "literal": "IMPORT TVDB LIST",
-      "category": "AUTO",
-      "proposed_key": "library_import_tvdb_list",
-      "key_status": "new",
-      "duplicate_group": "5e4b9e999f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2361,
-      "function": "ListsPane",
-      "shape": "named:emptyText",
-      "literal": "Loading lists…",
-      "category": "AUTO",
-      "proposed_key": "library_picker_loading",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_picker_loading",
-      "ambiguous": false,
-      "reason": null
+      "reason": "symbol-only display glyph"
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryViewModel.kt",
@@ -10432,9 +9642,9 @@
       "shape": "named:label",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "proposed_key": "app_watched_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "49672a7add",
+      "proposed_key": "library_watched_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -10445,9 +9655,9 @@
       "shape": "named:label",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -10458,9 +9668,9 @@
       "shape": "named:message",
       "literal": "Loading…",
       "category": "AUTO",
-      "proposed_key": "app_loading",
-      "key_status": "new",
-      "duplicate_group": "a27d39169f",
+      "proposed_key": "library_loading",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_loading",
       "ambiguous": false,
       "reason": null
     },
@@ -10588,9 +9798,9 @@
       "shape": "named:message",
       "literal": "Loading…",
       "category": "AUTO",
-      "proposed_key": "home_loading",
-      "key_status": "new",
-      "duplicate_group": "a27d39169f",
+      "proposed_key": "library_loading",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_loading",
       "ambiguous": false,
       "reason": null
     },
@@ -10679,9 +9889,9 @@
       "shape": "named:label",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "proposed_key": "app_watched_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "49672a7add",
+      "proposed_key": "library_watched_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -10692,9 +9902,9 @@
       "shape": "named:label",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -10770,9 +9980,9 @@
       "shape": "named:actionLabel",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -11316,9 +10526,9 @@
       "shape": "named:label",
       "literal": "movie",
       "category": "AUTO",
-      "proposed_key": "home_movie",
-      "key_status": "new",
-      "duplicate_group": "01d729518e",
+      "proposed_key": "library_movie",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_movie",
       "ambiguous": false,
       "reason": null
     },
@@ -11745,8 +10955,8 @@
       "shape": "named:emptyText",
       "literal": "Nothing here yet. Long-press any poster and choose ",
       "category": "FORMAT",
-      "proposed_key": "library_nothing_here_yet_long_press_any_poster",
-      "key_status": "reused-new",
+      "proposed_key": "library_nothing_here_yet_long_press_any_poster_2",
+      "key_status": "new",
       "duplicate_group": "854d61a732",
       "ambiguous": false,
       "reason": null
@@ -11758,7 +10968,7 @@
       "shape": "named:emptyText",
       "literal": "\\\"Add to list…\\\" — My List, watchlists and personal lists ",
       "category": "FORMAT",
-      "proposed_key": "library_add_to_list_my_list_watchlists_and_2",
+      "proposed_key": "library_add_to_list_my_list_watchlists_and",
       "key_status": "new",
       "duplicate_group": "0165c09826",
       "ambiguous": false,
@@ -11837,8 +11047,8 @@
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
       "proposed_key": "library_watched_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "49672a7add",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -11850,8 +11060,8 @@
       "literal": "UNWATCHED",
       "category": "AUTO",
       "proposed_key": "library_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -11863,7 +11073,7 @@
       "literal": "${sort.label} ${if (state.sortAscending) ",
       "category": "FORMAT",
       "proposed_key": "library_value_if_state_sortascending",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "b43bfa997e",
       "ambiguous": false,
       "reason": null
@@ -11876,7 +11086,7 @@
       "literal": " else ",
       "category": "AUTO",
       "proposed_key": "library_else",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "8b6251a989",
       "ambiguous": false,
       "reason": null
@@ -11888,7 +11098,7 @@
       "shape": "named:label",
       "literal": "}",
       "category": "ALLOWLIST",
-      "proposed_key": "library_copy_3",
+      "proposed_key": "library_copy_5",
       "key_status": "new",
       "duplicate_group": "5350043ff6",
       "ambiguous": false,
@@ -11928,8 +11138,8 @@
       "literal": "+ NEW LIST",
       "category": "AUTO",
       "proposed_key": "library_new_list",
-      "key_status": "reused-new",
-      "duplicate_group": "f6a81c4922",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_new_list",
       "ambiguous": false,
       "reason": null
     },
@@ -11941,8 +11151,8 @@
       "literal": "TVDB list ID",
       "category": "AUTO",
       "proposed_key": "library_tvdb_list_id",
-      "key_status": "reused-new",
-      "duplicate_group": "ecb9fbbb10",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_tvdb_list_id",
       "ambiguous": false,
       "reason": null
     },
@@ -11967,8 +11177,8 @@
       "literal": "IMPORT TVDB LIST",
       "category": "AUTO",
       "proposed_key": "library_import_tvdb_list",
-      "key_status": "reused-new",
-      "duplicate_group": "5e4b9e999f",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_import_tvdb_list",
       "ambiguous": false,
       "reason": null
     },
@@ -12006,8 +11216,8 @@
       "literal": "Remove from Library",
       "category": "AUTO",
       "proposed_key": "library_remove_from_library",
-      "key_status": "reused-new",
-      "duplicate_group": "0d7b35366d",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_library",
       "ambiguous": false,
       "reason": null
     },
@@ -12019,8 +11229,8 @@
       "literal": "Remove it here and on every connected tracker",
       "category": "AUTO",
       "proposed_key": "library_remove_it_here_and_on_every_connected",
-      "key_status": "reused-new",
-      "duplicate_group": "c2b0c087cf",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_it_here_and_on_every_connected",
       "ambiguous": false,
       "reason": null
     },
@@ -12032,8 +11242,8 @@
       "literal": "Remove from this list",
       "category": "AUTO",
       "proposed_key": "library_remove_from_this_list",
-      "key_status": "reused-new",
-      "duplicate_group": "440fbefa47",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_this_list",
       "ambiguous": false,
       "reason": null
     },
@@ -12045,8 +11255,8 @@
       "literal": "Remove from Simkl",
       "category": "AUTO",
       "proposed_key": "library_remove_from_simkl",
-      "key_status": "reused-new",
-      "duplicate_group": "026fb7e9b3",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_remove_from_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -12058,8 +11268,8 @@
       "literal": "Take it off your Simkl watchlist",
       "category": "AUTO",
       "proposed_key": "library_take_it_off_your_simkl_watchlist",
-      "key_status": "reused-new",
-      "duplicate_group": "ff8860d0a7",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_take_it_off_your_simkl_watchlist",
       "ambiguous": false,
       "reason": null
     },
@@ -12071,8 +11281,8 @@
       "literal": "movie",
       "category": "AUTO",
       "proposed_key": "library_movie",
-      "key_status": "reused-new",
-      "duplicate_group": "01d729518e",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_movie",
       "ambiguous": false,
       "reason": null
     },
@@ -12084,8 +11294,8 @@
       "literal": "Move to Watchlist",
       "category": "AUTO",
       "proposed_key": "library_move_to_watchlist",
-      "key_status": "reused-new",
-      "duplicate_group": "5f429d9414",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_move_to_watchlist",
       "ambiguous": false,
       "reason": null
     },
@@ -12097,8 +11307,8 @@
       "literal": "Resume watching",
       "category": "AUTO",
       "proposed_key": "library_resume_watching",
-      "key_status": "reused-new",
-      "duplicate_group": "37fb5800d7",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_resume_watching",
       "ambiguous": false,
       "reason": null
     },
@@ -12110,8 +11320,8 @@
       "literal": "movie",
       "category": "AUTO",
       "proposed_key": "library_movie",
-      "key_status": "reused-new",
-      "duplicate_group": "01d729518e",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_movie",
       "ambiguous": false,
       "reason": null
     },
@@ -12123,8 +11333,8 @@
       "literal": "Return to your Simkl watchlist",
       "category": "AUTO",
       "proposed_key": "library_return_to_your_simkl_watchlist",
-      "key_status": "reused-new",
-      "duplicate_group": "8672cef5de",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_return_to_your_simkl_watchlist",
       "ambiguous": false,
       "reason": null
     },
@@ -12136,8 +11346,8 @@
       "literal": "Return to Continue Watching on Simkl",
       "category": "AUTO",
       "proposed_key": "library_return_to_continue_watching_on_simkl",
-      "key_status": "reused-new",
-      "duplicate_group": "6e76f1adfa",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_return_to_continue_watching_on_simkl",
       "ambiguous": false,
       "reason": null
     },
@@ -12240,8 +11450,8 @@
       "literal": "Rename list",
       "category": "AUTO",
       "proposed_key": "library_rename_list",
-      "key_status": "reused-new",
-      "duplicate_group": "3819dd472f",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_rename_list",
       "ambiguous": false,
       "reason": null
     },
@@ -12253,8 +11463,8 @@
       "literal": "List name",
       "category": "AUTO",
       "proposed_key": "library_list_name",
-      "key_status": "reused-new",
-      "duplicate_group": "8d9c112175",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_list_name",
       "ambiguous": false,
       "reason": null
     },
@@ -17257,9 +16467,9 @@
       "shape": "named:actionLabel",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -17348,9 +16558,9 @@
       "shape": "named:label",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "proposed_key": "app_watched_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "49672a7add",
+      "proposed_key": "library_watched_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -17361,9 +16571,9 @@
       "shape": "named:label",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -17530,9 +16740,9 @@
       "shape": "named:actionLabel",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },
@@ -17608,9 +16818,9 @@
       "shape": "named:label",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "proposed_key": "app_watched_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "49672a7add",
+      "proposed_key": "library_watched_hidden",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_watched_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -17621,9 +16831,9 @@
       "shape": "named:label",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "proposed_key": "app_unwatched",
-      "key_status": "reused-new",
-      "duplicate_group": "174ac09de0",
+      "proposed_key": "library_unwatched",
+      "key_status": "existing",
+      "duplicate_group": "existing:library_unwatched",
       "ambiguous": false,
       "reason": null
     },

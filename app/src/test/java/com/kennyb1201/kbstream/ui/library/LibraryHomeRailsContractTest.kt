@@ -73,7 +73,9 @@ class LibraryHomeRailsContractTest {
         val dialog = library.substringAfter("private fun LibraryListActionsDialog(")
         assertTrue(
             "the dialog offers the switch for every list",
-            squash(dialog).contains("if (onHome) \"HIDE FROM HOME\" else \"SHOW ON HOME\"")
+            squash(dialog).contains("if (onHome) \"HIDE FROM HOME\" else \"SHOW ON HOME\"") ||
+                (squash(dialog).contains("if (onHome) stringResource(R.string.addons_hide_from_home)") &&
+                    squash(dialog).contains("R.string.addons_show_on_home"))
         )
         // The saved community list is the second reason a rename row is absent:
         // its name is its author's, so the flag alone no longer decides.

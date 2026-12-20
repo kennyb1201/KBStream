@@ -503,7 +503,8 @@ class TvdbRound2Round3Test {
                 libraryModels.contains("storedItems.isEmpty()") &&
                 libraryVm.contains("fun importTvdbList(") &&
                 libraryVm.contains("TvdbExtrasRepository.listRows(") &&
-                libraryScreen.contains("IMPORT TVDB LIST") &&
+                (libraryScreen.contains("IMPORT TVDB LIST") ||
+                    libraryScreen.contains("R.string.library_import_tvdb_list")) &&
                 libraryScreen.contains("onImportTvdbList") &&
                 libraryMobile.contains("IMPORT TVDB LIST") &&
                 libraryMobile.contains("importTvdbList")
