@@ -7,9 +7,11 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.kennyb1201.kbstream.data.iptv.db.CachedPlaylistChannelEntity
 import com.kennyb1201.kbstream.data.iptv.db.CachedPlaylistChannelRow
+import com.kennyb1201.kbstream.data.iptv.db.EpgChannelAliasEntity
 import com.kennyb1201.kbstream.data.iptv.db.EpgChannelEntity
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.db.EpgSearchIndex
+import com.kennyb1201.kbstream.data.iptv.db.GuideAliasMatchRow
 import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
 import com.kennyb1201.kbstream.data.iptv.db.PlaylistEpgMatchEntity
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
@@ -21,8 +23,13 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -208,6 +215,13 @@ class IptvRepository(
      */
     private val matchWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Background lineup matching after import/restore; separate from entry reads. */
+    private val backgroundMatchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val backgroundMatchMutex = Mutex()
+    private val backgroundMatchLock = Any()
+    private var backgroundMatchJob: Job? = null
+    private val aliasBackfillMutex = Mutex()
+
     private val guideSnapshotMutex = Mutex()
 
     // Each entry carries the import revision it was built from, so an import
@@ -299,6 +313,12 @@ class IptvRepository(
         // player is holding the rest of the heap. Registered here so
         // MemoryPressure can drop them under pressure or before playback.
         MemoryPressure.register(this)
+        // Migration backfill runs off the entry path: existing guide channels
+        // get their alias rows in the background on the first open after
+        // upgrade, never inside a guide entry read.
+        matchWriteScope.launch {
+            runCatchingCancellable { backfillGuideChannelAliasesIfNeeded() }
+        }
     }
 
     /**
@@ -348,10 +368,14 @@ class IptvRepository(
             urls += XumoGuide.SOURCE_KEY
         }
         val distinctUrls = urls.distinct()
+        runCatchingCancellable { backfillGuideChannelAliasesIfNeeded() }
         distinctUrls.forEach { url ->
             runCatchingCancellable { warmGuideSnapshot(url) }
         }
         snapshotDroppedByLowMemory = distinctUrls.any { url -> guideSnapshots[url.trim()] == null }
+        // Warm-after-import includes matches, not only the snapshot: leave the
+        // cached lineup's head verdicts ready before the next guide entry.
+        runCatchingCancellable { prewarmCachedEntryHeadMatches() }
     }
 
     /**
@@ -773,10 +797,11 @@ class IptvRepository(
                         previousChannelIds,
                         newChannelIds
                     )
-                ) {
+                )                 {
                     GuideImportStamp.record(appContext, normalizedUrl)
                 }
                 invalidateGuideSnapshot(normalizedUrl)
+                scheduleCachedPrimaryMatchWarmup()
             }
             outcome
         } finally {
@@ -1433,21 +1458,16 @@ class IptvRepository(
         // F1.5 (spec 2026-12-17): the head path NEVER builds a snapshot, even
         // when every channel is unresolved: `skipResolve` is true whenever
         // cachedOnly has anything left to resolve.
+        //
+        // Batch B (2026-12-19): the fill path no longer builds one either. An
+        // unresolved channel resolves through the persisted alias index, so a
+        // low-memory snapshot drop degrades to indexed lookups rather than a
+        // rebuild stall. Kept as an empty list because the program read below
+        // already falls back to the configured guide URLs.
         val snapshots = if (unresolved.isEmpty() || skipResolve) {
             emptyList()
         } else {
-            guideUrls.mapNotNull { url ->
-                val snapshot = getOrCreateGuideSnapshot(
-                    url,
-                    traceChunk = chunk,
-                    entryRequestId = entryRequestId
-                )
-                snapshot.takeIf { it.guideChannels.isNotEmpty() }
-            }
-        }
-        if (!skipResolve && unresolved.isNotEmpty() && snapshots.isEmpty()) {
-            GuideEntryTrace.markStage("query", 0L, chunk, entryRequestId)
-            return@withContext emptyMap()
+            emptyList()
         }
         if (skipResolve) {
             // Named `deferred`, not a small number: a paste must say the head
@@ -1455,7 +1475,7 @@ class IptvRepository(
             GuideEntryTrace.markFlag("snapshot=deferred", chunk, entryRequestId)
             GuideEntryTrace.markFlag("resolve=deferred", chunk, entryRequestId)
         } else {
-            val snapshotMs = SystemClock.elapsedRealtime() - stageAtMs
+            val snapshotMs = 0L
             GuideEntryTrace.markStage("snapshot", snapshotMs, chunk, entryRequestId)
             if (chunk == "fill") {
                 GuideEntryTrace.markStage(
@@ -1468,8 +1488,7 @@ class IptvRepository(
             GuideEntryTrace.markFlag(
                 when {
                     unresolved.isEmpty() -> "snapshot=skipped"
-                    snapshotsWarm -> "warm=hit"
-                    else -> "warm=miss(${warmMissReason(guideUrls)})"
+                    else -> "snapshot=skipped(alias-index)"
                 },
                 chunk,
                 entryRequestId
@@ -1479,15 +1498,14 @@ class IptvRepository(
 
         val resolvedMatches = if (unresolved.isEmpty() || skipResolve) {
             // Nothing to resolve: the match table IS the resolved answer. Not
-            // calling [resolveMatchesMulti] is also what keeps it from writing
-            // a new record for a channel it would have re-derived.
+            // calling the resolver is also what keeps it from writing a new
+            // record for a channel it would have re-derived.
             emptyMap()
         } else {
             GuideEntryTrace.markResolveStart(chunk, entryRequestId)
-            resolveMatchesMulti(
+            resolveMatchesViaAliasIndex(
                 playlistUrl = playlistUrl,
                 epgUrls = guideUrls,
-                snapshots = snapshots,
                 playlistChannels = playlist.channels,
                 cachedMatches = cachedMatches,
                 cachedNegative = cachedNegative,
@@ -1736,10 +1754,9 @@ class IptvRepository(
      * D3 (2026-12-18): pre-resolve the entry group's head channels off the
      * entry path so a cold match table cannot answer 0/8 on a normal entry.
      *
-     * Bounded work: the caller passes only the head (at most
-     * [GuideEntryFirstPaint.HEAD_CHANNELS]). The snapshot and its display-name
-     * index are warmed too, and the writes are awaited here because this is
-     * import/startup work, not a publish path.
+     * Batch B (2026-12-19): resolves through the persisted alias index instead
+     * of building the 18k-channel snapshot. The writes are awaited here because
+     * this is import/startup work, not a publish path.
      */
     suspend fun prewarmGuideEntryMatches(
         playlist: IptvPlaylist,
@@ -1751,6 +1768,7 @@ class IptvRepository(
         if (guideUrls.isEmpty() || playlistUrl.isBlank() || channelIds.isEmpty()) {
             return@withContext
         }
+        backfillGuideChannelAliasesIfNeeded()
         val wanted = channelIds.toSet()
         val byId = HashMap<String, IptvChannel>(wanted.size * 2)
         playlist.channels.forEach { channel ->
@@ -1780,18 +1798,14 @@ class IptvRepository(
             epgUrl = negativeKey,
             playlistChannelIds = ids.filterNot { it in cachedMatches }
         )
-        val snapshots = guideUrls.mapNotNull { url ->
-            getOrCreateGuideSnapshot(url).takeIf { it.guideChannels.isNotEmpty() }
-        }
         val unresolved = channels.filterNot { channel ->
             cachedMatches.containsKey(channel.id) || cachedNegative.containsKey(channel.id)
         }
-        if (unresolved.isNotEmpty() && snapshots.isNotEmpty()) {
-            resolveMatchesMulti(
+        if (unresolved.isNotEmpty()) {
+            resolveMatchesViaAliasIndex(
                 playlistUrl = playlistUrl,
                 epgUrls = guideUrls,
-                snapshots = snapshots,
-                playlistChannels = unresolved,
+                playlistChannels = channels,
                 cachedMatches = cachedMatches,
                 cachedNegative = cachedNegative,
                 negativeKey = negativeKey,
@@ -1800,8 +1814,401 @@ class IptvRepository(
                 writeSynchronously = true
             )
         }
-        // Even when every head verdict was cached, the index joins the warm.
-        snapshots.forEach { snapshot -> snapshot.guideByDisplayName }
+    }
+
+    /**
+     * Batch B (2026-12-19): background-resolve the lineup and write verdicts
+     * to `playlist_epg_matches` after an import promotes or a playlist restores
+     * with unresolved channels.
+     *
+     * [priorityChannelIds] are the entry group and its lookahead, resolved
+     * first; the rest of the lineup follows in chunks. The loop yields between
+     * chunks and waits for playback, an import, or an open guide entry, using
+     * the same deferral discipline as the refresh worker.
+     */
+    fun scheduleGuideMatchBackfill(
+        playlist: IptvPlaylist,
+        epgUrls: List<String>,
+        priorityChannelIds: List<String> = emptyList()
+    ) {
+        val guideUrls = epgUrls.map(String::trim).filter(String::isNotEmpty).distinct()
+        val playlistUrl = playlist.sourceUrl.orEmpty().trim()
+        if (guideUrls.isEmpty() || playlistUrl.isBlank() || playlist.channels.isEmpty()) return
+        val stablePlaylist = playlist.copy(channels = playlist.channels.distinctBy { it.id })
+        synchronized(backgroundMatchLock) {
+            backgroundMatchJob?.cancel()
+            backgroundMatchJob = backgroundMatchScope.launch {
+                backgroundMatchMutex.withLock {
+                    runCatchingCancellable {
+                        resolveLineupInBackground(
+                            playlist = stablePlaylist,
+                            playlistUrl = playlistUrl,
+                            guideUrls = guideUrls,
+                            priorityChannelIds = priorityChannelIds
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveLineupInBackground(
+        playlist: IptvPlaylist,
+        playlistUrl: String,
+        guideUrls: List<String>,
+        priorityChannelIds: List<String>
+    ) = withContext(Dispatchers.IO) {
+        backfillGuideChannelAliasesIfNeeded()
+        val byId = HashMap<String, IptvChannel>(playlist.channels.size * 2)
+        playlist.channels.forEach { channel -> byId.putIfAbsent(channel.id, channel) }
+        val priority = priorityChannelIds.mapNotNull { id -> byId[id] }
+        val priorityIds = priorityChannelIds.toSet()
+        val ordered = priority + playlist.channels.filterNot { it.id in priorityIds }
+        if (ordered.isEmpty()) return@withContext
+        val playlistIdentity = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id })
+        val revisionAtStart = guideRevisionOf(guideUrls)
+        var index = 0
+        while (index < ordered.size) {
+            currentCoroutineContext().ensureActive()
+            // Do not compete with a running import or a guide entry.
+            while (GuideImportProgress.isRunning || GuideEntryTrace.isEntryInFlight()) {
+                delay(BACKGROUND_MATCH_WAIT_MS)
+                currentCoroutineContext().ensureActive()
+            }
+            if (guideRevisionOf(guideUrls) != revisionAtStart) return@withContext
+            EpgWriteGate.holdWhilePlaying()
+            val chunk = ordered.subList(
+                index,
+                minOf(index + BACKGROUND_MATCH_CHUNK_SIZE, ordered.size)
+            )
+            val ids = chunk.map { it.id }
+            val cachedMatches = HashMap<String, PlaylistEpgMatchEntity>(ids.size)
+            for (guideUrl in guideUrls) {
+                val perSource = loadCachedMatches(
+                    playlistUrl = playlistUrl,
+                    epgUrl = guideUrl,
+                    playlistChannelIds = ids.filterNot { it in cachedMatches }
+                )
+                perSource.forEach { (channelId, match) -> cachedMatches.putIfAbsent(channelId, match) }
+            }
+            val negativeKey = GuideMatchKey.negative(
+                playlistUrl = playlistUrl,
+                playlistFingerprint = playlistIdentity,
+                guideUrls = guideUrls,
+                guideStamp = { url -> GuideImportStamp.of(appContext, url) }
+            )
+            val cachedNegative = loadCachedMatches(
+                playlistUrl = playlistUrl,
+                epgUrl = negativeKey,
+                playlistChannelIds = ids.filterNot { it in cachedMatches }
+            )
+            val unresolved = chunk.filterNot { channel ->
+                cachedMatches.containsKey(channel.id) || cachedNegative.containsKey(channel.id)
+            }
+            if (unresolved.isNotEmpty()) {
+                resolveMatchesViaAliasIndex(
+                    playlistUrl = playlistUrl,
+                    epgUrls = guideUrls,
+                    playlistChannels = chunk,
+                    cachedMatches = cachedMatches,
+                    cachedNegative = cachedNegative,
+                    negativeKey = negativeKey,
+                    traceChunk = "background",
+                    entryRequestId = null,
+                    writeSynchronously = true
+                )
+            }
+            index += chunk.size
+            yield()
+            delay(BACKGROUND_MATCH_YIELD_MS)
+        }
+    }
+
+    private fun guideRevisionOf(guideUrls: List<String>): String =
+        guideUrls.joinToString("\u0001") { url ->
+            val normalized = url.trim()
+            "$normalized=${GuideRevision.of(normalized)}"
+        }
+
+    /**
+     * Backfills persisted alias rows for guide channels imported before the
+     * alias table existed. Runs off the entry path (repository init / warm).
+     */
+    suspend fun backfillGuideChannelAliasesIfNeeded() = withContext(Dispatchers.IO) {
+        aliasBackfillMutex.withLock {
+            val missing = dao.sourceUrlsWithChannelsMissingAliases()
+            missing.forEach { url ->
+                val sourceId = dao.ensureSourceId(url)
+                val channels = dao.getChannelsBySource(url)
+                channels.chunked(BACKGROUND_MATCH_CHUNK_SIZE).forEach { batch ->
+                    currentCoroutineContext().ensureActive()
+                    EpgWriteGate.holdWhilePlaying()
+                    dao.deleteChannelAliasesForChannels(sourceId, batch.map { it.id })
+                    val aliases = batch.flatMap { channel ->
+                        epgChannelAliasKeys(
+                            id = channel.id,
+                            primaryDisplayName = channel.primaryDisplayName,
+                            allDisplayNames = channel.allDisplayNames
+                        ).map { alias ->
+                            EpgChannelAliasEntity(
+                                sourceId = sourceId,
+                                channelId = channel.id,
+                                aliasKey = alias.key,
+                                kind = alias.kind
+                            )
+                        }
+                    }
+                    if (aliases.isNotEmpty()) dao.insertChannelAliases(aliases)
+                    yield()
+                }
+            }
+        }
+    }
+
+    private suspend fun prewarmCachedEntryHeadMatches() {
+        val prefs = iptvPrefs()
+        val primaryUrl = prefs.getString("playlist_url", "").orEmpty().trim()
+        if (primaryUrl.isBlank()) return
+        val playlist = runCatchingCancellable {
+            loadCachedPlaylist(primaryUrl, prefs.getString("playlist_name", ""))
+        }.getOrNull() ?: return
+        val hidden = prefs.getStringSet("hidden_channel_ids", emptySet()).orEmpty()
+        val headIds = playlist.channels.asSequence()
+            .filterNot { it.id in hidden }
+            .map { it.id }
+            .distinct()
+            .take(GuideEntryFirstPaint.HEAD_CHANNELS)
+            .toList()
+        if (headIds.isNotEmpty()) {
+            prewarmGuideEntryMatches(playlist, configuredGuideUrls(), headIds)
+        }
+    }
+
+    /**
+     * After a completed import, schedule the background match pass for the
+     * cached primary playlist even when no ViewModel ran the import (the
+     * refresh worker). Extras are namespaced by the ViewModel and are covered
+     * by its own schedule after restore.
+     */
+    private fun scheduleCachedPrimaryMatchWarmup() {
+        val prefs = iptvPrefs()
+        val primaryUrl = prefs.getString("playlist_url", "").orEmpty().trim()
+        val guideUrls = configuredGuideUrls()
+        if (primaryUrl.isBlank() || guideUrls.isEmpty()) return
+        matchWriteScope.launch {
+            runCatchingCancellable {
+                val playlist = loadCachedPlaylist(
+                    primaryUrl,
+                    prefs.getString("playlist_name", "")
+                ) ?: return@launch
+                val hidden = prefs.getStringSet("hidden_channel_ids", emptySet()).orEmpty()
+                val visible = playlist.channels
+                    .asSequence()
+                    .filterNot { it.id in hidden }
+                    .distinctBy { it.id }
+                    .toList()
+                if (visible.isEmpty()) return@launch
+                val priority = visible.take(MAX_GUIDE_CHANNELS_PER_REQUEST).map { it.id }
+                scheduleGuideMatchBackfill(
+                    playlist = playlist.copy(channels = visible),
+                    epgUrls = guideUrls,
+                    priorityChannelIds = priority
+                )
+            }
+        }
+    }
+
+    private fun configuredGuideUrls(): List<String> {
+        val urls = GuideFiles.guideUrls(appContext).toMutableList()
+        if (iptvPrefs().getBoolean(FreeLineup.XUMO_EPG_APPLIED_KEY, false)) {
+            urls += XumoGuide.SOURCE_KEY
+        }
+        return urls.map(String::trim).filter(String::isNotEmpty).distinct()
+    }
+
+    /**
+     * Batch B: resolve missing playlist verdicts through the indexed alias
+     * table, preserving [matchEpgChannel]'s exact pass order and source order.
+     * No 18k-channel snapshot is read or built here.
+     */
+    private suspend fun resolveMatchesViaAliasIndex(
+        playlistUrl: String,
+        epgUrls: List<String>,
+        playlistChannels: List<IptvChannel>,
+        cachedMatches: Map<String, PlaylistEpgMatchEntity>,
+        cachedNegative: Map<String, PlaylistEpgMatchEntity>,
+        negativeKey: String?,
+        traceChunk: String,
+        entryRequestId: String?,
+        writeSynchronously: Boolean = false
+    ): Map<String, ResolvedEpgMatch> = withContext(Dispatchers.IO) {
+        val resolved = LinkedHashMap<String, ResolvedEpgMatch>(playlistChannels.size)
+        val recordsToSave = ArrayList<PlaylistEpgMatchEntity>()
+        val updatedAt = System.currentTimeMillis()
+        val channelsToResolve = playlistChannels.filter { channel ->
+            cachedMatches[channel.id] == null && !cachedNegative.containsKey(channel.id)
+        }
+        val mapsByUrl = HashMap<String, Pair<Map<String, XmltvChannel>, Map<String, XmltvChannel>>>()
+        var aliasesReady = true
+        if (channelsToResolve.isNotEmpty()) {
+            val probeKeys = playlistAliasProbeKeys(channelsToResolve).toList()
+            for (url in epgUrls) {
+                val ready = dao.hasChannelAliasesForSource(url) || !dao.hasChannelsForSource(url)
+                if (!ready) aliasesReady = false
+                if (!ready) continue
+                val rows = ArrayList<GuideAliasMatchRow>()
+                probeKeys.chunked(ALIAS_QUERY_BATCH_SIZE).forEach { batch ->
+                    rows.addAll(dao.getGuideAliasMatches(url, batch))
+                }
+                mapsByUrl[url] = buildAliasMaps(rows)
+            }
+        }
+
+        playlistChannels.forEach { channel ->
+            val cached = cachedMatches[channel.id]
+            val match = when {
+                cached != null -> ResolvedEpgMatch(
+                    epgChannel = cached.epgChannelId
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { id -> XmltvChannel(id, emptyList(), null) },
+                    matchType = cached.matchType.toEpgMatchType(),
+                    epgUrl = cached.epgUrl
+                )
+                cachedNegative.containsKey(channel.id) -> ResolvedEpgMatch(
+                    epgChannel = null,
+                    matchType = EpgMatchType.NO_MATCH
+                )
+                else -> {
+                    var found: ResolvedEpgMatch? = null
+                    for (url in epgUrls) {
+                        if (found != null) break
+                        val maps = mapsByUrl[url] ?: continue
+                        val matched = matchEpgChannel(
+                            idCandidates = channel.epgIdCandidates(),
+                            nameCandidates = channel.epgNameCandidates(),
+                            byId = maps.first,
+                            byName = maps.second,
+                            callsignCandidates = channel.epgCallsignCandidates()
+                        ) ?: continue
+                        found = ResolvedEpgMatch(
+                            epgChannel = matched.first,
+                            matchType = if (matched.second == EpgMatchKind.ID) {
+                                EpgMatchType.ID_MATCH
+                            } else {
+                                EpgMatchType.NAME_MATCH
+                            },
+                            epgUrl = url
+                        )
+                    }
+                    val resolvedMatch = found ?: ResolvedEpgMatch(
+                        epgChannel = null,
+                        matchType = EpgMatchType.NO_MATCH
+                    )
+                    val epgUrl = resolvedMatch.epgUrl
+                    if (epgUrl != null) {
+                        recordsToSave += PlaylistEpgMatchEntity(
+                            playlistUrl = playlistUrl,
+                            playlistChannelId = channel.id,
+                            epgUrl = epgUrl,
+                            epgChannelId = resolvedMatch.epgChannel?.id,
+                            matchType = resolvedMatch.matchType.name,
+                            updatedAtUtcMillis = updatedAt
+                        )
+                    } else if (negativeKey != null && aliasesReady) {
+                        // Only a fully indexed source set can honestly say "no
+                        // match"; during the one-time post-upgrade backfill a
+                        // miss must not be persisted as a durable negative.
+                        recordsToSave += PlaylistEpgMatchEntity(
+                            playlistUrl = playlistUrl,
+                            playlistChannelId = channel.id,
+                            epgUrl = negativeKey,
+                            epgChannelId = null,
+                            matchType = EpgMatchType.NO_MATCH.name,
+                            updatedAtUtcMillis = updatedAt
+                        )
+                    }
+                    resolvedMatch
+                }
+            }
+            resolved[channel.id] = match
+        }
+
+        if (recordsToSave.isNotEmpty()) {
+            if (writeSynchronously) {
+                writeMatchRecords(
+                    playlistUrl = playlistUrl,
+                    recordsToSave = recordsToSave,
+                    negativeKey = negativeKey,
+                    traceChunk = traceChunk,
+                    entryRequestId = entryRequestId
+                )
+            } else {
+                matchWriteScope.launch {
+                    writeMatchRecords(
+                        playlistUrl = playlistUrl,
+                        recordsToSave = recordsToSave,
+                        negativeKey = negativeKey,
+                        traceChunk = traceChunk,
+                        entryRequestId = entryRequestId
+                    )
+                }
+            }
+        }
+        resolved
+    }
+
+    private fun playlistAliasProbeKeys(channels: List<IptvChannel>): Set<String> {
+        val keys = HashSet<String>(channels.size * 12)
+        channels.forEach { channel ->
+            channel.epgIdCandidates().forEach { candidate ->
+                candidate?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { keys.add(epgLookupKey(it)) }
+            }
+            channel.epgNameCandidates().forEach { candidate ->
+                candidate?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { name ->
+                        keys.add(epgLookupKey(name))
+                        simplifyEpgChannelName(name)?.let(keys::add)
+                        keys.addAll(numberedVariantKeys(name))
+                        keys.addAll(platformAffixKeys(name))
+                    }
+            }
+            channel.epgCallsignCandidates().forEach { candidate ->
+                candidate?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { keys.add(epgLookupKey(it)) }
+            }
+        }
+        return keys.filterTo(HashSet()) { it.isNotBlank() }
+    }
+
+    private fun buildAliasMaps(
+        rows: List<GuideAliasMatchRow>
+    ): Pair<Map<String, XmltvChannel>, Map<String, XmltvChannel>> {
+        val byId = HashMap<String, XmltvChannel>()
+        val byName = HashMap<String, XmltvChannel>()
+        val channelCache = HashMap<String, XmltvChannel>()
+        rows.forEach { row ->
+            val channel = channelCache.getOrPut(row.channelId) {
+                EpgChannelEntity(
+                    id = row.channelId,
+                    sourceId = 0L,
+                    primaryDisplayName = row.primaryDisplayName,
+                    allDisplayNames = row.allDisplayNames,
+                    iconUrl = row.iconUrl
+                ).toXmltvChannel()
+            }
+            if (row.kind == GUIDE_ALIAS_KIND_ID) {
+                // Snapshot guideById is associateBy: the last channel wins.
+                byId[row.aliasKey] = channel
+            } else {
+                // Snapshot guideByDisplayName uses putIfAbsent: the first wins.
+                byName.putIfAbsent(row.aliasKey, channel)
+            }
+        }
+        return byId to byName
     }
 
     private suspend fun invalidateGuideSnapshot(epgUrl: String) {
@@ -2717,6 +3124,11 @@ class IptvRepository(
 
         private const val CACHE_PAGE_SIZE = 500
         private const val CHANNEL_QUERY_BATCH_SIZE = 400
+        private const val ALIAS_QUERY_BATCH_SIZE = 400
+        private const val MAX_GUIDE_CHANNELS_PER_REQUEST = 80
+        private const val BACKGROUND_MATCH_CHUNK_SIZE = 80
+        private const val BACKGROUND_MATCH_WAIT_MS = 250L
+        private const val BACKGROUND_MATCH_YIELD_MS = 25L
         // Batch G (fifth sweep, 2026-12-19): 200 channel ids per query. An
         // 18k-channel guide fill used to fan out ~750 queries at 24/query; at
         // 200/query it is ~90 (one query per 200 ids, still one per visible

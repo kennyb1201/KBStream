@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteQuery
+import com.kennyb1201.kbstream.data.iptv.epgChannelAliasKeys
 
 /**
  * Guide storage.
@@ -22,7 +23,55 @@ import androidx.sqlite.db.SupportSQLiteQuery
 interface IptvDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertChannels(channels: List<EpgChannelEntity>)
+    suspend fun insertChannelsRaw(channels: List<EpgChannelEntity>)
+
+    /**
+     * Inserts guide channels and their persisted alias keys in one transaction.
+     * Every import path and test insertion goes through here, so the alias
+     * table stays in step with `epg_channels` without a separate caller step.
+     */
+    @Transaction
+    suspend fun insertChannels(channels: List<EpgChannelEntity>) {
+        if (channels.isEmpty()) return
+        insertChannelsRaw(channels)
+        channels.groupBy { it.sourceId }.forEach { (sourceId, group) ->
+            deleteChannelAliasesForChannels(sourceId, group.map { it.id })
+            val aliases = group.flatMap { channel ->
+                epgChannelAliasKeys(
+                    id = channel.id,
+                    primaryDisplayName = channel.primaryDisplayName,
+                    allDisplayNames = channel.allDisplayNames
+                ).map { alias ->
+                    EpgChannelAliasEntity(
+                        sourceId = sourceId,
+                        channelId = channel.id,
+                        aliasKey = alias.key,
+                        kind = alias.kind
+                    )
+                }
+            }
+            if (aliases.isNotEmpty()) insertChannelAliases(aliases)
+        }
+    }
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertChannelAliases(aliases: List<EpgChannelAliasEntity>)
+
+    @Query("DELETE FROM epg_channel_aliases WHERE sourceId = :sourceId AND channelId IN (:channelIds)")
+    suspend fun deleteChannelAliasesForChannels(sourceId: Long, channelIds: List<String>)
+
+    @Query(
+        "DELETE FROM epg_channel_aliases " +
+            "WHERE sourceId = (SELECT id FROM epg_sources WHERE url = :sourceUrl)"
+    )
+    suspend fun deleteChannelAliasesBySource(sourceUrl: String)
+
+    @Query(
+        "UPDATE epg_channel_aliases " +
+            "SET sourceId = (SELECT id FROM epg_sources WHERE url = :newUrl) " +
+            "WHERE sourceId = (SELECT id FROM epg_sources WHERE url = :oldUrl)"
+    )
+    suspend fun rekeyChannelAliasesSource(oldUrl: String, newUrl: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPrograms(programs: List<EpgProgramEntity>)
@@ -175,6 +224,7 @@ interface IptvDao {
     suspend fun clearGuideBySource(sourceUrl: String, keepMatches: Boolean = false) {
         deleteProgramsBySource(sourceUrl)
         deleteChannelsBySource(sourceUrl)
+        deleteChannelAliasesBySource(sourceUrl)
         if (!keepMatches) deletePlaylistEpgMatchesByGuide(sourceUrl)
     }
 
@@ -311,6 +361,7 @@ interface IptvDao {
 
         rekeyChannelsSource(oldUrl = stagingUrl, newUrl = sourceUrl)
         rekeyProgramsSource(oldUrl = stagingUrl, newUrl = sourceUrl)
+        rekeyChannelAliasesSource(oldUrl = stagingUrl, newUrl = sourceUrl)
         deletePlaylistEpgMatchesForMissingChannels(sourceUrl)
 
         // The staging source row goes with the rows that named it. It was
@@ -339,6 +390,54 @@ interface IptvDao {
         """
     )
     suspend fun getChannelsBySource(sourceUrl: String): List<EpgChannelEntity>
+
+    /**
+     * Indexed alias lookup for one source and a batch of playlist probe keys.
+     * Joined back to the channel row so the resolver can build the same
+     * `XmltvChannel` the snapshot path built, and ordered by [aliasId] so
+     * collision winners match the snapshot's first/last-win maps.
+     */
+    @Query(
+        """
+        SELECT
+            a.aliasId AS aliasId,
+            a.aliasKey AS aliasKey,
+            a.kind AS kind,
+            c.id AS channelId,
+            c.primaryDisplayName AS primaryDisplayName,
+            c.allDisplayNames AS allDisplayNames,
+            c.iconUrl AS iconUrl
+        FROM epg_channel_aliases a
+        JOIN epg_channels c
+          ON c.sourceId = a.sourceId AND c.id = a.channelId
+        WHERE a.sourceId = (SELECT id FROM epg_sources WHERE url = :sourceUrl)
+          AND a.aliasKey IN (:aliasKeys)
+        ORDER BY a.aliasId ASC
+        """
+    )
+    suspend fun getGuideAliasMatches(
+        sourceUrl: String,
+        aliasKeys: List<String>
+    ): List<GuideAliasMatchRow>
+
+    @Query("SELECT url FROM epg_sources")
+    suspend fun getSourceUrls(): List<String>
+
+    /** Sources holding channels but no alias rows yet (post-migration backfill). */
+    @Query(
+        """
+        SELECT s.url FROM epg_sources s
+        WHERE EXISTS (SELECT 1 FROM epg_channels c WHERE c.sourceId = s.id)
+          AND NOT EXISTS (SELECT 1 FROM epg_channel_aliases a WHERE a.sourceId = s.id)
+        """
+    )
+    suspend fun sourceUrlsWithChannelsMissingAliases(): List<String>
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM epg_channel_aliases a " +
+            "WHERE a.sourceId = (SELECT id FROM epg_sources WHERE url = :sourceUrl) LIMIT 1)"
+    )
+    suspend fun hasChannelAliasesForSource(sourceUrl: String): Boolean
 
     /**
      * The first [perChannelLimit] programs per channel in the window: the guide's

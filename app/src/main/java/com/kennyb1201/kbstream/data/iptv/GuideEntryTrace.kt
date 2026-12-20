@@ -71,6 +71,11 @@ internal object GuideEntryTrace {
      */
     private var activeRequestId: String? = null
 
+    /** True while an entry is open and its first rows/focus line has not closed. */
+    fun isEntryInFlight(): Boolean = synchronized(lock) {
+        entryAtMs > 0L && !reported
+    }
+
     /** Attaches the entry's request identity (head -> fill survives on it). */
     fun attachRequest(id: String) {
         synchronized(lock) {

@@ -186,10 +186,11 @@ class GuideEntryStageSplitTest {
                 viewModel.contains("warmAllEpgSnapshots()")
         )
         assertTrue(
-            "a miss says WHY, so the next paste is not a guess between four repairs",
-            repository.contains("warm=miss(\${warmMissReason(guideUrls)})") &&
+            "a miss still says WHY for the warm diagnostics, and entry resolves via the alias index",
+            repository.contains("warmMissReason(guideUrls") &&
                 repository.contains("if (note == \"none\") return \"none\"") &&
-                repository.contains("return if (held) \"stale\" else \"dropped\"")
+                repository.contains("return if (held) \"stale\" else \"dropped\"") &&
+                repository.contains("snapshot=skipped(alias-index)")
         )
         assertTrue(
             "and the closed line names the longest span rather than making the " +

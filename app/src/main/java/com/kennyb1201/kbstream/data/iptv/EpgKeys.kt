@@ -53,6 +53,61 @@ internal fun epgAliasKeys(id: String, displayNames: List<String>): List<String> 
 internal fun normalizeEpgChannelKey(value: String): String =
     value.trim().lowercase(Locale.US)
 
+internal const val GUIDE_ALIAS_KIND_ID = "id"
+internal const val GUIDE_ALIAS_KIND_NAME = "name"
+
+/** One persisted lookup key for a guide channel; [kind] mirrors the snapshot map. */
+internal data class GuideChannelAliasKey(val key: String, val kind: String)
+
+/**
+ * The display names the guide snapshot indexes, from a stored channel row.
+ *
+ * Mirrors the repository's old private `displayNames()`: the raw id, the
+ * primary name, and every alias stored in [allDisplayNames] (newline, CR or
+ * pipe separated). The persisted alias table and the in-memory snapshot must
+ * derive the same keys, or moving resolution from one to the other would change
+ * what matches.
+ */
+internal fun epgChannelDisplayNames(
+    id: String,
+    primaryDisplayName: String,
+    allDisplayNames: String
+): List<String> = buildList {
+    add(id)
+    add(primaryDisplayName)
+    allDisplayNames
+        .split("\n", "\r", "|")
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .forEach(::add)
+}.filter(String::isNotBlank).distinct()
+
+/**
+ * The persisted alias rows for one guide channel.
+ *
+ * `id` keys are its `guideById` key; `name` keys are its `guideByDisplayName`
+ * keys. No extra guide-side callsign/numbered/platform aliases are invented:
+ * the playlist side derives those probes and looks them up in this indexed
+ * table, so the match result stays identical to [matchEpgChannel].
+ */
+internal fun epgChannelAliasKeys(
+    id: String,
+    primaryDisplayName: String,
+    allDisplayNames: String
+): List<GuideChannelAliasKey> {
+    val seen = HashSet<String>()
+    val out = ArrayList<GuideChannelAliasKey>()
+    fun add(kind: String, key: String) {
+        if (key.isBlank()) return
+        if (seen.add(kind + "\u0000" + key)) out.add(GuideChannelAliasKey(key, kind))
+    }
+    add(GUIDE_ALIAS_KIND_ID, epgLookupKey(id))
+    epgChannelDisplayNames(id, primaryDisplayName, allDisplayNames).forEach { name ->
+        add(GUIDE_ALIAS_KIND_NAME, epgLookupKey(name))
+    }
+    return out
+}
+
 /**
  * The key an imported program is STORED under, and therefore the only key a
  * program query may ask with.

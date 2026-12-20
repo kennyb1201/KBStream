@@ -278,6 +278,39 @@ class GuideSourceKeyTest {
     }
 
     @Test
+    fun `inserting channels writes persistent alias rows that promotion rekeys and clear removes`() = runBlocking {
+        val liveId = dao.ensureSourceId(guideA)
+        val aliases = epgAliasKeys("BBC.UK", listOf("BBC One HD", "BBC One")).joinToString("|")
+        dao.insertChannels(
+            listOf(
+                EpgChannelEntity(
+                    id = "BBC.UK",
+                    sourceId = liveId,
+                    primaryDisplayName = "BBC One HD",
+                    allDisplayNames = aliases,
+                    iconUrl = null
+                )
+            )
+        )
+        assertTrue(
+            "the simplified playlist name resolves through the indexed alias row",
+            dao.getGuideAliasMatches(guideA, listOf("bbcone")).isNotEmpty()
+        )
+
+        val staging = "$guideA@importing"
+        val stagingId = dao.ensureSourceId(staging)
+        dao.insertChannels(channels(stagingId, 1))
+        dao.insertPrograms(programs(stagingId, 1))
+        dao.swapStagedGuideIntoLive(guideA, stagingUrl = staging)
+
+        assertTrue("promotion rekeys the new guide's alias rows", dao.getGuideAliasMatches(guideA, listOf("ch0")).isNotEmpty())
+        assertEquals("the retired channel's aliases are gone", 0, dao.getGuideAliasMatches(guideA, listOf("bbcone")).size)
+
+        dao.clearGuideBySource(guideA)
+        assertEquals("a full source clear deletes alias rows too", 0, countOf("epg_channel_aliases"))
+    }
+
+    @Test
     fun `a promotion onto a URL that has never been imported still lands`() = runBlocking {
         // First import for this guide: there is no live source row yet, so a
         // re-key that only knew the staging id would move nothing.

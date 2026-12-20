@@ -92,8 +92,9 @@ class GuideEntryRound3Test {
         val entity = source("com/kennyb1201/kbstream/data/iptv/db/PlaylistEpgMatchEntity.kt")
         assertTrue(entity.contains("Index(value = [\"playlistUrl\", \"epgUrl\", \"playlistChannelId\"])"))
         val db = source("com/kennyb1201/kbstream/data/iptv/IptvDatabase.kt")
-        assertTrue(db.contains("version = 10"))
+        assertTrue(db.contains("version = 11"))
         assertTrue(db.contains("MIGRATION_9_10"))
+        assertTrue(db.contains("MIGRATION_10_11"))
         assertTrue(db.contains("CREATE INDEX IF NOT EXISTS"))
     }
 

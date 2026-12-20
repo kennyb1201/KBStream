@@ -30,6 +30,10 @@ import java.util.concurrent.atomic.AtomicLong
  *     an additive index on a 129MB guide users already have, so it ships as a
  *     real migration and keeps every imported program: rebuilding it costs a
  *     full provider download and parse, and the index is a few MB.
+ *
+ * v11 adds `epg_channel_aliases`: normalized guide-channel keys, written with
+ *     each import and backfilled off the entry path after upgrade, so entry
+ *     matching is indexed lookups instead of an 18k-row snapshot build.
  */
 @Database(
     entities = [
@@ -37,9 +41,10 @@ import java.util.concurrent.atomic.AtomicLong
         EpgChannelEntity::class,
         EpgProgramEntity::class,
         CachedPlaylistChannelEntity::class,
-        PlaylistEpgMatchEntity::class
+        PlaylistEpgMatchEntity::class,
+        EpgChannelAliasEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class IptvDatabase : RoomDatabase() {
@@ -114,12 +119,41 @@ abstract class IptvDatabase : RoomDatabase() {
             }
         }
 
+        /** v10→v11: persisted guide-channel alias index (Guide instant load, Batch B). */
+        internal val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `epg_channel_aliases` (" +
+                        "`aliasId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`sourceId` INTEGER NOT NULL, " +
+                        "`channelId` TEXT NOT NULL, " +
+                        "`aliasKey` TEXT NOT NULL, " +
+                        "`kind` TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "`index_epg_channel_aliases_lookup` " +
+                        "ON `epg_channel_aliases` (`sourceId`, `aliasKey`, `kind`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "`index_epg_channel_aliases_channel` " +
+                        "ON `epg_channel_aliases` (`sourceId`, `channelId`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "`index_epg_channel_aliases_unique` " +
+                        "ON `epg_channel_aliases` (`sourceId`, `aliasKey`, `kind`, `channelId`)"
+                )
+            }
+        }
+
         private fun build(context: Context, dbName: String): IptvDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 IptvDatabase::class.java,
                 dbName
-            ).addMigrations(MIGRATION_8_9, MIGRATION_9_10)
+            ).addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .addCallback(RoomBusyTimeout)

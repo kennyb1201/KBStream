@@ -1761,21 +1761,33 @@ class IptvViewModel @Inject constructor(
                 val group = readGuideEntryGroup()
                 val groupFilter =
                     group?.takeIf { it != GRID_GROUP_ALL && it !in GRID_PINNED_GROUPS }
-                val channels = playlist.channels.asSequence()
+                val visible = playlist.channels.asSequence()
                     .filter { it.id !in hidden }
+                    .distinctBy { it.id }
+                    .toList()
+                val entryGroup = visible.asSequence()
                     .filter { channel ->
                         groupFilter == null || channel.groupTitle?.trim() == groupFilter
                     }
-                    .distinctBy { it.id }
                     .take(MAX_GUIDE_CHANNELS_PER_REQUEST)
                     .map { it.id }
                     .toList()
-                val headIds = GuideEntryFirstPaint.split(channels).first
+                val headIds = GuideEntryFirstPaint.split(entryGroup).first
                 if (headIds.isNotEmpty()) {
                     repository.prewarmGuideEntryMatches(
                         playlist = playlist,
                         epgUrls = allEpgUrls(),
                         channelIds = headIds
+                    )
+                }
+                // Batch B: entry group + lookahead resolve first; the rest of
+                // the lineup follows in the background, yielding to playback,
+                // imports and guide entry.
+                if (visible.isNotEmpty()) {
+                    repository.scheduleGuideMatchBackfill(
+                        playlist = playlist.copy(channels = visible),
+                        epgUrls = allEpgUrls(),
+                        priorityChannelIds = entryGroup
                     )
                 }
             }
@@ -2235,6 +2247,9 @@ class IptvViewModel @Inject constructor(
                     applyPlaylist(cachedPlaylist)
                     Log.w(TAG, "CACHE RESTORE HIT channels=${cachedPlaylist.channels.size} source=${Redaction.url(url)}")
                     refreshIfNeeded(forceGuide = guideSourceAdded)
+                    // Batch B: resolve missing verdicts behind restore, entry
+                    // group + lookahead first.
+                    scheduleEntryHeadPrewarm()
                 } else {
                     // URL is configured but nothing cached (first entry after
                     // clearing app storage, a provider purge, or a profile
@@ -2327,6 +2342,7 @@ class IptvViewModel @Inject constructor(
             }
             applyPlaylist(loadedPlaylist)
             markUpdated(KEY_PLAYLIST_UPDATED_AT)
+            scheduleEntryHeadPrewarm()
             Log.d(TAG, "PLAYLIST LOAD SUCCESS channels=${loadedPlaylist.channels.size} source=${Redaction.url(url)}")
             // The cache-MISS path (fresh install, cleared storage, a
             // profile switch before the first load) ends up here, and the
