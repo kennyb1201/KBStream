@@ -264,19 +264,20 @@ class SportsHubScreenMobileContractTest {
         val miss = mobile.indexOf("if (results == null) {")
         assertTrue("the search has its miss branch", miss >= 0)
         val guard = mobile.indexOf("if (isLoading && sections.isEmpty()) {", miss)
-        val empty = mobile.indexOf("No games found", miss)
+        val empty = mobile.indexOf("R.string.sports_no_games_found", miss)
         assertTrue("with the loading guard inside it", guard > miss)
         assertTrue("before the empty state", guard < empty)
         assertTrue(
             "and the wait is the phone's own day-named status",
             mobile.contains(
-                "title = \"Loading scores\", message = if (selectedDay == SportsDayRules.TODAY)"
+                "title = stringResource(R.string.sports_loading_scores), message = if " +
+                    "(selectedDay == SportsDayRules.TODAY)"
             )
         )
         assertEquals(
             "one empty state, shared by both tabs",
             1,
-            Regex("No games found").findAll(mobile).count()
+            Regex("R.string.sports_no_games_found").findAll(mobile).count()
         )
     }
 

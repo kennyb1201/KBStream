@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
@@ -56,6 +57,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -353,10 +356,9 @@ fun SportsHubScreenMobile(
 
                 if (leagues.isEmpty()) {
                     SportsStatusMobile(
-                        title = "No leagues enabled",
-                        message = "Turn on a league to see its games and the channel " +
-                            "carrying them.",
-                        actionLabel = "CHOOSE LEAGUES",
+                        title = stringResource(R.string.sports_no_leagues_enabled),
+                        message = stringResource(R.string.sports_turn_on_a_league_to_see_its),
+                        actionLabel = stringResource(R.string.sports_choose_leagues),
                         onAction = { showLeagues = true },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -393,7 +395,7 @@ fun SportsHubScreenMobile(
                     KBTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = "Search teams or events…",
+                        placeholder = stringResource(R.string.sports_search_teams_or_events),
                         // The field's own clear action collapses it too: an
                         // empty field has nothing left to show.
                         onClear = {
@@ -446,11 +448,14 @@ fun SportsHubScreenMobile(
                             // it has not arrived - the same wait the branches
                             // below show (audit finding 12, 2026-12-01).
                             SportsStatusMobile(
-                                title = "Loading scores",
+                                title = stringResource(R.string.sports_loading_scores),
                                 message = if (selectedDay == SportsDayRules.TODAY) {
-                                    "Fetching today's games…"
+                                    stringResource(R.string.sports_fetching_todays_games)
                                 } else {
-                                    "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…"
+                                    stringResource(
+                                        R.string.sports_fetching_day_games,
+                                        SportsDayRules.label(selectedDay).lowercase()
+                                    )
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -459,7 +464,7 @@ fun SportsHubScreenMobile(
                             // the search is scoped to the selected day, so a hit
                             // that is simply "tomorrow" must not read as nothing.
                             SportsStatusMobile(
-                                title = "No games found",
+                                title = stringResource(R.string.sports_no_games_found),
                                 message = SportsDayRules.searchEmptyMessage(selectedDay, searchQuery),
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -543,20 +548,22 @@ fun SportsHubScreenMobile(
 
                 when {
                     section == null -> SportsStatusMobile(
-                        title = "Loading scores",
+                        title = stringResource(R.string.sports_loading_scores),
                         // Sports M2: the wait names the day it is waiting for.
                         message = if (selectedDay == SportsDayRules.TODAY) {
-                            "Fetching today's games…"
+                            stringResource(R.string.sports_fetching_todays_games)
                         } else {
-                            "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…"
+                            stringResource(
+                                R.string.sports_fetching_day_games,
+                                SportsDayRules.label(selectedDay).lowercase()
+                            )
                         },
                         modifier = Modifier.fillMaxSize()
                     )
 
                     favoritesTab && favoriteKeys.isEmpty() -> SportsStatusMobile(
-                        title = "No favorite teams yet",
-                        message = "Long-press a game on any league tab and pick the teams " +
-                            "you follow.",
+                        title = stringResource(R.string.sports_no_favorite_teams_yet),
+                        message = stringResource(R.string.sports_long_press_a_game_on_any_league),
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -567,11 +574,14 @@ fun SportsHubScreenMobile(
                         // of your teams are playing tomorrow" while loading
                         // (Sports M2).
                         isLoading && section.games.isEmpty() -> SportsStatusMobile(
-                            title = "Loading scores",
+                            title = stringResource(R.string.sports_loading_scores),
                             message = if (selectedDay == SportsDayRules.TODAY) {
-                                "Fetching today's games…"
+                                stringResource(R.string.sports_fetching_todays_games)
                             } else {
-                                "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…"
+                                stringResource(
+                                    R.string.sports_fetching_day_games,
+                                    SportsDayRules.label(selectedDay).lowercase()
+                                )
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -591,9 +601,9 @@ fun SportsHubScreenMobile(
                         )
 
                         sections.any { it.failed } -> SportsStatusMobile(
-                            title = "Couldn't reach ESPN",
-                            message = "Scores are unavailable right now.",
-                            actionLabel = "TRY AGAIN",
+                            title = stringResource(R.string.sports_couldnt_reach_espn),
+                            message = stringResource(R.string.sports_scores_are_unavailable_right_now),
+                            actionLabel = stringResource(R.string.action_try_again),
                             onAction = viewModel::refresh,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -602,7 +612,7 @@ fun SportsHubScreenMobile(
                         // today, exactly as the TV pane's does.
                         else -> SportsStatusMobile(
                             title = if (selectedDay == SportsDayRules.TODAY) {
-                                "Nothing on"
+                                stringResource(R.string.sports_nothing_on)
                             } else {
                                 SportsDayRules.label(selectedDay)
                             },
@@ -613,10 +623,12 @@ fun SportsHubScreenMobile(
 
                     section.failed && section.games.isEmpty() &&
                         section.tournaments.isEmpty() -> SportsStatusMobile(
-                        title = "Couldn't reach ESPN",
-                        message = "Scores for ${section.league.label} are unavailable " +
-                            "right now.",
-                        actionLabel = "TRY AGAIN",
+                        title = stringResource(R.string.sports_couldnt_reach_espn),
+                        message = stringResource(
+                            R.string.sports_scores_for_league_unavailable,
+                            section.league.label
+                        ),
+                        actionLabel = stringResource(R.string.action_try_again),
                         onAction = viewModel::refresh,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -626,7 +638,7 @@ fun SportsHubScreenMobile(
                     section.games.isEmpty() && section.tournaments.isEmpty() ->
                         SportsStatusMobile(
                             title = if (selectedDay == SportsDayRules.TODAY) {
-                                "Nothing on"
+                                stringResource(R.string.sports_nothing_on)
                             } else {
                                 SportsDayRules.label(selectedDay)
                             },
@@ -660,8 +672,8 @@ fun SportsHubScreenMobile(
                         .background(KBVoid)
                 ) {
                     SportsStatusMobile(
-                        title = "Loading sports",
-                        message = "Fetching today's games…",
+                        title = stringResource(R.string.sports_loading_sports),
+                        message = stringResource(R.string.sports_fetching_todays_games),
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -772,14 +784,14 @@ private fun SportsHeaderMobile(
             // is what system back does here.
             MobileBackButton(onBack = onBack)
             Text(
-                text = "SPORTS HUB",
+                text = stringResource(R.string.sports_sports_hub),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
         }
         Text(
-            text = "Live scores • tap to watch • long-press a game to follow its teams",
+            text = stringResource(R.string.sports_live_scores_tap_to_watch_long_press),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp)
@@ -913,8 +925,11 @@ private fun LeagueTabsMobile(
 private fun SearchResultsLineMobile(games: Int, events: Int, leagues: Int) {
     val total = games + events
     Text(
-        text = "$total RESULT${if (total == 1) "" else "S"} · " +
-            "$leagues LEAGUE${if (leagues == 1) "" else "S"}",
+        text = stringResource(
+            R.string.sports_search_results_summary,
+            pluralStringResource(R.plurals.sports_search_results_count, total, total),
+            pluralStringResource(R.plurals.sports_search_leagues_count, leagues, leagues)
+        ),
         style = MaterialTheme.typography.labelSmall,
         color = KBTextLo,
         modifier = Modifier.padding(bottom = 6.dp)
@@ -1016,21 +1031,20 @@ private fun LineupMissingNoticeMobile(
         KBCard(onClick = onRetry, shape = KBShapeCard, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
-                    text = "NO LINEUP LOADED",
+                    text = stringResource(R.string.sports_no_lineup_loaded),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = KBAccent
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Your playlist could not be read, so no game can be matched to a " +
-                        "channel yet. Open Live TV once to load it, or press here to try again.",
+                    text = stringResource(R.string.sports_your_playlist_could_not_be_read_so),
                     style = MaterialTheme.typography.bodySmall,
                     color = KBTextHi
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "LOAD LINEUP",
+                    text = stringResource(R.string.sports_load_lineup),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = KBAccent
@@ -1054,9 +1068,9 @@ private fun LineupMissingNoticeMobile(
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
                     text = when {
-                        freeInstalling -> "INSTALLING FREE TV…"
-                        freeInstalled -> "RETRY FREE TV"
-                        else -> "WATCH FREE CHANNELS"
+                        freeInstalling -> stringResource(R.string.sports_installing_free_tv)
+                        freeInstalled -> stringResource(R.string.sports_retry_free_tv)
+                        else -> stringResource(R.string.sports_watch_free_channels)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1065,13 +1079,9 @@ private fun LineupMissingNoticeMobile(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (freeInstalled) {
-                        "The built-in free lineup did not load. Press here to try it " +
-                            "again, or add your own playlist in Live TV."
+                        stringResource(R.string.sports_the_built_in_free_lineup_did_not)
                     } else {
-                        "No playlist yet? Start with the built-in free lineup - news, " +
-                            "local stations and free sports channels. Your own playlist " +
-                            "can be added any time; cable and regional sports channels " +
-                            "need it."
+                        stringResource(R.string.sports_no_playlist_yet_start_with_the_built)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = KBTextHi
@@ -1079,7 +1089,7 @@ private fun LineupMissingNoticeMobile(
                 if (freeFailed) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "The free lineup didn't load. Check the connection.",
+                        text = stringResource(R.string.sports_the_free_lineup_didnt_load_check_the),
                         style = MaterialTheme.typography.bodySmall,
                         color = KBDanger
                     )
@@ -1194,7 +1204,7 @@ private fun LeagueBodyMobile(
         }
         if (live.isNotEmpty()) {
             item(key = "header-live") {
-                SportsSectionHeaderMobile(title = "LIVE NOW", accent = true, count = live.size)
+                SportsSectionHeaderMobile(title = stringResource(R.string.sports_live_now), accent = true, count = live.size)
             }
             gameItemsMobile(
                 games = live,
@@ -1211,7 +1221,7 @@ private fun LeagueBodyMobile(
         if (section.tournaments.isNotEmpty()) {
             item(key = "header-tournaments") {
                 SportsSectionHeaderMobile(
-                    title = "TOURNAMENTS",
+                    title = stringResource(R.string.sports_tournaments),
                     accent = section.tournaments.any { it.state == GameState.LIVE },
                     count = section.tournaments.size
                 )
@@ -1237,7 +1247,7 @@ private fun LeagueBodyMobile(
 
         if (upcoming.isNotEmpty()) {
             item(key = "header-upcoming") {
-                SportsSectionHeaderMobile(title = "UPCOMING", count = upcoming.size)
+                SportsSectionHeaderMobile(title = stringResource(R.string.sports_upcoming), count = upcoming.size)
             }
             gameItemsMobile(
                 games = upcoming,
@@ -1253,7 +1263,7 @@ private fun LeagueBodyMobile(
 
         if (final.isNotEmpty()) {
             item(key = "header-final") {
-                SportsSectionHeaderMobile(title = "FINAL", count = final.size)
+                SportsSectionHeaderMobile(title = stringResource(R.string.sports_final), count = final.size)
             }
             gameItemsMobile(
                 games = final,
@@ -1457,11 +1467,16 @@ private fun TeamRowMobile(game: SportsGame, team: SportsTeam, favorite: Boolean)
                 team.rank?.let { "#$it" },
                 team.abbreviation.ifBlank { team.displayName }
             ).joinToString(" ")
+            val teamLine = listOfNotNull(
+                code,
+                team.record?.trim()?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
             Text(
-                text = listOfNotNull(
-                    code,
-                    team.record?.trim()?.takeIf { it.isNotBlank() }
-                ).joinToString(" · ").let { if (favorite) "★ $it" else it },
+                text = if (favorite) {
+                    stringResource(R.string.sports_favorite_star_prefix, teamLine)
+                } else {
+                    teamLine
+                },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (favorite) KBAccent else KBTextHi,
@@ -1506,7 +1521,7 @@ private fun GameStatusLineMobile(game: SportsGame, livePulse: State<Float>) {
             )
 
             GameState.FINAL -> Text(
-                text = "Final",
+                text = stringResource(R.string.sports_final_2),
                 style = MaterialTheme.typography.bodySmall,
                 color = KBTextLo
             )
@@ -1658,9 +1673,9 @@ private fun ChannelLineMobile(
     if (channel == null) {
         Text(
             text = when {
-                !matchingDone -> "Finding channel…"
-                lineupMissing -> "Lineup not loaded"
-                else -> "Not in your playlist"
+                !matchingDone -> stringResource(R.string.sports_finding_channel)
+                lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)
+                else -> stringResource(R.string.sports_not_in_your_playlist)
             },
             style = MaterialTheme.typography.labelSmall,
             color = KBTextLo,
@@ -1786,7 +1801,7 @@ private fun LeaderboardMobile(leaders: List<Leader>) {
             ) {
                 LeaderFlagMobile(leader = leader)
                 Text(
-                    text = "${index + 1}. ${leader.name}",
+                    text = stringResource(R.string.sports_ranked_name, index + 1, leader.name),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (index == 0) KBTextHi else KBTextLo,
                     maxLines = 1,
@@ -1849,17 +1864,17 @@ private fun StandingsBodyMobile(
     when {
         groups == null && loading -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
             SportsStatusMobile(
-                title = "Loading standings",
-                message = "Reading the ${league.label} table…",
+                title = stringResource(R.string.sports_loading_standings),
+                message = stringResource(R.string.sports_reading_league_table, league.label),
                 modifier = Modifier.fillMaxSize()
             )
         }
 
         groups == null && failed -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
             SportsStatusMobile(
-                title = "Couldn't reach ESPN",
-                message = "Standings for ${league.label} are unavailable right now.",
-                actionLabel = "TRY AGAIN",
+                title = stringResource(R.string.sports_couldnt_reach_espn),
+                message = stringResource(R.string.sports_standings_for_league_unavailable, league.label),
+                actionLabel = stringResource(R.string.action_try_again),
                 onAction = onRetry,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1867,8 +1882,8 @@ private fun StandingsBodyMobile(
 
         groups.isNullOrEmpty() -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
             SportsStatusMobile(
-                title = "No standings",
-                message = "No standings for ${league.label} right now.",
+                title = stringResource(R.string.sports_no_standings),
+                message = stringResource(R.string.sports_no_standings_for_league, league.label),
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -2098,7 +2113,11 @@ private fun StandingRowMobile(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (followed) "★ ${entry.abbreviation}" else entry.abbreviation,
+                    text = if (followed) {
+                        stringResource(R.string.sports_favorite_star_prefix, entry.abbreviation)
+                    } else {
+                        entry.abbreviation
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (followed) KBAccent else KBTextHi,
@@ -2124,8 +2143,13 @@ private fun StandingRowMobile(
                     // a league that cannot tie has no draws count to show.
                     text = when {
                         points -> columns.joinToString("-") { entry.pointsCell(it) }
-                        ties -> "${entry.wins}-${entry.losses}-${entry.ties}"
-                        else -> "${entry.wins}-${entry.losses}"
+                        ties -> stringResource(
+                            R.string.sports_record_with_ties,
+                            entry.wins,
+                            entry.losses,
+                            entry.ties
+                        )
+                        else -> stringResource(R.string.sports_record, entry.wins, entry.losses)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = InterFamily,
@@ -2134,11 +2158,14 @@ private fun StandingRowMobile(
                 )
                 Text(
                     text = if (points) {
-                        "PTS ${entry.points}"
+                        stringResource(R.string.sports_points_abbr, entry.points)
                     } else {
-                        "PCT ${standingsTextMobile(entry.winPercent)} · " +
-                            "GB ${standingsTextMobile(entry.gamesBehind)} · " +
-                            "STRK ${standingsTextMobile(entry.streak)}"
+                        stringResource(
+                            R.string.sports_standings_line,
+                            standingsTextMobile(entry.winPercent),
+                            standingsTextMobile(entry.gamesBehind),
+                            standingsTextMobile(entry.streak)
+                        )
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = KBTextLo,
@@ -2239,7 +2266,7 @@ private fun GameDetailSheetMobile(
 
     Dialog(onDismissRequest = onClose) {
         KBDialogPanel(
-            title = "MATCHUP",
+            title = stringResource(R.string.sports_matchup),
             subtitle = SportsDetailRules.matchupTitle(game),
             modifier = Modifier.fillMaxHeight(0.92f)
         ) {
@@ -2268,13 +2295,13 @@ private fun GameDetailSheetMobile(
             // so a one-off game had no control at all (audit: sports F3).
             if (game.state == GameState.UPCOMING) {
                 MobileReminderToggleRow(
-                    label = "Remind me when this game starts",
+                    label = stringResource(R.string.sports_remind_me_when_this_game_starts),
                     checked = reminderRequested,
                     onToggle = onToggleReminder
                 )
             } else if (reminderRequested) {
                 Text(
-                    text = "Reminder set \u2014 this game has started.",
+                    text = stringResource(R.string.sports_reminder_set_this_game_has_started),
                     style = MaterialTheme.typography.bodySmall,
                     color = KBTextLo
                 )
@@ -2297,7 +2324,7 @@ private fun GameDetailSheetMobile(
                 val leaderLines = SportsDetailRules.leaderLines(game)
                 if (leaderLines.isNotEmpty()) {
                     Text(
-                        text = "LEADERS",
+                        text = stringResource(R.string.sports_leaders),
                         style = MaterialTheme.typography.labelSmall,
                         color = KBTextLo,
                         modifier = Modifier.padding(top = 4.dp)
@@ -2313,7 +2340,7 @@ private fun GameDetailSheetMobile(
 
                 if (backups.isNotEmpty()) {
                     Text(
-                        text = "BACKUP CHANNELS",
+                        text = stringResource(R.string.sports_backup_channels),
                         style = MaterialTheme.typography.labelSmall,
                         color = KBTextLo,
                         modifier = Modifier.padding(top = 6.dp)
@@ -2496,7 +2523,7 @@ private fun StatsSectionMobile(game: SportsGame, summary: EspnGameSummary) {
 
         summary.lastPlay?.takeIf { it.isNotBlank() }?.let { play ->
             Text(
-                text = "Last: $play",
+                text = stringResource(R.string.sports_last_play, play),
                 style = MaterialTheme.typography.bodySmall,
                 fontStyle = FontStyle.Italic,
                 color = KBTextLo,
@@ -2538,8 +2565,11 @@ private fun WinProbabilityBarMobile(game: SportsGame, homePercent: Int) {
         }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "${game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()} " +
-                "$homePercent%",
+            text = stringResource(
+                R.string.sports_home_percent,
+                game.home.abbreviation.ifBlank { game.home.displayName }.uppercase(),
+                homePercent
+            ),
             style = MaterialTheme.typography.labelSmall,
             color = KBTextHi
         )
@@ -2582,7 +2612,7 @@ private fun TournamentDetailSheetMobile(
 
     Dialog(onDismissRequest = onClose) {
         KBDialogPanel(
-            title = "TOURNAMENT",
+            title = stringResource(R.string.sports_tournament),
             subtitle = event.name.ifBlank { event.league },
             modifier = Modifier.fillMaxHeight(0.92f)
         ) {
@@ -2617,7 +2647,7 @@ private fun TournamentDetailSheetMobile(
 
                 if (event.leaders.isNotEmpty()) {
                     Text(
-                        text = "LEADERS",
+                        text = stringResource(R.string.sports_leaders),
                         style = MaterialTheme.typography.labelSmall,
                         color = KBTextLo,
                         modifier = Modifier.padding(top = 4.dp)
@@ -2626,7 +2656,7 @@ private fun TournamentDetailSheetMobile(
                 }
 
                 Text(
-                    text = "CHANNEL",
+                    text = stringResource(R.string.sports_channel),
                     style = MaterialTheme.typography.labelSmall,
                     color = KBTextLo,
                     modifier = Modifier.padding(top = 6.dp)
@@ -2639,7 +2669,7 @@ private fun TournamentDetailSheetMobile(
 
                 if (backups.isNotEmpty()) {
                     Text(
-                        text = "BACKUP CHANNELS",
+                        text = stringResource(R.string.sports_backup_channels),
                         style = MaterialTheme.typography.labelSmall,
                         color = KBTextLo,
                         modifier = Modifier.padding(top = 6.dp)
@@ -2689,7 +2719,7 @@ private fun FavoriteTeamsDialogMobile(
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose) {
-        KBDialogPanel(title = "Follow teams") {
+        KBDialogPanel(title = stringResource(R.string.sports_follow_teams)) {
             Text(
                 text = game.name,
                 style = MaterialTheme.typography.bodySmall,
@@ -2726,7 +2756,7 @@ private fun FavoriteTeamsDialogMobile(
                             )
                         }
                         Text(
-                            text = if (followed) "FOLLOWING" else "FOLLOW",
+                            text = if (followed) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (followed) KBVoid else KBTextLo,
                             modifier = Modifier
@@ -2741,12 +2771,12 @@ private fun FavoriteTeamsDialogMobile(
             }
 
             Text(
-                text = "Your teams get a FAVORITES tab of their own.",
+                text = stringResource(R.string.sports_your_teams_get_a_favorites_tab_of),
                 style = MaterialTheme.typography.labelSmall,
                 color = KBTextLo
             )
 
-            KBButton(label = "DONE", onClick = onClose)
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
     }
 }
@@ -2789,30 +2819,33 @@ private fun TeamScheduleSheetMobile(
             modifier = Modifier.fillMaxHeight(0.92f)
         ) {
             KBButton(
-                label = if (favorite) "FOLLOWING" else "FOLLOW",
+                label = if (favorite) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
                 onClick = { onToggleFavorite(!favorite) }
             )
 
             when {
                 state.loading -> SportsStatusMobile(
-                    title = "Loading the season",
-                    message = "Fetching ${state.team.displayName}'s schedule…",
+                    title = stringResource(R.string.sports_loading_the_season),
+                    message = stringResource(
+                        R.string.sports_fetching_team_schedule,
+                        state.team.displayName
+                    ),
                     modifier = Modifier.fillMaxSize()
                 )
 
                 state.failed -> SportsStatusMobile(
-                    title = "Couldn't reach ESPN",
-                    message = "This team's season didn't load.",
+                    title = stringResource(R.string.sports_couldnt_reach_espn),
+                    message = stringResource(R.string.sports_this_teams_season_didnt_load),
                     // The phone's own retry wording, the same the standings
                     // failure uses - and the same fix: the season must not be
                     // the one hub failure with no action (spec 2026-11-30, G2).
-                    actionLabel = "TRY AGAIN",
+                    actionLabel = stringResource(R.string.action_try_again),
                     onAction = onRetry,
                     modifier = Modifier.fillMaxSize()
                 )
 
                 groups.isEmpty -> SportsStatusMobile(
-                    title = "No games yet",
+                    title = stringResource(R.string.sports_no_games_yet),
                     message = SportsTeamScheduleRules.emptyLine(groups).orEmpty(),
                     modifier = Modifier.fillMaxSize()
                 )
@@ -2827,7 +2860,7 @@ private fun TeamScheduleSheetMobile(
                 }
             }
 
-            KBButton(label = "CLOSE", onClick = onClose)
+            KBButton(label = stringResource(R.string.action_close), onClick = onClose)
         }
     }
 }
@@ -2881,7 +2914,11 @@ private fun TeamScheduleRowMobile(game: SportsGame, onClick: () -> Unit) {
                     text = if (game.state == GameState.UPCOMING) {
                         SportsDetailRules.statusLine(game, rememberUse24HourClock())
                     } else {
-                        "${SportsDetailRules.statusLine(game, rememberUse24HourClock())} • ${SportsDetailRules.scoreLine(game)}"
+                        stringResource(
+                            R.string.sports_detail_status_line,
+                            SportsDetailRules.statusLine(game, rememberUse24HourClock()),
+                            SportsDetailRules.scoreLine(game)
+                        )
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (game.state == GameState.LIVE) KBDanger else KBTextLo
@@ -2911,9 +2948,8 @@ private fun LeaguesPanelMobile(
 ) {
     Dialog(onDismissRequest = onClose) {
         KBDialogPanel(
-            title = "Leagues",
-            subtitle = "Only enabled leagues are fetched and shown. Use ▲ ▼ to set " +
-                "the tab order.",
+            title = stringResource(R.string.sports_leagues),
+            subtitle = stringResource(R.string.sports_only_enabled_leagues_are_fetched_and_shown),
             modifier = Modifier.fillMaxHeight(0.9f)
         ) {
             Column(
@@ -2936,7 +2972,7 @@ private fun LeaguesPanelMobile(
                 }
 
                 Text(
-                    text = "GAME REMINDERS",
+                    text = stringResource(R.string.sports_game_reminders),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = KBTextLo,
@@ -2955,7 +2991,7 @@ private fun LeaguesPanelMobile(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Notify me when followed teams play",
+                            text = stringResource(R.string.sports_notify_me_when_followed_teams_play),
                             style = MaterialTheme.typography.bodyMedium,
                             color = KBTextHi,
                             maxLines = 2,
@@ -2968,7 +3004,7 @@ private fun LeaguesPanelMobile(
                 }
 
                 Text(
-                    text = "CHANNEL MEMORY",
+                    text = stringResource(R.string.sports_channel_memory),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = KBTextLo,
@@ -2977,7 +3013,7 @@ private fun LeaguesPanelMobile(
                 ClearMemoryRowMobile(onClear = onClearMemory)
             }
 
-            KBButton(label = "DONE", onClick = onClose)
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
     }
 }
@@ -3061,7 +3097,7 @@ private fun ClearMemoryRowMobile(onClear: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Forget learned channel picks",
+                text = stringResource(R.string.sports_forget_learned_channel_picks),
                 style = MaterialTheme.typography.bodyMedium,
                 color = KBTextHi,
                 maxLines = 1,
@@ -3069,7 +3105,7 @@ private fun ClearMemoryRowMobile(onClear: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = if (cleared) "CLEARED" else "CLEAR",
+                text = if (cleared) stringResource(R.string.sports_cleared) else stringResource(R.string.addons_clear),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (cleared) KBVoid else KBTextLo,
                 modifier = Modifier
@@ -3092,12 +3128,12 @@ private fun rememberLivePulseMobile(enabled: Boolean): State<Float> {
     val held = remember { mutableStateOf(1f) }
     val reducedMotion = rememberReducedMotion()
     if (reducedMotion || !enabled) return held
-    val transition = rememberInfiniteTransition(label = "sportsLiveMobile")
+    val transition = rememberInfiniteTransition(label = stringResource(R.string.sports_sportslivemobile))
     return transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1000), RepeatMode.Reverse),
-        label = "sportsLivePulseMobile"
+        label = stringResource(R.string.sports_sportslivepulsemobile)
     )
 }
 

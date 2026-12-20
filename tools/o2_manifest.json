@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1716,
+    "candidates": 1616,
     "by_category": {
       "ALLOWLIST": 34,
-      "AUTO": 1141,
+      "AUTO": 1069,
       "CANVAS": 10,
-      "FORMAT": 284,
+      "FORMAT": 257,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
-      "PLURAL": 17
+      "PLURAL": 16
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 1068,
-    "collapsed_duplicates": 648,
-    "duplicate_groups": 371,
-    "ambiguous": 103
+    "unique_copy_groups": 1048,
+    "collapsed_duplicates": 568,
+    "duplicate_groups": 321,
+    "ambiguous": 98
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -26,17 +26,6 @@
     "ALLOWLIST": "never extract; see reason on each site"
   },
   "by_file": [
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "count": 109,
-      "by_category": {
-        "ALLOWLIST": 2,
-        "AUTO": 72,
-        "FORMAT": 27,
-        "PLAYER_NOTIFICATION_WIDGET_A11Y": 7,
-        "PLURAL": 1
-      }
-    },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
       "count": 101,
@@ -375,6 +364,14 @@
       "by_category": {
         "AUTO": 6,
         "FORMAT": 4
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
+      "count": 9,
+      "by_category": {
+        "ALLOWLIST": 2,
+        "PLAYER_NOTIFICATION_WIDGET_A11Y": 7
       }
     },
     {
@@ -1089,17 +1086,6 @@
       "proposed_key": "app_already_on_this_profiles_my_list"
     },
     {
-      "id": "07a990d52a",
-      "literal": "RETRY FREE TV",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_retry_free_tv"
-    },
-    {
       "id": "092d255053",
       "literal": "Nothing found for $name",
       "category": "FORMAT",
@@ -1187,17 +1173,6 @@
       "proposed_key": "library_remove_from_library"
     },
     {
-      "id": "0db42b31cf",
-      "literal": "TOURNAMENTS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_tournaments"
-    },
-    {
       "id": "0e0cd0bf27",
       "literal": "bingecat",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1210,17 +1185,6 @@
       "proposed_key": "player_bingecat"
     },
     {
-      "id": "0e4f2ae3a9",
-      "literal": "No standings for ${league.label} right now.",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_standings_for_value_right_now"
-    },
-    {
       "id": "12cd004272",
       "literal": "Save to My List",
       "category": "FORMAT",
@@ -1230,17 +1194,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt"
       ],
       "proposed_key": "app_save_to_my_list"
-    },
-    {
-      "id": "142f3869f7",
-      "literal": "Lineup not loaded",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_lineup_not_loaded"
     },
     {
       "id": "1516c77260",
@@ -1263,17 +1216,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
       ],
       "proposed_key": "app_checking_installed_stream_add_ons"
-    },
-    {
-      "id": "16fff9b566",
-      "literal": "Remind me when this game starts",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_remind_me_when_this_game_starts"
     },
     {
       "id": "1702949aee",
@@ -1359,17 +1301,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
       ],
       "proposed_key": "detail_mark_entire_series_as_watched"
-    },
-    {
-      "id": "1b91392a05",
-      "literal": "MATCHUP",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_matchup"
     },
     {
       "id": "1d82d37f6f",
@@ -1526,17 +1457,6 @@
       "proposed_key": "addons_arrange_the_rails_on_home_changes_are"
     },
     {
-      "id": "2ccf9a601f",
-      "literal": "Scores are unavailable right now.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_scores_are_unavailable_right_now"
-    },
-    {
       "id": "2dd7b66b66",
       "literal": "Set as Home hero backdrop",
       "category": "AUTO",
@@ -1587,17 +1507,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt"
       ],
       "proposed_key": "guide_hidden_items"
-    },
-    {
-      "id": "2f19777544",
-      "literal": "Final",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_final_2"
     },
     {
       "id": "3050e48d60",
@@ -1760,17 +1669,6 @@
       "proposed_key": "player_wrong_timing_hide_for_this_episode"
     },
     {
-      "id": "3a0a3ebc52",
-      "literal": "Notify me when followed teams play",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_notify_me_when_followed_teams_play"
-    },
-    {
       "id": "3a384ce75a",
       "literal": "UNDO",
       "category": "AUTO",
@@ -1792,17 +1690,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt"
       ],
       "proposed_key": "app_get_a_notification_on_the_day_a"
-    },
-    {
-      "id": "3a4e510e00",
-      "literal": "The built-in free lineup did not load. Press here to try it ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_the_built_in_free_lineup_did_not"
     },
     {
       "id": "3a951f5dc5",
@@ -1898,17 +1785,6 @@
       "proposed_key": "addons_https_kb_collections_json"
     },
     {
-      "id": "41eaf415e5",
-      "literal": "Fetching today's games…",
-      "category": "AUTO",
-      "count": 5,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_fetching_todays_games"
-    },
-    {
       "id": "440fbefa47",
       "literal": "Remove from this list",
       "category": "AUTO",
@@ -1928,17 +1804,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_copy"
-    },
-    {
-      "id": "44e02e0b1c",
-      "literal": "CHANNEL MEMORY",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_channel_memory"
     },
     {
       "id": "45dd8c4356",
@@ -2003,17 +1868,6 @@
       "proposed_key": "app_watched_hidden"
     },
     {
-      "id": "49c4a90b00",
-      "literal": "${index + 1}. ${leader.name}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_value_value"
-    },
-    {
       "id": "49f6a391fd",
       "literal": "SHOW ALL",
       "category": "AUTO",
@@ -2036,28 +1890,6 @@
       "proposed_key": "player_hide_this_value_segment_for_this_episode"
     },
     {
-      "id": "4c76dd155e",
-      "literal": "Your teams get a FAVORITES tab of their own.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_your_teams_get_a_favorites_tab_of"
-    },
-    {
-      "id": "4d2e1c532e",
-      "literal": "Leagues",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_leagues"
-    },
-    {
       "id": "4e933ae151",
       "literal": "MANAGE RAILS",
       "category": "AUTO",
@@ -2078,16 +1910,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "search_best_match"
-    },
-    {
-      "id": "4ff7629fbf",
-      "literal": "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…",
-      "category": "FORMAT",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
-      ],
-      "proposed_key": "sports_fetching_value_s_games"
     },
     {
       "id": "507b29988a",
@@ -2133,17 +1955,6 @@
       "proposed_key": "addons_move_up_one"
     },
     {
-      "id": "52aefee8d2",
-      "literal": "again, or add your own playlist in Live TV.",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_again_or_add_your_own_playlist_in"
-    },
-    {
       "id": "5350043ff6",
       "literal": "}",
       "category": "ALLOWLIST",
@@ -2176,17 +1987,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "settings_deleting"
-    },
-    {
-      "id": "556483f6b5",
-      "literal": "TOURNAMENT",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_tournament"
     },
     {
       "id": "558e9a9e8a",
@@ -2226,17 +2026,6 @@
       "proposed_key": "detail_network_2"
     },
     {
-      "id": "5dd845a05e",
-      "literal": "Last: $play",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_last_value"
-    },
-    {
       "id": "5e1e5a5808",
       "literal": "Open in Grid",
       "category": "AUTO",
@@ -2271,17 +2060,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
       "proposed_key": "app_all_watched"
-    },
-    {
-      "id": "5ee05cd96f",
-      "literal": "No leagues enabled",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_leagues_enabled"
     },
     {
       "id": "5f429d9414",
@@ -2487,17 +2265,6 @@
       "proposed_key": "simkl_return_to_continue_watching_on_simkl"
     },
     {
-      "id": "6ed4a10926",
-      "literal": "Your playlist could not be read, so no game can be matched to a ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_your_playlist_could_not_be_read_so"
-    },
-    {
       "id": "7051aa523d",
       "literal": "Clear every season on this device and your trackers",
       "category": "AUTO",
@@ -2650,39 +2417,6 @@
       "proposed_key": "app_remove_this_title_from_every_screen"
     },
     {
-      "id": "77dcee7d97",
-      "literal": "GAME REMINDERS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_game_reminders"
-    },
-    {
-      "id": "7a7af87dc5",
-      "literal": "No playlist yet? Start with the built-in free lineup - news, ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_playlist_yet_start_with_the_built"
-    },
-    {
-      "id": "7a9b8cc1fe",
-      "literal": "${game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()} ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_value_uppercase"
-    },
-    {
       "id": "7b0405c96f",
       "literal": "ALL",
       "category": "AUTO",
@@ -2704,17 +2438,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_hide_from_home"
-    },
-    {
-      "id": "7c1d87b203",
-      "literal": "This team's season didn't load.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_this_teams_season_didnt_load"
     },
     {
       "id": "7dacad3055",
@@ -2792,16 +2515,6 @@
       "proposed_key": "search_resolving_value"
     },
     {
-      "id": "81a91c69bd",
-      "literal": "Loading scores",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
-      ],
-      "proposed_key": "sports_loading_scores"
-    },
-    {
       "id": "82ef3f2f34",
       "literal": "Play from Beginning",
       "category": "AUTO",
@@ -2829,17 +2542,6 @@
       "proposed_key": "app_hide_everywhere"
     },
     {
-      "id": "843b99e150",
-      "literal": "Follow teams",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_follow_teams"
-    },
-    {
       "id": "85238c2038",
       "literal": "Open calendar",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2860,28 +2562,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_nothing_here_yet_long_press_any_poster"
-    },
-    {
-      "id": "857034fb8c",
-      "literal": "★ ${entry.abbreviation}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_value_2"
-    },
-    {
-      "id": "865b8d1423",
-      "literal": "LIVE NOW",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_live_now"
     },
     {
       "id": "8672cef5de",
@@ -2928,28 +2608,6 @@
       "proposed_key": "app_reminder_off_value"
     },
     {
-      "id": "87dd4115f0",
-      "literal": "${SportsDetailRules.statusLine(game, rememberUse24HourClock())} • ${SportsDetailRules.scoreLine(game)}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_value_value_3"
-    },
-    {
-      "id": "885ab2f094",
-      "literal": "Not in your playlist",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_not_in_your_playlist"
-    },
-    {
       "id": "886900ce4f",
       "literal": "Sports hub",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2981,18 +2639,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
       ],
       "proposed_key": "sports_refresh"
-    },
-    {
-      "id": "89bd84ba38",
-      "literal": "UPCOMING",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "guide_upcoming"
     },
     {
       "id": "8b6251a989",
@@ -3040,17 +2686,6 @@
       "proposed_key": "addons_move_down_one"
     },
     {
-      "id": "8d1f37076a",
-      "literal": "Forget learned channel picks",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_forget_learned_channel_picks"
-    },
-    {
       "id": "8d9c112175",
       "literal": "List name",
       "category": "AUTO",
@@ -3091,19 +2726,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaRow.kt"
       ],
       "proposed_key": "detail_show_this_still_everywhere_the_titles_backdrop"
-    },
-    {
-      "id": "8f20e3a9ef",
-      "literal": "INSTALLING FREE TV…",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "guide_installing_free_tv"
     },
     {
       "id": "90a2d2a07a",
@@ -3215,28 +2837,6 @@
       "proposed_key": "addons_build_a_rail_from_filters"
     },
     {
-      "id": "99b8398ae3",
-      "literal": "FOLLOW",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_follow"
-    },
-    {
-      "id": "9a6076af4b",
-      "literal": "Standings for ${league.label} are unavailable right now.",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_standings_for_value_are_unavailable_right_now"
-    },
-    {
       "id": "9a94d7b57f",
       "literal": "NEWEST",
       "category": "AUTO",
@@ -3325,28 +2925,6 @@
       "proposed_key": "settings_back_to_items"
     },
     {
-      "id": "9dd72f7a9c",
-      "literal": "BACKUP CHANNELS",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_backup_channels"
-    },
-    {
-      "id": "9ef583d348",
-      "literal": "FOLLOWING",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_following"
-    },
-    {
       "id": "9fb14d34b4",
       "literal": "REMOVE COLLECTION SOURCE?",
       "category": "AUTO",
@@ -3403,41 +2981,6 @@
       "proposed_key": "library_loading"
     },
     {
-      "id": "a2ac642c50",
-      "literal": "WATCH FREE CHANNELS",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "guide_watch_free_channels"
-    },
-    {
-      "id": "a2ac674628",
-      "literal": "Live scores • tap to watch • long-press a game to follow its teams",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_live_scores_tap_to_watch_long_press"
-    },
-    {
-      "id": "a2fb8ec10e",
-      "literal": "Couldn't reach ESPN",
-      "category": "AUTO",
-      "count": 8,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_couldnt_reach_espn"
-    },
-    {
       "id": "a35fb30b35",
       "literal": "Tap UNWATCHED to show watched titles.",
       "category": "AUTO",
@@ -3449,17 +2992,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
       "proposed_key": "app_tap_unwatched_to_show_watched_titles"
-    },
-    {
-      "id": "a424b61be1",
-      "literal": "Search teams or events…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_search_teams_or_events"
     },
     {
       "id": "a57a40d6a0",
@@ -3503,18 +3035,7 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
       ],
-      "proposed_key": "sports_leagues"
-    },
-    {
-      "id": "a64f6ecc20",
-      "literal": "The free lineup didn't load. Check the connection.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_the_free_lineup_didnt_load_check_the"
+      "proposed_key": "sports_leagues_2"
     },
     {
       "id": "a6b6a23532",
@@ -3691,39 +3212,6 @@
       "proposed_key": "library_value_if_state_sortascending"
     },
     {
-      "id": "b5353b5136",
-      "literal": "NO LINEUP LOADED",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_lineup_loaded"
-    },
-    {
-      "id": "b6512510e3",
-      "literal": "No standings",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_standings"
-    },
-    {
-      "id": "b7103c325a",
-      "literal": "CHOOSE LEAGUES",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_choose_leagues"
-    },
-    {
       "id": "b825c07acb",
       "literal": "Start this episode over from the beginning",
       "category": "AUTO",
@@ -3791,28 +3279,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "detail_remove_from_home"
-    },
-    {
-      "id": "bc737422b2",
-      "literal": "Loading sports",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_loading_sports"
-    },
-    {
-      "id": "bcc141ad30",
-      "literal": "$total RESULT${if (total == 1) ",
-      "category": "PLURAL",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_value_result_if_total_1"
     },
     {
       "id": "bd62f3e10b",
@@ -3937,39 +3403,6 @@
       "proposed_key": "addons_file"
     },
     {
-      "id": "c6e6b483f9",
-      "literal": "LEADERS",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_leaders"
-    },
-    {
-      "id": "c7fd038d5b",
-      "literal": "Finding channel…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_finding_channel"
-    },
-    {
-      "id": "c814127630",
-      "literal": "SPORTS HUB",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_sports_hub"
-    },
-    {
       "id": "c83540e5ca",
       "literal": "Show this still on the title's detail page",
       "category": "AUTO",
@@ -4078,17 +3511,6 @@
       "proposed_key": "app_finding_sources"
     },
     {
-      "id": "cebe4f425b",
-      "literal": "CHANNEL",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_channel"
-    },
-    {
       "id": "cec9c6641c",
       "literal": "RESET NAME",
       "category": "AUTO",
@@ -4174,17 +3596,6 @@
       "proposed_key": "addons_copy_2"
     },
     {
-      "id": "d5f1808bb6",
-      "literal": "FINAL",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_final"
-    },
-    {
       "id": "d617e118c6",
       "literal": "Every film in this collection is hidden.",
       "category": "AUTO",
@@ -4228,17 +3639,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "guide_hide"
-    },
-    {
-      "id": "d94d136684",
-      "literal": "Nothing on",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_nothing_on"
     },
     {
       "id": "d9becd979e",
@@ -4308,17 +3708,6 @@
       "proposed_key": "home_browse"
     },
     {
-      "id": "dfe06d853e",
-      "literal": "LOAD LINEUP",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_load_lineup"
-    },
-    {
       "id": "e03dcc6658",
       "literal": "Loading scores…",
       "category": "AUTO",
@@ -4338,17 +3727,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
       ],
       "proposed_key": "addons_search_keywords_time_travel_zombie"
-    },
-    {
-      "id": "e0fb428413",
-      "literal": "Reminder set \\u2014 this game has started.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_reminder_set_u2014_this_game_has_started"
     },
     {
       "id": "e10aba3ca7",
@@ -4410,17 +3788,6 @@
       "proposed_key": "app_all"
     },
     {
-      "id": "e5dc388905",
-      "literal": "No games found",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_games_found"
-    },
-    {
       "id": "e5f0522cde",
       "literal": "1 ep. left",
       "category": "PLURAL",
@@ -4473,17 +3840,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
       ],
       "proposed_key": "detail_disliked_tap_to_remove_your_dislike"
-    },
-    {
-      "id": "eafa4864a1",
-      "literal": "CLEARED",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_cleared"
     },
     {
       "id": "eb107d1079",
@@ -4583,11 +3939,10 @@
       "id": "existing:action_close",
       "literal": "CLOSE",
       "category": "AUTO",
-      "count": 10,
+      "count": 9,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
       ],
@@ -4608,12 +3963,11 @@
       "id": "existing:action_done",
       "literal": "DONE",
       "category": "AUTO",
-      "count": 7,
+      "count": 5,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
       ],
       "proposed_key": "action_done"
@@ -4724,12 +4078,11 @@
       "id": "existing:action_try_again",
       "literal": "TRY AGAIN",
       "category": "AUTO",
-      "count": 10,
+      "count": 6,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "action_try_again"
@@ -4773,11 +4126,10 @@
       "id": "existing:addons_clear",
       "literal": "CLEAR",
       "category": "AUTO",
-      "count": 4,
+      "count": 3,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
       ],
       "proposed_key": "addons_clear"
@@ -4995,6 +4347,101 @@
       "proposed_key": "settings_show"
     },
     {
+      "id": "existing:sports_backup_channels",
+      "literal": "BACKUP CHANNELS",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_backup_channels"
+    },
+    {
+      "id": "existing:sports_couldnt_reach_espn",
+      "literal": "Couldn't reach ESPN",
+      "category": "AUTO",
+      "count": 4,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_couldnt_reach_espn"
+    },
+    {
+      "id": "existing:sports_follow",
+      "literal": "FOLLOW",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_follow"
+    },
+    {
+      "id": "existing:sports_following",
+      "literal": "FOLLOWING",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_following"
+    },
+    {
+      "id": "existing:sports_installing_free_tv",
+      "literal": "INSTALLING FREE TV…",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_installing_free_tv"
+    },
+    {
+      "id": "existing:sports_leaders",
+      "literal": "LEADERS",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_leaders"
+    },
+    {
+      "id": "existing:sports_nothing_on",
+      "literal": "Nothing on",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_nothing_on"
+    },
+    {
+      "id": "existing:sports_upcoming",
+      "literal": "UPCOMING",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_upcoming"
+    },
+    {
+      "id": "existing:sports_watch_free_channels",
+      "literal": "WATCH FREE CHANNELS",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+      ],
+      "proposed_key": "sports_watch_free_channels"
+    },
+    {
       "id": "f06eecf0f4",
       "literal": "NO SOURCES FOUND",
       "category": "AUTO",
@@ -5147,17 +4594,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
       ],
       "proposed_key": "addons_edit_catalog"
-    },
-    {
-      "id": "fa6c0c7b80",
-      "literal": "No favorite teams yet",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
-      ],
-      "proposed_key": "sports_no_favorite_teams_yet"
     },
     {
       "id": "fe570429bb",
@@ -12791,9 +12227,9 @@
       "shape": "Text",
       "literal": "INSTALLING FREE TV…",
       "category": "AUTO",
-      "proposed_key": "guide_installing_free_tv",
-      "key_status": "new",
-      "duplicate_group": "8f20e3a9ef",
+      "proposed_key": "sports_installing_free_tv",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_installing_free_tv",
       "ambiguous": false,
       "reason": null
     },
@@ -12804,9 +12240,9 @@
       "shape": "named:text",
       "literal": "WATCH FREE CHANNELS",
       "category": "AUTO",
-      "proposed_key": "guide_watch_free_channels",
-      "key_status": "new",
-      "duplicate_group": "a2ac642c50",
+      "proposed_key": "sports_watch_free_channels",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_watch_free_channels",
       "ambiguous": false,
       "reason": null
     },
@@ -13025,9 +12461,9 @@
       "shape": "Text",
       "literal": "UPCOMING",
       "category": "AUTO",
-      "proposed_key": "guide_upcoming",
-      "key_status": "new",
-      "duplicate_group": "89bd84ba38",
+      "proposed_key": "sports_upcoming",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_upcoming",
       "ambiguous": false,
       "reason": null
     },
@@ -17003,9 +16439,9 @@
       "shape": "named:label",
       "literal": "INSTALLING FREE TV…",
       "category": "AUTO",
-      "proposed_key": "guide_installing_free_tv",
-      "key_status": "reused-new",
-      "duplicate_group": "8f20e3a9ef",
+      "proposed_key": "sports_installing_free_tv",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_installing_free_tv",
       "ambiguous": false,
       "reason": null
     },
@@ -17016,9 +16452,9 @@
       "shape": "named:label",
       "literal": "WATCH FREE CHANNELS",
       "category": "AUTO",
-      "proposed_key": "guide_watch_free_channels",
-      "key_status": "reused-new",
-      "duplicate_group": "a2ac642c50",
+      "proposed_key": "sports_watch_free_channels",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_watch_free_channels",
       "ambiguous": false,
       "reason": null
     },
@@ -20326,371 +19762,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 356,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "No leagues enabled",
-      "category": "AUTO",
-      "proposed_key": "sports_no_leagues_enabled",
-      "key_status": "new",
-      "duplicate_group": "5ee05cd96f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 357,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Turn on a league to see its games and the channel ",
-      "category": "FORMAT",
-      "proposed_key": "sports_turn_on_a_league_to_see_its",
-      "key_status": "new",
-      "duplicate_group": "fc22792076",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 359,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:actionLabel",
-      "literal": "CHOOSE LEAGUES",
-      "category": "AUTO",
-      "proposed_key": "sports_choose_leagues",
-      "key_status": "new",
-      "duplicate_group": "b7103c325a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 396,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:placeholder",
-      "literal": "Search teams or events…",
-      "category": "AUTO",
-      "proposed_key": "sports_search_teams_or_events",
-      "key_status": "new",
-      "duplicate_group": "a424b61be1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 449,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Loading scores",
-      "category": "AUTO",
-      "proposed_key": "sports_loading_scores",
-      "key_status": "new",
-      "duplicate_group": "81a91c69bd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 451,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching today's games…",
-      "category": "AUTO",
-      "proposed_key": "sports_fetching_todays_games",
-      "key_status": "new",
-      "duplicate_group": "41eaf415e5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 453,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…",
-      "category": "FORMAT",
-      "proposed_key": "sports_fetching_value_s_games",
-      "key_status": "new",
-      "duplicate_group": "4ff7629fbf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 462,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "No games found",
-      "category": "AUTO",
-      "proposed_key": "sports_no_games_found",
-      "key_status": "new",
-      "duplicate_group": "e5dc388905",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 546,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Loading scores",
-      "category": "AUTO",
-      "proposed_key": "sports_loading_scores",
-      "key_status": "reused-new",
-      "duplicate_group": "81a91c69bd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 549,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching today's games…",
-      "category": "AUTO",
-      "proposed_key": "sports_fetching_todays_games",
-      "key_status": "reused-new",
-      "duplicate_group": "41eaf415e5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 551,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…",
-      "category": "FORMAT",
-      "proposed_key": "sports_fetching_value_s_games",
-      "key_status": "reused-new",
-      "duplicate_group": "4ff7629fbf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 557,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "No favorite teams yet",
-      "category": "AUTO",
-      "proposed_key": "sports_no_favorite_teams_yet",
-      "key_status": "new",
-      "duplicate_group": "fa6c0c7b80",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 558,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Long-press a game on any league tab and pick the teams ",
-      "category": "FORMAT",
-      "proposed_key": "sports_long_press_a_game_on_any_league",
-      "key_status": "new",
-      "duplicate_group": "6e012135c3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 570,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Loading scores",
-      "category": "AUTO",
-      "proposed_key": "sports_loading_scores",
-      "key_status": "reused-new",
-      "duplicate_group": "81a91c69bd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 572,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching today's games…",
-      "category": "AUTO",
-      "proposed_key": "sports_fetching_todays_games",
-      "key_status": "reused-new",
-      "duplicate_group": "41eaf415e5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 574,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…",
-      "category": "FORMAT",
-      "proposed_key": "sports_fetching_value_s_games",
-      "key_status": "reused-new",
-      "duplicate_group": "4ff7629fbf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 594,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Couldn't reach ESPN",
-      "category": "AUTO",
-      "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "new",
-      "duplicate_group": "a2fb8ec10e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 595,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Scores are unavailable right now.",
-      "category": "AUTO",
-      "proposed_key": "sports_scores_are_unavailable_right_now",
-      "key_status": "new",
-      "duplicate_group": "2ccf9a601f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 596,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 605,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Nothing on",
-      "category": "AUTO",
-      "proposed_key": "sports_nothing_on",
-      "key_status": "new",
-      "duplicate_group": "d94d136684",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 616,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Couldn't reach ESPN",
-      "category": "AUTO",
-      "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 617,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Scores for ${section.league.label} are unavailable ",
-      "category": "FORMAT",
-      "proposed_key": "sports_scores_for_value_are_unavailable",
-      "key_status": "new",
-      "duplicate_group": "96c99fc1fd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 619,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 629,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Nothing on",
-      "category": "AUTO",
-      "proposed_key": "sports_nothing_on",
-      "key_status": "reused-new",
-      "duplicate_group": "d94d136684",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 663,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:title",
-      "literal": "Loading sports",
-      "category": "AUTO",
-      "proposed_key": "sports_loading_sports",
-      "key_status": "new",
-      "duplicate_group": "bc737422b2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 664,
-      "function": "SportsHubScreenMobile",
-      "shape": "named:message",
-      "literal": "Fetching today's games…",
-      "category": "AUTO",
-      "proposed_key": "sports_fetching_todays_games",
-      "key_status": "reused-new",
-      "duplicate_group": "41eaf415e5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 775,
-      "function": "SportsHeaderMobile",
-      "shape": "Text",
-      "literal": "SPORTS HUB",
-      "category": "AUTO",
-      "proposed_key": "sports_sports_hub",
-      "key_status": "new",
-      "duplicate_group": "c814127630",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 782,
-      "function": "SportsHeaderMobile",
-      "shape": "Text",
-      "literal": "Live scores • tap to watch • long-press a game to follow its teams",
-      "category": "AUTO",
-      "proposed_key": "sports_live_scores_tap_to_watch_long_press",
-      "key_status": "new",
-      "duplicate_group": "a2ac674628",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 794,
+      "line": 806,
       "function": "SportsHeaderMobile",
       "shape": "contentDescription",
       "literal": "Search",
@@ -20703,7 +19775,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 800,
+      "line": 812,
       "function": "SportsHeaderMobile",
       "shape": "contentDescription",
       "literal": "Refresh",
@@ -20716,12 +19788,12 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 805,
+      "line": 817,
       "function": "SportsHeaderMobile",
       "shape": "contentDescription",
       "literal": "Leagues",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
-      "proposed_key": "sports_leagues",
+      "proposed_key": "sports_leagues_2",
       "key_status": "new",
       "duplicate_group": "a61543910b",
       "ambiguous": false,
@@ -20729,20 +19801,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 916,
-      "function": "SearchResultsLineMobile",
-      "shape": "Text",
-      "literal": "$total RESULT${if (total == 1) ",
-      "category": "PLURAL",
-      "proposed_key": "sports_value_result_if_total_1",
-      "key_status": "new",
-      "duplicate_group": "bcc141ad30",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 938,
+      "line": 953,
       "function": "LeagueViewToggleMobile",
       "shape": "contentDescription",
       "literal": "Games",
@@ -20755,7 +19814,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 945,
+      "line": 960,
       "function": "LeagueViewToggleMobile",
       "shape": "contentDescription",
       "literal": "Standings",
@@ -20768,371 +19827,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1019,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "Text",
-      "literal": "NO LINEUP LOADED",
-      "category": "AUTO",
-      "proposed_key": "sports_no_lineup_loaded",
-      "key_status": "new",
-      "duplicate_group": "b5353b5136",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1026,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "Text",
-      "literal": "Your playlist could not be read, so no game can be matched to a ",
-      "category": "FORMAT",
-      "proposed_key": "sports_your_playlist_could_not_be_read_so",
-      "key_status": "new",
-      "duplicate_group": "6ed4a10926",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1033,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "Text",
-      "literal": "LOAD LINEUP",
-      "category": "AUTO",
-      "proposed_key": "sports_load_lineup",
-      "key_status": "new",
-      "duplicate_group": "dfe06d853e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1057,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "named:text",
-      "literal": "INSTALLING FREE TV…",
-      "category": "AUTO",
-      "proposed_key": "sports_installing_free_tv",
-      "key_status": "new",
-      "duplicate_group": "8f20e3a9ef",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1058,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "named:text",
-      "literal": "RETRY FREE TV",
-      "category": "AUTO",
-      "proposed_key": "sports_retry_free_tv",
-      "key_status": "new",
-      "duplicate_group": "07a990d52a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1059,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "named:text",
-      "literal": "WATCH FREE CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "sports_watch_free_channels",
-      "key_status": "new",
-      "duplicate_group": "a2ac642c50",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1068,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "Text",
-      "literal": "The built-in free lineup did not load. Press here to try it ",
-      "category": "FORMAT",
-      "proposed_key": "sports_the_built_in_free_lineup_did_not",
-      "key_status": "new",
-      "duplicate_group": "3a4e510e00",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1069,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "Text",
-      "literal": "again, or add your own playlist in Live TV.",
-      "category": "FORMAT",
-      "proposed_key": "sports_again_or_add_your_own_playlist_in",
-      "key_status": "new",
-      "duplicate_group": "52aefee8d2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1071,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "named:text",
-      "literal": "No playlist yet? Start with the built-in free lineup - news, ",
-      "category": "FORMAT",
-      "proposed_key": "sports_no_playlist_yet_start_with_the_built",
-      "key_status": "new",
-      "duplicate_group": "7a7af87dc5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1082,
-      "function": "LineupMissingNoticeMobile",
-      "shape": "Text",
-      "literal": "The free lineup didn't load. Check the connection.",
-      "category": "AUTO",
-      "proposed_key": "sports_the_free_lineup_didnt_load_check_the",
-      "key_status": "new",
-      "duplicate_group": "a64f6ecc20",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1197,
-      "function": "LeagueBodyMobile",
-      "shape": "named:title",
-      "literal": "LIVE NOW",
-      "category": "AUTO",
-      "proposed_key": "sports_live_now",
-      "key_status": "new",
-      "duplicate_group": "865b8d1423",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1214,
-      "function": "LeagueBodyMobile",
-      "shape": "named:title",
-      "literal": "TOURNAMENTS",
-      "category": "AUTO",
-      "proposed_key": "sports_tournaments",
-      "key_status": "new",
-      "duplicate_group": "0db42b31cf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1240,
-      "function": "LeagueBodyMobile",
-      "shape": "named:title",
-      "literal": "UPCOMING",
-      "category": "AUTO",
-      "proposed_key": "sports_upcoming",
-      "key_status": "new",
-      "duplicate_group": "89bd84ba38",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1256,
-      "function": "LeagueBodyMobile",
-      "shape": "named:title",
-      "literal": "FINAL",
-      "category": "AUTO",
-      "proposed_key": "sports_final",
-      "key_status": "new",
-      "duplicate_group": "d5f1808bb6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1464,
-      "function": "TeamRowMobile",
-      "shape": "Text",
-      "literal": "★ $it",
-      "category": "FORMAT",
-      "proposed_key": "sports_value",
-      "key_status": "new",
-      "duplicate_group": "e293321215",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1509,
-      "function": "GameStatusLineMobile",
-      "shape": "Text",
-      "literal": "Final",
-      "category": "AUTO",
-      "proposed_key": "sports_final_2",
-      "key_status": "new",
-      "duplicate_group": "2f19777544",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1661,
-      "function": "ChannelLineMobile",
-      "shape": "named:text",
-      "literal": "Finding channel…",
-      "category": "AUTO",
-      "proposed_key": "sports_finding_channel",
-      "key_status": "new",
-      "duplicate_group": "c7fd038d5b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1662,
-      "function": "ChannelLineMobile",
-      "shape": "named:text",
-      "literal": "Lineup not loaded",
-      "category": "AUTO",
-      "proposed_key": "sports_lineup_not_loaded",
-      "key_status": "new",
-      "duplicate_group": "142f3869f7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1663,
-      "function": "ChannelLineMobile",
-      "shape": "named:text",
-      "literal": "Not in your playlist",
-      "category": "AUTO",
-      "proposed_key": "sports_not_in_your_playlist",
-      "key_status": "new",
-      "duplicate_group": "885ab2f094",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1789,
-      "function": "LeaderboardMobile",
-      "shape": "Text",
-      "literal": "${index + 1}. ${leader.name}",
-      "category": "FORMAT",
-      "proposed_key": "sports_value_value",
-      "key_status": "new",
-      "duplicate_group": "49c4a90b00",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1852,
-      "function": "StandingsBodyMobile",
-      "shape": "named:title",
-      "literal": "Loading standings",
-      "category": "AUTO",
-      "proposed_key": "sports_loading_standings",
-      "key_status": "new",
-      "duplicate_group": "84ced06a48",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1853,
-      "function": "StandingsBodyMobile",
-      "shape": "named:message",
-      "literal": "Reading the ${league.label} table…",
-      "category": "FORMAT",
-      "proposed_key": "sports_reading_the_value_table",
-      "key_status": "new",
-      "duplicate_group": "7c59e71197",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1860,
-      "function": "StandingsBodyMobile",
-      "shape": "named:title",
-      "literal": "Couldn't reach ESPN",
-      "category": "AUTO",
-      "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1861,
-      "function": "StandingsBodyMobile",
-      "shape": "named:message",
-      "literal": "Standings for ${league.label} are unavailable right now.",
-      "category": "FORMAT",
-      "proposed_key": "sports_standings_for_value_are_unavailable_right_now",
-      "key_status": "new",
-      "duplicate_group": "9a6076af4b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1862,
-      "function": "StandingsBodyMobile",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1870,
-      "function": "StandingsBodyMobile",
-      "shape": "named:title",
-      "literal": "No standings",
-      "category": "AUTO",
-      "proposed_key": "sports_no_standings",
-      "key_status": "new",
-      "duplicate_group": "b6512510e3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 1871,
-      "function": "StandingsBodyMobile",
-      "shape": "named:message",
-      "literal": "No standings for ${league.label} right now.",
-      "category": "FORMAT",
-      "proposed_key": "sports_no_standings_for_value_right_now",
-      "key_status": "new",
-      "duplicate_group": "0e4f2ae3a9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2101,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "★ ${entry.abbreviation}",
-      "category": "FORMAT",
-      "proposed_key": "sports_value_2",
-      "key_status": "new",
-      "duplicate_group": "857034fb8c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2126,
+      "line": 2145,
       "function": "StandingRowMobile",
       "shape": "named:text",
       "literal": "-",
@@ -21145,150 +19840,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2127,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "${entry.wins}-${entry.losses}-${entry.ties}",
-      "category": "FORMAT",
-      "proposed_key": "sports_value_value_value",
-      "key_status": "new",
-      "duplicate_group": "e00ea75501",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2128,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "${entry.wins}-${entry.losses}",
-      "category": "FORMAT",
-      "proposed_key": "sports_value_value_2",
-      "key_status": "new",
-      "duplicate_group": "2e1a07e453",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2137,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "PTS ${entry.points}",
-      "category": "FORMAT",
-      "proposed_key": "sports_pts_value",
-      "key_status": "new",
-      "duplicate_group": "52fa5776ad",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2139,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "PCT ${standingsTextMobile(entry.winPercent)} · ",
-      "category": "FORMAT",
-      "proposed_key": "sports_pct_value",
-      "key_status": "new",
-      "duplicate_group": "f6c9d30eaf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2140,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "GB ${standingsTextMobile(entry.gamesBehind)} · ",
-      "category": "FORMAT",
-      "proposed_key": "sports_gb_value",
-      "key_status": "new",
-      "duplicate_group": "e4e8f1336e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2141,
-      "function": "StandingRowMobile",
-      "shape": "named:text",
-      "literal": "STRK ${standingsTextMobile(entry.streak)}",
-      "category": "FORMAT",
-      "proposed_key": "sports_strk_value",
-      "key_status": "new",
-      "duplicate_group": "ad2c5faf60",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2242,
-      "function": "GameDetailSheetMobile",
-      "shape": "named:title",
-      "literal": "MATCHUP",
-      "category": "AUTO",
-      "proposed_key": "sports_matchup",
-      "key_status": "new",
-      "duplicate_group": "1b91392a05",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2271,
-      "function": "GameDetailSheetMobile",
-      "shape": "named:label",
-      "literal": "Remind me when this game starts",
-      "category": "AUTO",
-      "proposed_key": "sports_remind_me_when_this_game_starts",
-      "key_status": "new",
-      "duplicate_group": "16fff9b566",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2277,
-      "function": "GameDetailSheetMobile",
-      "shape": "Text",
-      "literal": "Reminder set \\u2014 this game has started.",
-      "category": "AUTO",
-      "proposed_key": "sports_reminder_set_u2014_this_game_has_started",
-      "key_status": "new",
-      "duplicate_group": "e0fb428413",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2300,
-      "function": "GameDetailSheetMobile",
-      "shape": "Text",
-      "literal": "LEADERS",
-      "category": "AUTO",
-      "proposed_key": "sports_leaders",
-      "key_status": "new",
-      "duplicate_group": "c6e6b483f9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2316,
-      "function": "GameDetailSheetMobile",
-      "shape": "Text",
-      "literal": "BACKUP CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "sports_backup_channels",
-      "key_status": "new",
-      "duplicate_group": "9dd72f7a9c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2366,
+      "line": 2393,
       "function": "DetailHeaderMobile",
       "shape": "Text",
       "literal": "@",
@@ -21301,358 +19853,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2499,
-      "function": "StatsSectionMobile",
-      "shape": "Text",
-      "literal": "Last: $play",
-      "category": "FORMAT",
-      "proposed_key": "sports_last_value",
-      "key_status": "new",
-      "duplicate_group": "5dd845a05e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2541,
-      "function": "WinProbabilityBarMobile",
-      "shape": "Text",
-      "literal": "${game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()} ",
-      "category": "FORMAT",
-      "proposed_key": "sports_value_uppercase",
-      "key_status": "new",
-      "duplicate_group": "7a9b8cc1fe",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2585,
-      "function": "TournamentDetailSheetMobile",
-      "shape": "named:title",
-      "literal": "TOURNAMENT",
-      "category": "AUTO",
-      "proposed_key": "sports_tournament",
-      "key_status": "new",
-      "duplicate_group": "556483f6b5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2620,
-      "function": "TournamentDetailSheetMobile",
-      "shape": "Text",
-      "literal": "LEADERS",
-      "category": "AUTO",
-      "proposed_key": "sports_leaders",
-      "key_status": "reused-new",
-      "duplicate_group": "c6e6b483f9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2629,
-      "function": "TournamentDetailSheetMobile",
-      "shape": "Text",
-      "literal": "CHANNEL",
-      "category": "AUTO",
-      "proposed_key": "sports_channel",
-      "key_status": "new",
-      "duplicate_group": "cebe4f425b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2642,
-      "function": "TournamentDetailSheetMobile",
-      "shape": "Text",
-      "literal": "BACKUP CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "sports_backup_channels",
-      "key_status": "reused-new",
-      "duplicate_group": "9dd72f7a9c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2692,
-      "function": "FavoriteTeamsDialogMobile",
-      "shape": "named:title",
-      "literal": "Follow teams",
-      "category": "AUTO",
-      "proposed_key": "sports_follow_teams",
-      "key_status": "new",
-      "duplicate_group": "843b99e150",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2729,
-      "function": "FavoriteTeamsDialogMobile",
-      "shape": "named:text",
-      "literal": "FOLLOWING",
-      "category": "AUTO",
-      "proposed_key": "sports_following",
-      "key_status": "new",
-      "duplicate_group": "9ef583d348",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2729,
-      "function": "FavoriteTeamsDialogMobile",
-      "shape": "named:text",
-      "literal": "FOLLOW",
-      "category": "AUTO",
-      "proposed_key": "sports_follow",
-      "key_status": "new",
-      "duplicate_group": "99b8398ae3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2744,
-      "function": "FavoriteTeamsDialogMobile",
-      "shape": "Text",
-      "literal": "Your teams get a FAVORITES tab of their own.",
-      "category": "AUTO",
-      "proposed_key": "sports_your_teams_get_a_favorites_tab_of",
-      "key_status": "new",
-      "duplicate_group": "4c76dd155e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2749,
-      "function": "FavoriteTeamsDialogMobile",
-      "shape": "named:label",
-      "literal": "DONE",
-      "category": "AUTO",
-      "proposed_key": "action_done",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_done",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2792,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:label",
-      "literal": "FOLLOWING",
-      "category": "AUTO",
-      "proposed_key": "sports_following",
-      "key_status": "reused-new",
-      "duplicate_group": "9ef583d348",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2792,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:label",
-      "literal": "FOLLOW",
-      "category": "AUTO",
-      "proposed_key": "sports_follow",
-      "key_status": "reused-new",
-      "duplicate_group": "99b8398ae3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2798,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:title",
-      "literal": "Loading the season",
-      "category": "AUTO",
-      "proposed_key": "sports_loading_the_season",
-      "key_status": "new",
-      "duplicate_group": "7e17cbd904",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2799,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:message",
-      "literal": "Fetching ${state.team.displayName}'s schedule…",
-      "category": "FORMAT",
-      "proposed_key": "sports_fetching_value_s_schedule",
-      "key_status": "new",
-      "duplicate_group": "871fa66b95",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2804,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:title",
-      "literal": "Couldn't reach ESPN",
-      "category": "AUTO",
-      "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2805,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:message",
-      "literal": "This team's season didn't load.",
-      "category": "AUTO",
-      "proposed_key": "sports_this_teams_season_didnt_load",
-      "key_status": "new",
-      "duplicate_group": "7c1d87b203",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2809,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2815,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:title",
-      "literal": "No games yet",
-      "category": "AUTO",
-      "proposed_key": "sports_no_games_yet",
-      "key_status": "new",
-      "duplicate_group": "88b566baa5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2830,
-      "function": "TeamScheduleSheetMobile",
-      "shape": "named:label",
-      "literal": "CLOSE",
-      "category": "AUTO",
-      "proposed_key": "action_close",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_close",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2884,
-      "function": "TeamScheduleRowMobile",
-      "shape": "named:text",
-      "literal": "${SportsDetailRules.statusLine(game, rememberUse24HourClock())} • ${SportsDetailRules.scoreLine(game)}",
-      "category": "FORMAT",
-      "proposed_key": "sports_value_value_3",
-      "key_status": "new",
-      "duplicate_group": "87dd4115f0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2914,
-      "function": "LeaguesPanelMobile",
-      "shape": "named:title",
-      "literal": "Leagues",
-      "category": "AUTO",
-      "proposed_key": "sports_leagues",
-      "key_status": "reused-new",
-      "duplicate_group": "4d2e1c532e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2915,
-      "function": "LeaguesPanelMobile",
-      "shape": "named:subtitle",
-      "literal": "Only enabled leagues are fetched and shown. Use ▲ ▼ to set ",
-      "category": "FORMAT",
-      "proposed_key": "sports_only_enabled_leagues_are_fetched_and_shown",
-      "key_status": "new",
-      "duplicate_group": "89271ccfb5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2939,
-      "function": "LeaguesPanelMobile",
-      "shape": "Text",
-      "literal": "GAME REMINDERS",
-      "category": "AUTO",
-      "proposed_key": "sports_game_reminders",
-      "key_status": "new",
-      "duplicate_group": "77dcee7d97",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2958,
-      "function": "LeaguesPanelMobile",
-      "shape": "Text",
-      "literal": "Notify me when followed teams play",
-      "category": "AUTO",
-      "proposed_key": "sports_notify_me_when_followed_teams_play",
-      "key_status": "new",
-      "duplicate_group": "3a0a3ebc52",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2971,
-      "function": "LeaguesPanelMobile",
-      "shape": "Text",
-      "literal": "CHANNEL MEMORY",
-      "category": "AUTO",
-      "proposed_key": "sports_channel_memory",
-      "key_status": "new",
-      "duplicate_group": "44e02e0b1c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 2980,
-      "function": "LeaguesPanelMobile",
-      "shape": "named:label",
-      "literal": "DONE",
-      "category": "AUTO",
-      "proposed_key": "action_done",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_done",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3024,
+      "line": 3060,
       "function": "LeagueToggleRowMobile",
       "shape": "contentDescription",
       "literal": "Move league up",
@@ -21665,7 +19866,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3031,
+      "line": 3067,
       "function": "LeagueToggleRowMobile",
       "shape": "contentDescription",
       "literal": "Move league down",
@@ -21673,71 +19874,6 @@
       "proposed_key": "sports_move_league_down",
       "key_status": "new",
       "duplicate_group": "969409eec4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3064,
-      "function": "ClearMemoryRowMobile",
-      "shape": "Text",
-      "literal": "Forget learned channel picks",
-      "category": "AUTO",
-      "proposed_key": "sports_forget_learned_channel_picks",
-      "key_status": "new",
-      "duplicate_group": "8d1f37076a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3072,
-      "function": "ClearMemoryRowMobile",
-      "shape": "named:text",
-      "literal": "CLEARED",
-      "category": "AUTO",
-      "proposed_key": "sports_cleared",
-      "key_status": "new",
-      "duplicate_group": "eafa4864a1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3072,
-      "function": "ClearMemoryRowMobile",
-      "shape": "named:text",
-      "literal": "CLEAR",
-      "category": "AUTO",
-      "proposed_key": "addons_clear",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_clear",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3095,
-      "function": "rememberLivePulseMobile",
-      "shape": "named:label",
-      "literal": "sportsLiveMobile",
-      "category": "AUTO",
-      "proposed_key": "sports_sportslivemobile",
-      "key_status": "new",
-      "duplicate_group": "3dc293a551",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt",
-      "line": 3100,
-      "function": "rememberLivePulseMobile",
-      "shape": "named:label",
-      "literal": "sportsLivePulseMobile",
-      "category": "AUTO",
-      "proposed_key": "sports_sportslivepulsemobile",
-      "key_status": "new",
-      "duplicate_group": "e73489e7de",
       "ambiguous": false,
       "reason": null
     },
@@ -25532,8 +23668,8 @@
       "literal": "No leagues enabled",
       "category": "AUTO",
       "proposed_key": "sports_no_leagues_enabled",
-      "key_status": "reused-new",
-      "duplicate_group": "5ee05cd96f",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_no_leagues_enabled",
       "ambiguous": false,
       "reason": null
     },
@@ -25544,9 +23680,9 @@
       "shape": "named:message",
       "literal": "Turn on a league to see its games and the channel carrying them.",
       "category": "AUTO",
-      "proposed_key": "sports_turn_on_a_league_to_see_its_2",
-      "key_status": "new",
-      "duplicate_group": "bd736c2b3e",
+      "proposed_key": "sports_turn_on_a_league_to_see_its",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_turn_on_a_league_to_see_its",
       "ambiguous": false,
       "reason": null
     },
@@ -25558,8 +23694,8 @@
       "literal": "CHOOSE LEAGUES",
       "category": "AUTO",
       "proposed_key": "sports_choose_leagues",
-      "key_status": "reused-new",
-      "duplicate_group": "b7103c325a",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_choose_leagues",
       "ambiguous": false,
       "reason": null
     },
@@ -25584,8 +23720,8 @@
       "literal": "No games found",
       "category": "AUTO",
       "proposed_key": "sports_no_games_found",
-      "key_status": "reused-new",
-      "duplicate_group": "e5dc388905",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_no_games_found",
       "ambiguous": false,
       "reason": null
     },
@@ -25610,8 +23746,8 @@
       "literal": "No favorite teams yet",
       "category": "AUTO",
       "proposed_key": "sports_no_favorite_teams_yet",
-      "key_status": "reused-new",
-      "duplicate_group": "fa6c0c7b80",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_no_favorite_teams_yet",
       "ambiguous": false,
       "reason": null
     },
@@ -25622,9 +23758,9 @@
       "shape": "named:message",
       "literal": "Long-press a game on any league tab and pick the teams you follow.",
       "category": "AUTO",
-      "proposed_key": "sports_long_press_a_game_on_any_league_2",
-      "key_status": "new",
-      "duplicate_group": "21924b5802",
+      "proposed_key": "sports_long_press_a_game_on_any_league",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_long_press_a_game_on_any_league",
       "ambiguous": false,
       "reason": null
     },
@@ -25649,8 +23785,8 @@
       "literal": "Couldn't reach ESPN",
       "category": "AUTO",
       "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_couldnt_reach_espn",
       "ambiguous": false,
       "reason": null
     },
@@ -25662,8 +23798,8 @@
       "literal": "Scores are unavailable right now.",
       "category": "AUTO",
       "proposed_key": "sports_scores_are_unavailable_right_now",
-      "key_status": "reused-new",
-      "duplicate_group": "2ccf9a601f",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_scores_are_unavailable_right_now",
       "ambiguous": false,
       "reason": null
     },
@@ -25675,8 +23811,8 @@
       "literal": "Nothing on",
       "category": "AUTO",
       "proposed_key": "sports_nothing_on",
-      "key_status": "reused-new",
-      "duplicate_group": "d94d136684",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_nothing_on",
       "ambiguous": false,
       "reason": null
     },
@@ -25688,8 +23824,8 @@
       "literal": "Couldn't reach ESPN",
       "category": "AUTO",
       "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_couldnt_reach_espn",
       "ambiguous": false,
       "reason": null
     },
@@ -25714,8 +23850,8 @@
       "literal": "Nothing on",
       "category": "AUTO",
       "proposed_key": "sports_nothing_on",
-      "key_status": "reused-new",
-      "duplicate_group": "d94d136684",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_nothing_on",
       "ambiguous": false,
       "reason": null
     },
@@ -25727,8 +23863,8 @@
       "literal": "Loading sports",
       "category": "AUTO",
       "proposed_key": "sports_loading_sports",
-      "key_status": "reused-new",
-      "duplicate_group": "bc737422b2",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_loading_sports",
       "ambiguous": false,
       "reason": null
     },
@@ -25740,8 +23876,8 @@
       "literal": "Fetching today's games…",
       "category": "AUTO",
       "proposed_key": "sports_fetching_todays_games",
-      "key_status": "reused-new",
-      "duplicate_group": "41eaf415e5",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_fetching_todays_games",
       "ambiguous": false,
       "reason": null
     },
@@ -25753,8 +23889,8 @@
       "literal": "SPORTS HUB",
       "category": "AUTO",
       "proposed_key": "sports_sports_hub",
-      "key_status": "reused-new",
-      "duplicate_group": "c814127630",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_sports_hub",
       "ambiguous": false,
       "reason": null
     },
@@ -25766,8 +23902,8 @@
       "literal": "Live scores • tap to watch • long-press a game to follow its teams",
       "category": "AUTO",
       "proposed_key": "sports_live_scores_tap_to_watch_long_press",
-      "key_status": "reused-new",
-      "duplicate_group": "a2ac674628",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_live_scores_tap_to_watch_long_press",
       "ambiguous": false,
       "reason": null
     },
@@ -25804,8 +23940,8 @@
       "shape": "contentDescription",
       "literal": "Leagues",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
-      "proposed_key": "sports_leagues",
-      "key_status": "reused-new",
+      "proposed_key": "sports_leagues_2",
+      "key_status": "new",
       "duplicate_group": "a61543910b",
       "ambiguous": false,
       "reason": null
@@ -25818,8 +23954,8 @@
       "literal": "Search teams or events…",
       "category": "AUTO",
       "proposed_key": "sports_search_teams_or_events",
-      "key_status": "reused-new",
-      "duplicate_group": "a424b61be1",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_search_teams_or_events",
       "ambiguous": false,
       "reason": null
     },
@@ -25831,7 +23967,7 @@
       "literal": "$total RESULT${if (total == 1) ",
       "category": "PLURAL",
       "proposed_key": "sports_value_result_if_total_1",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "bcc141ad30",
       "ambiguous": false,
       "reason": null
@@ -25844,8 +23980,8 @@
       "literal": "LIVE NOW",
       "category": "AUTO",
       "proposed_key": "sports_live_now",
-      "key_status": "reused-new",
-      "duplicate_group": "865b8d1423",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_live_now",
       "ambiguous": false,
       "reason": null
     },
@@ -25857,8 +23993,8 @@
       "literal": "TOURNAMENTS",
       "category": "AUTO",
       "proposed_key": "sports_tournaments",
-      "key_status": "reused-new",
-      "duplicate_group": "0db42b31cf",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_tournaments",
       "ambiguous": false,
       "reason": null
     },
@@ -25870,8 +24006,8 @@
       "literal": "UPCOMING",
       "category": "AUTO",
       "proposed_key": "sports_upcoming",
-      "key_status": "reused-new",
-      "duplicate_group": "89bd84ba38",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_upcoming",
       "ambiguous": false,
       "reason": null
     },
@@ -25883,8 +24019,8 @@
       "literal": "FINAL",
       "category": "AUTO",
       "proposed_key": "sports_final",
-      "key_status": "reused-new",
-      "duplicate_group": "d5f1808bb6",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_final",
       "ambiguous": false,
       "reason": null
     },
@@ -25896,8 +24032,8 @@
       "literal": "NO LINEUP LOADED",
       "category": "AUTO",
       "proposed_key": "sports_no_lineup_loaded",
-      "key_status": "reused-new",
-      "duplicate_group": "b5353b5136",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_no_lineup_loaded",
       "ambiguous": false,
       "reason": null
     },
@@ -25908,8 +24044,8 @@
       "shape": "Text",
       "literal": "Your playlist could not be read, so no game can be matched to a ",
       "category": "FORMAT",
-      "proposed_key": "sports_your_playlist_could_not_be_read_so",
-      "key_status": "reused-new",
+      "proposed_key": "sports_your_playlist_could_not_be_read_so_2",
+      "key_status": "new",
       "duplicate_group": "6ed4a10926",
       "ambiguous": false,
       "reason": null
@@ -25922,8 +24058,8 @@
       "literal": "LOAD LINEUP",
       "category": "AUTO",
       "proposed_key": "sports_load_lineup",
-      "key_status": "reused-new",
-      "duplicate_group": "dfe06d853e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_load_lineup",
       "ambiguous": false,
       "reason": null
     },
@@ -25935,8 +24071,8 @@
       "literal": "INSTALLING FREE TV…",
       "category": "AUTO",
       "proposed_key": "sports_installing_free_tv",
-      "key_status": "reused-new",
-      "duplicate_group": "8f20e3a9ef",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_installing_free_tv",
       "ambiguous": false,
       "reason": null
     },
@@ -25948,8 +24084,8 @@
       "literal": "RETRY FREE TV",
       "category": "AUTO",
       "proposed_key": "sports_retry_free_tv",
-      "key_status": "reused-new",
-      "duplicate_group": "07a990d52a",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_retry_free_tv",
       "ambiguous": false,
       "reason": null
     },
@@ -25961,8 +24097,8 @@
       "literal": "WATCH FREE CHANNELS",
       "category": "AUTO",
       "proposed_key": "sports_watch_free_channels",
-      "key_status": "reused-new",
-      "duplicate_group": "a2ac642c50",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_watch_free_channels",
       "ambiguous": false,
       "reason": null
     },
@@ -25973,8 +24109,8 @@
       "shape": "Text",
       "literal": "The built-in free lineup did not load. Press here to try it ",
       "category": "FORMAT",
-      "proposed_key": "sports_the_built_in_free_lineup_did_not",
-      "key_status": "reused-new",
+      "proposed_key": "sports_the_built_in_free_lineup_did_not_2",
+      "key_status": "new",
       "duplicate_group": "3a4e510e00",
       "ambiguous": false,
       "reason": null
@@ -25987,7 +24123,7 @@
       "literal": "again, or add your own playlist in Live TV.",
       "category": "FORMAT",
       "proposed_key": "sports_again_or_add_your_own_playlist_in",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "52aefee8d2",
       "ambiguous": false,
       "reason": null
@@ -25999,8 +24135,8 @@
       "shape": "named:text",
       "literal": "No playlist yet? Start with the built-in free lineup - news, ",
       "category": "FORMAT",
-      "proposed_key": "sports_no_playlist_yet_start_with_the_built",
-      "key_status": "reused-new",
+      "proposed_key": "sports_no_playlist_yet_start_with_the_built_2",
+      "key_status": "new",
       "duplicate_group": "7a7af87dc5",
       "ambiguous": false,
       "reason": null
@@ -26013,8 +24149,8 @@
       "literal": "The free lineup didn't load. Check the connection.",
       "category": "AUTO",
       "proposed_key": "sports_the_free_lineup_didnt_load_check_the",
-      "key_status": "reused-new",
-      "duplicate_group": "a64f6ecc20",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_the_free_lineup_didnt_load_check_the",
       "ambiguous": false,
       "reason": null
     },
@@ -26052,8 +24188,8 @@
       "literal": "Final",
       "category": "AUTO",
       "proposed_key": "sports_final_2",
-      "key_status": "new",
-      "duplicate_group": "2f19777544",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_final_2",
       "ambiguous": false,
       "reason": null
     },
@@ -26091,8 +24227,8 @@
       "literal": "Finding channel…",
       "category": "AUTO",
       "proposed_key": "sports_finding_channel",
-      "key_status": "reused-new",
-      "duplicate_group": "c7fd038d5b",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_finding_channel",
       "ambiguous": false,
       "reason": null
     },
@@ -26104,8 +24240,8 @@
       "literal": "Lineup not loaded",
       "category": "AUTO",
       "proposed_key": "sports_lineup_not_loaded",
-      "key_status": "reused-new",
-      "duplicate_group": "142f3869f7",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_lineup_not_loaded",
       "ambiguous": false,
       "reason": null
     },
@@ -26117,8 +24253,8 @@
       "literal": "Not in your playlist",
       "category": "AUTO",
       "proposed_key": "sports_not_in_your_playlist",
-      "key_status": "reused-new",
-      "duplicate_group": "885ab2f094",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_not_in_your_playlist",
       "ambiguous": false,
       "reason": null
     },
@@ -26130,7 +24266,7 @@
       "literal": "${index + 1}. ${leader.name}",
       "category": "FORMAT",
       "proposed_key": "sports_value_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "49c4a90b00",
       "ambiguous": false,
       "reason": null
@@ -26143,8 +24279,8 @@
       "literal": "Follow teams",
       "category": "AUTO",
       "proposed_key": "sports_follow_teams",
-      "key_status": "reused-new",
-      "duplicate_group": "843b99e150",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_follow_teams",
       "ambiguous": false,
       "reason": null
     },
@@ -26156,8 +24292,8 @@
       "literal": "Your teams get a FAVORITES tab of their own.",
       "category": "AUTO",
       "proposed_key": "sports_your_teams_get_a_favorites_tab_of",
-      "key_status": "reused-new",
-      "duplicate_group": "4c76dd155e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_your_teams_get_a_favorites_tab_of",
       "ambiguous": false,
       "reason": null
     },
@@ -26182,8 +24318,8 @@
       "literal": "FOLLOWING",
       "category": "AUTO",
       "proposed_key": "sports_following",
-      "key_status": "reused-new",
-      "duplicate_group": "9ef583d348",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_following",
       "ambiguous": false,
       "reason": null
     },
@@ -26195,8 +24331,8 @@
       "literal": "FOLLOW",
       "category": "AUTO",
       "proposed_key": "sports_follow",
-      "key_status": "reused-new",
-      "duplicate_group": "99b8398ae3",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_follow",
       "ambiguous": false,
       "reason": null
     },
@@ -26247,8 +24383,8 @@
       "literal": "Couldn't reach ESPN",
       "category": "AUTO",
       "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_couldnt_reach_espn",
       "ambiguous": false,
       "reason": null
     },
@@ -26260,7 +24396,7 @@
       "literal": "Standings for ${league.label} are unavailable right now.",
       "category": "FORMAT",
       "proposed_key": "sports_standings_for_value_are_unavailable_right_now",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "9a6076af4b",
       "ambiguous": false,
       "reason": null
@@ -26273,8 +24409,8 @@
       "literal": "No standings",
       "category": "AUTO",
       "proposed_key": "sports_no_standings",
-      "key_status": "reused-new",
-      "duplicate_group": "b6512510e3",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_no_standings",
       "ambiguous": false,
       "reason": null
     },
@@ -26286,7 +24422,7 @@
       "literal": "No standings for ${league.label} right now.",
       "category": "FORMAT",
       "proposed_key": "sports_no_standings_for_value_right_now",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "0e4f2ae3a9",
       "ambiguous": false,
       "reason": null
@@ -26389,7 +24525,7 @@
       "shape": "named:text",
       "literal": "★ ${entry.abbreviation}",
       "category": "FORMAT",
-      "proposed_key": "sports_value_2",
+      "proposed_key": "sports_value",
       "key_status": "new",
       "duplicate_group": "857034fb8c",
       "ambiguous": false,
@@ -26403,8 +24539,8 @@
       "literal": "TOURNAMENT",
       "category": "AUTO",
       "proposed_key": "sports_tournament",
-      "key_status": "reused-new",
-      "duplicate_group": "556483f6b5",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_tournament",
       "ambiguous": false,
       "reason": null
     },
@@ -26416,8 +24552,8 @@
       "literal": "LEADERS",
       "category": "AUTO",
       "proposed_key": "sports_leaders",
-      "key_status": "reused-new",
-      "duplicate_group": "c6e6b483f9",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_leaders",
       "ambiguous": false,
       "reason": null
     },
@@ -26429,8 +24565,8 @@
       "literal": "CHANNEL",
       "category": "AUTO",
       "proposed_key": "sports_channel",
-      "key_status": "reused-new",
-      "duplicate_group": "cebe4f425b",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_channel",
       "ambiguous": false,
       "reason": null
     },
@@ -26442,8 +24578,8 @@
       "literal": "BACKUP CHANNELS",
       "category": "AUTO",
       "proposed_key": "sports_backup_channels",
-      "key_status": "reused-new",
-      "duplicate_group": "9dd72f7a9c",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_backup_channels",
       "ambiguous": false,
       "reason": null
     },
@@ -26455,8 +24591,8 @@
       "literal": "MATCHUP",
       "category": "AUTO",
       "proposed_key": "sports_matchup",
-      "key_status": "reused-new",
-      "duplicate_group": "1b91392a05",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_matchup",
       "ambiguous": false,
       "reason": null
     },
@@ -26494,8 +24630,8 @@
       "literal": "FOLLOWING",
       "category": "AUTO",
       "proposed_key": "sports_following",
-      "key_status": "reused-new",
-      "duplicate_group": "9ef583d348",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_following",
       "ambiguous": false,
       "reason": null
     },
@@ -26507,8 +24643,8 @@
       "literal": "FOLLOW",
       "category": "AUTO",
       "proposed_key": "sports_follow",
-      "key_status": "reused-new",
-      "duplicate_group": "99b8398ae3",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_follow",
       "ambiguous": false,
       "reason": null
     },
@@ -26546,8 +24682,8 @@
       "literal": "Couldn't reach ESPN",
       "category": "AUTO",
       "proposed_key": "sports_couldnt_reach_espn",
-      "key_status": "reused-new",
-      "duplicate_group": "a2fb8ec10e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_couldnt_reach_espn",
       "ambiguous": false,
       "reason": null
     },
@@ -26559,8 +24695,8 @@
       "literal": "This team's season didn't load.",
       "category": "AUTO",
       "proposed_key": "sports_this_teams_season_didnt_load",
-      "key_status": "reused-new",
-      "duplicate_group": "7c1d87b203",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_this_teams_season_didnt_load",
       "ambiguous": false,
       "reason": null
     },
@@ -26571,7 +24707,7 @@
       "shape": "named:text",
       "literal": "${SportsDetailRules.statusLine(game, rememberUse24HourClock())}  •  ${SportsDetailRules.scoreLine(game)}",
       "category": "FORMAT",
-      "proposed_key": "sports_value_value_4",
+      "proposed_key": "sports_value_value_2",
       "key_status": "new",
       "duplicate_group": "87dd4115f0",
       "ambiguous": false,
@@ -26585,8 +24721,8 @@
       "literal": "LEADERS",
       "category": "AUTO",
       "proposed_key": "sports_leaders",
-      "key_status": "reused-new",
-      "duplicate_group": "c6e6b483f9",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_leaders",
       "ambiguous": false,
       "reason": null
     },
@@ -26598,8 +24734,8 @@
       "literal": "BACKUP CHANNELS",
       "category": "AUTO",
       "proposed_key": "sports_backup_channels",
-      "key_status": "reused-new",
-      "duplicate_group": "9dd72f7a9c",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_backup_channels",
       "ambiguous": false,
       "reason": null
     },
@@ -26611,7 +24747,7 @@
       "literal": "Last: $play",
       "category": "FORMAT",
       "proposed_key": "sports_last_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "5dd845a05e",
       "ambiguous": false,
       "reason": null
@@ -26624,7 +24760,7 @@
       "literal": "${game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()} ",
       "category": "FORMAT",
       "proposed_key": "sports_value_uppercase",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "7a9b8cc1fe",
       "ambiguous": false,
       "reason": null
@@ -26637,8 +24773,8 @@
       "literal": "Leagues",
       "category": "AUTO",
       "proposed_key": "sports_leagues",
-      "key_status": "reused-new",
-      "duplicate_group": "4d2e1c532e",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_leagues",
       "ambiguous": false,
       "reason": null
     },
@@ -26663,8 +24799,8 @@
       "literal": "GAME REMINDERS",
       "category": "AUTO",
       "proposed_key": "sports_game_reminders",
-      "key_status": "reused-new",
-      "duplicate_group": "77dcee7d97",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_game_reminders",
       "ambiguous": false,
       "reason": null
     },
@@ -26676,8 +24812,8 @@
       "literal": "CHANNEL MEMORY",
       "category": "AUTO",
       "proposed_key": "sports_channel_memory",
-      "key_status": "reused-new",
-      "duplicate_group": "44e02e0b1c",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_channel_memory",
       "ambiguous": false,
       "reason": null
     },
@@ -26702,8 +24838,8 @@
       "literal": "Notify me when followed teams play",
       "category": "AUTO",
       "proposed_key": "sports_notify_me_when_followed_teams_play",
-      "key_status": "reused-new",
-      "duplicate_group": "3a0a3ebc52",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_notify_me_when_followed_teams_play",
       "ambiguous": false,
       "reason": null
     },
@@ -26715,7 +24851,7 @@
       "literal": "Reminder set \\u2014 this game has started.",
       "category": "AUTO",
       "proposed_key": "sports_reminder_set_u2014_this_game_has_started",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "e0fb428413",
       "ambiguous": false,
       "reason": null
@@ -26741,8 +24877,8 @@
       "literal": "Remind me when this game starts",
       "category": "AUTO",
       "proposed_key": "sports_remind_me_when_this_game_starts",
-      "key_status": "reused-new",
-      "duplicate_group": "16fff9b566",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_remind_me_when_this_game_starts",
       "ambiguous": false,
       "reason": null
     },
@@ -26754,8 +24890,8 @@
       "literal": "Forget learned channel picks",
       "category": "AUTO",
       "proposed_key": "sports_forget_learned_channel_picks",
-      "key_status": "reused-new",
-      "duplicate_group": "8d1f37076a",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_forget_learned_channel_picks",
       "ambiguous": false,
       "reason": null
     },
@@ -26767,8 +24903,8 @@
       "literal": "CLEARED",
       "category": "AUTO",
       "proposed_key": "sports_cleared",
-      "key_status": "reused-new",
-      "duplicate_group": "eafa4864a1",
+      "key_status": "existing",
+      "duplicate_group": "existing:sports_cleared",
       "ambiguous": false,
       "reason": null
     },

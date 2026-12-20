@@ -112,15 +112,22 @@ class BatchO2StringsContractTest {
             "ui/addons/AddonsScreen.kt",
             "ui/mobile/AddonsScreenMobile.kt",
             "ui/settings/SettingsScreen.kt",
-            "ui/mobile/SettingsScreenMobile.kt"
+            "ui/mobile/SettingsScreenMobile.kt",
+            "ui/mobile/SportsHubScreenMobile.kt"
         ).forEach { relative ->
             val source = File(main, relative).readText()
-            if (relative == "ui/settings/SettingsScreen.kt") {
-                // These two lines are the allowlisted developer diagnostics row.
-                val allowed = listOf(
+            val allowed = when (relative) {
+                "ui/settings/SettingsScreen.kt" -> listOf(
                     "FRAME RATE DIAGNOSTICS",
                     "A TV only blanks the screen to change rate"
                 )
+                "ui/mobile/SportsHubScreenMobile.kt" -> listOf(
+                    "text = \"@\"",
+                    "text = \"-\""
+                )
+                else -> null
+            }
+            if (allowed != null) {
                 literalText.findAll(source).forEach { match ->
                     val snippet = source.substring(
                         match.range.first,

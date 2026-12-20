@@ -278,7 +278,8 @@ class SportsTeamScheduleContractTest {
         assertTrue(
             "the phone's failed state uses its own idiom, the standings failure's " +
                 "TRY AGAIN, and passes the action through",
-            phoneSheet.contains("actionLabel = \"TRY AGAIN\"") &&
+            (phoneSheet.contains("actionLabel = \"TRY AGAIN\"") ||
+                phoneSheet.contains("R.string.action_try_again")) &&
                 phoneSheet.contains("onAction = onRetry,")
         )
         assertTrue(
@@ -305,7 +306,8 @@ class SportsTeamScheduleContractTest {
             )
             assertTrue(
                 "$path still says what happened, leaving the action to the button",
-                sheet.contains("\"This team's season didn't load.\"")
+                sheet.contains("\"This team's season didn't load.\"") ||
+                    sheet.contains("R.string.sports_this_teams_season_didnt_load")
             )
         }
     }
