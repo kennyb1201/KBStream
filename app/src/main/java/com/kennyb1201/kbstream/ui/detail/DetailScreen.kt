@@ -227,7 +227,9 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.TvTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.rememberTasteRating
@@ -12011,6 +12013,15 @@ private fun EpisodeCard(
         onClick = posterClick,
         onLongClick = if (isUnavailable) null else onLongClick,
         modifier = modifier
+            .kbCustomActions(
+                actions = listOf(
+                    KBCustomAction(
+                        label = stringResource(R.string.detail_play_manually),
+                        enabled = !isUnavailable,
+                        onAction = { (onLongClick ?: posterClick)() }
+                    )
+                )
+            )
             .width(260.dp)
             .height(170.dp)
             .padding(end = 10.dp)

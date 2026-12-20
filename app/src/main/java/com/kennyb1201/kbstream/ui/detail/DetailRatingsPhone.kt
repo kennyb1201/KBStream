@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
@@ -388,6 +390,18 @@ private fun RatingPhoneCell(
                 } else {
                     Modifier.border(BorderStroke(1.dp, KBHairline), shape)
                 }
+            )
+            .kbCustomActions(
+                actions = listOf(
+                    KBCustomAction(
+                        label = stringResource(R.string.picker_play),
+                        onAction = onClick
+                    ),
+                    KBCustomAction(
+                        label = stringResource(R.string.detail_play_manually),
+                        onAction = onLongClick
+                    )
+                )
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(2.dp),

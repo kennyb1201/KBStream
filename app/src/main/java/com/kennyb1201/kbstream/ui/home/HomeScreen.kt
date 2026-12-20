@@ -212,7 +212,9 @@ import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBProgressBar
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.KB_EASE
 import com.kennyb1201.kbstream.ui.components.KB_HERO_FADE_MS
 import com.kennyb1201.kbstream.ui.components.TopBarDestination
@@ -4266,7 +4268,14 @@ private fun LibraryListHomeRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
-                                modifier = cardModifier
+                                modifier = cardModifier.kbCustomActions(
+                                    actions = listOf(
+                                        KBCustomAction(
+                                            label = stringResource(R.string.action_go_to_details),
+                                            onAction = cardClick
+                                        )
+                                    )
+                                )
                             )
                         } else {
                             PosterCard(
@@ -4287,7 +4296,14 @@ private fun LibraryListHomeRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
-                                modifier = cardModifier
+                                modifier = cardModifier.kbCustomActions(
+                                    actions = listOf(
+                                        KBCustomAction(
+                                            label = stringResource(R.string.action_go_to_details),
+                                            onAction = cardClick
+                                        )
+                                    )
+                                )
                             )
                         }
                     }
@@ -4524,7 +4540,14 @@ private fun BuiltinTopPicksRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
-                                modifier = cardModifier
+                                modifier = cardModifier.kbCustomActions(
+                                    actions = listOf(
+                                        KBCustomAction(
+                                            label = stringResource(R.string.action_go_to_details),
+                                            onAction = cardClick
+                                        )
+                                    )
+                                )
                             )
                         } else {
                             PosterCard(
@@ -4539,7 +4562,14 @@ private fun BuiltinTopPicksRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
-                                modifier = cardModifier
+                                modifier = cardModifier.kbCustomActions(
+                                    actions = listOf(
+                                        KBCustomAction(
+                                            label = stringResource(R.string.action_go_to_details),
+                                            onAction = cardClick
+                                        )
+                                    )
+                                )
                             )
                         }
                     }
