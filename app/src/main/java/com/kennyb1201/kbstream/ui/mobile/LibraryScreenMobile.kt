@@ -541,7 +541,7 @@ fun LibraryScreenMobile(
                         ) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
                                     TouchChoiceChip(
@@ -574,7 +574,7 @@ fun LibraryScreenMobile(
                             ) {
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     items(
                                         TitleTypeFilter.entries,
@@ -600,7 +600,7 @@ fun LibraryScreenMobile(
                         ) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 items(LibrarySort.entries, key = { "sort_${it.name}" }) { sort ->
                                     val selected = state.sort == sort

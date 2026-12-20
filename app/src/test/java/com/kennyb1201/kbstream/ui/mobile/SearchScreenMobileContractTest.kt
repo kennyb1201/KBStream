@@ -332,4 +332,23 @@ class SearchScreenMobileContractTest {
                     .contains("TouchChoiceChip(")
         )
     }
+
+    @Test
+    fun `the touch choice pill pads inside its painted surface`() {
+        val chips = source("com/kennyb1201/kbstream/ui/components/touch/TouchChips.kt")
+        val chip = chips
+            .substringAfter("fun TouchChoiceChip(")
+            .substringBefore("fun TouchLinkChip(")
+        val surfaceModifier = chip
+            .substringAfter("modifier = modifier")
+            .substringBefore(") {")
+        assertFalse(
+            "padding on the Surface modifier sits outside the painted fill and ring",
+            surfaceModifier.contains(".padding(")
+        )
+        assertTrue(
+            "the chip's inner row carries the 16dp label inset inside the painted surface",
+            chip.contains("Modifier.fillMaxHeight().padding(horizontal = 16.dp)")
+        )
+    }
 }

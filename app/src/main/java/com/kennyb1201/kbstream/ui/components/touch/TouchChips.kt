@@ -186,11 +186,10 @@ fun TouchChoiceChip(
                 },
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 14.dp)
     ) {
         androidx.compose.foundation.layout.Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxHeight()
+            modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp)
         ) {
             Text(
                 text = label,
