@@ -226,7 +226,10 @@ class BingeCatReconnectStateContractTest {
                 mobileHome.contains(
                     "val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()"
                 ) &&
-                mobileHome.contains("BingeCat needs reconnecting: your pinned BingeCat rails ")
+                (mobileHome.contains("BingeCat needs reconnecting: your pinned BingeCat rails ") ||
+                    mobileHome.contains(
+                        "R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails"
+                    ))
         )
         assertTrue(
             "the Library says so too, instead of drawing nothing",

@@ -123,7 +123,8 @@ class BatchO2StringsContractTest {
             "ui/addons/AddonsHomeManagerDialog.kt",
             "ui/library/LibraryScreen.kt",
             "ui/mobile/LibraryScreenMobile.kt",
-            "ui/home/HomeScreen.kt"
+            "ui/home/HomeScreen.kt",
+            "ui/mobile/HomeScreenMobile.kt"
         ).forEach { relative ->
             val source = File(main, relative).readText()
             val allowed = when (relative) {
@@ -135,6 +136,9 @@ class BatchO2StringsContractTest {
                 "ui/sports/SportsHubScreen.kt" -> listOf(
                     "text = \"@\"",
                     "text = \"-\""
+                )
+                "ui/mobile/HomeScreenMobile.kt" -> listOf(
+                    "text = \"KBSTREAM\""
                 )
                 else -> null
             }

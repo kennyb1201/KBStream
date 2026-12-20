@@ -1977,4 +1977,15 @@
         <item quantity="other">%1$d ep. left</item>
     </plurals>
     <string name="home_take_chip_off_rail">Take this chip off the %1$s rail</string>
+
+    <!-- Batch O2: HomeScreenMobile.kt -->
+    <string name="home_billboardactionpress">billboardActionPress</string>
+    <string name="home_billboardchevronalpha">billboardChevronAlpha</string>
+    <string name="home_billboardchevronscale">billboardChevronScale</string>
+    <string name="home_bring_one_back_in_home_manager">Bring one back in Home Manager.</string>
+    <string name="home_details">Details</string>
+    <string name="home_keeps_this_show_out_of_the_row">Keeps this show out of the row until you watch it again.</string>
+    <string name="home_see_all">SEE ALL</string>
+    <string name="home_stop">Stop</string>
+    <string name="home_trailer">Trailer</string>
 </resources>

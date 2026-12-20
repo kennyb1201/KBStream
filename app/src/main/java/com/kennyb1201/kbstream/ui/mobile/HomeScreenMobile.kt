@@ -59,6 +59,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +101,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
@@ -1594,9 +1597,7 @@ fun HomeScreenMobile(
                 if (bingecatNeedsReconnect) {
                     item(key = "bingecat_reconnect", contentType = "status") {
                         Text(
-                            text = "BingeCat needs reconnecting: your pinned BingeCat rails " +
-                                "are kept but cannot load until you sign in again " +
-                                "(Settings > BingeCat).",
+                            text = stringResource(R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
@@ -1642,17 +1643,17 @@ fun HomeScreenMobile(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "All rails are hidden.",
+                                text = stringResource(R.string.library_all_rails_are_hidden),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Bring one back in Home Manager.",
+                                text = stringResource(R.string.home_bring_one_back_in_home_manager),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            KBButton(label = "MANAGE RAILS", onClick = onManageRails)
+                            KBButton(label = stringResource(R.string.library_manage_rails), onClick = onManageRails)
                         }
                     }
                 }
@@ -1712,7 +1713,7 @@ fun HomeScreenMobile(
                             // refresh is what the TV page's rails-empty retry
                             // uses, and it is the only thing that answers a
                             // failure beside rails that are already up.
-                            KBButton(label = "RETRY") {
+                            KBButton(label = stringResource(R.string.action_retry)) {
                                 viewModel.refreshRailsOnly()
                             }
                         }
@@ -1751,8 +1752,8 @@ fun HomeScreenMobile(
                     // names what it does; see [UpNextOpen].
                     actions = listOf(
                         PosterContextAction(
-                            label = "Go to Details",
-                            description = "Open this title's detail page"
+                            label = stringResource(R.string.action_go_to_details),
+                            description = stringResource(R.string.action_open_detail_page)
                         ) {
                             continueWatchingMenu = null
                             openUpNextVerified(
@@ -1766,11 +1767,11 @@ fun HomeScreenMobile(
                             )
                         },
                         PosterContextAction(
-                            label = "Play Manually",
+                            label = stringResource(R.string.detail_play_manually),
                             description = if (item.startPositionMs > 0L) {
-                                "Open the streams picker - still resumes at your progress"
+                                stringResource(R.string.library_open_the_streams_picker_still_resumes_at)
                             } else {
-                                "Open the streams picker"
+                                stringResource(R.string.library_open_the_streams_picker)
                             }
                         ) {
                             continueWatchingMenu = null
@@ -1785,8 +1786,8 @@ fun HomeScreenMobile(
                             )
                         },
                         PosterContextAction(
-                            label = "Play from Beginning",
-                            description = "Start this episode over from the beginning"
+                            label = stringResource(R.string.detail_play_from_beginning),
+                            description = stringResource(R.string.detail_start_this_episode_over_from_the_beginning)
                         ) {
                             continueWatchingMenu = null
                             openUpNextVerified(
@@ -1808,9 +1809,8 @@ fun HomeScreenMobile(
                             else viewModel.markAsWatched(meta)
                         },
                         PosterContextAction(
-                            label = "Remove from Continue Watching",
-                            description = "Keeps this show out of the row until you watch it " +
-                                "again.",
+                            label = stringResource(R.string.library_remove_from_continue_watching),
+                            description = stringResource(R.string.home_keeps_this_show_out_of_the_row),
                             isDestructive = true
                         ) {
                             continueWatchingMenu = null
@@ -1822,8 +1822,8 @@ fun HomeScreenMobile(
                         if (upNextMediaType(item.parentType) != "movie") {
                             add(
                                 PosterContextAction(
-                                    label = "Put on hold",
-                                    description = "Progress stays saved on Simkl"
+                                    label = stringResource(R.string.library_put_on_hold),
+                                    description = stringResource(R.string.library_progress_stays_saved_on_simkl)
                                 ) {
                                     continueWatchingMenu = null
                                     viewModel.setContinueWatchingStatus(
@@ -1835,12 +1835,12 @@ fun HomeScreenMobile(
                         }
                         add(
                             PosterContextAction(
-                                label = if (upNextMediaType(item.parentType) == "movie") {
-                                    "Drop movie"
+                                label = if (upNextMediaType(item.parentType) == stringResource(R.string.library_movie)) {
+                                    stringResource(R.string.library_drop_movie)
                                 } else {
-                                    "Drop show"
+                                    stringResource(R.string.library_drop_show)
                                 },
-                                description = "Progress stays saved on Simkl"
+                                description = stringResource(R.string.library_progress_stays_saved_on_simkl)
                             ) {
                                 continueWatchingMenu = null
                                 viewModel.setContinueWatchingStatus(
@@ -1879,8 +1879,8 @@ fun HomeScreenMobile(
                         target.rail?.let { rail ->
                             add(
                                 PosterContextAction(
-                                    label = "Open in Grid",
-                                    description = "Browse this whole catalog as a poster grid"
+                                    label = stringResource(R.string.library_open_in_grid),
+                                    description = stringResource(R.string.library_browse_this_whole_catalog_as_a_poster)
                                 ) {
                                     menuTarget = null
                                     onOpenCatalogGrid(rail)
@@ -1889,8 +1889,8 @@ fun HomeScreenMobile(
                         }
                         add(
                             PosterContextAction(
-                                label = "Go to Details",
-                                description = "Open this title's detail page"
+                                label = stringResource(R.string.action_go_to_details),
+                                description = stringResource(R.string.action_open_detail_page)
                             ) {
                                 menuTarget = null
                                 onItemClick(target.meta)
@@ -3831,7 +3831,7 @@ internal fun MobileBillboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BillboardAction(
-                label = "Play",
+                label = stringResource(R.string.picker_play),
                 icon = Icons.Filled.PlayArrow,
                 accent = true,
                 focusRequester = playPillRequester,
@@ -3849,7 +3849,7 @@ internal fun MobileBillboard(
                 }
             )
             BillboardAction(
-                label = "Details",
+                label = stringResource(R.string.home_details),
                 focusRequester = detailsPillRequester,
                 onUp = onPillUpPressed,
                 onFocused = { focusedPill = BillboardPill.DETAILS },
@@ -3869,7 +3869,7 @@ internal fun MobileBillboard(
                 !currentPage?.trailerKey.isNullOrBlank()
             ) {
                 BillboardAction(
-                    label = if (playback != null) "Stop" else "Trailer",
+                    label = if (playback != null) stringResource(R.string.home_stop) else stringResource(R.string.home_trailer),
                     icon = if (playback != null) {
                         Icons.Filled.Close
                     } else {
@@ -4187,7 +4187,7 @@ private fun BillboardAction(
         } else {
             KB_PRESS_SPRING
         },
-        label = "billboardActionPress"
+        label = stringResource(R.string.home_billboardactionpress)
     )
     Box(
         modifier = Modifier
@@ -4306,12 +4306,12 @@ private fun BillboardPageChevron(
             else -> 0.55f
         },
         animationSpec = tween(durationMillis = BILLBOARD_CHEVRON_FADE_MS),
-        label = "billboardChevronAlpha"
+        label = stringResource(R.string.home_billboardchevronalpha)
     )
     val chevronScale by animateFloatAsState(
         targetValue = if (focused) com.kennyb1201.kbstream.ui.theme.KBFocusChip else 1f,
         animationSpec = tween(durationMillis = BILLBOARD_CHEVRON_FADE_MS),
-        label = "billboardChevronScale"
+        label = stringResource(R.string.home_billboardchevronscale)
     )
     Box(
         modifier = modifier
@@ -4457,7 +4457,7 @@ private fun MobileSection(
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "SEE ALL",
+                        text = stringResource(R.string.home_see_all),
                         color = KBTextHi,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
@@ -4819,7 +4819,11 @@ private fun ContinueWatchingCard(
 
         item.episodesRemaining?.takeIf { it > 0 }?.let { remaining ->
             Text(
-                text = if (remaining == 1) "1 ep. left" else "$remaining ep. left",
+                text = pluralStringResource(
+                    R.plurals.episodes_left,
+                    remaining,
+                    remaining
+                ),
                 color = KBTextHi,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
@@ -4900,7 +4904,7 @@ private fun UpcomingCard(
 
         if (episode.isSeasonPremiere && episode.airDateLabel != "Today") {
             Text(
-                text = "NEW SEASON",
+                text = stringResource(R.string.home_new_season),
                 color = KBTextHi,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,

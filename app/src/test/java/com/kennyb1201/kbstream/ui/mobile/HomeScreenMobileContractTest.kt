@@ -370,11 +370,14 @@ class HomeScreenMobileContractTest {
                 "the pieces it is built from are not",
             mobile.contains("val allRailsHidden") &&
                 mobile.contains("homeEntries.isEmpty()") &&
-                mobile.contains("\"All rails are hidden.\"")
+                (mobile.contains("\"All rails are hidden.\"") ||
+                    mobile.contains("R.string.library_all_rails_are_hidden"))
         )
         assertTrue(
             "and the button must be the manager action, not a retry",
-            mobile.contains("KBButton(label = \"MANAGE RAILS\", onClick = onManageRails)")
+            mobile.contains("KBButton(label = \"MANAGE RAILS\", onClick = onManageRails)") ||
+                (mobile.contains("KBButton(label = stringResource(R.string.library_manage_rails)") &&
+                    mobile.contains("onClick = onManageRails)"))
         )
         assertTrue(
             "the mobile branch of HomeScreen must hand onManageRails to the phone",
@@ -628,22 +631,26 @@ class HomeScreenMobileContractTest {
         val menu = mobile.substringAfter("continueWatchingMenu?.let { item ->")
             .substringBefore("// Raised from a long press on a rail card")
 
-        listOf("Go to Details", "Play Manually", "Play from Beginning")
-            .forEach { label ->
-                assertTrue(
-                    "the Continue Watching menu must offer \"$label\"",
-                    menu.contains("label = \"$label\"")
-                )
-            }
+        listOf(
+            "Go to Details" to "action_go_to_details",
+            "Play Manually" to "detail_play_manually",
+            "Play from Beginning" to "detail_play_from_beginning"
+        ).forEach { (label, key) ->
+            assertTrue(
+                "the Continue Watching menu must offer \"$label\"",
+                menu.contains("label = \"$label\"") ||
+                    menu.contains("R.string.$key")
+            )
+        }
 
-        val detailsRow = menu.substringAfter("label = \"Go to Details\"")
-            .substringBefore("label = \"Play Manually\"")
+        val detailsRow = menu.substringAfter("R.string.action_go_to_details")
+            .substringBefore("R.string.detail_play_manually")
         assertTrue(
             "\"Go to Details\" must ask for the page, not the episode's target",
             detailsRow.contains("mode = UpNextOpen.DETAILS")
         )
-        val manualRow = menu.substringAfter("label = \"Play Manually\"")
-            .substringBefore("label = \"Play from Beginning\"")
+        val manualRow = menu.substringAfter("R.string.detail_play_manually")
+            .substringBefore("R.string.detail_play_from_beginning")
         assertTrue(
             "\"Play Manually\" must open the streams picker",
             manualRow.contains("mode = UpNextOpen.STREAMS")

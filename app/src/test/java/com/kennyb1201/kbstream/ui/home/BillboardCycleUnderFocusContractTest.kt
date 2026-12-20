@@ -74,8 +74,8 @@ class BillboardCycleUnderFocusContractTest {
         assertTrue("the pills exist", row.isNotEmpty())
         assertTrue(
             "Play resolves through the press-time rule",
-            row.substringAfter("label = \"Play\"")
-                .substringBefore("label = \"Details\"")
+            row.substringAfter("R.string.picker_play")
+                .substringBefore("R.string.home_details")
                 .let { play ->
                     play.contains("billboardPressPage(") &&
                         play.contains("currentIndex = pagerState.currentPage")
@@ -83,7 +83,7 @@ class BillboardCycleUnderFocusContractTest {
         )
         assertTrue(
             "and so does Details",
-            row.substringAfter("label = \"Details\"")
+            row.substringAfter("R.string.home_details")
                 .let { details -> details.contains("billboardPressPage(") }
         )
         assertFalse(
