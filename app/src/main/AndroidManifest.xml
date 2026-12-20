@@ -516,6 +516,14 @@
              screen-off audio, and the MediaLibraryService browse surface for
              Android Auto / Wear (active profile only). -->
         <service
+            android:name=".data.wear.WearTileService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".ui.player.PlaybackLibraryService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
