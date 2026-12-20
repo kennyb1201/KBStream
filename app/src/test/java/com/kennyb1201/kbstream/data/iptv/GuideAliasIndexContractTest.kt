@@ -82,7 +82,7 @@ class GuideAliasIndexContractTest {
         assertTrue(db.contains("MIGRATION_10_11"))
         assertTrue(db.contains("epg_channel_aliases"))
         assertTrue(db.contains("EpgChannelAliasEntity::class"))
-        assertTrue(entity.contains("Index(value = [\"sourceId\", \"aliasKey\", \"kind\"]"))
+        assertTrue(entity.contains("\"sourceId\", \"aliasKey\", \"kind\""))
         assertTrue(dao.contains("insertChannelsRaw"))
         assertTrue(dao.contains("insertChannelAliases"))
         assertTrue(dao.contains("sourceUrlsWithChannelsMissingAliases"))

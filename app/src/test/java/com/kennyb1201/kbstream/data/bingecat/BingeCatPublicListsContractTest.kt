@@ -63,7 +63,7 @@ class BingeCatPublicListsContractTest {
         )
         assertTrue(
             "the Settings row says what the surface is for",
-            settings.contains("Browse BingeCat's \" +\n")
+            settings.contains("R.string.settings_browse_bingecats_community_lists_search_them_by")
         )
         assertTrue(
             "the browser is rendered from the BingeCat screen's branch",

@@ -568,7 +568,7 @@ class CatalogBuilderContractTest {
         )
         assertTrue(
             "and the settings pane is where the row lives",
-            source(SETTINGS_SCREEN).contains("label = \"Catalogs\"")
+            source(SETTINGS_SCREEN).contains("label = stringResource(R.string.settings_catalogs),")
         )
         assertFalse(
             "the door must have MOVED: a leftover Add-ons button is a second entry " +

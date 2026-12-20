@@ -309,7 +309,8 @@ class UiUniformityBatchAContractTest {
         assertTrue(
             "a failed catalog load above the rails must be the same pill every " +
                 "browse screen shows, not a bare Text line",
-            home.contains("KBStatusMessage( message = \"Error: \$error\",")
+            home.contains("KBStatusMessage(") &&
+                home.contains("stringResource(R.string.error_with_detail, error.orEmpty())")
         )
         assertTrue(
             "and the empty-catalog state must be the status card, with the " +

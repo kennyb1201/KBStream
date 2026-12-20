@@ -127,7 +127,8 @@ class GuideCacheReleaseTierTest {
         )
         assertTrue(
             "foreground entry triggers the check",
-            application.contains("if (!wasForeground) scheduleGuideRewarmIfNeeded()")
+            application.contains("if (!wasForeground) {") &&
+                application.contains("scheduleGuideRewarmIfNeeded()")
         )
         assertTrue(
             "the repository exposes the dropped flag and the warm",

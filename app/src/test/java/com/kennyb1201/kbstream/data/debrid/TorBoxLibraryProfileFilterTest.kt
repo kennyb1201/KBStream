@@ -216,7 +216,7 @@ class TorBoxLibraryProfileFilterTest {
             )
             assertTrue(
                 "$pane's default is KEEP",
-                text.contains("\"KEEP\"")
+                text.contains("\"KEEP\"") || text.contains("R.string.settings_keep")
             )
         }
         val tv = normalized(TV_SETTINGS)

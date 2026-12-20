@@ -202,16 +202,16 @@ class UiPolishP3ContractTest {
         val settings = source(SETTINGS)
         assertTrue(
             "both dialogs are on KBDialogPanel, the player picker at its own width",
-            settings.contains("KBDialogPanel(title = \"Clear Continue Watching?\")") &&
+            settings.contains("KBDialogPanel(title = stringResource(R.string.settings_clear_continue_watching_2))") &&
                 settings.contains(
-                    "KBDialogPanel(title = \"Play titles in which app?\", width = 640.dp)"
+                    "KBDialogPanel(title = stringResource(R.string.settings_play_titles_in_which_app), width = 640.dp)"
                 )
         )
         assertTrue(
             "and their actions are the app's one button, the destructive one " +
                 "carrying the danger tint",
-            settings.contains("KBButton(label = \"CLEAR\", danger = true") &&
-                settings.contains("KBButton(label = \"DONE\"")
+            settings.contains("KBButton(label = stringResource(R.string.addons_clear), danger = true") &&
+                settings.contains("label = stringResource(R.string.action_cancel)")
         )
         assertTrue(
             "the file uses the shared plate tokens rather than private shapes",
@@ -247,7 +247,7 @@ class UiPolishP3ContractTest {
         val settings = source(SETTINGS)
         assertTrue(
             "About ends on the centered author credit",
-            settings.contains("text = \"Made with ❤️ by Kenny B\",") &&
+            settings.contains("text = stringResource(R.string.settings_made_with_by_kenny_b),") &&
                 settings.contains("textAlign = TextAlign.Center,")
         )
     }
@@ -257,9 +257,12 @@ class UiPolishP3ContractTest {
     @Test
     fun `the Simkl screen's actions are the app's one button`() {
         val simkl = source(SIMKL)
+        val simklCode = simkl.lines()
+            .filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+            .joinToString("\n")
         assertTrue(
             "every action is a KBButton now",
-            !simkl.contains("KBCard(") &&
+            !simklCode.contains("KBCard(") &&
                 simkl.contains("R.string.simkl_refresh") &&
                 // "BACK", not "BACK TO HOME": the page carries its own
                 // returnTo now (Settings' tracker row vs onboarding's card),

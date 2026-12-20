@@ -50,7 +50,7 @@ class GuideProgramsVersionContractTest {
         )
         assertTrue(
             "both window merges and the clear go through it",
-            viewModel.split("publishGridPrograms(").size - 1 == 4 &&
+            viewModel.split("publishGridPrograms(").size - 1 == 5 &&
                 viewModel.contains("publishGridPrograms(emptyMap())")
         )
         assertTrue(

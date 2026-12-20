@@ -152,9 +152,9 @@ class FilmCadenceMpvRoutingContractTest {
     @Test
     fun `the row sits directly under the anime row on both surfaces`() {
         val tv = tvSettings
-        val animeRow = tv.indexOf("label = \"Play Anime in MPV\"")
-        val filmRow = tv.indexOf("label = \"Play 24 fps titles in MPV\"")
-        val videoOutput = tv.indexOf("text = \"MPV video output\"")
+        val animeRow = tv.indexOf("R.string.settings_play_anime_in_mpv")
+        val filmRow = tv.indexOf("R.string.settings_play_24_fps_titles_in_mpv")
+        val videoOutput = tv.indexOf("R.string.settings_mpv_video_output")
         assertTrue("the TV row must exist", filmRow >= 0)
         assertTrue("directly under the anime row, nothing between", animeRow in 0 until filmRow)
         assertTrue(

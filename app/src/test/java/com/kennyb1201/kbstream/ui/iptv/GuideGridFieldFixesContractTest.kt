@@ -34,7 +34,7 @@ class GuideGridFieldFixesContractTest {
     )
 
     private val channelLeft = grid.slice(
-        "Key.DirectionLeft -> {\n            // F1b",
+        "Key.DirectionLeft -> {\n            // Batch F",
         // The arm after it, not its first statement: 2026-12-12 put the
         // sidebar collapse at the top of that arm.
         "Key.DirectionRight -> {"

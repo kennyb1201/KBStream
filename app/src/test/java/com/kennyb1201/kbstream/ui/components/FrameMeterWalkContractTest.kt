@@ -139,7 +139,7 @@ class FrameMeterWalkContractTest {
         assertTrue(
             "and the call sites keep naming surfaces: the suffix lives in one place",
             home.contains("TrackFocusSteps(label = \"home\", step = { focusedCardRequester })") &&
-                block(library, "private fun ItemGrid(")
+                block(library, "fun ItemGrid(")
                     .contains("TrackFocusSteps(label = \"library\", step = { walkStep })")
         )
     }
@@ -162,7 +162,7 @@ class FrameMeterWalkContractTest {
 
     @Test
     fun `TV Library writes a library line for a fling and for a walk`() {
-        val grid = block(library, "private fun ItemGrid(")
+        val grid = block(library, "fun ItemGrid(")
         assertTrue(
             "the grid's own state is metered, the way the phone's Library grid is",
             grid.contains("TrackScrollFrames(label = \"library\", state = gridState)")
@@ -184,7 +184,7 @@ class FrameMeterWalkContractTest {
 
     @Test
     fun `the LISTS view's rail writes the same library line`() {
-        val pane = block(library, "private fun ListsPane(")
+        val pane = block(library, "fun ListsPane(")
         assertTrue(
             "the state the LazyColumn would have made for itself, hoisted so the " +
                 "meter can watch it - a plain one, so the rail's scrolling is untouched",
@@ -198,7 +198,7 @@ class FrameMeterWalkContractTest {
             "the rail is then DRAWN with that state, not with one of its own",
             pane.contains("state = listsRailState,")
         )
-        val rail = block(library, "private fun RailListColumn(")
+        val rail = block(library, "fun RailListColumn(")
         assertTrue(
             "the column takes it, required rather than defaulted: one caller, one state",
             rail.contains("state: LazyListState,")
@@ -210,7 +210,7 @@ class FrameMeterWalkContractTest {
         assertTrue(
             "the pane's item grid keeps its own two calls - this is the rail, not a " +
                 "replacement for them",
-            block(library, "private fun ItemGrid(")
+            block(library, "fun ItemGrid(")
                 .contains("TrackScrollFrames(label = \"library\", state = gridState)")
         )
     }

@@ -102,7 +102,7 @@ class AppLanguageSelectorContractTest {
         assertEquals("es", profileA.browseFilter)
         assertEquals("en", profileB.browseFilter)
         assertEquals("es", profileA.metadataTag)
-        assertEquals("en", profileB.metadataTag)
+        assertEquals("en-US", profileB.metadataTag)
 
         assertEquals(
             listOf("", "en", "es", "fr", "de", "ja", "ko", "zh", "pt", "it", "ru"),
@@ -157,8 +157,8 @@ class AppLanguageSelectorContractTest {
     }
 
     private fun readResource(relative: String): String {
-        val root = findMainJavaRoot().parentFile?.parentFile
-        val file = File(root, "res/$relative")
+        val root = File(findMainJavaRoot().parentFile, "res")
+        val file = File(root, relative)
         assertTrue("resource missing: $file", file.isFile)
         return file.readText()
     }

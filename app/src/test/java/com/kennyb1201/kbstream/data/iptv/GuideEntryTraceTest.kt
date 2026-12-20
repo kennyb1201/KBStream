@@ -276,7 +276,7 @@ class GuideEntryTraceTest {
         assertTrue(
             "programs are read for the channels asked and the window drawn - " +
                 "not the whole database",
-            repository.contains("getProgramsForChannelsInWindow(") &&
+            repository.contains("getProgramsForChannelsInWindowLite(") &&
                 repository.contains("windowStart = windowStart") &&
                 repository.contains("windowEnd = windowEnd")
         )

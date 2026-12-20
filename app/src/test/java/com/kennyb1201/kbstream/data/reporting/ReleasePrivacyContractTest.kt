@@ -225,7 +225,11 @@ class ReleasePrivacyContractTest {
             diagnostics.contains("\"tokenStore=\" +")
         )
         listOf("TV" to tv, "phone" to phone).forEach { (name, text) ->
-            assertTrue("$name: the warning is gone", text.contains("couldn't build the token key"))
+            assertTrue(
+                "$name: the warning is gone",
+                text.contains("couldn't build the token key") ||
+                    text.contains("R.string.settings_this_device_couldnt_build_the_token_key")
+            )
             assertTrue("$name: the health row is gone", text.contains("SecureTokenStore.healthWord()"))
         }
     }

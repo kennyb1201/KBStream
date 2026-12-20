@@ -51,7 +51,8 @@ class GuideSetupImportTrapContractTest {
         assertTrue(
             "setup renders the SAME line the guide does - source x/6, MB, " +
                 "programs, elapsed - and says it is an import",
-            tvScreen.contains("Importing guide · \$guideImportLabel")
+            tvScreen.contains("R.string.guide_importing_guide") &&
+                tvScreen.contains("guideImportLabel")
         )
         assertTrue(
             "fed by the shared pass object, not by a second source of its own",
@@ -60,7 +61,8 @@ class GuideSetupImportTrapContractTest {
         )
         assertTrue(
             "the phone setup renders it while importing too",
-            phoneScreen.contains("Importing guide · \$guideImportLabel")
+            phoneScreen.contains("R.string.guide_importing_guide") &&
+                phoneScreen.contains("guideImportLabel")
         )
     }
 

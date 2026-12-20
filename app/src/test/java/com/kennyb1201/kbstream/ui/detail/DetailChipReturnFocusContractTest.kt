@@ -92,10 +92,13 @@ class DetailChipReturnFocusContractTest {
 
     @Test
     fun `every rail a chip belongs to is given the state its restore scrolls`() {
-        railIsGivenItsState("if (genreChips.isNotEmpty()) {", "genreRowState")
+        railIsGivenItsState(
+            "if (activeTab == DetailTab.DETAILS && genreChips.isNotEmpty()) {",
+            "genreRowState"
+        )
         railIsGivenItsState(
             // The keyword rail moved into the fixed header cluster (Batch C).
-            "if (keywords.isNotEmpty()) {",
+            "if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {",
             "keywordsRowState"
         )
         railIsGivenItsState(

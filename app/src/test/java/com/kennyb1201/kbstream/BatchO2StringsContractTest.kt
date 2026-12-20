@@ -157,6 +157,9 @@ class BatchO2StringsContractTest {
                 "ui/mobile/HomeScreenMobile.kt" -> listOf(
                     "text = \"KBSTREAM\""
                 )
+                "ui/mobile/SettingsScreenMobile.kt" -> listOf(
+                    "text = \"\$label (\$code)\""
+                )
                 else -> null
             }
             if (allowed != null) {
@@ -1043,10 +1046,9 @@ class BatchO2StringsContractTest {
                     file.listFiles()?.any { it.name.endsWith(".xml") } == true
             }?.map { it.name }?.sorted()
         )
-        assertEquals(
+        assertTrue(
             "Arabic/RTL waits for its dedicated pass",
-            null,
-            File(res, "values-ar").listFiles { file -> file.name.endsWith(".xml") }
+            File(res, "values-ar").listFiles { file -> file.name.endsWith(".xml") }.orEmpty().isEmpty()
         )
     }
 

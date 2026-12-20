@@ -57,7 +57,8 @@ class GuideGridWindowCacheTest {
             "the memo check precedes the match table and the snapshot, so a hit " +
                 "costs neither",
             gridRead.indexOf("guideGridWindowCache[windowKey]?.let") in
-                1 until gridRead.indexOf("getOrCreateGuideSnapshot(")
+                1 until gridRead.indexOf("loadCachedMatchesAcrossSources(") &&
+                !gridRead.contains("getOrCreateGuideSnapshot(")
         )
         assertTrue(
             "an import invalidates it: its rows were read before the import landed",
@@ -84,7 +85,7 @@ class GuideGridWindowCacheTest {
         assertTrue(
             "and with nothing unresolved the read is skipped, not built and ignored - and " +
                 "the cache-only head skips it too (spec 2026-12-10, F2)",
-            gridRead.contains("val snapshots = if (unresolved.isEmpty() || skipResolve) {") &&
+            gridRead.contains("val snapshots: List<GuideSnapshot> = if (unresolved.isEmpty() || skipResolve) {") &&
                 gridRead.contains("\"snapshot=skipped\"")
         )
         assertTrue(

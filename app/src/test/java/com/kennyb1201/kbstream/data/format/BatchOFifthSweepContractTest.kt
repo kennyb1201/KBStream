@@ -24,7 +24,7 @@ class BatchOFifthSweepContractTest {
     fun `display date is locale aware and manifest supports rtl`() {
         val dates = read("src/main/java/com/kennyb1201/kbstream/data/format/DateFormats.kt")
         assertTrue(dates.contains("getLocalizedDateTimePattern("))
-        assertTrue(dates.contains("fun displayDate(locale: Locale = Locale.getDefault())"))
+        assertTrue(dates.contains("fun displayDate(locale: Locale = AppLanguage.currentDisplayLocale())"))
         val manifest = read("src/main/AndroidManifest.xml")
         assertTrue(manifest.contains("android:supportsRtl=\"true\""))
     }

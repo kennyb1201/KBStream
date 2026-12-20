@@ -85,7 +85,10 @@ class TorBoxWebDownloadsTest {
         assertTrue(dialog.contains("TouchKBPasteChip("))
         assertTrue(dialog.contains("R.string.torbox_web_cancel"))
         assertTrue(dialog.contains("R.string.torbox_web_add"))
-        assertTrue(tv.contains("label = \"Add a web download\""))
+        assertTrue(
+            tv.contains("label = \"Add a web download\"") ||
+                tv.contains("R.string.settings_add_a_web_download")
+        )
         assertTrue(mobile.contains("TorBoxAddWebDownloadDialog("))
         assertTrue(search.contains("\"Add a web download\""))
         assertTrue(sync.contains("seedWebDownloads(webDownloads"))

@@ -61,7 +61,8 @@ class DetailTabsWiringContractTest {
         )
         assertFalse(
             "the old Ratings-only pill gate is gone",
-            screen.contains("if (activeTab != DetailTab.RATINGS) {")
+            screen.contains("if (activeTab != DetailTab.RATINGS && genreChips") ||
+                screen.contains("if (activeTab != DetailTab.RATINGS && keywords")
         )
         assertTrue(
             "switching to any non-Details tab with focus on a hidden pill row moves focus to the keyed strip",

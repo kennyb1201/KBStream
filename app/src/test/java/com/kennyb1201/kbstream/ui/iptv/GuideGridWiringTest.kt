@@ -91,7 +91,7 @@ class GuideGridWiringTest {
         )
         assertTrue(
             "the repository batches exactly as the list does",
-            repository.contains("programKeys.chunked(PROGRAM_QUERY_BATCH_SIZE)") &&
+            repository.contains("programKeys.distinct().chunked(PROGRAM_QUERY_BATCH_SIZE)") &&
                 repository.contains("perChannelLimit = perChannelLimit")
         )
         assertTrue(
@@ -191,7 +191,8 @@ class GuideGridWiringTest {
         assertTrue(
             "the channel column hands Left to the sidebar and Right back to the grid",
             grid.contains("sidebarRequesters[groups.getOrNull(index)]") &&
-                grid.contains("val first = row.cells.firstOrNull { !it.isGap }")
+                grid.contains("val first = row.cells.firstOrNull {") &&
+                grid.contains("nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis")
         )
         assertTrue(
             "Up out of the first row and the first sidebar row reaches the header",

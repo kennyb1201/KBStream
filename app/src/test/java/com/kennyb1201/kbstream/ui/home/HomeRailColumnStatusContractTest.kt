@@ -77,7 +77,8 @@ class HomeRailColumnStatusContractTest {
             .substringAfter("else -> {")
         assertTrue(
             "the status pill is drawn inside the rail column, above the entries",
-            railBranch.substringBefore("itemsIndexed(").contains("Error: \$error")
+            railBranch.substringBefore("itemsIndexed(").contains("R.string.error_with_detail") &&
+                railBranch.substringBefore("itemsIndexed(").contains("error.orEmpty()")
         )
         assertTrue(
             "the entries are still the column's own items",

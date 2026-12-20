@@ -96,7 +96,7 @@ class DetailGenreResolverContractTest {
     fun `TV uses resolved tags and deletes the plain comma fallback`() {
         assertTrue(tv.contains("val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()"))
         assertTrue(tv.contains("hasGenreRow = genreChips.any { it.navigable }"))
-        assertTrue(tv.contains("if (genreChips.isNotEmpty()) {"))
+        assertTrue(tv.contains("if (activeTab == DetailTab.DETAILS && genreChips.isNotEmpty()) {"))
         assertTrue(tv.contains("GenreChipUnresolved("))
         assertFalse("no comma-joined genre caption may remain", tv.contains("it.joinToString(\", \")"))
     }

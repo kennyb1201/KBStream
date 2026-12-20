@@ -26,9 +26,9 @@ class LanguageSelectorBatchDContractTest {
     @Test
     fun `activities apply the app locale and recreate only when the pick changes locale`() {
         val root = findSourceRoot()
-        val main = File(root, "com/kennyb1201/kbstream/MainActivity.kt").readText()
-        val settings = File(root, "com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt").readText()
-        val mobile = File(root, "com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt").readText()
+        val main = File(root, "MainActivity.kt").readText()
+        val settings = File(root, "ui/settings/SettingsScreen.kt").readText()
+        val mobile = File(root, "ui/mobile/SettingsScreenMobile.kt").readText()
         assertTrue(main.contains("override fun attachBaseContext(newBase: Context)"))
         assertTrue(main.contains("AppLanguage.localizedContext(newBase)"))
         assertTrue(settings.contains("AppLanguage.languageChangesLocale(previous, code)"))
@@ -40,7 +40,7 @@ class LanguageSelectorBatchDContractTest {
 
     @Test
     fun `Spanish German and Japanese resources exist while Arabic waits for its RTL pass`() {
-        val res = File(findSourceRoot().parentFile, "res")
+        val res = findResRoot()
         listOf("es", "de", "ja").forEach { lang ->
             val file = File(res, "values-$lang/strings.xml")
             assertTrue("missing values-$lang/strings.xml", file.isFile)
@@ -50,9 +50,9 @@ class LanguageSelectorBatchDContractTest {
         }
         val locales = File(res, "xml/locales_config.xml").readText()
         assertTrue(locales.contains("android:name=\"es\""))
-        assertEquals(
-            null,
-            File(res, "values-ar").listFiles { file -> file.name.endsWith(".xml") }
+        assertTrue(
+            "Arabic/RTL waits for its dedicated pass",
+            File(res, "values-ar").listFiles { file -> file.name.endsWith(".xml") }.orEmpty().isEmpty()
         )
     }
 
@@ -65,6 +65,18 @@ class LanguageSelectorBatchDContractTest {
         val rating = File(findSourceRoot(), "ui/components/KBMetaLine.kt").readText()
         assertTrue(rating.contains("AppLanguage.currentDisplayLocale()"))
         assertFalse(rating.contains("String.format(Locale.US"))
+    }
+
+    private fun findResRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/res")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        error("res root not found")
     }
 
     private fun findSourceRoot(): File {

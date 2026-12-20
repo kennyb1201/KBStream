@@ -322,7 +322,7 @@ class LibraryListSyncContractTest {
         )
         assertContains(
             libraryPhone,
-            "label = if (onHome) \"HIDE FROM HOME\" else \"SHOW ON HOME\"",
+            "label = if (onHome) stringResource(R.string.addons_hide_from_home) else stringResource(R.string.addons_show_on_home),",
             "the TV's own wording, so one pin has one name on both form factors"
         )
         // Pin and unpin are no longer one `!onHome` write: a list can be pinned

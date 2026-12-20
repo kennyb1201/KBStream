@@ -187,7 +187,7 @@ class LibraryTypeFilterContractTest {
         val tv = flat(code(source(TV_SCREEN)))
         assertTrue(
             "TV: one chip per type filter, keyed, wired to the setter",
-            tv.contains("items( TitleTypeFilter.entries, key = { \"type_\${it.name.lowercase()}\" } )") &&
+            tv.contains("itemsIndexed( TitleTypeFilter.entries, key = { _, type -> \"type_\${type.name.lowercase()}\" } )") &&
                 tv.contains("label = libraryTypeFilterLabel(type)") &&
                 tv.contains("selected = state.typeFilter == type") &&
                 tv.contains("onClick = { viewModel.setTypeFilter(type) }")

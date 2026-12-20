@@ -184,7 +184,8 @@ class LibraryCleanupContractTest {
             assertTrue(
                 "$pane labels the row with the filed count, so it matches the record",
                 text.contains("REVIEW ${'$'}torboxReviewFiled UNOWNED CLOUD TITLES") ||
-                    text.contains("Review ${'$'}torboxReviewFiled unowned cloud titles")
+                    text.contains("Review ${'$'}torboxReviewFiled unowned cloud titles") ||
+                    text.contains("R.plurals.settings_torbox_review_filed")
             )
             assertTrue(
                 "$pane hands that count to the dialog, which reconciles it",

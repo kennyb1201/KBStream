@@ -33,7 +33,7 @@ class BatchGFinishContractTest {
                     "            PROGRAM_QUERY_BATCH_SIZE * PROGRAMS_PER_CHANNEL_TARGET"
             )
         )
-        assertTrue(repo.contains("programKeys.chunked(PROGRAM_QUERY_BATCH_SIZE)"))
+        assertTrue(repo.contains("programKeys.distinct().chunked(PROGRAM_QUERY_BATCH_SIZE)"))
         assertTrue(repo.contains("channelIds.chunked(PROGRAM_QUERY_BATCH_SIZE)"))
     }
 

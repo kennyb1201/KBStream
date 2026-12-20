@@ -268,7 +268,8 @@ class FanartArtContractTest {
                 "the help text says what it buys, plainly",
                 screen.contains("new artwork appears in 2 days") ||
                     screen.contains("artwork appears in 2 days") ||
-                    screen.contains("R.string.settings_your_own_fanart_tv_key_new_artwork")
+                    screen.contains("R.string.settings_your_own_fanart_tv_key_new_artwork") ||
+                    screen.contains("R.string.settings_use_your_own_fanart_tv_key_new")
             )
             assertTrue(screen.contains("AppPreferences.setFanartClientKey(context"))
         }

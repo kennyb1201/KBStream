@@ -70,15 +70,11 @@ class UiUniformityBatchCContractTest {
             source("ui/components/KBStatusMessage.kt").contains("title: String? = null,")
         )
         listOf(
-            "title = \"Loading guide\",",
-            // The detail pane's empty state became a three-way `when` when the
-            // All-hidden recovery was fixed (an empty playlist opens SETUP, a
-            // hide-everything opens the hidden manager), so its two plain
-            // headings are named by the strings rather than by the old `if`.
-            "\"No channel selected\"",
-            "emptyPlaylist -> \"No channels in this playlist\"",
-            "title = \"No groups found\",",
-            "title = \"No hidden channels\","
+            "title = stringResource(R.string.guide_loading_guide),",
+            "stringResource(R.string.guide_no_channel_selected)",
+            "emptyPlaylist -> stringResource(R.string.guide_no_channels_in_this_playlist)",
+            "title = stringResource(R.string.guide_no_groups_found),",
+            "title = stringResource(R.string.guide_no_hidden_channels),"
         ).forEach { heading ->
             assertTrue(
                 "a guide status lost its heading ($heading)",
@@ -225,7 +221,7 @@ class UiUniformityBatchCContractTest {
             "its heading is the shared dialog heading, not a titleLarge of its " +
                 "own",
             source("ui/addons/AddonsHomeManagerDialog.kt")
-                .contains("text = \"HOME MANAGER\", color = KBAccent")
+                .contains("stringResource(R.string.addons_home_manager)")
         )
         assertTrue(
             "and the shared panel is a focus group, so focus search stays inside " +

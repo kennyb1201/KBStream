@@ -34,7 +34,7 @@ class KidsCertificationGateContractTest {
             .substringBefore("internal suspend fun kidsAllowed(")
         assertTrue(
             "the gate's read is certificationUsOnly",
-            gate.contains("certificationUsOnly(isMovie = !isSeries)")
+            gate.contains("certificationUsOnly(isMovie = !isSeries, region = region)")
         )
         assertTrue(
             "and it is traced, so a paste can say what the ceiling saw",
@@ -65,9 +65,9 @@ class KidsCertificationGateContractTest {
             gate.contains("mapNotNull") || gate.contains("asSequence")
         )
         assertEquals(
-            "one US lookup per branch - movie release_dates and series content_ratings",
+            "one region lookup per branch - movie release_dates and series content_ratings",
             2,
-            gate.split("iso31661 == \"US\"").size - 1
+            gate.split("it.iso31661.equals(country, ignoreCase = true)").size - 1
         )
 
         val display = models.substringAfter("fun TmdbDetail.certification(")
@@ -99,7 +99,8 @@ class KidsCertificationGateContractTest {
             val source = source(path)
             assertTrue(
                 "$what must decide on certificationUsOnly",
-                source.contains("certificationUsOnly(isMovie")
+                source.contains("certificationUsOnly(") &&
+                    source.contains("region = ")
             )
         }
     }

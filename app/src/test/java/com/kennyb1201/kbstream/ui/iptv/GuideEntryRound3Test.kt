@@ -86,7 +86,7 @@ class GuideEntryRound3Test {
         assertTrue(matches.contains("dao.getPlaylistEpgMatches("))
         assertTrue(
             "cachedOnly gates snapshot building via skipResolve",
-            repo.contains("val snapshots = if (unresolved.isEmpty() || skipResolve)") &&
+            repo.contains("val snapshots: List<GuideSnapshot> = if (unresolved.isEmpty() || skipResolve)") &&
                 repo.contains("val skipResolve = cachedOnly && unresolved.isNotEmpty()")
         )
         val entity = source("com/kennyb1201/kbstream/data/iptv/db/PlaylistEpgMatchEntity.kt")

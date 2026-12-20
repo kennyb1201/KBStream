@@ -125,7 +125,7 @@ class ScreensaverWiringContractTest {
     fun `the TV settings page draws the switch and the wait, and search can find them`() {
         assertTrue(
             "no toggle row labelled \"TV Screensaver\" on the TV page",
-            squash(settings).contains("ToggleRow( label = \"TV Screensaver\",")
+            squash(settings).contains("label = stringResource(R.string.settings_tv_screensaver),")
         )
         assertTrue(
             "the toggle writes the pref it reads",

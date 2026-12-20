@@ -398,7 +398,9 @@ class GuideImportRecoveryTest {
         )
         assertTrue(
             "the auto-refresh path must keep calling it without forcing",
-            vm.contains("if (canImportGuide) launchGuideImport()")
+            vm.contains("if (canImportGuide) {") &&
+                vm.contains("awaitGuideFirstPaintBeforeImport()") &&
+                vm.contains("launchGuideImport()")
         )
     }
 

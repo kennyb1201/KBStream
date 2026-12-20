@@ -260,8 +260,8 @@ class BingeCatCalendarCoverageTest {
         assertTrue(
             "the ceiling check sits on the single calendar row assembly path",
             show.contains("val kidsCeiling = tmdbRepository.kidsMaxAge()") &&
-                show.contains(
-                    "!KidsMode.allowed(kidsCeiling, detail.certificationUsOnly(isMovie = false))"
+                show.replace(Regex("\\s+"), " ").contains(
+                    "!KidsMode.allowed( kidsCeiling, detail.certificationUsOnly(isMovie = false, region = AppRegion.selected(appContext)) )"
                 ) &&
                 show.contains("return Result.success(null)")
         )

@@ -296,7 +296,11 @@ internal object AudioLanguageClaims {
                 }
                 token in FULL_NAMES -> {
                     canon = FULL_NAMES[token]
-                    bareAllowed = inLanguageContext(raw, text, start, end, filenameContext)
+                    // An ALL-CAPS full language name is a release tag
+                    // (`Show.S01E01.1080p.WEB-DL.SPANISH`); mixed-case prose
+                    // ("The Italian Job") still needs list/marker context.
+                    bareAllowed = inLanguageContext(raw, text, start, end, filenameContext) ||
+                        (rawToken.length > 1 && rawToken == rawToken.uppercase())
                 }
                 else -> {
                     canon = null

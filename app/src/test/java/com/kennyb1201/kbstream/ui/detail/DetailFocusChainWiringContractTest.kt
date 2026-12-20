@@ -404,7 +404,7 @@ class DetailFocusChainWiringContractTest {
             "the genre rail exists exactly when it renders - it is the header's " +
                 "own chips, and the chain must not name it on a title with none",
             detail.contains("hasGenreRow = genreChips.any { it.navigable }") &&
-                detail.contains("if (genreChips.isNotEmpty()) {")
+                detail.contains("if (activeTab == DetailTab.DETAILS && genreChips.isNotEmpty()) {")
         )
         // The reviews section is the one row whose presence is no longer a
         // count: the "Write a review" tile lives in it (spec 2026-11-29, E2/F5),
@@ -424,6 +424,7 @@ class DetailFocusChainWiringContractTest {
         val body = chain
             .substringAfter("enum class DetailRow {")
             .substringBefore("}")
+            .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ")
         var lastIndex = -1
         listOf(
             "HEADER",

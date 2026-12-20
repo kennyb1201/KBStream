@@ -48,7 +48,7 @@ class GuideEntryCachePathContractTest {
             .substringBefore("val resolvedMatches = if (")
         assertTrue(
             "no snapshot build survives on the cache-only path",
-            snapshotBlock.contains("snapshots = if (unresolved.isEmpty() || skipResolve)")
+            snapshotBlock.contains("val snapshots: List<GuideSnapshot> = if (unresolved.isEmpty() || skipResolve)")
         )
     }
 

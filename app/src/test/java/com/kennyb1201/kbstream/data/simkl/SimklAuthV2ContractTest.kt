@@ -362,8 +362,8 @@ class SimklAuthV2ContractTest {
         )
         assertTrue(
             "TV and phone say the same thing",
-            tvSettings.contains("\"Simkl: connected (legacy)\"") &&
-                phoneSettings.contains("\"Simkl: connected (legacy)\"")
+            tvSettings.contains("R.string.settings_simkl_connected_legacy") &&
+                phoneSettings.contains("R.string.settings_simkl_connected_legacy")
         )
         assertTrue(
             "the row leads to the device flow, not to a page with no way forward",

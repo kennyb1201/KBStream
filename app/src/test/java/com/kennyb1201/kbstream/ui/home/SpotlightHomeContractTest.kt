@@ -62,7 +62,7 @@ class SpotlightHomeContractTest {
         val settings = source(SETTINGS)
         assertTrue(
             "the TV Interface pane must draw the Home layout row",
-            settings.contains("text = \"Home layout\"")
+            settings.contains("text = stringResource(R.string.settings_home_layout),")
         )
         assertTrue(
             "and offer every layout as a chip, so Modern and Spotlight both come " +
@@ -451,7 +451,7 @@ class SpotlightHomeContractTest {
         val settings = source(SETTINGS)
         assertTrue(
             "the TV offers the row, with its own search entry",
-            settings.contains("text = \"Card expand delay\"") &&
+            settings.contains("text = stringResource(R.string.settings_card_expand_delay),") &&
                 settings.contains("SettingsSearchIndex.entryForLabel(\"Card expand delay\")")
         )
         assertTrue(

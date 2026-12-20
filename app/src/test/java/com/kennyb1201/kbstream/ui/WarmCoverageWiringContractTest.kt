@@ -81,12 +81,12 @@ class WarmCoverageWiringContractTest {
         // collapsed: title, state, glide - and no warm between them, which is
         // what this pin is about.
         val searchSquashed = search.replace(Regex("\\s+"), " ")
-        listOf("People" to "actorsRailState", "Studios" to "studiosRailState", "Keywords" to "keywordsRailState")
-            .forEach { (title, state) ->
+        listOf("search_people" to "actorsRailState", "addons_studios" to "studiosRailState", "addons_keywords" to "keywordsRailState")
+            .forEach { (titleRes, state) ->
                 assertTrue(
-                    "$title: still declared without a warm, because its cards draw none",
+                    "$titleRes: still declared without a warm, because its cards draw none",
                     searchSquashed.contains(
-                        "SearchRail( title = \"$title\", state = $state, glide = railGlide,"
+                        "SearchRail( title = stringResource(R.string.$titleRes), state = $state, glide = railGlide,"
                     )
                 )
             }
