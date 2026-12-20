@@ -147,13 +147,15 @@ class BrowseFailureSurfacesContractTest {
                 assertTrue(
                     "$path: the branch a failed-every-rail load now takes has to keep " +
                         "its retry, or the outage is a dead end",
-                    errorBranch.contains("message = \"Error: \$error\"") &&
+                    (errorBranch.contains("message = \"Error: \$error\"") ||
+                        errorBranch.contains("R.string.error_with_detail")) &&
                         errorBranch.contains("onRetry = {")
                 )
                 assertFalse(
                     "$path: and that branch must not be the empty one - the whole " +
                         "finding is that the outage reached the wrong branch",
-                    errorBranch.contains("Nothing found for")
+                    errorBranch.contains("Nothing found for") ||
+                        errorBranch.contains("app_nothing_found_for")
                 )
             }
         val phone = code("ui/mobile/BrowseSectionsMobile.kt")

@@ -2129,4 +2129,11 @@
 
     <!-- Batch O2: CollectionScreenMobile.kt -->
     <string name="app_all_watched_tap_unwatched_to_show_watched">All watched. Tap UNWATCHED to show watched titles.</string>
+
+    <!-- Batch O2: StudioScreen.kt -->
+    <string name="app_every_title_here_is_hidden">Every title here is hidden.</string>
+    <string name="app_network">Network</string>
+    <string name="app_nothing_found_for">Nothing found for %1$s</string>
+    <string name="app_production_company">Production Company</string>
+    <string name="app_streaming_service">Streaming Service</string>
 </resources>

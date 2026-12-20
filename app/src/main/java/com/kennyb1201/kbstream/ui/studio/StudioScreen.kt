@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
@@ -602,7 +604,7 @@ fun StudioScreen(
                 error != null -> {
                     item(key = "error") {
                         KBStatusMessage(
-                            message = "Error: $error",
+                            message = stringResource(R.string.error_with_detail, error),
                             // Same argument list as the LaunchedEffect above
                             // (including the current chip selection, which the
                             // VM's same-route guard compares), plus the retry
@@ -644,9 +646,9 @@ fun StudioScreen(
                     item(key = "all_hidden") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
-                            message = "Every title here is hidden.",
+                            message = stringResource(R.string.app_every_title_here_is_hidden),
                             onRetry = { HiddenTitles.unhideAll(context) },
-                            actionLabel = "UNHIDE ALL",
+                            actionLabel = stringResource(R.string.guide_unhide_all),
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -659,10 +661,10 @@ fun StudioScreen(
                     item(key = "all_watched") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
-                            title = "All watched.",
-                            message = "Tap UNWATCHED to show watched titles.",
+                            title = stringResource(R.string.app_all_watched),
+                            message = stringResource(R.string.app_tap_unwatched_to_show_watched_titles),
                             onRetry = { viewModel.toggleHideWatched() },
-                            actionLabel = "UNWATCHED",
+                            actionLabel = stringResource(R.string.library_unwatched),
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -672,7 +674,7 @@ fun StudioScreen(
                     item(key = "empty") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
-                            message = "Nothing found for $name",
+                            message = stringResource(R.string.app_nothing_found_for, name),
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -828,8 +830,8 @@ fun StudioScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         // Raise the record a card press would, from the place
                         // this menu was opened: this action opens the SAME
@@ -933,9 +935,9 @@ private fun StudioHeader(
 
             Text(
                 text = when {
-                    isService -> "Streaming Service"
-                    info?.description != null -> "Production Company"
-                    else -> "Network"
+                    isService -> stringResource(R.string.app_streaming_service)
+                    info?.description != null -> stringResource(R.string.app_production_company)
+                    else -> stringResource(R.string.app_network)
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = KBTextLo,
@@ -960,7 +962,7 @@ private fun StudioHeader(
             // which is why a toggle can never strand the D-pad on the card it
             // just deleted - the focus is here, on the chip, when it happens.
             LibraryFilterChip(
-                label = if (hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                label = if (hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                 selected = hideWatched,
                 onClick = onToggleHideWatched,
                 modifier = Modifier.padding(top = 14.dp)

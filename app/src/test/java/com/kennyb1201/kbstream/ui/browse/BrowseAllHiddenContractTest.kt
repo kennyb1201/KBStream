@@ -47,8 +47,10 @@ class BrowseAllHiddenContractTest {
             assertTrue(
                 "$path: it says hiding is the cause, and offers the one press that " +
                     "undoes it",
-                screen.contains("message = \"Every title here is hidden.\"") &&
-                    screen.contains("actionLabel = \"UNHIDE ALL\"") &&
+                (screen.contains("message = \"Every title here is hidden.\"") ||
+                    screen.contains("R.string.app_every_title_here_is_hidden")) &&
+                    (screen.contains("actionLabel = \"UNHIDE ALL\"") ||
+                        screen.contains("R.string.guide_unhide_all")) &&
                     screen.contains("onRetry = { HiddenTitles.unhideAll(context) }")
             )
             assertTrue(
@@ -64,7 +66,8 @@ class BrowseAllHiddenContractTest {
             )
             assertTrue(
                 "$path: and a genuinely empty category still gets its own card",
-                screen.contains("message = \"Nothing found for \$name\"")
+                screen.contains("message = \"Nothing found for \$name\"") ||
+                    screen.contains("R.string.app_nothing_found_for")
             )
         }
     }
