@@ -562,6 +562,11 @@ class IptvRepository(
             // revision or drop the snapshot cache - doing so would tell every
             // live instance to re-read rows that never changed.
             var importedFresh = false
+            // Channel ids before the import, for the routine-refresh check: a
+            // stable channel set keeps the negative-match stamp (and its
+            // verdicts) intact; only a material change rotates it.
+            val previousChannelIds = dao.getChannelIdsForSource(normalizedUrl).toSet()
+            val hadDurableStamp = GuideImportStamp.hasRecorded(appContext, normalizedUrl)
             // Plain runCatching, deliberately: `waiter.complete(result)` on the
             // next line is what releases every other caller that joined this
             // import (see the activeGuideImports handshake above), so the block
@@ -757,10 +762,20 @@ class IptvRepository(
                 // other live instance (the guide screen's ViewModel) that the
                 // snapshot and rows it is holding predate this import.
                 GuideRevision.bump(normalizedUrl)
-                // F3: the durable half of the same fact. A "no match" verdict
-                // is keyed to this stamp, so it survives the process and is
-                // invalidated exactly when this source's content really moved.
-                GuideImportStamp.record(appContext, normalizedUrl)
+                // F3: a "no match" verdict is keyed to the durable stamp. Keep
+                // the stamp stable across routine refreshes whose channel set
+                // stays the same, so negatives survive the 6h import; rotate it
+                // only when the channel set changes materially.
+                val newChannelIds = dao.getChannelIdsForSource(normalizedUrl).toSet()
+                if (
+                    !hadDurableStamp ||
+                    GuideMatchRetentionRules.isMaterialChannelSetChange(
+                        previousChannelIds,
+                        newChannelIds
+                    )
+                ) {
+                    GuideImportStamp.record(appContext, normalizedUrl)
+                }
                 invalidateGuideSnapshot(normalizedUrl)
             }
             outcome

@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.iptv.db.EpgProgramEntity
 import com.kennyb1201.kbstream.data.iptv.db.EpgSearchIndexCallback
 import com.kennyb1201.kbstream.data.iptv.db.IptvDao
 import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
+import com.kennyb1201.kbstream.data.iptv.db.PlaylistEpgMatchEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -240,6 +241,43 @@ class GuideSourceKeyTest {
     }
 
     @Test
+    fun `promoting an import keeps surviving matches and prunes vanished guide channels`() = runBlocking {
+        val liveId = dao.ensureSourceId(guideA)
+        val staging = "$guideA@importing"
+        val stagingId = dao.ensureSourceId(staging)
+        dao.insertChannels(channels(liveId, 3))
+        dao.insertPrograms(programs(liveId, 3, title = "old"))
+        dao.insertPlaylistEpgMatches(
+            listOf(
+                match("p0", "ch0"),
+                match("p1", "ch1"),
+                match("p2", "ch2"),
+                match("pN", null, epgUrl = "no-match:v2:test-set")
+            )
+        )
+        // The new import still has ch0 and ch1; ch2 vanished.
+        dao.insertChannels(channels(stagingId, 2))
+        dao.insertPrograms(programs(stagingId, 2, title = "new"))
+
+        dao.swapStagedGuideIntoLive(sourceUrl = guideA, stagingUrl = staging)
+
+        assertEquals("surviving channel matches stay", 2, countOf("playlist_epg_matches", where = "playlistChannelId IN ('p0', 'p1')"))
+        assertEquals("the vanished channel's match is pruned", 0, countOf("playlist_epg_matches", where = "playlistChannelId = 'p2'"))
+        assertEquals("negative verdicts are not touched by the positive prune", 1, countOf("playlist_epg_matches", where = "playlistChannelId = 'pN'"))
+    }
+
+    @Test
+    fun `source removal still deletes its remembered matches`() = runBlocking {
+        val liveId = dao.ensureSourceId(guideA)
+        dao.insertChannels(channels(liveId, 2))
+        dao.insertPlaylistEpgMatches(listOf(match("p0", "ch0"), match("p1", "ch1")))
+
+        dao.clearGuideBySource(guideA)
+
+        assertEquals("a full source clear keeps deleting matches", 0, countOf("playlist_epg_matches"))
+    }
+
+    @Test
     fun `a promotion onto a URL that has never been imported still lands`() = runBlocking {
         // First import for this guide: there is no live source row yet, so a
         // re-key that only knew the staging id would move nothing.
@@ -286,6 +324,19 @@ class GuideSourceKeyTest {
             endUtcMillis = index * 1_000L + 500L
         )
     }
+
+    private fun match(
+        playlistChannelId: String,
+        epgChannelId: String?,
+        epgUrl: String = guideA
+    ): PlaylistEpgMatchEntity = PlaylistEpgMatchEntity(
+        playlistUrl = "https://provider.example/list.m3u",
+        playlistChannelId = playlistChannelId,
+        epgUrl = epgUrl,
+        epgChannelId = epgChannelId,
+        matchType = if (epgChannelId == null) EpgMatchType.NO_MATCH.name else EpgMatchType.ID_MATCH.name,
+        updatedAtUtcMillis = 1_000L
+    )
 
     private fun channelIds(): List<String> = listOf("ch0", "ch1", "ch2")
 

@@ -172,11 +172,37 @@ interface IptvDao {
     }
 
     @Transaction
-    suspend fun clearGuideBySource(sourceUrl: String) {
+    suspend fun clearGuideBySource(sourceUrl: String, keepMatches: Boolean = false) {
         deleteProgramsBySource(sourceUrl)
         deleteChannelsBySource(sourceUrl)
-        deletePlaylistEpgMatchesByGuide(sourceUrl)
+        if (!keepMatches) deletePlaylistEpgMatchesByGuide(sourceUrl)
     }
+
+    /**
+     * Drops positive match rows for [sourceUrl] whose guide channel id vanished
+     * from the promoted channel table. Runs after the promotion re-key so the
+     * new channels are visible to the anti-join; negative rows live under a
+     * no-match key and are not touched here.
+     */
+    @Query(
+        """
+        DELETE FROM playlist_epg_matches
+        WHERE epgUrl = :sourceUrl
+          AND NOT EXISTS (
+              SELECT 1 FROM epg_channels c
+              WHERE c.sourceId = (SELECT id FROM epg_sources WHERE url = :sourceUrl)
+                AND c.id = playlist_epg_matches.epgChannelId
+          )
+        """
+    )
+    suspend fun deletePlaylistEpgMatchesForMissingChannels(sourceUrl: String)
+
+    /** The guide channel ids [sourceUrl] currently holds, lightest read for diffing. */
+    @Query(
+        "SELECT id FROM epg_channels " +
+            "WHERE sourceId = (SELECT id FROM epg_sources WHERE url = :sourceUrl)"
+    )
+    suspend fun getChannelIdsForSource(sourceUrl: String): List<String>
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM epg_channels " +
@@ -281,10 +307,11 @@ interface IptvDao {
         ensureSourceId(sourceUrl)
         ensureSourceId(stagingUrl)
 
-        clearGuideBySource(sourceUrl)
+        clearGuideBySource(sourceUrl, keepMatches = true)
 
         rekeyChannelsSource(oldUrl = stagingUrl, newUrl = sourceUrl)
         rekeyProgramsSource(oldUrl = stagingUrl, newUrl = sourceUrl)
+        deletePlaylistEpgMatchesForMissingChannels(sourceUrl)
 
         // The staging source row goes with the rows that named it. It was
         // created above and by the import that is being promoted, and nothing

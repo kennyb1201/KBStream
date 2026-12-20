@@ -107,4 +107,37 @@ class GuideMatchKeyTest {
         )
         assertTrue("and the version is visible", key().startsWith(GuideMatchKey.PREFIX))
     }
+
+    @Test
+    fun `routine guide refreshes do not count as a material channel set change`() {
+        val ids = (1..100).map { "ch$it" }.toSet()
+        assertTrue("identical sets keep negatives", !GuideMatchRetentionRules.isMaterialChannelSetChange(ids, ids))
+        val minorChurn = ids - "ch1" + "ch_new"
+        assertTrue(
+            "a couple of channel changes stay routine",
+            !GuideMatchRetentionRules.isMaterialChannelSetChange(ids, minorChurn)
+        )
+    }
+
+    @Test
+    fun `a material channel set change rotates the negative key`() {
+        val ids = (1..100).map { "ch$it" }.toSet()
+        val vanished = ids - (1..GuideMatchRetentionRules.MATERIAL_CHANNEL_SYMMETRIC_DIFF).map { "ch$it" }.toSet()
+        assertTrue(
+            "a large drop is material",
+            GuideMatchRetentionRules.isMaterialChannelSetChange(ids, vanished)
+        )
+        assertTrue(
+            "a fresh guide channel set is material",
+            GuideMatchRetentionRules.isMaterialChannelSetChange(emptySet(), setOf("a"))
+        )
+        assertTrue(
+            "an empty replacement is material",
+            GuideMatchRetentionRules.isMaterialChannelSetChange(setOf("a"), emptySet())
+        )
+        assertTrue(
+            "two empty sets changed nothing",
+            !GuideMatchRetentionRules.isMaterialChannelSetChange(emptySet(), emptySet())
+        )
+    }
 }

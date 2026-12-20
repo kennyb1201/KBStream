@@ -91,6 +91,32 @@ internal object GuideMatchKey {
 }
 
 /**
+ * When a source's guide channel set changed materially enough to invalidate
+ * remembered no-match verdicts.
+ *
+ * Routine refreshes usually promote the same channel ids with new programs, so
+ * keeping the verdict key stable lets the no-match rows survive them. A large
+ * channel-id set change is the one thing that can make an old "none of this
+ * guide matched" answer wrong, so only then does the stamp move.
+ */
+internal object GuideMatchRetentionRules {
+
+    /** Symmetric channel-id difference at or above this count is material. */
+    const val MATERIAL_CHANNEL_SYMMETRIC_DIFF = 16
+
+    fun isMaterialChannelSetChange(
+        previousChannelIds: Set<String>,
+        newChannelIds: Set<String>,
+    ): Boolean {
+        if (previousChannelIds.isEmpty() && newChannelIds.isEmpty()) return false
+        if (previousChannelIds.isEmpty() || newChannelIds.isEmpty()) return true
+        val changed = (previousChannelIds - newChannelIds).size +
+            (newChannelIds - previousChannelIds).size
+        return changed >= MATERIAL_CHANNEL_SYMMETRIC_DIFF
+    }
+}
+
+/**
  * When each guide source last promoted an import, persisted per profile.
  *
  * The stamp is the durable half of [GuideMatchKey]: [GuideRevision] answers
@@ -117,6 +143,10 @@ internal object GuideImportStamp {
      * nobody can name.
      */
     private val NO_STAMP = "none-" + java.util.UUID.randomUUID().toString()
+
+    /** Whether [url] has a durable recorded stamp. */
+    fun hasRecorded(context: Context, url: String): Boolean =
+        prefs(context).getString(PREFIX + url.trim(), null)?.isNotBlank() == true
 
     /** The stamp for [url], or this process's no-stamp word when none was recorded. */
     fun of(context: Context, url: String): String =

@@ -67,6 +67,28 @@ class EpgNegativeMatchCacheContractTest {
     }
 
     @Test
+    fun `routine imports keep matches and negative stamps while pruning vanished channels`() {
+        assertTrue(
+            "promotion must not route through the match-deleting clear",
+            dao.contains("clearGuideBySource(sourceUrl, keepMatches = true)")
+        )
+        assertTrue(
+            "the full clear still deletes matches for source removal and staging cleanup",
+            dao.contains("if (!keepMatches) deletePlaylistEpgMatchesByGuide(sourceUrl)")
+        )
+        assertTrue(
+            "promotion prunes only matches whose guide channel vanished, inside the swap transaction",
+            dao.contains("deletePlaylistEpgMatchesForMissingChannels(sourceUrl)") &&
+                dao.contains("AND NOT EXISTS")
+        )
+        assertTrue(
+            "the import stamp rotates only when the channel set changes materially",
+            repository.contains("GuideMatchRetentionRules.isMaterialChannelSetChange(") &&
+                repository.contains("GuideImportStamp.hasRecorded(appContext, normalizedUrl)")
+        )
+    }
+
+    @Test
     fun `both lineup reads consult the negative cache`() {
         assertTrue(
             "the guide lineup, the program window and the entry prewarm all build the same key",
