@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1180,
+    "candidates": 1127,
     "by_category": {
       "ALLOWLIST": 33,
-      "AUTO": 700,
+      "AUTO": 651,
       "CANVAS": 10,
-      "FORMAT": 192,
+      "FORMAT": 188,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 15
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 758,
-    "collapsed_duplicates": 422,
-    "duplicate_groups": 255,
-    "ambiguous": 89
+    "unique_copy_groups": 739,
+    "collapsed_duplicates": 388,
+    "duplicate_groups": 229,
+    "ambiguous": 83
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -47,16 +47,6 @@
         "AUTO": 42,
         "FORMAT": 20,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 6
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "count": 58,
-      "by_category": {
-        "ALLOWLIST": 2,
-        "AUTO": 49,
-        "FORMAT": 5,
-        "PLAYER_NOTIFICATION_WIDGET_A11Y": 2
       }
     },
     {
@@ -437,6 +427,15 @@
       "count": 5,
       "by_category": {
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 5
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
+      "count": 5,
+      "by_category": {
+        "ALLOWLIST": 2,
+        "FORMAT": 1,
+        "PLAYER_NOTIFICATION_WIDGET_A11Y": 2
       }
     },
     {
@@ -1195,17 +1194,6 @@
       "proposed_key": "app_unwatched"
     },
     {
-      "id": "17c6cc84a5",
-      "literal": "Change the rail name shown on Home.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_change_the_rail_name_shown_on_home"
-    },
-    {
       "id": "188b0c80db",
       "literal": "%.1f",
       "category": "AUTO",
@@ -1317,17 +1305,6 @@
       "proposed_key": "player_completion"
     },
     {
-      "id": "2ae1c35614",
-      "literal": "Arrange the rails on Home. Changes are instant.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_arrange_the_rails_on_home_changes_are"
-    },
-    {
       "id": "2dd7b66b66",
       "literal": "Set as Home hero backdrop",
       "category": "AUTO",
@@ -1403,17 +1380,6 @@
       "proposed_key": "app_show_this_movie_as_watched"
     },
     {
-      "id": "3391873dbe",
-      "literal": "Unpin and move to the bottom",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_unpin_and_move_to_the_bottom"
-    },
-    {
       "id": "3665d9b879",
       "literal": "Nothing to browse here yet.",
       "category": "AUTO",
@@ -1423,17 +1389,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt"
       ],
       "proposed_key": "search_nothing_to_browse_here_yet"
-    },
-    {
-      "id": "37e65d337b",
-      "literal": "HIDDEN FROM HOME — press SHOW to bring one back",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_hidden_from_home_press_show_to_bring"
     },
     {
       "id": "37fb5800d7",
@@ -1492,17 +1447,6 @@
       "proposed_key": "app_get_a_notification_on_the_day_a"
     },
     {
-      "id": "3a951f5dc5",
-      "literal": "CUSTOM",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_custom_2"
-    },
-    {
       "id": "3d24c847d1",
       "literal": "Every title here is hidden.",
       "category": "AUTO",
@@ -1539,17 +1483,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt"
       ],
       "proposed_key": "app_added_to_my_list_value"
-    },
-    {
-      "id": "40cae9f9d6",
-      "literal": "https://…/kb-collections.json",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_https_kb_collections_json"
     },
     {
       "id": "440fbefa47",
@@ -1803,17 +1736,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
       ],
       "proposed_key": "app_1_movie"
-    },
-    {
-      "id": "60875922f7",
-      "literal": "Move to the top of the list",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_move_to_the_top_of_the_list"
     },
     {
       "id": "6189dad312",
@@ -2274,17 +2196,6 @@
       "proposed_key": "detail_show_this_still_everywhere_the_titles_backdrop"
     },
     {
-      "id": "922b4dde77",
-      "literal": "COLLECTION",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_collection"
-    },
-    {
       "id": "93a0a35617",
       "literal": "Show this still on the loading splash before playback",
       "category": "AUTO",
@@ -2360,41 +2271,6 @@
       "proposed_key": "player_that_sources_pack_doesnt_contain_value"
     },
     {
-      "id": "9c24c7b725",
-      "literal": "BROWSE",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_browse"
-    },
-    {
-      "id": "9c5e5342da",
-      "literal": "LIBRARY",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "addons_library"
-    },
-    {
-      "id": "9cc3f160d6",
-      "literal": "BUILT-IN",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_built_in"
-    },
-    {
       "id": "9d8d036ffd",
       "literal": "View more",
       "category": "AUTO",
@@ -2416,17 +2292,6 @@
       "proposed_key": "settings_back_to_items"
     },
     {
-      "id": "9fb14d34b4",
-      "literal": "REMOVE COLLECTION SOURCE?",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_remove_collection_source"
-    },
-    {
       "id": "a0567382e0",
       "literal": "Reading your cloud…",
       "category": "AUTO",
@@ -2435,17 +2300,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "settings_reading_your_cloud"
-    },
-    {
-      "id": "a0deaa3bd0",
-      "literal": "Import failed",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_import_failed"
     },
     {
       "id": "a24edc123d",
@@ -2528,17 +2382,6 @@
       "proposed_key": "settings_on"
     },
     {
-      "id": "a90e7da4f7",
-      "literal": " · ${hiddenRows.size} hidden",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_value_hidden"
-    },
-    {
       "id": "aa34e83969",
       "literal": "Recent search",
       "category": "AUTO",
@@ -2571,17 +2414,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_are_you_still_there_press_play_next"
-    },
-    {
-      "id": "aec17a04b8",
-      "literal": "SHOW ALL CATALOGS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_show_all_catalogs"
     },
     {
       "id": "af09862f44",
@@ -2782,17 +2614,6 @@
       "proposed_key": "app_we_couldnt_load_this_collection_right_now"
     },
     {
-      "id": "c6d11957bf",
-      "literal": "FILE",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_file"
-    },
-    {
       "id": "c83540e5ca",
       "literal": "Show this still on the title's detail page",
       "category": "AUTO",
@@ -2866,17 +2687,6 @@
       "proposed_key": "app_finding_sources"
     },
     {
-      "id": "cec9c6641c",
-      "literal": "RESET NAME",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_reset_name"
-    },
-    {
       "id": "cfce5c458f",
       "literal": "Loading subtitle\\u2026",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2938,17 +2748,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt"
       ],
       "proposed_key": "app_add_to_list"
-    },
-    {
-      "id": "d70bb1ac57",
-      "literal": "HIDE ALL CATALOGS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_hide_all_catalogs"
     },
     {
       "id": "d9becd979e",
@@ -3166,25 +2965,13 @@
       "proposed_key": "search_a_z"
     },
     {
-      "id": "ef1434d880",
-      "literal": "HOME MANAGER",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_home_manager"
-    },
-    {
       "id": "existing:action_cancel",
       "literal": "CANCEL",
       "category": "AUTO",
-      "count": 10,
+      "count": 8,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "action_cancel"
@@ -3198,17 +2985,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "action_close"
-    },
-    {
-      "id": "existing:action_done",
-      "literal": "DONE",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "action_done"
     },
     {
       "id": "existing:action_go_to_details",
@@ -3240,10 +3016,9 @@
       "id": "existing:action_import",
       "literal": "IMPORT",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "action_import"
@@ -3273,17 +3048,6 @@
       "proposed_key": "action_open_detail_page"
     },
     {
-      "id": "existing:action_remove",
-      "literal": "REMOVE",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "action_remove"
-    },
-    {
       "id": "existing:action_retry",
       "literal": "RETRY",
       "category": "AUTO",
@@ -3298,11 +3062,10 @@
       "id": "existing:action_save",
       "literal": "SAVE",
       "category": "AUTO",
-      "count": 4,
+      "count": 3,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "action_save"
@@ -3331,28 +3094,6 @@
       "proposed_key": "actor_movies"
     },
     {
-      "id": "existing:addons_add",
-      "literal": "ADD",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_add"
-    },
-    {
-      "id": "existing:addons_catalog_singular",
-      "literal": "CATALOG",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_catalog_singular"
-    },
-    {
       "id": "existing:addons_hide_from_home",
       "literal": "HIDE FROM HOME",
       "category": "AUTO",
@@ -3375,6 +3116,18 @@
       "proposed_key": "addons_keywords"
     },
     {
+      "id": "existing:addons_library",
+      "literal": "LIBRARY",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+      ],
+      "proposed_key": "addons_library"
+    },
+    {
       "id": "existing:addons_refresh",
       "literal": "REFRESH",
       "category": "AUTO",
@@ -3384,17 +3137,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "addons_refresh"
-    },
-    {
-      "id": "existing:addons_rename",
-      "literal": "RENAME",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_rename"
     },
     {
       "id": "existing:addons_show_on_home",
@@ -3715,17 +3457,6 @@
       "proposed_key": "settings_keep"
     },
     {
-      "id": "existing:settings_show",
-      "literal": "SHOW",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "settings_show"
-    },
-    {
       "id": "f06eecf0f4",
       "literal": "NO SOURCES FOUND",
       "category": "AUTO",
@@ -3746,28 +3477,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "search_value_hidden_chips"
-    },
-    {
-      "id": "f2565ba80c",
-      "literal": "CLOSE IMPORT",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_close_import"
-    },
-    {
-      "id": "f35f8177d3",
-      "literal": "Move to the bottom of the list",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "addons_move_to_the_bottom_of_the_list"
     },
     {
       "id": "f51ef3a828",
@@ -4918,8 +4627,8 @@
       "literal": "HOME MANAGER",
       "category": "AUTO",
       "proposed_key": "addons_home_manager",
-      "key_status": "new",
-      "duplicate_group": "ef1434d880",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_home_manager",
       "ambiguous": false,
       "reason": null
     },
@@ -4931,8 +4640,8 @@
       "literal": "Arrange the rails on Home. Changes are instant.",
       "category": "AUTO",
       "proposed_key": "addons_arrange_the_rails_on_home_changes_are",
-      "key_status": "new",
-      "duplicate_group": "2ae1c35614",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_arrange_the_rails_on_home_changes_are",
       "ambiguous": false,
       "reason": null
     },
@@ -4957,8 +4666,8 @@
       "literal": "HIDE ALL CATALOGS",
       "category": "AUTO",
       "proposed_key": "addons_hide_all_catalogs",
-      "key_status": "new",
-      "duplicate_group": "d70bb1ac57",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_hide_all_catalogs",
       "ambiguous": false,
       "reason": null
     },
@@ -4970,8 +4679,8 @@
       "literal": "SHOW ALL CATALOGS",
       "category": "AUTO",
       "proposed_key": "addons_show_all_catalogs",
-      "key_status": "new",
-      "duplicate_group": "aec17a04b8",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_show_all_catalogs",
       "ambiguous": false,
       "reason": null
     },
@@ -4996,8 +4705,8 @@
       "literal": "CLOSE IMPORT",
       "category": "AUTO",
       "proposed_key": "addons_close_import",
-      "key_status": "new",
-      "duplicate_group": "f2565ba80c",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_close_import",
       "ambiguous": false,
       "reason": null
     },
@@ -5048,8 +4757,8 @@
       "literal": "https://…/kb-collections.json",
       "category": "AUTO",
       "proposed_key": "addons_https_kb_collections_json",
-      "key_status": "new",
-      "duplicate_group": "40cae9f9d6",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_https_kb_collections_json",
       "ambiguous": false,
       "reason": null
     },
@@ -5074,8 +4783,8 @@
       "literal": "FILE",
       "category": "AUTO",
       "proposed_key": "addons_file",
-      "key_status": "new",
-      "duplicate_group": "c6d11957bf",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_file",
       "ambiguous": false,
       "reason": null
     },
@@ -5100,8 +4809,8 @@
       "literal": "Import failed",
       "category": "AUTO",
       "proposed_key": "addons_import_failed",
-      "key_status": "new",
-      "duplicate_group": "a0deaa3bd0",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_import_failed",
       "ambiguous": false,
       "reason": null
     },
@@ -5126,8 +4835,8 @@
       "literal": "HIDDEN FROM HOME — press SHOW to bring one back",
       "category": "AUTO",
       "proposed_key": "addons_hidden_from_home_press_show_to_bring",
-      "key_status": "new",
-      "duplicate_group": "37e65d337b",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_hidden_from_home_press_show_to_bring",
       "ambiguous": false,
       "reason": null
     },
@@ -5139,8 +4848,8 @@
       "literal": "REMOVE COLLECTION SOURCE?",
       "category": "AUTO",
       "proposed_key": "addons_remove_collection_source",
-      "key_status": "new",
-      "duplicate_group": "9fb14d34b4",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_remove_collection_source",
       "ambiguous": false,
       "reason": null
     },
@@ -5295,8 +5004,8 @@
       "literal": "Move to the top of the list",
       "category": "AUTO",
       "proposed_key": "addons_move_to_the_top_of_the_list",
-      "key_status": "new",
-      "duplicate_group": "60875922f7",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_move_to_the_top_of_the_list",
       "ambiguous": false,
       "reason": null
     },
@@ -5334,8 +5043,8 @@
       "literal": "Unpin and move to the bottom",
       "category": "AUTO",
       "proposed_key": "addons_unpin_and_move_to_the_bottom",
-      "key_status": "new",
-      "duplicate_group": "3391873dbe",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_unpin_and_move_to_the_bottom",
       "ambiguous": false,
       "reason": null
     },
@@ -5347,8 +5056,8 @@
       "literal": "Move to the bottom of the list",
       "category": "AUTO",
       "proposed_key": "addons_move_to_the_bottom_of_the_list",
-      "key_status": "new",
-      "duplicate_group": "f35f8177d3",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_move_to_the_bottom_of_the_list",
       "ambiguous": false,
       "reason": null
     },
@@ -5360,8 +5069,8 @@
       "literal": "LIBRARY",
       "category": "AUTO",
       "proposed_key": "addons_library",
-      "key_status": "new",
-      "duplicate_group": "9c5e5342da",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_library",
       "ambiguous": false,
       "reason": null
     },
@@ -5373,8 +5082,8 @@
       "literal": "CUSTOM",
       "category": "AUTO",
       "proposed_key": "addons_custom_2",
-      "key_status": "new",
-      "duplicate_group": "3a951f5dc5",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_custom_2",
       "ambiguous": false,
       "reason": null
     },
@@ -5386,8 +5095,8 @@
       "literal": "BUILT-IN",
       "category": "AUTO",
       "proposed_key": "addons_built_in",
-      "key_status": "new",
-      "duplicate_group": "9cc3f160d6",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_built_in",
       "ambiguous": false,
       "reason": null
     },
@@ -5399,8 +5108,8 @@
       "literal": "BROWSE",
       "category": "AUTO",
       "proposed_key": "addons_browse",
-      "key_status": "new",
-      "duplicate_group": "9c24c7b725",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_browse",
       "ambiguous": false,
       "reason": null
     },
@@ -5412,8 +5121,8 @@
       "literal": "COLLECTION",
       "category": "AUTO",
       "proposed_key": "addons_collection",
-      "key_status": "new",
-      "duplicate_group": "922b4dde77",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_collection",
       "ambiguous": false,
       "reason": null
     },
@@ -5438,8 +5147,8 @@
       "literal": "Change the rail name shown on Home.",
       "category": "AUTO",
       "proposed_key": "addons_change_the_rail_name_shown_on_home",
-      "key_status": "new",
-      "duplicate_group": "17c6cc84a5",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_change_the_rail_name_shown_on_home",
       "ambiguous": false,
       "reason": null
     },
@@ -5464,8 +5173,8 @@
       "literal": "RESET NAME",
       "category": "AUTO",
       "proposed_key": "addons_reset_name",
-      "key_status": "new",
-      "duplicate_group": "cec9c6641c",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_reset_name",
       "ambiguous": false,
       "reason": null
     },
@@ -10598,9 +10307,9 @@
       "shape": "named:text",
       "literal": "LIBRARY",
       "category": "AUTO",
-      "proposed_key": "library_library",
-      "key_status": "new",
-      "duplicate_group": "9c5e5342da",
+      "proposed_key": "addons_library",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_library",
       "ambiguous": false,
       "reason": null
     },
@@ -11828,332 +11537,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 173,
-      "function": "toggle",
-      "shape": "named:title",
-      "literal": "HOME MANAGER",
-      "category": "AUTO",
-      "proposed_key": "addons_home_manager",
-      "key_status": "reused-new",
-      "duplicate_group": "ef1434d880",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 174,
-      "function": "toggle",
-      "shape": "named:subtitle",
-      "literal": "Arrange the rails on Home. Changes are instant.",
-      "category": "AUTO",
-      "proposed_key": "addons_arrange_the_rails_on_home_changes_are",
-      "key_status": "reused-new",
-      "duplicate_group": "2ae1c35614",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 187,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "HIDE ALL CATALOGS",
-      "category": "AUTO",
-      "proposed_key": "addons_hide_all_catalogs",
-      "key_status": "reused-new",
-      "duplicate_group": "d70bb1ac57",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 189,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "SHOW ALL CATALOGS",
-      "category": "AUTO",
-      "proposed_key": "addons_show_all_catalogs",
-      "key_status": "reused-new",
-      "duplicate_group": "aec17a04b8",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 195,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "CLOSE IMPORT",
-      "category": "AUTO",
-      "proposed_key": "addons_close_import",
-      "key_status": "reused-new",
-      "duplicate_group": "f2565ba80c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 195,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "IMPORT",
-      "category": "AUTO",
-      "proposed_key": "action_import",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_import",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 198,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "DONE",
-      "category": "AUTO",
-      "proposed_key": "action_done",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_done",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 206,
-      "function": "toggle",
-      "shape": "named:placeholder",
-      "literal": "https://…/kb-collections.json",
-      "category": "AUTO",
-      "proposed_key": "addons_https_kb_collections_json",
-      "key_status": "reused-new",
-      "duplicate_group": "40cae9f9d6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 215,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "ADD",
-      "category": "AUTO",
-      "proposed_key": "addons_add",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_add",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 216,
-      "function": "toggle",
-      "shape": "named:label",
-      "literal": "FILE",
-      "category": "AUTO",
-      "proposed_key": "addons_file",
-      "key_status": "reused-new",
-      "duplicate_group": "c6d11957bf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 220,
-      "function": "toggle",
-      "shape": "Text",
-      "literal": "Imported sources — tap one to remove it",
-      "category": "AUTO",
-      "proposed_key": "addons_imported_sources_tap_one_to_remove_it",
-      "key_status": "new",
-      "duplicate_group": "daa3ffb234",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 241,
-      "function": "toggle",
-      "shape": "Text",
-      "literal": "Import failed",
-      "category": "AUTO",
-      "proposed_key": "addons_import_failed",
-      "key_status": "reused-new",
-      "duplicate_group": "a0deaa3bd0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 248,
-      "function": "toggle",
-      "shape": "Text",
-      "literal": "ON HOME — ${visibleRows.size} rails",
-      "category": "FORMAT",
-      "proposed_key": "addons_on_home_value_rails",
-      "key_status": "new",
-      "duplicate_group": "c16eb86fc4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 250,
-      "function": "toggle",
-      "shape": "Text",
-      "literal": " · ${hiddenRows.size} hidden",
-      "category": "FORMAT",
-      "proposed_key": "addons_value_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "a90e7da4f7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 297,
-      "function": "toggle",
-      "shape": "Text",
-      "literal": "HIDDEN FROM HOME — press SHOW to bring one back",
-      "category": "AUTO",
-      "proposed_key": "addons_hidden_from_home_press_show_to_bring",
-      "key_status": "reused-new",
-      "duplicate_group": "37e65d337b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 421,
-      "function": "toggleFeed",
-      "shape": "Text",
-      "literal": "BILLBOARD",
-      "category": "AUTO",
-      "proposed_key": "addons_billboard",
-      "key_status": "new",
-      "duplicate_group": "01f909b234",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 427,
-      "function": "toggleFeed",
-      "shape": "Text",
-      "literal": "The cycling hero at the top of Home: one page per title, ",
-      "category": "FORMAT",
-      "proposed_key": "addons_the_cycling_hero_at_the_top_of",
-      "key_status": "new",
-      "duplicate_group": "81e286ef71",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 437,
-      "function": "toggleFeed",
-      "shape": "named:label",
-      "literal": "On",
-      "category": "AUTO",
-      "proposed_key": "autoplay_addons_on",
-      "key_status": "existing",
-      "duplicate_group": "existing:autoplay_addons_on",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 445,
-      "function": "toggleFeed",
-      "shape": "named:label",
-      "literal": "Off",
-      "category": "AUTO",
-      "proposed_key": "autoplay_addons_off",
-      "key_status": "existing",
-      "duplicate_group": "existing:autoplay_addons_off",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 468,
-      "function": "toggleFeed",
-      "shape": "Text",
-      "literal": "Pick several to merge them, in this order",
-      "category": "AUTO",
-      "proposed_key": "addons_pick_several_to_merge_them_in_this",
-      "key_status": "new",
-      "duplicate_group": "eab734e904",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 474,
-      "function": "toggleFeed",
-      "shape": "named:label",
-      "literal": "CLOSE FEEDS",
-      "category": "AUTO",
-      "proposed_key": "addons_close_feeds",
-      "key_status": "new",
-      "duplicate_group": "3ee415e194",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 474,
-      "function": "toggleFeed",
-      "shape": "named:label",
-      "literal": "PICK FEEDS",
-      "category": "AUTO",
-      "proposed_key": "addons_pick_feeds",
-      "key_status": "new",
-      "duplicate_group": "7d3af8aa24",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 503,
-      "function": "toggleFeed",
-      "shape": "Text",
-      "literal": "This phone only",
-      "category": "AUTO",
-      "proposed_key": "addons_this_phone_only",
-      "key_status": "new",
-      "duplicate_group": "784db8a8be",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 563,
-      "function": "toggleFeed",
-      "shape": "named:label",
-      "literal": "Mute billboard trailer",
-      "category": "AUTO",
-      "proposed_key": "settings_mute_billboard_trailer",
-      "key_status": "existing",
-      "duplicate_group": "existing:settings_mute_billboard_trailer",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 564,
-      "function": "toggleFeed",
-      "shape": "named:description",
-      "literal": "Play billboard trailers without sound.",
-      "category": "AUTO",
-      "proposed_key": "settings_play_billboard_trailers_without_sound",
-      "key_status": "existing",
-      "duplicate_group": "existing:settings_play_billboard_trailers_without_sound",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 589,
+      "line": 592,
       "function": "billboardFeedSummary",
       "shape": "named:title",
       "literal": "FEED — ${title ?: ",
@@ -12166,7 +11550,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 589,
+      "line": 592,
       "function": "billboardFeedSummary",
       "shape": "named:title",
       "literal": "}",
@@ -12179,7 +11563,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 643,
+      "line": 646,
       "function": "ManagerRowMobile",
       "shape": "named:text",
       "literal": "—",
@@ -12192,150 +11576,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 661,
-      "function": "ManagerRowMobile",
-      "shape": "Text",
-      "literal": "PINNED",
-      "category": "AUTO",
-      "proposed_key": "addons_pinned",
-      "key_status": "new",
-      "duplicate_group": "c6d62ab439",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 688,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "SHOW",
-      "category": "AUTO",
-      "proposed_key": "settings_show",
-      "key_status": "existing",
-      "duplicate_group": "existing:settings_show",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 688,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "HIDE",
-      "category": "AUTO",
-      "proposed_key": "guide_hide",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_hide",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 719,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "RENAME",
-      "category": "AUTO",
-      "proposed_key": "addons_rename",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_rename",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 721,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "REMOVE",
-      "category": "AUTO",
-      "proposed_key": "action_remove",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_remove",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 727,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "UNPIN",
-      "category": "AUTO",
-      "proposed_key": "addons_unpin",
-      "key_status": "new",
-      "duplicate_group": "fdb49ec185",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 727,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "PIN",
-      "category": "AUTO",
-      "proposed_key": "profile_edit_pin_placeholder",
-      "key_status": "existing",
-      "duplicate_group": "existing:profile_edit_pin_placeholder",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 732,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "RENAME",
-      "category": "AUTO",
-      "proposed_key": "addons_rename",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_rename",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 734,
-      "function": "ManagerRowMobile",
-      "shape": "named:label",
-      "literal": "RENAME",
-      "category": "AUTO",
-      "proposed_key": "addons_rename",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_rename",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 743,
-      "function": "ManagerRowMobile",
-      "shape": "named:contentDescription",
-      "literal": "Pin and move to the top",
-      "category": "AUTO",
-      "proposed_key": "addons_pin_and_move_to_the_top",
-      "key_status": "new",
-      "duplicate_group": "0db71c09e5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 745,
-      "function": "ManagerRowMobile",
-      "shape": "named:contentDescription",
-      "literal": "Move to the top of the list",
-      "category": "AUTO",
-      "proposed_key": "addons_move_to_the_top_of_the_list",
-      "key_status": "reused-new",
-      "duplicate_group": "60875922f7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 752,
+      "line": 755,
       "function": "ManagerRowMobile",
       "shape": "contentDescription",
       "literal": "Move up one",
@@ -12348,7 +11589,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 758,
+      "line": 761,
       "function": "ManagerRowMobile",
       "shape": "contentDescription",
       "literal": "Move down one",
@@ -12358,227 +11599,6 @@
       "duplicate_group": "8c9fdaf891",
       "ambiguous": false,
       "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 765,
-      "function": "ManagerRowMobile",
-      "shape": "named:contentDescription",
-      "literal": "Unpin and move to the bottom",
-      "category": "AUTO",
-      "proposed_key": "addons_unpin_and_move_to_the_bottom",
-      "key_status": "reused-new",
-      "duplicate_group": "3391873dbe",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 767,
-      "function": "ManagerRowMobile",
-      "shape": "named:contentDescription",
-      "literal": "Move to the bottom of the list",
-      "category": "AUTO",
-      "proposed_key": "addons_move_to_the_bottom_of_the_list",
-      "key_status": "reused-new",
-      "duplicate_group": "f35f8177d3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 842,
-      "function": "RailKindChipMobile",
-      "shape": "named:text",
-      "literal": "LIBRARY",
-      "category": "AUTO",
-      "proposed_key": "addons_library",
-      "key_status": "reused-new",
-      "duplicate_group": "9c5e5342da",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 843,
-      "function": "RailKindChipMobile",
-      "shape": "named:text",
-      "literal": "CUSTOM",
-      "category": "AUTO",
-      "proposed_key": "addons_custom_2",
-      "key_status": "new",
-      "duplicate_group": "3a951f5dc5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 844,
-      "function": "RailKindChipMobile",
-      "shape": "named:text",
-      "literal": "BUILT-IN",
-      "category": "AUTO",
-      "proposed_key": "addons_built_in",
-      "key_status": "reused-new",
-      "duplicate_group": "9cc3f160d6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 845,
-      "function": "RailKindChipMobile",
-      "shape": "named:text",
-      "literal": "BROWSE",
-      "category": "AUTO",
-      "proposed_key": "addons_browse",
-      "key_status": "reused-new",
-      "duplicate_group": "9c24c7b725",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 846,
-      "function": "RailKindChipMobile",
-      "shape": "named:text",
-      "literal": "COLLECTION",
-      "category": "AUTO",
-      "proposed_key": "addons_collection",
-      "key_status": "reused-new",
-      "duplicate_group": "922b4dde77",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 847,
-      "function": "RailKindChipMobile",
-      "shape": "named:text",
-      "literal": "CATALOG",
-      "category": "AUTO",
-      "proposed_key": "addons_catalog_singular",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_catalog_singular",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 879,
-      "function": "RenameRailDialogMobile",
-      "shape": "named:subtitle",
-      "literal": "Change the rail name shown on Home.",
-      "category": "AUTO",
-      "proposed_key": "addons_change_the_rail_name_shown_on_home",
-      "key_status": "reused-new",
-      "duplicate_group": "17c6cc84a5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 884,
-      "function": "RenameRailDialogMobile",
-      "shape": "named:placeholder",
-      "literal": "Rail name",
-      "category": "AUTO",
-      "proposed_key": "addons_rail_name",
-      "key_status": "new",
-      "duplicate_group": "da5982f3fa",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 893,
-      "function": "RenameRailDialogMobile",
-      "shape": "named:label",
-      "literal": "SAVE",
-      "category": "AUTO",
-      "proposed_key": "action_save",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_save",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 898,
-      "function": "RenameRailDialogMobile",
-      "shape": "named:label",
-      "literal": "RESET NAME",
-      "category": "AUTO",
-      "proposed_key": "addons_reset_name",
-      "key_status": "reused-new",
-      "duplicate_group": "cec9c6641c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 900,
-      "function": "RenameRailDialogMobile",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 914,
-      "function": "ConfirmRemoveCollectionDialogMobile",
-      "shape": "named:title",
-      "literal": "REMOVE COLLECTION SOURCE?",
-      "category": "AUTO",
-      "proposed_key": "addons_remove_collection_source",
-      "key_status": "reused-new",
-      "duplicate_group": "9fb14d34b4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 916,
-      "function": "ConfirmRemoveCollectionDialogMobile",
-      "shape": "Text",
-      "literal": "Remove ${url.substringAfterLast('/').ifBlank { url }}? Its ",
-      "category": "FORMAT",
-      "proposed_key": "addons_remove_value_its",
-      "key_status": "new",
-      "duplicate_group": "39ee303870",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 926,
-      "function": "ConfirmRemoveCollectionDialogMobile",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
-      "line": 931,
-      "function": "ConfirmRemoveCollectionDialogMobile",
-      "shape": "named:label",
-      "literal": "REMOVE",
-      "category": "AUTO",
-      "proposed_key": "action_remove",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_remove",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
@@ -13250,9 +12270,9 @@
       "shape": "Text",
       "literal": "LIBRARY",
       "category": "AUTO",
-      "proposed_key": "library_library",
-      "key_status": "reused-new",
-      "duplicate_group": "9c5e5342da",
+      "proposed_key": "addons_library",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_library",
       "ambiguous": false,
       "reason": null
     },

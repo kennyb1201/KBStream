@@ -787,7 +787,10 @@ class MobileBillboardContractTest {
         assertTrue(dialog.contains("AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach"))
         assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerDelayMs(context, ms)"))
         assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerMuted(context, it)"))
-        assertTrue(dialog.contains("label = \"Mute billboard trailer\""))
+        assertTrue(
+            dialog.contains("label = \"Mute billboard trailer\"") ||
+                dialog.contains("R.string.settings_mute_billboard_trailer")
+        )
         assertFalse(dialog.contains("setHeroTrailerDelayMs"))
         assertFalse(dialog.contains("setHeroTrailerMuted"))
         assertFalse(dialog.contains("auto-play waits the hero-trailer delay; mute is in Settings"))
@@ -826,8 +829,15 @@ class MobileBillboardContractTest {
             dialog.indexOf("RowLabelMobile(feedSummary)"),
             dialog.indexOf("if (feedsExpanded) {")
         )
-        assertTrue(header.contains("Pick several to merge them, in this order"))
-        assertTrue(header.contains("if (feedsExpanded) \"CLOSE FEEDS\" else \"PICK FEEDS\""))
+        assertTrue(
+            header.contains("Pick several to merge them, in this order") ||
+                header.contains("R.string.addons_pick_several_to_merge_them_in_this")
+        )
+        assertTrue(
+            header.contains("if (feedsExpanded) \"CLOSE FEEDS\" else \"PICK FEEDS\"") ||
+                (header.contains("R.string.addons_close_feeds") &&
+                    header.contains("R.string.addons_pick_feeds"))
+        )
         assertTrue(header.contains("onClick = { feedsExpanded = !feedsExpanded }"))
     }
 

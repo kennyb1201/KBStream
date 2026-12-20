@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.CatalogConfiguration
 import com.kennyb1201.kbstream.data.library.LibraryHomeRailPin
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -170,8 +172,8 @@ internal fun HomeManagerDialogMobile(
 
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "HOME MANAGER",
-            subtitle = "Arrange the rails on Home. Changes are instant.",
+            title = stringResource(R.string.addons_home_manager),
+            subtitle = stringResource(R.string.addons_arrange_the_rails_on_home_changes_are),
             modifier = Modifier.fillMaxHeight(0.92f)
         ) {
             FlowRow(
@@ -184,18 +186,18 @@ internal fun HomeManagerDialogMobile(
                     // the whole rail list (see AddonsHomeManagerDialog).
                     KBButton(
                         label = if (allCatalogsVisible) {
-                            "HIDE ALL CATALOGS"
+                            stringResource(R.string.addons_hide_all_catalogs)
                         } else {
-                            "SHOW ALL CATALOGS"
+                            stringResource(R.string.addons_show_all_catalogs)
                         },
                         onClick = { onToggleAll(!allCatalogsVisible) }
                     )
                 }
                 KBButton(
-                    label = if (importExpanded) "CLOSE IMPORT" else "IMPORT",
+                    label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.action_import),
                     onClick = { importExpanded = !importExpanded }
                 )
-                KBButton(label = "DONE", onClick = onDismiss)
+                KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
 
             if (importExpanded) {
@@ -203,7 +205,7 @@ internal fun HomeManagerDialogMobile(
                     KBTextField(
                         value = collectionUrlInput,
                         onValueChange = onCollectionUrlChange,
-                        placeholder = "https://…/kb-collections.json",
+                        placeholder = stringResource(R.string.addons_https_kb_collections_json),
                         modifier = Modifier.fillMaxWidth(),
                         onDone = onImportCollectionUrl
                     )
@@ -212,12 +214,12 @@ internal fun HomeManagerDialogMobile(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         KBPasteChip(onPaste = onCollectionUrlChange)
-                        KBButton(label = "ADD", onClick = onImportCollectionUrl)
-                        KBButton(label = "FILE", onClick = onPickCollectionFile)
+                        KBButton(label = stringResource(R.string.addons_add), onClick = onImportCollectionUrl)
+                        KBButton(label = stringResource(R.string.addons_file), onClick = onPickCollectionFile)
                     }
                     if (collectionsState.profileUrls.isNotEmpty()) {
                         Text(
-                            text = "Imported sources — tap one to remove it",
+                            text = stringResource(R.string.addons_imported_sources_tap_one_to_remove_it),
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -238,17 +240,19 @@ internal fun HomeManagerDialogMobile(
             collectionsState.statusMessage?.let { message ->
                 Text(
                     text = message,
-                    color = if (message.startsWith("Import failed")) KBTextLo else KBAccent,
+                    color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
 
             Text(
-                text = buildString {
-                    append("ON HOME — ${visibleRows.size} rails")
-                    if (hiddenRows.isNotEmpty()) {
-                        append(" · ${hiddenRows.size} hidden")
-                    }
+                text = stringResource(
+                    R.string.addons_on_home_rails_count,
+                    visibleRows.size
+                ) + if (hiddenRows.isNotEmpty()) {
+                    stringResource(R.string.addons_hidden_count_suffix, hiddenRows.size)
+                } else {
+                    ""
                 },
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelMedium,
@@ -294,7 +298,7 @@ internal fun HomeManagerDialogMobile(
                 if (hiddenRows.isNotEmpty()) {
                     item(key = "hidden_header") {
                         Text(
-                            text = "HIDDEN FROM HOME — press SHOW to bring one back",
+                            text = stringResource(R.string.addons_hidden_from_home_press_show_to_bring),
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
@@ -418,14 +422,13 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "BILLBOARD",
+            text = stringResource(R.string.addons_billboard),
             color = KBTextHi,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "The cycling hero at the top of Home: one page per title, " +
-                "with Play and Details.",
+            text = stringResource(R.string.addons_the_cycling_hero_at_the_top_of),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )
@@ -434,7 +437,7 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TouchChoiceChip(
-                label = "On",
+                label = stringResource(R.string.autoplay_addons_on),
                 selected = enabled,
                 onClick = {
                     enabled = true
@@ -442,7 +445,7 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
                 }
             )
             TouchChoiceChip(
-                label = "Off",
+                label = stringResource(R.string.autoplay_addons_off),
                 selected = !enabled,
                 onClick = {
                     enabled = false
@@ -465,13 +468,13 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
             ) {
                 RowLabelMobile(feedSummary)
                 Text(
-                    text = "Pick several to merge them, in this order",
+                    text = stringResource(R.string.addons_pick_several_to_merge_them_in_this),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
             ManagerActionMobile(
-                label = if (feedsExpanded) "CLOSE FEEDS" else "PICK FEEDS",
+                label = if (feedsExpanded) stringResource(R.string.addons_close_feeds) else stringResource(R.string.addons_pick_feeds),
                 onClick = { feedsExpanded = !feedsExpanded }
             )
         }
@@ -500,7 +503,7 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
 
         RowLabelMobile("HOLD — how long each page stays up")
         Text(
-            text = "This phone only",
+            text = stringResource(R.string.addons_this_phone_only),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(bottom = 4.dp)
@@ -560,8 +563,8 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
             }
         }
         SettingsToggleMobile(
-            label = "Mute billboard trailer",
-            description = "Play billboard trailers without sound.",
+            label = stringResource(R.string.settings_mute_billboard_trailer),
+            description = stringResource(R.string.settings_play_billboard_trailers_without_sound),
             checked = trailerMuted,
             onChange = {
                 trailerMuted = it
@@ -658,7 +661,7 @@ private fun ManagerRowMobile(
             )
             if (row.isPinned) {
                 Text(
-                    text = "PINNED",
+                    text = stringResource(R.string.addons_pinned),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -685,7 +688,7 @@ private fun ManagerRowMobile(
             // rail while calling itself "hidden" - the TV row's rule.
             if (!row.isLibraryRail) {
                 ManagerActionMobile(
-                    label = if (isHiddenSection) "SHOW" else "HIDE",
+                    label = if (isHiddenSection) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide),
                     accent = isHiddenSection,
                     onClick = onToggle
                 )
@@ -716,22 +719,22 @@ private fun ManagerRowMobile(
                     // so a ghost rail - a renamed list's stale pin, with no
                     // Library row of its own - is removable whether or not its
                     // list still resolves.
-                    ManagerActionMobile(label = "RENAME", onClick = onRename)
+                    ManagerActionMobile(label = stringResource(R.string.addons_rename), onClick = onRename)
                     ManagerActionMobile(
-                        label = "REMOVE",
+                        label = stringResource(R.string.action_remove),
                         accent = true,
                         onClick = onRemove
                     )
                 } else if (row.isCollection) {
                     ManagerActionMobile(
-                        label = if (row.isPinned) "UNPIN" else "PIN",
+                        label = if (row.isPinned) stringResource(R.string.addons_unpin) else stringResource(R.string.profile_edit_pin_placeholder),
                         accent = row.isPinned,
                         onClick = onPin
                     )
                 } else if (row.isBuiltinRail) {
-                    ManagerActionMobile(label = "RENAME", onClick = onRename)
+                    ManagerActionMobile(label = stringResource(R.string.addons_rename), onClick = onRename)
                 } else if (row.config != null) {
-                    ManagerActionMobile(label = "RENAME", onClick = onRename)
+                    ManagerActionMobile(label = stringResource(R.string.addons_rename), onClick = onRename)
                 }
                 // The TV row's icons, at a finger's size: the same glyphs
                 // mean the same four stops, so a viewer who knows one screen
@@ -740,9 +743,9 @@ private fun ManagerRowMobile(
                 ManagerActionMobile(
                     icon = Icons.Filled.KeyboardDoubleArrowUp,
                     contentDescription = if (pinned) {
-                        "Pin and move to the top"
+                        stringResource(R.string.addons_pin_and_move_to_the_top)
                     } else {
-                        "Move to the top of the list"
+                        stringResource(R.string.addons_move_to_the_top_of_the_list)
                     },
                     enabled = row.canMoveTop,
                     onClick = { onMove(Int.MIN_VALUE) }
@@ -762,9 +765,9 @@ private fun ManagerRowMobile(
                 ManagerActionMobile(
                     icon = Icons.Filled.KeyboardDoubleArrowDown,
                     contentDescription = if (pinned) {
-                        "Unpin and move to the bottom"
+                        stringResource(R.string.addons_unpin_and_move_to_the_bottom)
                     } else {
-                        "Move to the bottom of the list"
+                        stringResource(R.string.addons_move_to_the_bottom_of_the_list)
                     },
                     enabled = row.canMoveBottom,
                     onClick = { onMove(Int.MAX_VALUE) }
@@ -839,12 +842,12 @@ private fun RailKindChipMobile(
 ) {
     Text(
         text = when {
-            isLibraryRow -> "LIBRARY"
-            isCustomCatalogRow -> "CUSTOM"
-            isBuiltinRow -> "BUILT-IN"
-            isBrowseRow -> "BROWSE"
-            isCollection -> "COLLECTION"
-            else -> "CATALOG"
+            isLibraryRow -> stringResource(R.string.addons_library)
+            isCustomCatalogRow -> stringResource(R.string.addons_custom_2)
+            isBuiltinRow -> stringResource(R.string.addons_built_in)
+            isBrowseRow -> stringResource(R.string.addons_browse)
+            isCollection -> stringResource(R.string.addons_collection)
+            else -> stringResource(R.string.addons_catalog_singular)
         },
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
@@ -876,12 +879,12 @@ internal fun RenameRailDialogMobile(
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = heading,
-            subtitle = "Change the rail name shown on Home."
+            subtitle = stringResource(R.string.addons_change_the_rail_name_shown_on_home)
         ) {
             KBTextField(
                 value = currentName,
                 onValueChange = onNameChange,
-                placeholder = "Rail name",
+                placeholder = stringResource(R.string.addons_rail_name),
                 modifier = Modifier.fillMaxWidth(),
                 onDone = onSave
             )
@@ -890,14 +893,14 @@ internal fun RenameRailDialogMobile(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 KBButton(
-                    label = "SAVE",
+                    label = stringResource(R.string.action_save),
                     enabled = currentName.trim().isNotEmpty(),
                     onClick = onSave
                 )
                 if (hasCustomName) {
-                    KBButton(label = "RESET NAME", onClick = onReset)
+                    KBButton(label = stringResource(R.string.addons_reset_name), onClick = onReset)
                 }
-                KBButton(label = "CANCEL", onClick = onDismiss)
+                KBButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
             }
         }
     }
@@ -911,10 +914,12 @@ internal fun ConfirmRemoveCollectionDialogMobile(
     onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "REMOVE COLLECTION SOURCE?") {
+        KBDialogPanel(title = stringResource(R.string.addons_remove_collection_source)) {
             Text(
-                text = "Remove ${url.substringAfterLast('/').ifBlank { url }}? Its " +
-                    "collection rail disappears from Home until re-added.",
+                text = stringResource(
+                    R.string.addons_remove_collection_confirm,
+                    url.substringAfterLast('/').ifBlank { url }
+                ),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -923,12 +928,12 @@ internal fun ConfirmRemoveCollectionDialogMobile(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.weight(1f),
                     onClick = onDismiss
                 )
                 KBButton(
-                    label = "REMOVE",
+                    label = stringResource(R.string.action_remove),
                     danger = true,
                     modifier = Modifier.weight(1f),
                     onClick = onConfirm

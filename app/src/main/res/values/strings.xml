@@ -1863,4 +1863,42 @@
     <string name="addons_remove_filter_chip">× %1$s: %2$s</string>
     <string name="addons_enter_id_title">Enter an ID — %1$s</string>
     <string name="addons_adds_prefix">Adds: %1$s</string>
+
+    <!-- Batch O2: HomeManagerDialogMobile.kt -->
+    <string name="addons_arrange_the_rails_on_home_changes_are">Arrange the rails on Home. Changes are instant.</string>
+    <string name="addons_billboard">BILLBOARD</string>
+    <string name="addons_browse">BROWSE</string>
+    <string name="addons_built_in">BUILT-IN</string>
+    <string name="addons_change_the_rail_name_shown_on_home">Change the rail name shown on Home.</string>
+    <string name="addons_close_feeds">CLOSE FEEDS</string>
+    <string name="addons_close_import">CLOSE IMPORT</string>
+    <string name="addons_collection">COLLECTION</string>
+    <string name="addons_custom_2">CUSTOM</string>
+    <string name="addons_file">FILE</string>
+    <string name="addons_hidden_from_home_press_show_to_bring">HIDDEN FROM HOME — press SHOW to bring one back</string>
+    <string name="addons_hide_all_catalogs">HIDE ALL CATALOGS</string>
+    <string name="addons_home_manager">HOME MANAGER</string>
+    <string name="addons_https_kb_collections_json">https://…/kb-collections.json</string>
+    <string name="addons_import_failed">Import failed</string>
+    <string name="addons_imported_sources_tap_one_to_remove_it">Imported sources — tap one to remove it</string>
+    <string name="addons_library">LIBRARY</string>
+    <string name="addons_move_to_the_bottom_of_the_list">Move to the bottom of the list</string>
+    <string name="addons_move_to_the_top_of_the_list">Move to the top of the list</string>
+    <string name="addons_pick_feeds">PICK FEEDS</string>
+    <string name="addons_pick_several_to_merge_them_in_this">Pick several to merge them, in this order</string>
+    <string name="addons_pin_and_move_to_the_top">Pin and move to the top</string>
+    <string name="addons_pinned">PINNED</string>
+    <string name="addons_rail_name">Rail name</string>
+    <string name="addons_remove_collection_source">REMOVE COLLECTION SOURCE?</string>
+    <string name="addons_reset_name">RESET NAME</string>
+    <string name="addons_show_all_catalogs">SHOW ALL CATALOGS</string>
+    <string name="addons_the_cycling_hero_at_the_top_of">The cycling hero at the top of Home: one page per title, with Play and Details.</string>
+    <string name="addons_this_phone_only">This phone only</string>
+    <string name="addons_unpin">UNPIN</string>
+    <string name="addons_unpin_and_move_to_the_bottom">Unpin and move to the bottom</string>
+
+    <!-- Batch O2: HomeManagerDialogMobile.kt manuals -->
+    <string name="addons_on_home_rails_count">ON HOME — %1$d rails</string>
+    <string name="addons_hidden_count_suffix"> · %1$d hidden</string>
+    <string name="addons_remove_collection_confirm">Remove %1$s? Its collection rail disappears from Home until re-added.</string>
 </resources>

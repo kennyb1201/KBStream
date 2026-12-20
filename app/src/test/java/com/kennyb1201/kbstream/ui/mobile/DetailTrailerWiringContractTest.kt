@@ -105,7 +105,10 @@ class DetailTrailerWiringContractTest {
         assertTrue(dialog.contains("AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach"))
         assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerDelayMs(context, ms)"))
         assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerMuted(context, it)"))
-        assertTrue(dialog.contains("label = \"Mute billboard trailer\""))
+        assertTrue(
+            dialog.contains("label = \"Mute billboard trailer\"") ||
+                dialog.contains("R.string.settings_mute_billboard_trailer")
+        )
         assertFalse(dialog.contains("auto-play waits the hero-trailer delay; mute is in Settings"))
         assertFalse(dialog.contains("Deliberately no delay and no mute control"))
 

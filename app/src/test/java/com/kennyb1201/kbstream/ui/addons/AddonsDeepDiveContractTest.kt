@@ -307,8 +307,10 @@ class AddonsDeepDiveContractTest {
             assertTrue(
                 "$label: the button that only ever touched add-on catalogs must " +
                     "say so — the header promises the rail list",
-                dialog.contains("\"SHOW ALL CATALOGS\"") &&
-                    dialog.contains("\"HIDE ALL CATALOGS\"")
+                (dialog.contains("\"SHOW ALL CATALOGS\"") ||
+                    dialog.contains("R.string.addons_show_all_catalogs")) &&
+                    (dialog.contains("\"HIDE ALL CATALOGS\"") ||
+                        dialog.contains("R.string.addons_hide_all_catalogs"))
             )
             assertFalse(
                 "$label: the unscoped label is what over-promised",

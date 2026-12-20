@@ -240,8 +240,10 @@ class MobileLibraryHomeRailContractTest {
         )
         assertTrue(
             "the row offers REMOVE and RENAME, and is labelled as a Library rail",
-            dialog.contains("label = \"REMOVE\"") &&
-                dialog.contains("isLibraryRow -> \"LIBRARY\"")
+            (dialog.contains("label = \"REMOVE\"") ||
+                dialog.contains("R.string.action_remove")) &&
+                (dialog.contains("isLibraryRow -> \"LIBRARY\"") ||
+                    dialog.contains("R.string.addons_library"))
         )
         assertTrue(
             "no hide: the pins blob has no hidden flag, so the toggle is a no-op for one",
@@ -268,7 +270,7 @@ class MobileLibraryHomeRailContractTest {
         assertTrue(
             "and rename is the same-key replace, through the shared rename form, with " +
                 "no default to reset to (a pin's name has none)",
-            screen.contains("heading = \"RENAME LIBRARY RAIL\"") &&
+            screen.contains("R.string.addons_rename_library_rail") &&
                 screen.contains("LibraryHomeRails.renamePinned(context, pin, renameLibraryDraft)") &&
                 screen.contains("hasCustomName = false")
         )
