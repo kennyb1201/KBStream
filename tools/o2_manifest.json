@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 811,
+    "candidates": 778,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 384,
+      "AUTO": 357,
       "CANVAS": 10,
-      "FORMAT": 141,
+      "FORMAT": 136,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
-      "PLURAL": 11
+      "PLURAL": 10
     },
-    "files_with_candidates": 121,
-    "unique_copy_groups": 593,
-    "collapsed_duplicates": 218,
-    "duplicate_groups": 129,
-    "ambiguous": 73
+    "files_with_candidates": 120,
+    "unique_copy_groups": 567,
+    "collapsed_duplicates": 211,
+    "duplicate_groups": 124,
+    "ambiguous": 72
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -55,15 +55,6 @@
       "by_category": {
         "AUTO": 33,
         "FORMAT": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "count": 33,
-      "by_category": {
-        "AUTO": 27,
-        "FORMAT": 5,
-        "PLURAL": 1
       }
     },
     {
@@ -1422,17 +1413,6 @@
       "proposed_key": "search_value_x"
     },
     {
-      "id": "747bb1efbf",
-      "literal": "Take this chip off the $railTitle rail on Home",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "detail_take_this_chip_off_the_value_rail"
-    },
-    {
       "id": "7dacad3055",
       "literal": "Season $targetSeason \\u2022 Episode $targetEpisode",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2034,7 +2014,7 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 12,
+      "count": 11,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
@@ -2045,7 +2025,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
@@ -2055,7 +2034,7 @@
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 10,
+      "count": 9,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
@@ -2064,22 +2043,10 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
       "proposed_key": "action_open_detail_page"
-    },
-    {
-      "id": "existing:action_try_again",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "action_try_again"
     },
     {
       "id": "existing:app_get_a_notification_on_the_day_a",
@@ -2259,17 +2226,6 @@
       "proposed_key": "library_loading"
     },
     {
-      "id": "existing:library_remove_from_home",
-      "literal": "Remove from Home",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "library_remove_from_home"
-    },
-    {
       "id": "existing:library_unwatched",
       "literal": "UNWATCHED",
       "category": "AUTO",
@@ -2298,17 +2254,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
       ],
       "proposed_key": "library_watched_hidden"
-    },
-    {
-      "id": "existing:search_add_to_home",
-      "literal": "Add to Home",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_add_to_home"
     },
     {
       "id": "existing:settings_couldnt_save_your_rating",
@@ -2352,17 +2297,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
       ],
       "proposed_key": "app_no_sources_found"
-    },
-    {
-      "id": "f51ef3a828",
-      "literal": "Keep this chip on Home, in the $railTitle rail",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "detail_keep_this_chip_on_home_in_the"
     },
     {
       "id": "f8a8048f29",
@@ -11494,435 +11428,6 @@
       "proposed_key": "picker_title",
       "key_status": "existing",
       "duplicate_group": "existing:picker_title",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 571,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "Suggestions",
-      "category": "AUTO",
-      "proposed_key": "search_suggestions",
-      "key_status": "new",
-      "duplicate_group": "4a7fa27888",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 603,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "Recent searches",
-      "category": "AUTO",
-      "proposed_key": "search_recent_searches",
-      "key_status": "new",
-      "duplicate_group": "5518a4e8bf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 637,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "CLEAR RECENT",
-      "category": "AUTO",
-      "proposed_key": "search_clear_recent",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_clear_recent",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 727,
-      "function": "dismissTitleMenu",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 743,
-      "function": "dismissTitleMenu",
-      "shape": "named:message",
-      "literal": "No matches found.",
-      "category": "AUTO",
-      "proposed_key": "search_no_matches_found",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_no_matches_found",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 763,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "Titles",
-      "category": "AUTO",
-      "proposed_key": "public_lists_titles",
-      "key_status": "existing",
-      "duplicate_group": "existing:public_lists_titles",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 831,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "ALL",
-      "category": "AUTO",
-      "proposed_key": "search_all",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_all",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 841,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "MOVIES",
-      "category": "AUTO",
-      "proposed_key": "actor_movies",
-      "key_status": "existing",
-      "duplicate_group": "existing:actor_movies",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 851,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "SERIES",
-      "category": "AUTO",
-      "proposed_key": "public_lists_series",
-      "key_status": "existing",
-      "duplicate_group": "existing:public_lists_series",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 861,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "BEST MATCH",
-      "category": "AUTO",
-      "proposed_key": "search_best_match",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_best_match",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 871,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "NEWEST",
-      "category": "AUTO",
-      "proposed_key": "search_newest",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_newest",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 881,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "A-Z",
-      "category": "AUTO",
-      "proposed_key": "search_a_z",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_a_z",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1291,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "Collections",
-      "category": "AUTO",
-      "proposed_key": "search_collections_2",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_collections_2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1372,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "Keywords",
-      "category": "AUTO",
-      "proposed_key": "addons_keywords",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_keywords",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1409,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "#${keyword.name}",
-      "category": "FORMAT",
-      "proposed_key": "search_value_2",
-      "key_status": "new",
-      "duplicate_group": "e10aba3ca7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1443,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "People",
-      "category": "AUTO",
-      "proposed_key": "search_people",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_people",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1519,
-      "function": "dismissTitleMenu",
-      "shape": "named:title",
-      "literal": "Studios",
-      "category": "AUTO",
-      "proposed_key": "addons_studios",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_studios",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1586,
-      "function": "dismissTitleMenu",
-      "shape": "named:subtitle",
-      "literal": "Recent search",
-      "category": "AUTO",
-      "proposed_key": "search_recent_search",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_recent_search",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1589,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Remove from recents",
-      "category": "AUTO",
-      "proposed_key": "search_remove_from_recents",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_remove_from_recents",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1590,
-      "function": "dismissTitleMenu",
-      "shape": "named:description",
-      "literal": "Forget this search; the other recents stay",
-      "category": "AUTO",
-      "proposed_key": "search_forget_this_search_the_other_recents_stay",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_forget_this_search_the_other_recents_stay",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1676,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1677,
-      "function": "dismissTitleMenu",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1748,
-      "function": "dismissTitleMenu",
-      "shape": "named:subtitle",
-      "literal": "Browse chip",
-      "category": "AUTO",
-      "proposed_key": "library_browse_chip",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_browse_chip",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1752,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Remove from Home",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_home",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_remove_from_home",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1754,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Add to Home",
-      "category": "AUTO",
-      "proposed_key": "search_add_to_home",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_add_to_home",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1757,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Take this chip off the $railTitle rail on Home",
-      "category": "FORMAT",
-      "proposed_key": "search_take_this_chip_off_the_value_rail",
-      "key_status": "new",
-      "duplicate_group": "747bb1efbf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1759,
-      "function": "dismissTitleMenu",
-      "shape": "named:description",
-      "literal": "Keep this chip on Home, in the $railTitle rail",
-      "category": "FORMAT",
-      "proposed_key": "search_keep_this_chip_on_home_in_the",
-      "key_status": "new",
-      "duplicate_group": "f51ef3a828",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1784,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Hide",
-      "category": "AUTO",
-      "proposed_key": "search_hide",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_hide",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1785,
-      "function": "dismissTitleMenu",
-      "shape": "named:description",
-      "literal": "Remove this chip from the browse list",
-      "category": "AUTO",
-      "proposed_key": "search_remove_this_chip_from_the_browse_list",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_remove_this_chip_from_the_browse_list",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1840,
-      "function": "dismissTitleMenu",
-      "shape": "named:subtitle",
-      "literal": "1 hidden chip",
-      "category": "PLURAL",
-      "proposed_key": "search_1_hidden_chip",
-      "key_status": "new",
-      "duplicate_group": "538dd218b4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1842,
-      "function": "dismissTitleMenu",
-      "shape": "named:subtitle",
-      "literal": "$hiddenCount hidden chips",
-      "category": "FORMAT",
-      "proposed_key": "search_value_hidden_chips",
-      "key_status": "new",
-      "duplicate_group": "f17fa98c95",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1846,
-      "function": "dismissTitleMenu",
-      "shape": "named:label",
-      "literal": "Unhide all ($hiddenCount)",
-      "category": "FORMAT",
-      "proposed_key": "search_unhide_all_value",
-      "key_status": "new",
-      "duplicate_group": "6b34b2d7bc",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 1847,
-      "function": "dismissTitleMenu",
-      "shape": "named:description",
-      "literal": "Bring every hidden chip in this category back",
-      "category": "AUTO",
-      "proposed_key": "search_bring_every_hidden_chip_in_this_category",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_bring_every_hidden_chip_in_this_category",
       "ambiguous": false,
       "reason": null
     },

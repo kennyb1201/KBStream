@@ -140,7 +140,8 @@ class RecentSearchesTest {
         assertTrue(
             "TV uses the TV menu",
             source(TV).contains("PosterContextMenu(") &&
-                source(TV).contains("subtitle = \"Recent search\"")
+                (source(TV).contains("subtitle = \"Recent search\"") ||
+                    source(TV).contains("R.string.search_recent_search"))
         )
         assertTrue(
             "the phone uses the touch sheet",

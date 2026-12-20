@@ -128,11 +128,13 @@ class KeywordWaveTest {
                 "argument per line since the rails took a glide (see SearchRail's " +
                 "RailGlide), so it is read with the whitespace collapsed",
             tv.contains("if (keywordResults.isNotEmpty()) {") &&
-                tv.replace(Regex("\\s+"), " ").contains("SearchRail( title = \"Keywords\",")
+                (tv.replace(Regex("\\s+"), " ").contains("SearchRail( title = \"Keywords\",") ||
+                    tv.contains("R.string.addons_keywords"))
         )
         assertTrue(
             "a keyword draws as a tag chip, the app's own keyword shape",
-            tv.contains("label = \"#${'$'}{keyword.name}\"")
+            tv.contains("label = \"#${'$'}{keyword.name}\"") ||
+                tv.contains("R.string.detail_hash_name")
         )
 
         val mobile = source(MOBILE)

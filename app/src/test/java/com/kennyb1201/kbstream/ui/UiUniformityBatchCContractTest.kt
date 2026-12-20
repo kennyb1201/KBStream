@@ -140,7 +140,8 @@ class UiUniformityBatchCContractTest {
         assertTrue(
             "the recent-searches strip's clear action is a chip label, so it is " +
                 "written like every other control",
-            source("ui/search/SearchScreen.kt").contains("label = \"CLEAR RECENT\",")
+            source("ui/search/SearchScreen.kt").contains("label = \"CLEAR RECENT\",") ||
+                source("ui/search/SearchScreen.kt").contains("R.string.search_clear_recent")
         )
         assertTrue(
             "and the picker's one action tile reads as an action among the " +

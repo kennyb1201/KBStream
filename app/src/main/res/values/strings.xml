@@ -2076,4 +2076,8 @@
     <string name="settings_torbox_file_line">%1$s · %2$s · %3$s</string>
     <string name="settings_sort_label">Sort: %1$s</string>
     <string name="settings_torbox_no_files_match">No files match “%1$s”.</string>
+
+    <!-- Batch O2: SearchScreen.kt -->
+    <string name="search_recent_searches">Recent searches</string>
+    <string name="search_suggestions">Suggestions</string>
 </resources>

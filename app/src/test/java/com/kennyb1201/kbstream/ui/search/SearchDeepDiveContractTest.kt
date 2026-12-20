@@ -223,7 +223,8 @@ class SearchDeepDiveContractTest {
         assertTrue(
             "it must draw the error with a retry, as the phone does",
             screen.contains("item(key = \"search_error\")") &&
-                screen.contains("actionLabel = \"TRY AGAIN\"") &&
+                (screen.contains("actionLabel = \"TRY AGAIN\"") ||
+                    screen.contains("R.string.action_try_again")) &&
                 screen.contains("onRetry = { viewModel.search(query) }")
         )
         assertTrue(

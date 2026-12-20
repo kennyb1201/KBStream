@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.search
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -568,7 +571,7 @@ fun SearchScreen(
             if (suggestions.isNotEmpty()) {
                 item(key = "suggestions") {
                     Column {
-                        KBSectionHeader(title = "Suggestions")
+                        KBSectionHeader(title = stringResource(R.string.search_suggestions))
                         RailRow(
                             contentPadding = PaddingValues(
                                 top = 2.dp,
@@ -600,7 +603,7 @@ fun SearchScreen(
             if (query.isBlank() && recentSearches.isNotEmpty()) {
                 item(key = "recent_section") {
                     Column {
-                        KBSectionHeader(title = "Recent searches")
+                        KBSectionHeader(title = stringResource(R.string.search_recent_searches))
                         RailRow(
                             contentPadding = PaddingValues(
                                 top = 2.dp,
@@ -634,7 +637,7 @@ fun SearchScreen(
                                     // takes the app's ALL-CAPS casing - the
                                     // recent-searches strip was the last chip
                                     // still written in sentence case.
-                                    label = "CLEAR RECENT",
+                                    label = stringResource(R.string.search_clear_recent),
                                     onClick = viewModel::clearRecentSearches,
                                     accent = false
                                 )
@@ -724,7 +727,7 @@ fun SearchScreen(
                     KBStatusMessage(
                         message = error,
                         onRetry = { viewModel.search(query) },
-                        actionLabel = "TRY AGAIN",
+                        actionLabel = stringResource(R.string.action_try_again),
                         modifier = Modifier
                             .then(kbAnimateItem())
                             .fillMaxWidth()
@@ -740,7 +743,7 @@ fun SearchScreen(
                         // A full sentence, with the stop every other status
                         // line on this screen ends on ("Nothing to show
                         // here.", "All rails are hidden.").
-                        message = "No matches found.",
+                        message = stringResource(R.string.search_no_matches_found),
                         modifier = Modifier
                             .then(kbAnimateItem())
                             .fillMaxWidth()
@@ -760,7 +763,7 @@ fun SearchScreen(
             if (results.isNotEmpty() || titlesAvailable > 0) {
                 item(key = "titles_section") {
                     Column(modifier = Modifier.then(kbAnimateItem())) {
-                        KBSectionHeader(title = "Titles")
+                        KBSectionHeader(title = stringResource(R.string.public_lists_titles))
                         // The rail's own controls, directly above it: type
                         // filter and order. Both are views of the results
                         // already loaded (see setTitleTypeFilter/TitleSort), so
@@ -828,7 +831,7 @@ fun SearchScreen(
                         ) {
                             item(key = "titles_filter_all") {
                                 SearchChip(
-                                    label = "ALL",
+                                    label = stringResource(R.string.search_all),
                                     accent = titleTypeFilter == TitleTypeFilter.ALL,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.ALL)
@@ -838,7 +841,7 @@ fun SearchScreen(
                             }
                             item(key = "titles_filter_movies") {
                                 SearchChip(
-                                    label = "MOVIES",
+                                    label = stringResource(R.string.actor_movies),
                                     accent = titleTypeFilter == TitleTypeFilter.MOVIES,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.MOVIES)
@@ -848,7 +851,7 @@ fun SearchScreen(
                             }
                             item(key = "titles_filter_series") {
                                 SearchChip(
-                                    label = "SERIES",
+                                    label = stringResource(R.string.public_lists_series),
                                     accent = titleTypeFilter == TitleTypeFilter.SERIES,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.SERIES)
@@ -858,7 +861,7 @@ fun SearchScreen(
                             }
                             item(key = "titles_sort_best") {
                                 SearchChip(
-                                    label = "BEST MATCH",
+                                    label = stringResource(R.string.search_best_match),
                                     accent = titleSort == TitleSort.BEST_MATCH,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.BEST_MATCH)
@@ -868,7 +871,7 @@ fun SearchScreen(
                             }
                             item(key = "titles_sort_newest") {
                                 SearchChip(
-                                    label = "NEWEST",
+                                    label = stringResource(R.string.search_newest),
                                     accent = titleSort == TitleSort.NEWEST,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.NEWEST)
@@ -878,7 +881,7 @@ fun SearchScreen(
                             }
                             item(key = "titles_sort_az") {
                                 SearchChip(
-                                    label = "A-Z",
+                                    label = stringResource(R.string.search_a_z),
                                     accent = titleSort == TitleSort.AZ,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.AZ)
@@ -1288,7 +1291,7 @@ fun SearchScreen(
                             }
                     )
                     SearchRail(
-                        title = "Collections",
+                        title = stringResource(R.string.search_collections_2),
                         state = collectionsRailState,
                         glide = railGlide,
                         onGlideLanded = { index ->
@@ -1369,7 +1372,7 @@ fun SearchScreen(
                             }
                     )
                     SearchRail(
-                        title = "Keywords",
+                        title = stringResource(R.string.addons_keywords),
                         state = keywordsRailState,
                         glide = railGlide,
                         onGlideLanded = { index ->
@@ -1406,7 +1409,10 @@ fun SearchScreen(
                             // detail page's tag rails use - rather than as a card
                             // around art it does not have.
                             SearchChip(
-                                label = "#${keyword.name}",
+                                label = stringResource(
+                                    R.string.detail_hash_name,
+                                    keyword.name
+                                ),
                                 onClick = {
                                     SearchReturnFocus.record(
                                         SearchReturnTarget(
@@ -1440,7 +1446,7 @@ fun SearchScreen(
                             }
                     )
                     SearchRail(
-                        title = "People",
+                        title = stringResource(R.string.search_people),
                         state = actorsRailState,
                         glide = railGlide,
                         onGlideLanded = { index ->
@@ -1516,7 +1522,7 @@ fun SearchScreen(
                             }
                     )
                     SearchRail(
-                        title = "Studios",
+                        title = stringResource(R.string.addons_studios),
                         state = studiosRailState,
                         glide = railGlide,
                         onGlideLanded = { index ->
@@ -1583,11 +1589,11 @@ fun SearchScreen(
         recentMenu?.let { recent ->
             PosterContextMenu(
                 title = recent,
-                subtitle = "Recent search",
+                subtitle = stringResource(R.string.search_recent_search),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Remove from recents",
-                        description = "Forget this search; the other recents stay",
+                        label = stringResource(R.string.search_remove_from_recents),
+                        description = stringResource(R.string.search_forget_this_search_the_other_recents_stay),
                         isDestructive = true
                     ) {
                         viewModel.removeRecentSearch(recent)
@@ -1673,8 +1679,8 @@ fun SearchScreen(
                 },
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         val selected = result
                         menuResult = null
@@ -1745,18 +1751,24 @@ fun SearchScreen(
                     ?: "Browse"
             PosterContextMenu(
                 title = entry.name,
-                subtitle = "Browse chip",
+                subtitle = stringResource(R.string.library_browse_chip),
                 actions = listOf(
                     PosterContextAction(
                         label = if (onHome) {
-                            "Remove from Home"
+                            stringResource(R.string.library_remove_from_home)
                         } else {
-                            "Add to Home"
+                            stringResource(R.string.search_add_to_home)
                         },
                         description = if (onHome) {
-                            "Take this chip off the $railTitle rail on Home"
+                            stringResource(
+                                R.string.search_take_chip_off_rail_home,
+                                railTitle
+                            )
                         } else {
-                            "Keep this chip on Home, in the $railTitle rail"
+                            stringResource(
+                                R.string.search_keep_chip_on_home_rail,
+                                railTitle
+                            )
                         },
                         isDestructive = onHome
                     ) {
@@ -1781,8 +1793,8 @@ fun SearchScreen(
                         hiddenChipMenu = null
                     },
                     PosterContextAction(
-                        label = "Hide",
-                        description = "Remove this chip from the browse list",
+                        label = stringResource(R.string.search_hide),
+                        description = stringResource(R.string.search_remove_this_chip_from_the_browse_list),
                         isDestructive = true
                     ) {
                         // The chip that takes this one's place gets the focus,
@@ -1836,15 +1848,18 @@ fun SearchScreen(
             )
             PosterContextMenu(
                 title = category.label,
-                subtitle = if (hiddenCount == 1) {
-                    "1 hidden chip"
-                } else {
-                    "$hiddenCount hidden chips"
-                },
+                subtitle = pluralStringResource(
+                    R.plurals.search_hidden_chips_count,
+                    hiddenCount,
+                    hiddenCount
+                ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Unhide all ($hiddenCount)",
-                        description = "Bring every hidden chip in this category back"
+                        label = stringResource(
+                            R.string.search_unhide_all_count,
+                            hiddenCount
+                        ),
+                        description = stringResource(R.string.search_bring_every_hidden_chip_in_this_category)
                     ) {
                         viewModel.unhideAllBrowseChips(category.key)
                         // Focus goes back to the tab, which the action did not
