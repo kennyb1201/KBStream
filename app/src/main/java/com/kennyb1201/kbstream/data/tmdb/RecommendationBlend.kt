@@ -901,11 +901,16 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
     // from. The repository call resolves the reverse mapping itself and issues
     // no new sync - it reuses the sets Home's badges already pay for.
     val localHistory = runCatchingCancellable {
-        WatchHistoryDatabase.getInstanceScoped(appContext)
-            .watchHistoryDao()
-            .getAll()
-            .map { it.parentId }
-            .toHashSet()
+        val dao = WatchHistoryDatabase.getInstanceScoped(appContext).watchHistoryDao()
+        val ids = HashSet<String>()
+        var offset = 0
+        while (true) {
+            val page = dao.getAllPaged(com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE, offset)
+            page.forEach { ids += it.parentId }
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
+        ids
     }.getOrNull().orEmpty()
     val reverseHistory = runCatchingCancellable {
         historyTmdbIds(localHistory, mediaType, repo)

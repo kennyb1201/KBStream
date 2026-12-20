@@ -93,7 +93,17 @@ class WatchHistoryRepository(private val appContext: Context) {
      * viewing stats, which genuinely need the whole table.
      */
     suspend fun getAll(): List<WatchHistoryEntity> =
-        WatchHistoryDatabase.withScopedDao(appContext) { it.getAll() }
+        WatchHistoryDatabase.withScopedDao(appContext) { dao ->
+            val all = ArrayList<WatchHistoryEntity>()
+            var offset = 0
+            while (true) {
+                val page = dao.getAllPaged(com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE, offset)
+                all += page
+                if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+            }
+            all
+        }
 
     /**
      * The bounded resume window the TV launcher drawer reads (Batch G, fifth

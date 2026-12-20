@@ -4,7 +4,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.kennyb1201.kbstream.data.backup.setup.SetupPairingRules
+import com.kennyb1201.kbstream.data.cache.WatchedStatusDao
 import com.kennyb1201.kbstream.data.cache.WatchedStatusEntity
+import com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+import com.kennyb1201.kbstream.data.history.WatchHistoryDao
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.looksLikeMarkedWatchedRow
@@ -145,14 +148,38 @@ object BackupManager {
     /** The document this class exports, and the two counts its summary reads. */
     data class Document(val text: String, val titles: Int, val markers: Int)
 
+    private suspend fun allHistoryRows(dao: WatchHistoryDao): List<WatchHistoryEntity> {
+        val rows = ArrayList<WatchHistoryEntity>()
+        var offset = 0
+        while (true) {
+            val page = dao.getAllRowsPaged(DB_PAGE_SIZE, offset)
+            rows += page
+            if (page.size < DB_PAGE_SIZE) break
+            offset += DB_PAGE_SIZE
+        }
+        return rows
+    }
+
+    private suspend fun allWatchedRows(dao: WatchedStatusDao): List<WatchedStatusEntity> {
+        val rows = ArrayList<WatchedStatusEntity>()
+        var offset = 0
+        while (true) {
+            val page = dao.getAllPaged(DB_PAGE_SIZE, offset)
+            rows += page
+            if (page.size < DB_PAGE_SIZE) break
+            offset += DB_PAGE_SIZE
+        }
+        return rows
+    }
+
     private suspend fun exportDocument(context: Context): Document {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         // getAllRows(): completions are stored with positionMs = 0, so the
         // launcher-shaped getAll() left every finished title out of the
         // archive - and a restore (clear-all + import) therefore deleted the
         // history it was supposed to carry over.
-        val history = db.watchHistoryDao().getAllRows()
-        val watched = db.watchedStatusDao().getAll()
+        val history = allHistoryRows(db.watchHistoryDao())
+        val watched = allWatchedRows(db.watchedStatusDao())
 
         val sections = PrefsPayloadBuilder.buildAll(context)
             .filter { (key, _) ->
@@ -341,8 +368,8 @@ object BackupManager {
     internal suspend fun apply(context: Context, plan: Plan): String = withContext(Dispatchers.IO) {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         val profileId = ProfileManager.activeProfile.value?.id
-        val localHistory = db.watchHistoryDao().getAllRows()
-        val localWatched = db.watchedStatusDao().getAll()
+        val localHistory = allHistoryRows(db.watchHistoryDao())
+        val localWatched = allWatchedRows(db.watchedStatusDao())
 
         restorePrefsMap(context, PLAYER_PREFS, plan.parsed.playerPrefs)
         restoreAddons(context, plan.parsed.addonsJson)

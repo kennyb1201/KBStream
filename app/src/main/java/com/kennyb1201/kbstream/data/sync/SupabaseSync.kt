@@ -1636,7 +1636,25 @@ object SupabaseSync {
      */
     private suspend fun hydrateOutbox() {
         appContextRef?.get()?.let { loadOutboxRetry(it) }
-        val rows = runCatchingCancellable { outboxDao()?.getAll() }.getOrNull().orEmpty()
+        val rows = runCatchingCancellable {
+            val dao = outboxDao()
+            if (dao == null) {
+                emptyList()
+            } else {
+                val all = ArrayList<SyncOutboxEntity>()
+                var offset = 0
+                while (true) {
+                    val page = dao.getAllPaged(
+                        com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                        offset
+                    )
+                    all += page
+                    if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                    offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+                }
+                all
+            }
+        }.getOrNull().orEmpty()
         if (rows.isEmpty()) return
         val items = rows.mapNotNull { row ->
             runCatching {
@@ -3665,9 +3683,18 @@ object SupabaseSync {
     private suspend fun pushOverrides(context: Context): Boolean {
         val c = client ?: return false
         val pid = currentProfileId()
-        val all = WatchHistoryDatabase.getInstanceScoped(context)
-            .imageOverrideDao()
-            .getAll()
+        val overrideDao = WatchHistoryDatabase.getInstanceScoped(context).imageOverrideDao()
+        val all = ArrayList<ImageOverrideEntity>()
+        var offset = 0
+        while (true) {
+            val page = overrideDao.getAllPaged(
+                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                offset
+            )
+            all += page
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
         if (all.isEmpty()) return true
         val cloudKeys = runCatching {
             pullRows(TABLE_OVERRIDES, KEY_OVERRIDES, scope = SyncPullScopes.forProfile(pid))
@@ -3805,7 +3832,18 @@ object SupabaseSync {
         // never restored by the outbox replay after a sign-out, and the next
         // pull deleted it again. Rows are what push carries; position is not
         // the filter.
-        val all = db.watchHistoryDao().getAllRows()
+        val historyDao = db.watchHistoryDao()
+        val all = ArrayList<com.kennyb1201.kbstream.data.history.WatchHistoryEntity>()
+        var historyOffset = 0
+        while (true) {
+            val page = historyDao.getAllRowsPaged(
+                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                historyOffset
+            )
+            all += page
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            historyOffset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
         // A row this account already TOMBSTONED must never be re-uploaded. The
         // tombstone loses its race the moment a sibling that still holds the
         // row re-pushes it, which is how a deleted title came back; publishing
@@ -3859,7 +3897,18 @@ object SupabaseSync {
         // during either cannot file these markers under the wrong profile.
         val pid = currentProfileId()
         val db = WatchHistoryDatabase.getInstanceScoped(context)
-        val all = db.watchedStatusDao().getAll()
+        val watchedDao = db.watchedStatusDao()
+        val all = ArrayList<WatchedStatusEntity>()
+        var offset = 0
+        while (true) {
+            val page = watchedDao.getAllPaged(
+                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                offset
+            )
+            all += page
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
         // Only markers, never this device's derived "nothing watched here"
         // rows: every preloaded rail item gets one, and publishing them makes
         // a sibling device's correct badge lose the last-write-wins race to a
@@ -6169,45 +6218,64 @@ object SupabaseSync {
         // stage tombstones for resume rows only and leave every completed
         // cloud row to come back on the next sign-in - the clear would not be
         // a clear.
-        val history = runCatchingCancellable { db.watchHistoryDao().getAllRows() }
-            .getOrNull().orEmpty()
-        history.forEach { row ->
-            SyncDeferredDeletes.stage(
-                context,
-                SyncDeferredDeletes.Staged(
-                    accountId = accountId,
-                    table = TABLE_HISTORY,
-                    keyColumn = "item_id",
-                    key = scopedKey(row.id, profileId),
-                    payloadJson = HistoryTombstoneRules.tombstone(row.id, now).toString(),
-                    enqueuedAtMs = now
+        runCatchingCancellable {
+            val dao = db.watchHistoryDao()
+            var offset = 0
+            while (true) {
+                val page = dao.getAllRowsPaged(
+                    com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                    offset
                 )
-            )
+                page.forEach { row ->
+                    SyncDeferredDeletes.stage(
+                        context,
+                        SyncDeferredDeletes.Staged(
+                            accountId = accountId,
+                            table = TABLE_HISTORY,
+                            keyColumn = "item_id",
+                            key = scopedKey(row.id, profileId),
+                            payloadJson = HistoryTombstoneRules.tombstone(row.id, now).toString(),
+                            enqueuedAtMs = now
+                        )
+                    )
+                }
+                if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+            }
         }
 
-        val watched = runCatchingCancellable { db.watchedStatusDao().getAll() }
-            .getOrNull().orEmpty()
-        val markers = watched
-            .filter { WatchedMarkerRules.shouldPublish(it.isWatched, it.isPartiallyWatched) }
-        markers.forEach { row ->
-            SyncDeferredDeletes.stage(
-                context,
-                SyncDeferredDeletes.Staged(
-                    accountId = accountId,
-                    table = TABLE_WATCHED,
-                    keyColumn = "item_key",
-                    key = scopedKey(row.key, profileId),
-                    payloadJson = WatchedMarkerRules.payload(
-                        key = row.key,
-                        imdbId = row.imdbId,
-                        mediaType = row.mediaType,
-                        isWatched = false,
-                        isPartiallyWatched = false,
-                        updatedAt = now
-                    ).toString(),
-                    enqueuedAtMs = now
+        runCatchingCancellable {
+            val dao = db.watchedStatusDao()
+            var offset = 0
+            while (true) {
+                val page = dao.getAllPaged(
+                    com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                    offset
                 )
-            )
+                page.filter { WatchedMarkerRules.shouldPublish(it.isWatched, it.isPartiallyWatched) }
+                    .forEach { row ->
+                        SyncDeferredDeletes.stage(
+                            context,
+                            SyncDeferredDeletes.Staged(
+                                accountId = accountId,
+                                table = TABLE_WATCHED,
+                                keyColumn = "item_key",
+                                key = scopedKey(row.key, profileId),
+                                payloadJson = WatchedMarkerRules.payload(
+                                    key = row.key,
+                                    imdbId = row.imdbId,
+                                    mediaType = row.mediaType,
+                                    isWatched = false,
+                                    isPartiallyWatched = false,
+                                    updatedAt = now
+                                ).toString(),
+                                enqueuedAtMs = now
+                            )
+                        )
+                    }
+                if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+            }
         }
         Log.i(
             TAG,

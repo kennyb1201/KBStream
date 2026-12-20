@@ -824,10 +824,19 @@ internal object PoisonSweep {
     ): List<PoisonDetector.LocalWrite> {
         if (pid == ProfileManager.activeProfile.value?.id) {
             return runCatchingCancellable {
-                WatchHistoryDatabase.getInstanceScoped(context)
-                    .watchHistoryDao()
-                    .getAll()
-                    .map { it.toPoisonWrite() }
+                val dao = WatchHistoryDatabase.getInstanceScoped(context).watchHistoryDao()
+                val writes = ArrayList<PoisonDetector.LocalWrite>()
+                var offset = 0
+                while (true) {
+                    val page = dao.getAllPaged(
+                        com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                        offset
+                    )
+                    page.forEach { writes += it.toPoisonWrite() }
+                    if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                    offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+                }
+                writes
             }.onFailure {
                 Log.w(TAG, "poison sweep: active-history read failed: ${it.message}")
             }.getOrDefault(emptyList())

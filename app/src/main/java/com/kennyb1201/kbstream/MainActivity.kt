@@ -3882,7 +3882,7 @@ fun AppRoot(
         }
 
         val dao = WatchHistoryDatabase.getInstanceScoped(context).watchHistoryDao()
-        val entries = runCatchingCancellable { dao.getAll() }.getOrDefault(emptyList())
+        val entries = runCatchingCancellable { dao.getResumeRowsForLauncher() }.getOrDefault(emptyList())
         TvLauncherPublisher.sync(context, entries)
         // The app's own launcher channel (spec 2026-11-16): created here so it
         // exists after the first launch for the viewer to enable in the

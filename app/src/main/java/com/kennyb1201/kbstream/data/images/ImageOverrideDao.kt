@@ -28,6 +28,10 @@ interface ImageOverrideDao {
     @Query("SELECT * FROM image_overrides")
     suspend fun getAll(): List<ImageOverrideEntity>
 
+    /** Paged read for the in-memory mirror and sync readers (Batch G). */
+    @Query("SELECT * FROM image_overrides ORDER BY key ASC LIMIT :limit OFFSET :offset")
+    suspend fun getAllPaged(limit: Int, offset: Int): List<ImageOverrideEntity>
+
     /** One choice by its primary key - the sync applier's point lookup. */
     @Query("SELECT * FROM image_overrides WHERE key = :key LIMIT 1")
     suspend fun getByKey(key: String): ImageOverrideEntity?

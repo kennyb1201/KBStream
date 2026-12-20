@@ -17,6 +17,10 @@ interface SyncOutboxDao {
     @Query("SELECT * FROM sync_outbox")
     suspend fun getAll(): List<SyncOutboxEntity>
 
+    /** Paged read for outbox hydration (Batch G). */
+    @Query("SELECT * FROM sync_outbox ORDER BY id ASC LIMIT :limit OFFSET :offset")
+    suspend fun getAllPaged(limit: Int, offset: Int): List<SyncOutboxEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: SyncOutboxEntity)
 

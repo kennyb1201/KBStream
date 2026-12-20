@@ -224,7 +224,20 @@ object ImageOverrides {
     private suspend fun refreshFor(app: Context, name: String) {
         val generation = choiceGeneration.get()
         val result = runCatchingCancellable {
-            WatchHistoryDatabase.withImageOverrideDao(app, name) { dao -> dao.getAll() }
+            WatchHistoryDatabase.withImageOverrideDao(app, name) { dao ->
+                val rows = ArrayList<ImageOverrideEntity>()
+                var offset = 0
+                while (true) {
+                    val page = dao.getAllPaged(
+                        com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                        offset
+                    )
+                    rows += page
+                    if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                    offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+                }
+                rows
+            }
         }
         val rows = result.getOrElse { error ->
             Log.w(TAG, "image overrides could not be read", error)

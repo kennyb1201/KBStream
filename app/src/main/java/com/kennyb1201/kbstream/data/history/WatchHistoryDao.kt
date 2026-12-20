@@ -328,6 +328,10 @@ interface WatchHistoryDao {
     )
     fun observeCompletedForParents(parentIds: List<String>): Flow<List<WatchHistoryEntity>>
 
+    /**
+     * Unbounded compatibility read for tests only. Production callers use
+     * [getAllPaged] (Batch G paging contract).
+     */
     @Query(
         """
         SELECT * FROM watch_history
@@ -353,6 +357,21 @@ interface WatchHistoryDao {
      */
     @Query("SELECT * FROM watch_history")
     suspend fun getAllRows(): List<WatchHistoryEntity>
+
+    /** Paged [getAll] for whole-table readers (Batch G): fixed LIMIT/OFFSET chunks. */
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE positionMs > 0
+        ORDER BY updatedAt DESC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getAllPaged(limit: Int, offset: Int): List<WatchHistoryEntity>
+
+    /** Paged [getAllRows] for backup/restore/migration readers (Batch G). */
+    @Query("SELECT * FROM watch_history ORDER BY id ASC LIMIT :limit OFFSET :offset")
+    suspend fun getAllRowsPaged(limit: Int, offset: Int): List<WatchHistoryEntity>
 
     /**
      * The rows the TV launcher's Continue watching rail can publish: in-progress

@@ -37,8 +37,16 @@ interface WatchedStatusDao {
     )
     suspend fun getRefreshTargets(): List<WatchedRefreshTarget>
 
+    /**
+     * Unbounded compatibility read for tests only. Production callers use
+     * [getAllPaged] (Batch G paging contract).
+     */
     @Query("SELECT * FROM watched_status_cache")
     suspend fun getAll(): List<WatchedStatusEntity>
+
+    /** Paged read for backup/sync/clear readers (Batch G). */
+    @Query("SELECT * FROM watched_status_cache ORDER BY key ASC LIMIT :limit OFFSET :offset")
+    suspend fun getAllPaged(limit: Int, offset: Int): List<WatchedStatusEntity>
 
     /** For diagnostics counts: the rows are 26k+ and none of them are needed. */
     @Query("SELECT COUNT(*) FROM watched_status_cache")
