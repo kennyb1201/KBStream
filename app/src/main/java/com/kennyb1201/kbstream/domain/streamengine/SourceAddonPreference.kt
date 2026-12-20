@@ -144,7 +144,8 @@ internal object SourceAddonPreference {
     fun ordered(
         streams: List<Stream>,
         addonOf: (Stream) -> String?,
-        outcomes: Outcomes
+        outcomes: Outcomes,
+        preferredLanguage: String = "en"
     ): List<Stream> {
         if (outcomes.isEmpty || streams.size < 2) return streams
 
@@ -155,7 +156,9 @@ internal object SourceAddonPreference {
         // O(n log n) times and each read builds and matches the row's whole
         // searchable text (the same reason StreamRanker caches it per stream).
         val knownBad = java.util.IdentityHashMap<Stream, Boolean>()
-        streams.forEach { stream -> knownBad[stream] = StreamRanker.isKnownBadStream(stream) }
+        streams.forEach { stream ->
+            knownBad[stream] = StreamRanker.isKnownBadStream(stream, preferredLanguage)
+        }
         return streams
             .withIndex()
             .sortedWith(
@@ -211,14 +214,15 @@ internal object SourceAddonPreference {
     fun demoteLanguageMismatch(
         streams: List<Stream>,
         addonOf: (Stream) -> String?,
-        demotedAddons: Set<String>
+        demotedAddons: Set<String>,
+        preferredLanguage: String = "en"
     ): List<Stream> {
         if (streams.size < 2 || demotedAddons.isEmpty()) return streams
         val demoted = demotedAddons.map { normalize(it) }.filter { it.isNotEmpty() }.toSet()
         if (demoted.isEmpty()) return streams
         return streams.sortedWith(
             compareByDescending<Stream> { stream ->
-                val tier = StreamRanker.languageClass(stream)
+                val tier = StreamRanker.languageClass(stream, preferredLanguage)
                 if (normalize(addonOf(stream)) in demoted) {
                     minOf(tier, StreamRanker.LANG_SILENT)
                 } else {
@@ -232,7 +236,8 @@ internal object SourceAddonPreference {
         streams: List<Stream>,
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>,
-        cachedHashes: Set<String> = emptySet()
+        cachedHashes: Set<String> = emptySet(),
+        preferredLanguage: String = "en"
     ): List<Stream> {
         if (streams.size < 2) return streams
         fun isDebridClass(stream: Stream): Boolean {
@@ -248,7 +253,9 @@ internal object SourceAddonPreference {
         // that crossing. A stable sort keeps the order the two rules decided
         // inside each cell.
         return streams.sortedWith(
-            compareByDescending<Stream> { stream -> StreamRanker.languageClass(stream) }
+            compareByDescending<Stream> { stream ->
+                StreamRanker.languageClass(stream, preferredLanguage)
+            }
                 .thenByDescending { stream -> if (isDebridClass(stream)) 1 else 0 }
         )
     }

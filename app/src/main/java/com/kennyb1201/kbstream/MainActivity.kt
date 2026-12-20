@@ -3072,7 +3072,12 @@ fun AppRoot(
             if (tappedRow != null) {
                 walkCandidates
             } else {
-                CachedInstantPromotion.promote(walkCandidates, walkCached)
+                CachedInstantPromotion.promote(
+                    walkCandidates,
+                    walkCached,
+                    com.kennyb1201.kbstream.data.settings.AppLanguage
+                        .preferredContentLanguage(this)
+                )
             }
         // One TOTAL budget for the walk (spec C20): the per-call timeouts stay
         // as they are on each request, and this bounds their sum, so the worst

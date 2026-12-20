@@ -11441,7 +11441,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val row = sources[i]
             if (row.url.isNullOrBlank()) continue
             if (row.url in languageDeadUrls) continue
-            if (StreamRanker.isKnownBadStream(row)) continue
+            if (
+                StreamRanker.isKnownBadStream(
+                    row,
+                    com.kennyb1201.kbstream.data.settings.AppLanguage
+                        .preferredContentLanguage(this)
+                )
+            ) {
+                continue
+            }
             return i
         }
         return null
@@ -11449,12 +11457,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun currentRowLanguageClass(): Int {
         val row = sources.getOrNull(currentSourceIndex) ?: return StreamRanker.LANG_SILENT
-        return StreamRanker.languageClass(row)
+        return StreamRanker.languageClass(
+            row,
+            com.kennyb1201.kbstream.data.settings.AppLanguage
+                .preferredContentLanguage(this)
+        )
     }
 
     private fun currentRowLanguageEvidence(): String {
         val row = sources.getOrNull(currentSourceIndex) ?: return "none"
-        return StreamRanker.languageEvidence(row)
+        return StreamRanker.languageEvidence(
+            row,
+            com.kennyb1201.kbstream.data.settings.AppLanguage
+                .preferredContentLanguage(this)
+        )
     }
 
     /**

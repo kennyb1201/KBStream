@@ -13,13 +13,20 @@ package com.kennyb1201.kbstream.domain.streamengine
 internal data class AudioLanguageClaim(
     val languages: List<String>,
     val foreign: List<String>,
+    /** True when the preferred language was declared in the listing/filename. */
     val explicitEnglish: Boolean,
     val dualMarker: Boolean,
     val subtitleEnglish: Boolean,
     val fileForeignOnly: Boolean,
     val evidence: String,
-    val languageClass: Int
+    val languageClass: Int,
+    /** Preferred language this claim was classified against (default en). */
+    val preferredLanguage: String = "en"
 ) {
+    /** Explicit preferred audio (field name kept for source compatibility). */
+    val explicitPreferred: Boolean
+        get() = explicitEnglish
+
     val englishAssumed: Boolean
         get() = dualMarker && !explicitEnglish && foreign.isEmpty()
 
@@ -59,7 +66,11 @@ internal object AudioLanguageClaims {
         "turkish" to "tr", "dutch" to "nl", "czech" to "cs", "slovak" to "sk",
         "bulgarian" to "bg", "serbian" to "sr", "croatian" to "hr", "hebrew" to "he",
         "romanian" to "ro", "hungarian" to "hu", "greek" to "el", "swedish" to "sv",
-        "norwegian" to "no", "danish" to "da", "finnish" to "fi"
+        "norwegian" to "no", "danish" to "da", "finnish" to "fi",
+        "español" to "es", "espanol" to "es", "castellano" to "es", "latino" to "es",
+        "français" to "fr", "francais" to "fr", "deutsch" to "de", "italiano" to "it",
+        "português" to "pt", "portugues" to "pt", "русский" to "ru", "日本語" to "ja",
+        "한국어" to "ko", "中文" to "zh"
     )
 
     /** Full names that were already safe bare scene markers before this spec. */
@@ -67,7 +78,11 @@ internal object AudioLanguageClaims {
         // The old bare regex only admitted the Indic names and Farsi. Keep that
         // set exact so film titles ("The Italian Job", "Russian Doll") never sink.
         "hindi", "tamil", "telugu", "malayalam", "kannada", "punjabi", "bengali",
-        "marathi", "urdu", "farsi"
+        "marathi", "urdu", "farsi",
+        // Own-language names of the supported preferred languages are safe
+        // bare markers too (release names carry them with no separators).
+        "español", "espanol", "français", "francais", "deutsch", "italiano",
+        "português", "portugues", "русский", "日本語", "한국어", "中文"
     )
 
     private val GENERIC_DUB_MARKERS: Set<String> = setOf(
@@ -92,7 +107,7 @@ internal object AudioLanguageClaims {
         """\b(dual|multi|audio|dub|dubbed|dubbing|dubbin\w*|dublado|lektor|latin|latino|castellano|vostfr|truefrench|rudub)\b""",
         RegexOption.IGNORE_CASE
     )
-    private val WORD = Regex("""[A-Za-z]+""")
+    private val WORD = Regex("""[\p{L}]+""")
     private val BRACKET_SINGLETON = Regex("""\[\s*([A-Za-z]{2,12})\s*]""")
 
     private data class Parse(
@@ -115,9 +130,22 @@ internal object AudioLanguageClaims {
         else -> null
     }
 
-    fun analyze(listingText: String, filenameText: String): AudioLanguageClaim {
-        val listing = parse(listingText, filenameContext = false)
-        val file = parse(filenameText, filenameContext = true)
+    fun normalizePreferredLanguage(preferredLanguage: String?): String =
+        preferredLanguage
+            ?.trim()
+            ?.substringBefore('-')
+            ?.lowercase()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "en"
+
+    fun analyze(
+        listingText: String,
+        filenameText: String,
+        preferredLanguage: String = "en"
+    ): AudioLanguageClaim {
+        val preferred = normalizePreferredLanguage(preferredLanguage)
+        val listing = parse(listingText, filenameContext = false, preferred = preferred)
+        val file = parse(filenameText, filenameContext = true, preferred = preferred)
 
         var languages = listing.languages
         var foreign = listing.foreign
@@ -157,11 +185,14 @@ internal object AudioLanguageClaims {
             foreign.isNotEmpty() -> StreamRanker.LANG_FOREIGN
             else -> StreamRanker.LANG_SILENT
         }
+        val prefWord = if (preferred == "en") "eng" else preferred
         val evidence = when {
             fileForeignOnly -> "file-${foreign.first()}-only"
-            explicitEnglish && foreign.isNotEmpty() -> "eng+" + foreign.joinToString("+")
-            explicitEnglish -> "eng"
-            dualMarker && foreign.isNotEmpty() -> "dual+" + foreign.joinToString("+") + "-no-en"
+            explicitEnglish && foreign.isNotEmpty() -> "$prefWord+" + foreign.joinToString("+")
+            explicitEnglish -> prefWord
+            dualMarker && foreign.isNotEmpty() ->
+                "dual+" + foreign.joinToString("+") + "-no-" +
+                    (if (preferred == "en") "en" else preferred)
             subtitleEnglish -> "eng-subs-only"
             foreign.isNotEmpty() ->
                 if (foreign.size == 1) "${foreign.first()}-only" else foreign.joinToString("+") + "-only"
@@ -169,8 +200,8 @@ internal object AudioLanguageClaims {
             else -> "none"
         }
         val orderedLanguages = buildList {
-            if (explicitEnglish) add("en")
-            addAll(languages.filter { it != "en" })
+            if (explicitEnglish) add(preferred)
+            addAll(languages.filter { it != preferred })
         }
         return AudioLanguageClaim(
             languages = orderedLanguages,
@@ -180,11 +211,12 @@ internal object AudioLanguageClaims {
             subtitleEnglish = subtitleEnglish,
             fileForeignOnly = fileForeignOnly,
             evidence = evidence,
-            languageClass = languageClass
+            languageClass = languageClass,
+            preferredLanguage = preferred
         )
     }
 
-    private fun parse(raw: String, filenameContext: Boolean): Parse {
+    private fun parse(raw: String, filenameContext: Boolean, preferred: String): Parse {
         if (raw.isBlank()) {
             return Parse(emptyList(), emptyList(), false, false, false)
         }
@@ -207,7 +239,7 @@ internal object AudioLanguageClaims {
         val dualMarker = DUAL_MARKER.containsMatchIn(text)
         val bracketForeign = BRACKET_SINGLETON.findAll(raw)
             .mapNotNull { match -> languageOfToken(match.groupValues[1].lowercase()) }
-            .firstOrNull { it != "en" }
+            .firstOrNull { it != preferred }
         val languages = LinkedHashSet<String>()
         val foreign = LinkedHashSet<String>()
         var genericDubMarker = false
@@ -278,9 +310,9 @@ internal object AudioLanguageClaims {
                 !inLanguageContext(raw, text, start, end, filenameContext)
             ) continue
             languages += canonical
-            if (canonical != "en") foreign += canonical
+            if (canonical != preferred) foreign += canonical
         }
-        val explicitEnglish = "en" in languages
+        val explicitEnglish = preferred in languages
         if (genericDubMarker && foreign.isEmpty() && !explicitEnglish) {
             foreign += "dub"
         }

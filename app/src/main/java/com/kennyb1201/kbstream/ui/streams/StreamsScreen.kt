@@ -427,7 +427,12 @@ fun StreamsScreen(
             // its own tier. Within-tier only, and only for this walk - the list
             // on screen keeps its order, so focus does not move.
             val walkCached = TorBoxClient.knownCached(sources.map { it.infoHash })
-            val ordered = CachedInstantPromotion.promote(sources, walkCached)
+                            val ordered = CachedInstantPromotion.promote(
+                    sources,
+                    walkCached,
+                    com.kennyb1201.kbstream.data.settings.AppLanguage
+                        .preferredContentLanguage(context)
+                )
             val start = AutoplayWalk.start(
                 candidates = ordered,
                 pick = { remaining -> autoplayPickFrom(remaining) },

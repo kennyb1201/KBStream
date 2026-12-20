@@ -59,7 +59,8 @@ internal object AutoplayTrace {
                         picked,
                         episode = if (season != null && episode != null) season to episode else null,
                         runtimeMinutes = effectiveContext.runtimeMinutes,
-                        context = effectiveContext
+                        context = effectiveContext,
+                        preferredLanguage = effectiveContext.preferredLanguage
                     )
                 )
             }
@@ -81,7 +82,7 @@ internal object AutoplayTrace {
         context: EpisodeMatch.Context
     ): String {
         if (!EpisodeMatch.isAutoplayCandidate(row)) return "not-playable"
-        if (StreamRanker.isKnownBadStream(row)) return "sunk"
+        if (StreamRanker.isKnownBadStream(row, context.preferredLanguage)) return "sunk"
         if (season != null && episode != null) {
             if (EpisodeMatch.equivalence(row, season, episode, context) != null) {
                 return "segment-equivalent"

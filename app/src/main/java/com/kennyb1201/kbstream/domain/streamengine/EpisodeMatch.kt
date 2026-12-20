@@ -70,7 +70,9 @@ object EpisodeMatch {
         val scheme: EpisodeScheme? = null,
         val seasonCount: Int? = null,
         val orderActive: Boolean = false,
-        val seasonDeclarations: List<Int> = emptyList()
+        val seasonDeclarations: List<Int> = emptyList(),
+        /** App language when explicit, otherwise en (Auto stays byte-identical). */
+        val preferredLanguage: String = "en"
     ) {
         /**
          * Adds the same-season declarations from [streams] when the caller did
@@ -516,7 +518,10 @@ object EpisodeMatch {
         // whatever class it was in: an add-on-order list whose head was a
         // foreign-only dub started that dub. The split is the list's own ranking
         // when the caller ranked it, and the guard when it did not.
-        val (honest, sunk) = candidates.partition { !StreamRanker.isKnownBadStream(it) }
+        val preferred = effectiveContext.preferredLanguage
+        val (honest, sunk) = candidates.partition {
+            !StreamRanker.isKnownBadStream(it, preferred)
+        }
         if (season == null || episode == null) {
             return honest.firstOrNull() ?: sunk.firstOrNull()
         }
@@ -552,8 +557,10 @@ object EpisodeMatch {
         // names the best cell; a binge row may only win INSIDE that cell. On the
         // paste the binge row sat at 42/53, silent HTTP, and took the press
         // ahead of English rows above it.
-        val bestTier = candidates.firstOrNull()?.let { StreamRanker.languageClass(it) }
-        fun inBestCell(stream: Stream) = StreamRanker.languageClass(stream) == bestTier
+        val preferred = context.preferredLanguage
+        val bestTier = candidates.firstOrNull()?.let { StreamRanker.languageClass(it, preferred) }
+        fun inBestCell(stream: Stream) =
+            StreamRanker.languageClass(stream, preferred) == bestTier
 
         var matched: Stream? = null
         var undeclared: Stream? = null

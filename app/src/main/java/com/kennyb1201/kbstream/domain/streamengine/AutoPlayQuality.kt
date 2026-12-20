@@ -113,7 +113,8 @@ internal object AutoPlayQuality {
         episode: Int?,
         runtimeMinutes: Int?,
         cap: Int,
-        context: EpisodeMatch.Context = EpisodeMatch.Context()
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        preferredLanguage: String = context.preferredLanguage
     ): Stream? {
         if (pick == null || cap == CAP_AUTO) return pick
         val effectiveContext = context
@@ -141,13 +142,15 @@ internal object AutoPlayQuality {
         //  - a set that has honest rows but none under the ceiling starts
         //    nothing, and the picker opens - the same answer as "every source is
         //    above the ceiling", and the viewer chooses there.
-        val honest = eligible.filterNot { StreamRanker.isKnownBadStream(it) }
+        val honest = eligible.filterNot { StreamRanker.isKnownBadStream(it, preferredLanguage) }
         val pool =
             when {
                 // F3: inside the honest class, prefer the higher language tier
-                // (English-bearing > dual-assumed > silent) before the list order.
-                honest.isNotEmpty() -> honest.sortedByDescending { StreamRanker.languageClass(it) }
-                StreamRanker.isKnownBadStream(pick) -> eligible
+                // (preferred-bearing > dual-assumed > silent) before the list order.
+                honest.isNotEmpty() -> honest.sortedByDescending {
+                    StreamRanker.languageClass(it, preferredLanguage)
+                }
+                StreamRanker.isKnownBadStream(pick, preferredLanguage) -> eligible
                 else -> emptyList()
             }
         // 1. a copy that SAYS it fits ...
@@ -192,8 +195,17 @@ internal object AutoPlayQuality {
         episode: Int?,
         runtimeMinutes: Int?,
         cap: Int,
-        context: EpisodeMatch.Context = EpisodeMatch.Context()
-    ): Boolean = !headPick(rows, season, episode, runtimeMinutes, cap, context)?.url.isNullOrBlank()
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        preferredLanguage: String = context.preferredLanguage
+    ): Boolean = !headPick(
+        rows,
+        season,
+        episode,
+        runtimeMinutes,
+        cap,
+        context,
+        preferredLanguage
+    )?.url.isNullOrBlank()
 
     /**
      * The row auto-play would start from [rows] right now: the episode rules,
@@ -209,7 +221,8 @@ internal object AutoPlayQuality {
         episode: Int?,
         runtimeMinutes: Int?,
         cap: Int,
-        context: EpisodeMatch.Context = EpisodeMatch.Context()
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        preferredLanguage: String = context.preferredLanguage
     ): Stream? {
         val effectiveContext = context
             .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
@@ -227,7 +240,8 @@ internal object AutoPlayQuality {
             episode = episode,
             runtimeMinutes = runtimeMinutes,
             cap = cap,
-            context = effectiveContext
+            context = effectiveContext.copy(preferredLanguage = preferredLanguage),
+            preferredLanguage = preferredLanguage
         )
     }
 
@@ -277,7 +291,8 @@ internal object AutoPlayQuality {
         addonOf: (Stream) -> String? = { null },
         debridAddons: Set<String> = emptySet(),
         debridOutstanding: Int = 0,
-        context: EpisodeMatch.Context = EpisodeMatch.Context()
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        preferredLanguage: String = context.preferredLanguage
     ): Stream? {
         if (rows.isEmpty()) return null
         val effectiveContext = context
@@ -288,10 +303,10 @@ internal object AutoPlayQuality {
         val floor = minOf(GOOD_ENOUGH_RANK, limit)
         return rows.firstOrNull { stream ->
             if (!qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext)) return@firstOrNull false
-            if (StreamRanker.isKnownBadStream(stream)) return@firstOrNull false
+            if (StreamRanker.isKnownBadStream(stream, preferredLanguage)) return@firstOrNull false
             // A silent row is not good enough (it never was): the tier is
-            // English-bearing or dub, and a foreign-declaring row is out.
-            if (StreamRanker.languageClass(stream) < StreamRanker.LANG_DUB) {
+            // preferred-bearing or dub, and an other-language-declaring row is out.
+            if (StreamRanker.languageClass(stream, preferredLanguage) < StreamRanker.LANG_DUB) {
                 return@firstOrNull false
             }
             val rank = StreamRanker.resolutionRank(stream)
@@ -468,7 +483,7 @@ internal object AutoPlayQuality {
     const val CLASS_NONE = "none"
 
     /** `1080p/english/url` - the pick, in words a report can print. */
-    private fun describePick(stream: Stream?): String {
+    private fun describePick(stream: Stream?, preferredLanguage: String = "en"): String {
         if (stream == null) return "none"
         val resolution = when (StreamRanker.resolutionRank(stream)) {
             5 -> "2160p"
@@ -478,7 +493,7 @@ internal object AutoPlayQuality {
             1 -> "480p"
             else -> "unlabeled"
         }
-        val language = languageWord(stream)
+        val language = languageWord(stream, preferredLanguage)
         val kind = if (stream.url.isNullOrBlank()) "hash" else "url"
         return "$resolution/$language/$kind"
     }
@@ -490,8 +505,13 @@ internal object AutoPlayQuality {
      * row and a foreign-declaring one, which is exactly the distinction a paste
      * needs to answer "why did it play a Polish dub".
      */
-    fun languageWord(stream: Stream): String = when (StreamRanker.languageClass(stream)) {
-        StreamRanker.LANG_ENGLISH -> "english"
+    fun languageWord(stream: Stream, preferredLanguage: String = "en"): String =
+        when (StreamRanker.languageClass(stream, preferredLanguage)) {
+        StreamRanker.LANG_ENGLISH -> if (StreamRanker.normalizePreferredLanguage(preferredLanguage) == "en") {
+            "english"
+        } else {
+            StreamRanker.normalizePreferredLanguage(preferredLanguage)
+        }
         StreamRanker.LANG_DUB -> "dub"
         StreamRanker.LANG_SILENT -> "silent"
         else -> "foreign"
@@ -511,10 +531,11 @@ internal object AutoPlayQuality {
         head: Stream,
         addonOf: (Stream) -> String? = { null },
         debridAddons: Set<String> = emptySet(),
-        cachedHashes: Set<String> = emptySet()
+        cachedHashes: Set<String> = emptySet(),
+        preferredLanguage: String = "en"
     ): Boolean =
         fastClass(head, addonOf, debridAddons, cachedHashes) != CLASS_HTTP &&
-            StreamRanker.languageClass(head) == StreamRanker.LANG_ENGLISH
+            StreamRanker.languageClass(head, preferredLanguage) == StreamRanker.LANG_ENGLISH
 
     /** The rank a good-enough head has to declare at least: 1080p (see [goodEnoughHead]). */
     private const val GOOD_ENOUGH_RANK = 3

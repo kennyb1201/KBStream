@@ -32,6 +32,7 @@ import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
@@ -1627,7 +1628,8 @@ class StreamsViewModel @Inject constructor(
                         // AIOStreams config kept losing the head to HTTP. No I/O:
                         // the memo answers, and an unknown hash stays where it was.
                         cachedHashes = TorBoxClient.knownCached(allStreams.map { it.infoHash }),
-                        context = rankingContext
+                        context = rankingContext,
+                        preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                     )
                     prepared.forEach { preparedByStream[it.stream] = it }
                     StreamRanker.rankPrepared(
@@ -1665,10 +1667,12 @@ class StreamsViewModel @Inject constructor(
                 streams = SourceAddonPreference.ordered(
                     streams = preppedStreams,
                     addonOf = addonOf,
-                    outcomes = addonOutcomes
+                    outcomes = addonOutcomes,
+                    preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                 ),
                 addonOf = addonOf,
-                demotedAddons = languageDemotedAddons
+                demotedAddons = languageDemotedAddons,
+                preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
             )
         // Whether that reorder actually moved a row, and by which tier. The
         // diagnostics block explains the ranker, and the reorder runs after it:
@@ -1868,7 +1872,8 @@ class StreamsViewModel @Inject constructor(
                     val ordered = SourceAddonPreference.ordered(
                         streams = prepared,
                         addonOf = addonOfGroup,
-                        outcomes = addonOutcomes
+                        outcomes = addonOutcomes,
+                        preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                     )
                     StreamAddonGroup(
                         addonName = result.addonName,
@@ -2083,7 +2088,8 @@ class StreamsViewModel @Inject constructor(
         head = head,
         addonOf = addonOfCollected(collected),
         debridAddons = debridAddons,
-        cachedHashes = TorBoxClient.knownCached(listOf(head.infoHash))
+        cachedHashes = TorBoxClient.knownCached(listOf(head.infoHash)),
+        preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
     )
 
     /** The row this press would start, for the grace's report line. */
@@ -2325,7 +2331,8 @@ class StreamsViewModel @Inject constructor(
                         requestedEpisode,
                         dolbyVisionUseful,
                         runtimeMinutes,
-                        context = rankingContext
+                        context = rankingContext,
+                        preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                     ),
                     addonOf = addonOf,
                     debridAddons = debridAddons
@@ -2336,7 +2343,8 @@ class StreamsViewModel @Inject constructor(
             SourceAddonPreference.ordered(
                 streams = ranked,
                 addonOf = addonOf,
-                outcomes = addonOutcomes
+                outcomes = addonOutcomes,
+                preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
             )
         }
         // A newer answer landed while this one was ranking: its pass owns the
@@ -2685,7 +2693,8 @@ class StreamsViewModel @Inject constructor(
                             runtimeMinutes,
                             addonOf = addonOf,
                             debridAddons = debridAddons,
-                            context = context
+                            context = context,
+                            preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                         )
                 )
             }

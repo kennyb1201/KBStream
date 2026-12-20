@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
 /**
@@ -55,6 +56,7 @@ object BingeGroupResolver {
     ): List<Stream> {
         if (streams.isEmpty()) return streams
 
+        val preferredLanguage = AppLanguage.preferredContentLanguage(context)
         val prefer = AppPreferences.getBingeGroupPrefer(context)
         val reuse = AppPreferences.getBingeGroupReuse(context)
         val fallback = AppPreferences.getBingeGroupFallback(context)
@@ -77,7 +79,7 @@ object BingeGroupResolver {
         val groupMatch = streams.filter {
             !it.bingeGroup.isNullOrBlank() &&
                 it.bingeGroup.equals(group, ignoreCase = true) &&
-                !StreamRanker.isKnownBadStream(it)
+                !StreamRanker.isKnownBadStream(it, preferredLanguage)
         }
 
         // Tier 1 — same binge group.
@@ -90,7 +92,7 @@ object BingeGroupResolver {
             if (addon.isNotEmpty()) {
                 val addonMatch = streams.filter {
                     normalizeAddon(titleAddonName(it)) == addon &&
-                        !StreamRanker.isKnownBadStream(it)
+                        !StreamRanker.isKnownBadStream(it, preferredLanguage)
                 }
                 if (addonMatch.isNotEmpty()) {
                     return addonMatch + streams.filterNot { it in addonMatch }

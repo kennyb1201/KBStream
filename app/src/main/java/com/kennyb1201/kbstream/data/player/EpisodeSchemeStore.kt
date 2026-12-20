@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.player
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
@@ -119,7 +120,8 @@ internal fun episodeMatchContext(
         scheme = scheme,
         seasonCount = seasonCount,
         orderActive = orderActive,
-        seasonDeclarations = declarations
+        seasonDeclarations = declarations,
+        preferredLanguage = AppLanguage.preferredContentLanguage(context)
     )
 }
 

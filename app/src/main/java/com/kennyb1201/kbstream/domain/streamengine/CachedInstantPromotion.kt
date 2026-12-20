@@ -38,14 +38,18 @@ internal object CachedInstantPromotion {
      * and the player's source list are matched by reference (see
      * `AutoplayWalk`).
      */
-    fun promote(streams: List<Stream>, cachedHashes: Set<String>): List<Stream> {
+    fun promote(
+        streams: List<Stream>,
+        cachedHashes: Set<String>,
+        preferredLanguage: String = "en"
+    ): List<Stream> {
         if (cachedHashes.isEmpty() || streams.size < 2) return streams
         val out = ArrayList<Stream>(streams.size)
         var index = 0
         while (index < streams.size) {
-            val tier = tierOf(streams[index])
+            val tier = tierOf(streams[index], preferredLanguage)
             var end = index + 1
-            while (end < streams.size && tierOf(streams[end]) == tier) end++
+            while (end < streams.size && tierOf(streams[end], preferredLanguage) == tier) end++
             val run = streams.subList(index, end)
             val cachedFirst = run.filter { isCachedHash(it, cachedHashes) }
             if (cachedFirst.isEmpty()) {
@@ -72,9 +76,9 @@ internal object CachedInstantPromotion {
      * The facts a promotion may not cross: declared resolution, the language
      * class the ranker scores, and the known-bad verdict.
      */
-    fun tierOf(stream: Stream): List<Int> = listOf(
+    fun tierOf(stream: Stream, preferredLanguage: String = "en"): List<Int> = listOf(
         StreamRanker.resolutionRank(stream),
-        StreamRanker.languageClass(stream),
-        if (StreamRanker.isKnownBadStream(stream)) 1 else 0
+        StreamRanker.languageClass(stream, preferredLanguage),
+        if (StreamRanker.isKnownBadStream(stream, preferredLanguage)) 1 else 0
     )
 }

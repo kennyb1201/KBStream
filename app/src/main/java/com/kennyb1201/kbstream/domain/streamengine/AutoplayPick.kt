@@ -4,6 +4,7 @@ import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 
 /**
  * THE auto-play pick, in one place, for every surface that starts an episode by
@@ -131,6 +132,8 @@ internal object AutoplayPick {
         ))
             .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
             .withStreamDeclarations(remaining, season)
+            .copy(preferredLanguage = AppLanguage.preferredContentLanguage(context))
+        val preferredLanguage = matchContext.preferredLanguage
         val cap = com.kennyb1201.kbstream.data.settings.AppPreferences
             .getEffectiveAutoPlayQuality(context)
         // The viewer's own pick for THIS episode, when this resolve still
@@ -158,10 +161,11 @@ internal object AutoplayPick {
                 episode = episode,
                 runtimeMinutes = runtimeMinutes,
                 cap = cap,
-                context = matchContext
+                context = matchContext,
+                preferredLanguage = preferredLanguage
             )
             trace(demoted, remaining, season, episode, cap, matchContext)
-            notePick(demoted, remaining, WHY_REMEMBERED, addonOf, debridAddons)
+            notePick(demoted, remaining, WHY_REMEMBERED, addonOf, debridAddons, preferredLanguage)
             return demoted
         }
         // A blank identity answers false for every row (see [preferBinge]), so
@@ -182,7 +186,8 @@ internal object AutoplayPick {
             episode = episode,
             runtimeMinutes = runtimeMinutes,
             cap = cap,
-            context = matchContext
+            context = matchContext,
+            preferredLanguage = preferredLanguage
         )
         // What the ranker + ceiling + binge landed on, captured on its way
         // through the bitrate gate: the gate may move the pick one row lighter,
@@ -210,7 +215,8 @@ internal object AutoplayPick {
                     episode = episode,
                     runtimeMinutes = runtimeMinutes,
                     cap = cap,
-                    context = matchContext
+                    context = matchContext,
+                    preferredLanguage = preferredLanguage
                 ).also { beforeGate = it }
             }
         )
@@ -238,7 +244,7 @@ internal object AutoplayPick {
             )
         }
         trace(demoted, remaining, season, episode, cap, matchContext)
-        notePick(demoted, remaining, why, addonOf, debridAddons)
+                    notePick(demoted, remaining, why, addonOf, debridAddons, preferredLanguage)
         return demoted
     }
 
@@ -257,16 +263,17 @@ internal object AutoplayPick {
         episode: Int? = null,
         runtimeMinutes: Int? = null,
         cap: Int = AutoPlayQuality.CAP_AUTO,
-        context: EpisodeMatch.Context = EpisodeMatch.Context()
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        preferredLanguage: String = context.preferredLanguage
     ): Stream {
         if (!com.kennyb1201.kbstream.data.player.HostFailureMemory.recentlyFailedUrl(picked.url)) {
             return picked
         }
-        val tier = StreamRanker.withinTierKey(picked, addonOf, debridAddons)
+        val tier = StreamRanker.withinTierKey(picked, addonOf, debridAddons, preferredLanguage)
         return rows.firstOrNull { row ->
             !com.kennyb1201.kbstream.data.player.HostFailureMemory.recentlyFailedUrl(row.url) &&
-                StreamRanker.withinTierKey(row, addonOf, debridAddons) == tier &&
-                !StreamRanker.isKnownBadStream(row) &&
+                StreamRanker.withinTierKey(row, addonOf, debridAddons, preferredLanguage) == tier &&
+                !StreamRanker.isKnownBadStream(row, preferredLanguage) &&
                 EpisodeMatch.isAutoplayCandidate(row) &&
                 AutoPlayQuality.atOrUnderCap(row, cap) &&
                 (season == null || episode == null || (
@@ -296,7 +303,8 @@ internal object AutoplayPick {
         rows: List<Stream>,
         why: String,
         addonOf: (Stream) -> String?,
-        debridAddons: Set<String>
+        debridAddons: Set<String>,
+        preferredLanguage: String = "en"
     ) {
         val index = if (picked == null) -1 else rows.indexOfFirst { it === picked }
         val addon = picked?.let(addonOf)
@@ -313,16 +321,16 @@ internal object AutoplayPick {
             )
         } ?: AutoPlayQuality.CLASS_NONE
         com.kennyb1201.kbstream.data.reporting.AutoplayPickTrace.note(
-            "autoplay.pick pick=${describe(picked)} addon=$addonWord class=$classWord " +
+            "autoplay.pick pick=${describe(picked, preferredLanguage)} addon=$addonWord class=$classWord " +
                 // 6918, F6: the tier the pick carries and the signal that set it.
-                "lang=${picked?.let { AutoPlayQuality.languageWord(it) } ?: "none"} " +
-                "evidence=${picked?.let { StreamRanker.languageEvidence(it) } ?: "none"} " +
+                "lang=${picked?.let { AutoPlayQuality.languageWord(it, preferredLanguage) } ?: "none"} " +
+                "evidence=${picked?.let { StreamRanker.languageEvidence(it, preferredLanguage) } ?: "none"} " +
                 "why=$why index=${if (index < 0) "none" else "${index + 1}"}/${rows.size}"
         )
     }
 
     /** `1080p/english/url`, the same shape `autoplay.start` prints. */
-    private fun describe(stream: Stream?): String {
+    private fun describe(stream: Stream?, preferredLanguage: String = "en"): String {
         if (stream == null) return "none"
         val resolution = when (StreamRanker.resolutionRank(stream)) {
             5 -> "2160p"
@@ -334,7 +342,7 @@ internal object AutoplayPick {
         }
         // One word per tier, from the same rule the pick uses (6918, F2/F6):
         // a foreign-declaring row must not print "silent".
-        val language = AutoPlayQuality.languageWord(stream)
+        val language = AutoPlayQuality.languageWord(stream, preferredLanguage)
         return "$resolution/$language/${if (stream.url.isNullOrBlank()) "hash" else "url"}"
     }
 

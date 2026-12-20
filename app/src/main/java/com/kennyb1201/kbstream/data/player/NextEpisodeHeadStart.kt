@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.util.concurrent.TimeUnit
@@ -118,7 +119,8 @@ internal object NextEpisodeHeadStart {
             withContext(Dispatchers.Default) {
                 StreamRanker.rank(
                     streams = landings.flatMap { it.streams },
-                    episode = episode
+                    episode = episode,
+                    preferredLanguage = AppLanguage.preferredContentLanguage(context)
                 )
             }
         }.getOrElse { return false }

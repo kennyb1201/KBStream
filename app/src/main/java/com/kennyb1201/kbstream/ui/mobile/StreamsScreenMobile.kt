@@ -355,7 +355,12 @@ fun StreamsScreenMobile(
                 // ahead of an equal neighbour inside its tier, and the list on
                 // screen keeps the order it published.
                 val walkCached = TorBoxClient.knownCached(sources.map { it.infoHash })
-                val ordered = CachedInstantPromotion.promote(sources, walkCached)
+                val ordered = CachedInstantPromotion.promote(
+                    sources,
+                    walkCached,
+                    com.kennyb1201.kbstream.data.settings.AppLanguage
+                        .preferredContentLanguage(context)
+                )
                 val start = AutoplayWalk.start(
                     candidates = ordered,
                     pick = { remaining -> autoplayPickFrom(remaining) },

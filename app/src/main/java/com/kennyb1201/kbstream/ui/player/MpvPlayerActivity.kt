@@ -2352,7 +2352,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // list cannot disagree with the picker's order.
                 debridAddons = DebridAddons.normalizedIds(),
                 cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
-                    .knownCached(parsedSources.map { it.infoHash })
+                    .knownCached(parsedSources.map { it.infoHash }),
+                preferredLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                    .preferredContentLanguage(this)
             )
             // What this title's add-ons last did, in the tier order the picker
             // applied (see SourceAddonPreference): an add-on that opened a file
@@ -2364,7 +2366,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 streams = ranked,
                 addonOf = parsedAddonOf,
                 outcomes = com.kennyb1201.kbstream.data.player.SourceAddonMemory
-                    .outcomes(this, parentId)
+                    .outcomes(this, parentId),
+                preferredLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                    .preferredContentLanguage(this)
             )
             // The same fence the resolver applies (spec F5): the memory may
             // reorder inside a class, never lift an HTTP row over a debrid one.
@@ -2373,7 +2377,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 addonOf = parsedAddonOf,
                 debridAddons = DebridAddons.normalizedIds(),
                 cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
-                    .knownCached(reordered.map { it.infoHash })
+                    .knownCached(reordered.map { it.infoHash }),
+                preferredLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                    .preferredContentLanguage(this)
             )
         } else {
             parsedSources
@@ -5446,7 +5452,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (key == lastAudioVerdictKey) return
         lastAudioVerdictKey = key
         val row = currentSourceRow()
-        val evidence = row?.let { StreamRanker.languageEvidence(it) } ?: "none"
+        val preferred = com.kennyb1201.kbstream.data.settings.AppLanguage
+            .preferredContentLanguage(this)
+        val evidence = row?.let { StreamRanker.languageEvidence(it, preferred) } ?: "none"
         if (!knownWrong) {
             PlaybackSessionTrace.note(
                 AudioLanguageGuard.verdictTrace(
@@ -5475,7 +5483,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             origin = sourceOrigin,
             preferred = wanted,
             knownWrong = knownWrong,
-            rowLanguageClass = row?.let { StreamRanker.languageClass(it) } ?: StreamRanker.LANG_SILENT,
+            rowLanguageClass = row?.let {
+                StreamRanker.languageClass(
+                    it,
+                    com.kennyb1201.kbstream.data.settings.AppLanguage
+                        .preferredContentLanguage(this)
+                )
+            } ?: StreamRanker.LANG_SILENT,
             hasLaterHonestCandidate = nextIndex != null,
             languageAdvancesUsed = languageAdvanceCount,
             atStartOfPlayback = atStart,
