@@ -2136,4 +2136,8 @@
     <string name="app_nothing_found_for">Nothing found for %1$s</string>
     <string name="app_production_company">Production Company</string>
     <string name="app_streaming_service">Streaming Service</string>
+
+    <!-- Batch O2: TagScreen.kt -->
+    <string name="app_genre">GENRE</string>
+    <string name="app_keyword">KEYWORD</string>
 </resources>

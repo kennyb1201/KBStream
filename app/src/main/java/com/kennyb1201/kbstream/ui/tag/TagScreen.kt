@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
@@ -578,7 +580,7 @@ fun TagScreen(
                 error != null -> {
                     item(key = "error") {
                         KBStatusMessage(
-                            message = "Error: $error",
+                            message = stringResource(R.string.error_with_detail, error),
                             // Same argument list as the LaunchedEffect above,
                             // plus the retry flag: a failed load leaves the VM
                             // with no sections, so its same-route guard lets
@@ -616,9 +618,9 @@ fun TagScreen(
                     item(key = "all_hidden") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
-                            message = "Every title here is hidden.",
+                            message = stringResource(R.string.app_every_title_here_is_hidden),
                             onRetry = { HiddenTitles.unhideAll(context) },
-                            actionLabel = "UNHIDE ALL",
+                            actionLabel = stringResource(R.string.guide_unhide_all),
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -631,10 +633,10 @@ fun TagScreen(
                     item(key = "all_watched") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
-                            title = "All watched.",
-                            message = "Tap UNWATCHED to show watched titles.",
+                            title = stringResource(R.string.app_all_watched),
+                            message = stringResource(R.string.app_tap_unwatched_to_show_watched_titles),
                             onRetry = { viewModel.toggleHideWatched() },
-                            actionLabel = "UNWATCHED",
+                            actionLabel = stringResource(R.string.library_unwatched),
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -644,7 +646,7 @@ fun TagScreen(
                     item(key = "empty") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
-                            message = "Nothing found for $name",
+                            message = stringResource(R.string.app_nothing_found_for, name),
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -798,8 +800,8 @@ fun TagScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         // Raise the record a card press would, from the place
                         // this menu was opened: this action opens the SAME
@@ -906,7 +908,7 @@ private fun TagHeader(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = if (isKeyword) "KEYWORD" else "GENRE",
+                text = if (isKeyword) stringResource(R.string.app_keyword) else stringResource(R.string.app_genre),
                 style = MaterialTheme.typography.labelLarge,
                 color = accent,
                 modifier = Modifier.padding(bottom = 6.dp)
@@ -931,7 +933,7 @@ private fun TagHeader(
             // can never strand the D-pad on the card it deleted - the focus is
             // here, on the chip, when the press happens.
             LibraryFilterChip(
-                label = if (hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                label = if (hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                 selected = hideWatched,
                 onClick = onToggleHideWatched,
                 modifier = Modifier.padding(top = 14.dp)
