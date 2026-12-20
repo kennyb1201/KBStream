@@ -483,6 +483,19 @@ val CardShape = RoundedCornerShape(KBCornerCardDp)
 // unpredictable. Everything now comes from this scale. The only literals left
 // are the 2–5dp hairline radii on progress bars and dividers, where the shape
 // of a few-dp-tall bar genuinely does depend on the exact value.
+//
+// Shape families — one family per surface type, TV and phone. This table is
+// the document of record: a full-width row never wears a pill plate, an inset
+// badge never paints a row, and poster tiles keep the viewer's Poster Edge choice.
+//
+// | Family | Token | Surfaces | Rule |
+// |---|---|---|---|
+// | Row | KBShapeRow 16dp | full-width list/settings/menu/dialog rows | wrapper, fill, border, ring and ripple clip all Row; silhouette never changes with state |
+// | Card/tile | KBShapeCard 12dp (= CardShape) | poster tiles, grid cards, inner tiles | poster edge stays the viewer's Poster Edge choice |
+// | Pill | KBShapePill 999dp | wrap-content choice pills/chips, avatars, dots, accent bars | wrapper must be pill too (SettingsPillCard pattern); never a full-width row plate |
+// | Panel/Dialog | KBShapePanel 18 / KBShapeDialog 24 | panels, hero cards, floating dialog/menu plates | one plate, one token, shadow+clip+border agree |
+// | Badge | KBShapeChip 10 / KBShapeSmall 8 | inset rating/badge chips, small controls, checkbox squares | inset only — never the plate of a full-width row |
+// | Sheet | KBShapeSheet 28 | phone bottom-sheet plates | one plate, one token, 12dp inset; not a full-width row |
 val KBShapePanel = RoundedCornerShape(18.dp) // dialogs, panels, hero cards
 val KBShapeDialog = RoundedCornerShape(24.dp) // one floating dialog/menu plate
 val KBShapeSheet = RoundedCornerShape(28.dp) // phone bottom-sheet plate (sheet family)

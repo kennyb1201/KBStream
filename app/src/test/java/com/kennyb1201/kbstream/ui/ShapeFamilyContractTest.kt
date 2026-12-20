@@ -21,7 +21,9 @@ import org.junit.Test
  * when the same variable paints inside or the card is named in the variable
  * allowlist with a reason. Batch D also moved SportsHub, TorBox review and
  * Guide rows (TV and phone) into KBShapeRow; those sites are named in the
- * batch D assertions below.
+ * batch D assertions below. The shape-family table of record lives in
+ * Theme.kt; a wrong-family site fails with both the wrapper and inner family
+ * named.
  */
 class ShapeFamilyContractTest {
 
@@ -261,6 +263,17 @@ class ShapeFamilyContractTest {
         }
     }
 
+    private fun shapeFamily(token: String): String = when (normalizeShape(token)) {
+        "KBShapeRow" -> "Row"
+        "KBShapeCard" -> "Card/tile"
+        "KBShapePill", "CircleShape" -> "Pill"
+        "KBShapePanel", "KBShapeDialog" -> "Panel/Dialog"
+        "KBShapeChip", "KBShapeSmall" -> "Badge"
+        "KBShapeSheet" -> "Sheet"
+        "KBShapeSoftPill" -> "Poster edge"
+        else -> "Unclassified"
+    }
+
     private fun splitArgs(text: String): List<String> {
         val args = mutableListOf<String>()
         var depth = 0
@@ -465,7 +478,8 @@ class ShapeFamilyContractTest {
             }
             wrong?.let {
                 "${card.file}:${card.line} full-width ${it.kind} paints ${it.shape} " +
-                    "under wrapper ${card.wrapperShape} (paint line ${it.line})"
+                    "(${shapeFamily(it.shape)} family) under wrapper ${card.wrapperShape} " +
+                    "(${shapeFamily(card.wrapperShape)} family) (paint line ${it.line})"
             }
         }
         assertTrue(
@@ -591,6 +605,33 @@ class ShapeFamilyContractTest {
         assertEquals("KBShapeRow", normalizeShape("KBShapeRow"))
         variableShapes.forEach { token ->
             assertEquals("a variable shape must not be coerced to a family token", token, normalizeShape(token))
+        }
+        assertEquals("Card/tile", shapeFamily("KBShapeCard"))
+        assertEquals("Card/tile", shapeFamily("CardShape"))
+        assertEquals("Row", shapeFamily("KBShapeRow"))
+        assertEquals("Pill", shapeFamily("KBShapePill"))
+        assertEquals("Pill", shapeFamily("CircleShape"))
+        assertEquals("Panel/Dialog", shapeFamily("KBShapePanel"))
+        assertEquals("Panel/Dialog", shapeFamily("KBShapeDialog"))
+        assertEquals("Badge", shapeFamily("KBShapeChip"))
+        assertEquals("Badge", shapeFamily("KBShapeSmall"))
+        assertEquals("Sheet", shapeFamily("KBShapeSheet"))
+        assertEquals("Poster edge", shapeFamily("KBShapeSoftPill"))
+        assertEquals("Unclassified", shapeFamily("tileShape"))
+        val theme = File(uiDir, "theme/Theme.kt").readText()
+        listOf(
+            "| Family | Token | Surfaces | Rule |",
+            "| Row |",
+            "| Card/tile |",
+            "| Pill |",
+            "| Panel/Dialog |",
+            "| Badge |",
+            "| Sheet |"
+        ).forEach { row ->
+            assertTrue(
+                "Theme.kt must carry the shape-family table row $row",
+                theme.contains(row)
+            )
         }
     }
 
