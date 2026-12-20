@@ -145,6 +145,7 @@ import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_COLD_FLOOR_MS
 import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_HOME_CAP_MS
 import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_PUBLISH_QUIET_MS
 import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_TIMEOUT_MS
+import com.kennyb1201.kbstream.ui.LAUNCH_SPLASH_WARM_FLOOR_MS
 import com.kennyb1201.kbstream.ui.LaunchSplashHeroLeg
 import com.kennyb1201.kbstream.ui.LaunchSplashMode
 import com.kennyb1201.kbstream.ui.LaunchSplashTarget
@@ -172,11 +173,13 @@ import com.kennyb1201.kbstream.ui.home.HomeViewModel
 import com.kennyb1201.kbstream.ui.home.upNextPlayerNameOrUnknown
 import com.kennyb1201.kbstream.widget.CwWidgetTap
 import com.kennyb1201.kbstream.widget.cwWidgetDetailScreen
+import com.kennyb1201.kbstream.ui.isPlainLauncherIntent
 import com.kennyb1201.kbstream.ui.launchSplashDecision
 import com.kennyb1201.kbstream.ui.launchSplashHeroLeg
 import com.kennyb1201.kbstream.ui.launchSplashHeroSettled
 import com.kennyb1201.kbstream.ui.launchSplashReady
 import com.kennyb1201.kbstream.ui.launchSplashShouldArmProfileCover
+import com.kennyb1201.kbstream.ui.launchSplashWarmEligible
 import com.kennyb1201.kbstream.data.reporting.LaunchSplashTrace
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
@@ -1364,6 +1367,19 @@ class MainActivity : ComponentActivity() {
             isTv = FormFactor.isTv,
             hasSavedState = savedInstanceState != null
         )
+        // A launcher relaunch that re-creates this activity in a resident
+        // process is a warm entry, not a launch and not a configuration
+        // rebuild. The saved-state check keeps rotation/density/theme rebuilds
+        // out; the plain-intent check keeps deep links, cards, widgets, OAuth
+        // returns and search routes out (they route immediately, no cover).
+        val launcherRelaunch = shellStarted &&
+            savedInstanceState == null &&
+            isPlainLauncherIntent(
+                action = intent.action,
+                categories = intent.categories,
+                hasData = intent.data != null,
+                hasExtras = intent.extras?.isEmpty() == false
+            )
         shellStarted = true
 
         // Establish the active profile BEFORE the first composition. The
@@ -1477,7 +1493,8 @@ class MainActivity : ComponentActivity() {
                                 AppRoot(
                                     incomingIntent = incomingIntent,
                                     onIncomingIntentConsumed = { consumeIncomingIntent() },
-                                    coldLaunch = coldLaunch
+                                    coldLaunch = coldLaunch,
+                                    launcherRelaunch = launcherRelaunch
                                 )
                             }
                         }
@@ -1689,7 +1706,13 @@ fun AppRoot(
      * its manifest `configChanges`, so the splash can be held sideways without
      * losing its in-flight autoplay.)
      */
-    coldLaunch: Boolean = true
+    coldLaunch: Boolean = true,
+    /**
+     * True when this create was a plain launcher relaunch into the resident
+     * process (see MainActivity.onCreate). The warm beat is gated on the pure
+     * eligibility rule plus reduced motion below.
+     */
+    launcherRelaunch: Boolean = false
 ) {
 
     // Persisted across process death: Android can kill a backgrounded TV app,
@@ -1853,12 +1876,27 @@ fun AppRoot(
     // Armed for the launch and LATCHED off the moment the content it stands in
     // front of is ready. Readiness is the normal exit; the one deliberate timer
     // exception is the cold-open brand floor (1.6s, animation enabled), so the
-    // entrance is actually seen. A profile pick re-arms it, since choosing an
-    // identity is an entry into Home.
+    // entrance is actually seen; a plain launcher re-entry into the resident
+    // process gets the shorter warm greeting floor (600ms). A profile pick
+    // re-arms it, since choosing an identity is an entry into Home.
     val splashReducedMotion = rememberReducedMotion()
+    val warmLauncherOnCreate = launcherRelaunch &&
+        launchSplashWarmEligible(
+            plainLauncherIntent = true,
+            residentProcess = true,
+            reducedMotion = splashReducedMotion
+        )
     var splashArmed by rememberSaveable { mutableStateOf(true) }
     // How the beat paints, chosen at arm time and never changed mid-beat.
-    var splashMode by rememberSaveable { mutableStateOf(LaunchSplashMode.ANIMATED_COLD) }
+    var splashMode by rememberSaveable {
+        mutableStateOf(
+            if (warmLauncherOnCreate) {
+                LaunchSplashMode.ANIMATED_WARM
+            } else {
+                LaunchSplashMode.ANIMATED_COLD
+            }
+        )
+    }
     // Deliberately NOT saveable: `splashArmed` is the latch, and it is restored
     // across a re-create, so a restored target could never show anything. It is
     // re-derived from the launch gate below and set outright by a profile pick.
@@ -1884,6 +1922,15 @@ fun AppRoot(
     var splashShown by remember(splashArmKey) { mutableStateOf(false) }
     val splashArmedAtMs = remember(splashArmKey) {
         android.os.SystemClock.elapsedRealtime()
+    }
+
+    fun armWarmSplash() {
+        splashMode = LaunchSplashMode.ANIMATED_WARM
+        splashTarget = LaunchSplashTarget.HOME
+        splashSkipPressed = false
+        splashSkipKeyHeld = false
+        splashArmKey += 1
+        splashArmed = true
     }
 
     val shellActiveProfileId =
@@ -1912,7 +1959,11 @@ fun AppRoot(
     } else {
         LAUNCH_SPLASH_TIMEOUT_MS
     }
-    val splashFloorMs = LAUNCH_SPLASH_COLD_FLOOR_MS
+    val splashFloorMs = if (splashMode == LaunchSplashMode.ANIMATED_WARM) {
+        LAUNCH_SPLASH_WARM_FLOOR_MS
+    } else {
+        LAUNCH_SPLASH_COLD_FLOOR_MS
+    }
     var splashDeadlinePassed by remember(splashArmKey) { mutableStateOf(false) }
     var splashFloorPassed by remember(splashArmKey) { mutableStateOf(false) }
     LaunchedEffect(splashArmKey, splashTarget) {
@@ -2095,6 +2146,7 @@ fun AppRoot(
     // profile cover, or only the cold floor - never the ordinary loading wait.
     val splashSkipInputActive = splashVisible && (
         splashMode == LaunchSplashMode.STATIC_PROFILE ||
+            splashMode == LaunchSplashMode.ANIMATED_WARM ||
             (
                 splashColdFloor &&
                     !splashReducedMotion &&
@@ -3558,6 +3610,21 @@ fun AppRoot(
     // app forward.
     LaunchedEffect(incomingIntent) {
         val intent = incomingIntent ?: return@LaunchedEffect
+        val plainLauncher = isPlainLauncherIntent(
+            action = intent.action,
+            categories = intent.categories,
+            hasData = intent.data != null,
+            hasExtras = intent.extras?.isEmpty() == false
+        )
+        if (
+            launchSplashWarmEligible(
+                plainLauncherIntent = plainLauncher,
+                residentProcess = true,
+                reducedMotion = splashReducedMotion
+            )
+        ) {
+            armWarmSplash()
+        }
         applyLaunchIntentExtras(intent)
         // Cleared through the activity, so the same intent cannot be routed
         // again if this shell re-enters composition.
@@ -6884,6 +6951,7 @@ fun AppRoot(
     ) {
         LaunchSplash(
             mode = splashMode,
+            showCapsule = splashMode != LaunchSplashMode.ANIMATED_WARM || !splashReady,
             onSkip = if (splashSkipInputActive) {
                 {
                     splashSkipPressed = true

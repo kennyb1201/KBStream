@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -81,8 +82,11 @@ import kotlinx.coroutines.delay
  * lockup, and the capsule arrives last as the loading signal. The settled hold
  * is still, then the shell fades the cover out.
  *
- * [LaunchSplashMode.STATIC_PROFILE] paints the same settled lockup from frame
- * one, with no entrance.
+ * [LaunchSplashMode.ANIMATED_WARM] is the short launcher greeting: the same
+ * settled lockup fades and scales in, with no ring sweep, letter stagger or
+ * light sweep. The capsule is only painted when the screen behind it is not
+ * ready yet. [LaunchSplashMode.STATIC_PROFILE] paints the same settled lockup
+ * from frame one, with no entrance.
  *
  * Reduced motion paints the settled lockup immediately, with no entrance and
  * no floor. The colour comes from [KBVoid], not a literal, so an AMOLED viewer
@@ -95,14 +99,20 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun LaunchSplash(
     mode: LaunchSplashMode = LaunchSplashMode.ANIMATED_COLD,
+    showCapsule: Boolean = true,
     onSkip: (() -> Unit)? = null,
 ) {
     val logoSize = dimensionResource(R.dimen.splash_logo_size)
     val reducedMotion = rememberReducedMotion()
     val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion
-    val animate = animateCold
+    val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion
+    val animate = animateCold || animateWarm
     val entrance = remember(mode) { Animatable(if (animate) 0f else 1f) }
     val progress: State<Float> = remember(entrance) { derivedStateOf { entrance.value } }
+    val capsuleAllowed = when (mode) {
+        LaunchSplashMode.ANIMATED_WARM -> showCapsule
+        else -> true
+    }
     var started by remember(mode) { mutableStateOf(!animate) }
     var entranceComplete by remember(mode) { mutableStateOf(!animateCold) }
     val pulse = rememberSplashPulse(enabled = animateCold && entranceComplete)
@@ -120,16 +130,25 @@ internal fun LaunchSplash(
         if (animate && started) {
             entrance.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = SplashEntranceMs,
-                    easing = SplashEntranceEasing
-                )
+                animationSpec = if (animateCold) {
+                    tween(
+                        durationMillis = SplashEntranceMs,
+                        easing = SplashEntranceEasing
+                    )
+                } else {
+                    tween(
+                        durationMillis = SplashWarmEntranceMs,
+                        easing = FastOutSlowInEasing
+                    )
+                }
             )
-            // Hold the pulse off until the cold floor has expired too, so it
-            // never fights the entrance or the brand beat. The floor is longer
-            // than the entrance, so this always remains positive.
-            delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)
-            entranceComplete = true
+            if (animateCold) {
+                // Hold the pulse off until the cold floor has expired too, so
+                // it never fights the entrance or the brand beat. The floor is
+                // longer than the entrance, so this always remains positive.
+                delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)
+                entranceComplete = true
+            }
         }
     }
 
@@ -174,7 +193,8 @@ internal fun LaunchSplash(
                     val fraction = capsuleFractionAt(
                         progress = progress.value,
                         mode = mode,
-                        animate = animate
+                        animate = animate,
+                        capsuleAllowed = capsuleAllowed
                     )
                     translationY = verticalSettlePx * (1f - fraction)
                 }
@@ -191,15 +211,18 @@ internal fun LaunchSplash(
                         .width(TrackWidth)
                         .height(TrackHeight)
                 ) {
-                    SplashProgress(
-                        modifier = Modifier.graphicsLayer {
-                            alpha = capsuleFractionAt(
-                                progress = progress.value,
-                                mode = mode,
-                                animate = animate
-                            )
-                        }
-                    )
+                    if (capsuleAllowed) {
+                        SplashProgress(
+                            modifier = Modifier.graphicsLayer {
+                                alpha = capsuleFractionAt(
+                                    progress = progress.value,
+                                    mode = mode,
+                                    animate = animate,
+                                    capsuleAllowed = true
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -225,6 +248,7 @@ private fun LockupRow(
 ) {
     val reducedMotion = rememberReducedMotion()
     val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion
+    val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion
     val wordmark = stringResource(R.string.splash_wordmark)
     val letters = remember(wordmark) { wordmark.map { it.toString() } }
     val wordStyle = MaterialTheme.typography.headlineLarge.copy(
@@ -350,14 +374,16 @@ private fun LockupRow(
                 y = (centerY - mark.height / 2f).roundToInt()
             ) {
                 val p = progress.value
+                val warmScale = if (animateWarm) warmScaleAt(p) else 1f
+                val warmAlpha = if (animateWarm) warmAlphaAt(p) else 1f
                 val anchorShift = if (animateCold) {
                     anchorShiftMaxPx * (1f - wordSettleFraction(p))
                 } else {
                     0f
                 }
-                scaleX = fitScale
-                scaleY = fitScale
-                alpha = 1f
+                scaleX = fitScale * warmScale
+                scaleY = fitScale * warmScale
+                alpha = warmAlpha
                 translationX = anchorShift
             }
 
@@ -371,14 +397,16 @@ private fun LockupRow(
                     y = (centerY - placeable.height / 2f).roundToInt()
                 ) {
                     val p = progress.value
+                    val warmScale = if (animateWarm) warmScaleAt(p) else 1f
+                    val warmAlpha = if (animateWarm) warmAlphaAt(p) else 1f
                     val anchorShift = if (animateCold) {
                         anchorShiftMaxPx * (1f - wordSettleFraction(p))
                     } else {
                         0f
                     }
-                    scaleX = fitScale
-                    scaleY = fitScale
-                    alpha = 1f
+                    scaleX = fitScale * warmScale
+                    scaleY = fitScale * warmScale
+                    alpha = warmAlpha
                     translationX = anchorShift
                 }
                 cursor += placeable.width + tracking
@@ -524,12 +552,17 @@ private fun SplashGlow(
 ) {
     val reducedMotion = rememberReducedMotion()
     val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion
+    val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
                 val p = progress.value
-                val alpha = if (animateCold) smoothstep(0f, 0.60f, p) else 1f
+                val alpha = when {
+                    animateCold -> smoothstep(0f, 0.60f, p)
+                    animateWarm -> p
+                    else -> 1f
+                }
                 if (alpha <= 0f) return@drawBehind
                 val radius = size.minDimension * 0.62f
                 drawRect(
@@ -651,9 +684,14 @@ private const val SplashSweepStartFraction = 0.64f
 
 /** Capsule enters only after the lockup has mostly settled. */
 private const val ColdCapsuleStartFraction = 0.70f
+private const val WarmCapsuleStartFraction = 0.60f
 
 /** On phones the whole lockup fits inside 80% of the screen width. */
 private const val PhoneLockupWidthFraction = 0.80f
+
+/** Warm launcher greeting scales from 0.96 to 1.0. */
+private const val WarmStartScale = 0.96f
+private const val WarmStartAlpha = 0.20f
 
 /** Per-letter stagger of the cold wordmark reveal. */
 private const val WordmarkLetterStartMs = 240L
@@ -662,6 +700,9 @@ private const val WordmarkLetterDurationMs = 420L
 
 /** Total cold-open entrance: mark, wordmark, sweep, then capsule settles. */
 private const val SplashEntranceMs = 1100
+
+/** Short warm lockup fade/scale. */
+private const val SplashWarmEntranceMs = 300
 
 /** Decelerate with a soft overshoot across the full cold entrance. */
 private val SplashEntranceEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -695,15 +736,26 @@ private fun wordLetterProgress(progress: Float, index: Int, count: Int): Float {
     return ((elapsedMs - startMs) / WordmarkLetterDurationMs).coerceIn(0f, 1f)
 }
 
+private fun warmScaleAt(progress: Float): Float =
+    WarmStartScale + (1f - WarmStartScale) * progress.coerceIn(0f, 1f)
+
+private fun warmAlphaAt(progress: Float): Float =
+    WarmStartAlpha + (1f - WarmStartAlpha) * progress.coerceIn(0f, 1f)
+
 private fun capsuleFractionAt(
     progress: Float,
     mode: LaunchSplashMode,
     animate: Boolean,
+    capsuleAllowed: Boolean,
 ): Float {
-    if (!animate) return 1f
+    if (!capsuleAllowed) return 0f
+    if (!animate) return if (mode == LaunchSplashMode.ANIMATED_WARM) 0f else 1f
     return when (mode) {
         LaunchSplashMode.ANIMATED_COLD -> (
             (progress - ColdCapsuleStartFraction) / (1f - ColdCapsuleStartFraction)
+            ).coerceIn(0f, 1f)
+        LaunchSplashMode.ANIMATED_WARM -> (
+            (progress - WarmCapsuleStartFraction) / (1f - WarmCapsuleStartFraction)
             ).coerceIn(0f, 1f)
         LaunchSplashMode.STATIC_PROFILE -> 1f
     }
@@ -760,7 +812,8 @@ private fun SplashProgress(modifier: Modifier = Modifier) {
  *
  * Reads inside `Modifier.graphicsLayer { }` so it animates on the draw path.
  * Disabled until the cold entrance has settled, so it never fights the
- * entrance, and always disabled in static mode and under reduced motion.
+ * entrance, and always disabled in static and warm modes and under reduced
+ * motion.
  */
 @Composable
 private fun rememberSplashPulse(enabled: Boolean): State<Float> {

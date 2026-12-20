@@ -20,6 +20,9 @@ internal enum class LaunchSplashMode(val wire: String) {
     /** Cold open: icon-only first frame, then the full brand-moment entrance. */
     ANIMATED_COLD("cold"),
 
+    /** Launcher re-entry into the resident process: short settled greeting. */
+    ANIMATED_WARM("warm"),
+
     /** Profile pick: settled lockup from frame one, loading capsule only. */
     STATIC_PROFILE("profile"),
 }
@@ -65,6 +68,53 @@ internal const val LAUNCH_SPLASH_PUBLISH_QUIET_MS = 350L
  * it early.
  */
 internal const val LAUNCH_SPLASH_COLD_FLOOR_MS = 1_600L
+
+/**
+ * The warm launcher greeting's floor: the settled lockup holds briefly so the
+ * beat reads as a greeting, not a flicker. It applies only to
+ * [LaunchSplashMode.ANIMATED_WARM] with motion not reduced, and one skip press
+ * ends it early.
+ */
+internal const val LAUNCH_SPLASH_WARM_FLOOR_MS = 600L
+
+/** The Main action a plain launcher tap delivers. */
+internal const val LAUNCHER_INTENT_ACTION_MAIN = "android.intent.action.MAIN"
+
+/** A phone/tablet launcher category. */
+internal const val LAUNCHER_CATEGORY_LAUNCHER = "android.intent.category.LAUNCHER"
+
+/** The Android TV launcher category. */
+internal const val LAUNCHER_CATEGORY_LEANBACK_LAUNCHER =
+    "android.intent.category.LEANBACK_LAUNCHER"
+
+/**
+ * Whether an intent is a plain launcher tap: MAIN with a launcher category,
+ * no data URI and no extras. Any data, share, card, reminder or search extra
+ * is a route and must not get the warm cover.
+ */
+internal fun isPlainLauncherIntent(
+    action: String?,
+    categories: Collection<String>?,
+    hasData: Boolean,
+    hasExtras: Boolean,
+): Boolean = action == LAUNCHER_INTENT_ACTION_MAIN &&
+    (
+        categories?.contains(LAUNCHER_CATEGORY_LAUNCHER) == true ||
+            categories?.contains(LAUNCHER_CATEGORY_LEANBACK_LAUNCHER) == true
+        ) &&
+    !hasData &&
+    !hasExtras
+
+/**
+ * Whether a plain launcher arrival into the resident process may arm the warm
+ * beat. Non-resident creates are cold launches; reduced motion gets no warm
+ * beat at all.
+ */
+internal fun launchSplashWarmEligible(
+    plainLauncherIntent: Boolean,
+    residentProcess: Boolean,
+    reducedMotion: Boolean,
+): Boolean = plainLauncherIntent && residentProcess && !reducedMotion
 
 /** How the hero/billboard leg of Home readiness landed. */
 internal enum class LaunchSplashHeroLeg(val wire: String) {
@@ -145,10 +195,11 @@ internal fun launchSplashReady(
  *
  * [coldFloor] is true only for the initial cold open with animation enabled.
  * With that true and motion not reduced, a ready beat still holds until
- * [LAUNCH_SPLASH_COLD_FLOOR_MS] so the entrance completes. [skipPressed] ends
- * the floor early; for the profile cover it dismisses outright. [elapsedMs]
- * is the arm-relative elapsed time supplied by the shell's deadline timers,
- * and the cap outranks every other input.
+ * [LAUNCH_SPLASH_COLD_FLOOR_MS] so the entrance completes. A warm arm with
+ * motion not reduced holds a ready beat until [LAUNCH_SPLASH_WARM_FLOOR_MS].
+ * [skipPressed] ends the floor early; for the warm and profile covers it
+ * dismisses outright. [elapsedMs] is the arm-relative elapsed time supplied by
+ * the shell's deadline timers, and the cap outranks every other input.
  */
 internal fun launchSplashDecision(
     target: LaunchSplashTarget,
@@ -187,7 +238,10 @@ internal fun launchSplashDecision(
         heroLegSettled = heroLegSettled,
         publishQuiet = publishQuiet
     )
-    if (skipPressed && mode == LaunchSplashMode.STATIC_PROFILE) {
+    if (
+        skipPressed &&
+        (mode == LaunchSplashMode.STATIC_PROFILE || mode == LaunchSplashMode.ANIMATED_WARM)
+    ) {
         return LaunchSplashDecision(visible = false, dismissReason = LaunchSplashDismissReason.SKIP)
     }
     if (skipPressed && ready) {
@@ -198,14 +252,20 @@ internal fun launchSplashDecision(
         return LaunchSplashDecision(visible = true)
     }
 
-    val floorApplies = mode == LaunchSplashMode.ANIMATED_COLD && coldFloor && !reducedMotion
-    if (floorApplies && elapsedMs < LAUNCH_SPLASH_COLD_FLOOR_MS) {
+    val floorMs = when {
+        mode == LaunchSplashMode.ANIMATED_COLD && coldFloor && !reducedMotion ->
+            LAUNCH_SPLASH_COLD_FLOOR_MS
+        mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion ->
+            LAUNCH_SPLASH_WARM_FLOOR_MS
+        else -> null
+    }
+    if (floorMs != null && elapsedMs < floorMs) {
         return LaunchSplashDecision(visible = true)
     }
     if (skipPressed) {
         return LaunchSplashDecision(visible = false, dismissReason = LaunchSplashDismissReason.SKIP)
     }
-    val reason = if (floorApplies && readyBeforeFloor) {
+    val reason = if (floorMs != null && readyBeforeFloor) {
         LaunchSplashDismissReason.FLOOR
     } else {
         LaunchSplashDismissReason.READY

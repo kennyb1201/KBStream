@@ -211,6 +211,8 @@ class LaunchSplashWiringContractTest {
             splash.contains("private const val SplashEntranceMs = 1100") &&
                 splash.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)") &&
                 splash.contains("SplashProgress(") &&
+                splash.contains("private const val SplashWarmEntranceMs = 300") &&
+                splash.contains("private const val WarmStartScale = 0.96f") &&
                 splash.contains("private const val MarkOvershootScale = 1.04f")
         )
     }
@@ -277,6 +279,7 @@ class LaunchSplashWiringContractTest {
             activity.contains("splashFloorPassed") &&
                 activity.contains("splashFloorMs") &&
                 activity.contains("delay(splashFloorMs)") &&
+                activity.contains("LAUNCH_SPLASH_WARM_FLOOR_MS") &&
                 activity.contains("coldFloor = splashColdFloor") &&
                 activity.contains("mode = splashMode") &&
                 activity.contains("reducedMotion = splashReducedMotion") &&
@@ -487,6 +490,10 @@ class LaunchSplashWiringContractTest {
             "STATIC_PROFILE is a real mode with a diagnostics wire name",
             rules.contains("STATIC_PROFILE(\"profile\")")
         )
+        assertTrue(
+            "ANIMATED_WARM is a real mode with a diagnostics wire name",
+            rules.contains("ANIMATED_WARM(\"warm\")")
+        )
     }
 
     @Test
@@ -557,11 +564,47 @@ class LaunchSplashWiringContractTest {
         assertTrue(
             "and it is the composable the theme half hands over to, in the arm's mode",
             activity.contains("LaunchSplash(") &&
-                activity.contains("mode = splashMode")
+                activity.contains("mode = splashMode") &&
+                activity.contains("showCapsule = splashMode != LaunchSplashMode.ANIMATED_WARM || !splashReady")
         )
         assertTrue(
             "the shell fade-out is raised to 250ms",
             activity.contains("val splashExitMs = rememberMotionMs(250)")
+        )
+    }
+
+    @Test
+    fun `the warm launcher beat is armed only by a plain launcher entry into the resident process`() {
+        val activity = flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
+        assertTrue(
+            "onCreate detects a plain launcher relaunch with no saved state, not a config rebuild",
+            activity.contains("val launcherRelaunch = shellStarted &&") &&
+                activity.contains("savedInstanceState == null &&") &&
+                activity.contains("isPlainLauncherIntent(")
+        )
+        assertTrue(
+            "the warm eligibility rule gates the create path and the warm onNewIntent path",
+            activity.contains("launchSplashWarmEligible(") &&
+                activity.contains("warmLauncherOnCreate") &&
+                activity.contains("residentProcess = true")
+        )
+        assertTrue(
+            "a warm launcher arrival arms the short warm mode over the unchanged screen",
+            activity.contains("fun armWarmSplash()") &&
+                activity.contains("splashMode = LaunchSplashMode.ANIMATED_WARM") &&
+                activity.contains("armWarmSplash()") &&
+                activity.contains("splashTarget = LaunchSplashTarget.HOME") &&
+                activity.contains("splashArmKey += 1")
+        )
+        assertTrue(
+            "warm arrivals use the warm floor and skip input is active on the warm cover",
+            activity.contains("LAUNCH_SPLASH_WARM_FLOOR_MS") &&
+                activity.contains("splashMode == LaunchSplashMode.ANIMATED_WARM ||") &&
+                activity.contains("showCapsule = splashMode != LaunchSplashMode.ANIMATED_WARM || !splashReady")
+        )
+        assertTrue(
+            "cold and warm diagnostics keep the single shared trace line",
+            activity.contains("mode = splashMode.wire")
         )
     }
 }

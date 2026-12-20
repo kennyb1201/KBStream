@@ -277,6 +277,7 @@ class LaunchSplashRulesTest {
         assertEquals(8_000L, LAUNCH_SPLASH_TIMEOUT_MS)
         assertEquals(350L, LAUNCH_SPLASH_PUBLISH_QUIET_MS)
         assertEquals(1_600L, LAUNCH_SPLASH_COLD_FLOOR_MS)
+        assertEquals(600L, LAUNCH_SPLASH_WARM_FLOOR_MS)
     }
 
     @Test
@@ -341,6 +342,150 @@ class LaunchSplashRulesTest {
                 coldFloor = true,
                 readyBeforeFloor = false
             ).dismissReason
+        )
+    }
+
+    @Test
+    fun `the warm launcher floor holds for 600ms then releases or skips`() {
+        fun warmVisible(elapsedMs: Long, ready: Boolean = true) = launchSplashVisible(
+            target = LaunchSplashTarget.HOME,
+            profilesEmitted = true,
+            homeLoading = !ready,
+            railsPresent = ready,
+            elapsedMs = elapsedMs,
+            mode = LaunchSplashMode.ANIMATED_WARM
+        )
+        assertTrue("warm holds a ready screen to the greeting floor", warmVisible(300))
+        assertTrue("warm holds just before the floor deadline", warmVisible(599))
+        assertFalse("warm releases at its floor", warmVisible(LAUNCH_SPLASH_WARM_FLOOR_MS))
+        assertEquals(
+            "a warm dismissal at the floor edge reports floor",
+            LaunchSplashDismissReason.FLOOR,
+            launchSplashDecision(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = false,
+                railsPresent = true,
+                elapsedMs = LAUNCH_SPLASH_WARM_FLOOR_MS,
+                mode = LaunchSplashMode.ANIMATED_WARM,
+                readyBeforeFloor = true
+            ).dismissReason
+        )
+        assertEquals(
+            "the warm skip ends the beat even when the screen is not ready",
+            LaunchSplashDismissReason.SKIP,
+            launchSplashDecision(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = true,
+                railsPresent = false,
+                elapsedMs = 100,
+                mode = LaunchSplashMode.ANIMATED_WARM,
+                skipPressed = true
+            ).dismissReason
+        )
+        assertFalse(
+            "under reduced motion the warm mode gets no floor",
+            launchSplashVisible(
+                target = LaunchSplashTarget.HOME,
+                profilesEmitted = true,
+                homeLoading = false,
+                railsPresent = true,
+                elapsedMs = 0,
+                mode = LaunchSplashMode.ANIMATED_WARM,
+                reducedMotion = true
+            )
+        )
+        assertEquals("warm has its own diagnostics wire name", "warm", LaunchSplashMode.ANIMATED_WARM.wire)
+    }
+
+    @Test
+    fun `only a plain launcher intent into a resident process is warm-eligible`() {
+        assertTrue(
+            "MAIN + LAUNCHER with no data and no extras is the plain launcher tap",
+            isPlainLauncherIntent(
+                action = "android.intent.action.MAIN",
+                categories = setOf("android.intent.category.LAUNCHER"),
+                hasData = false,
+                hasExtras = false
+            )
+        )
+        assertTrue(
+            "LEANBACK_LAUNCHER is the TV launcher tap",
+            isPlainLauncherIntent(
+                action = "android.intent.action.MAIN",
+                categories = setOf("android.intent.category.LEANBACK_LAUNCHER"),
+                hasData = false,
+                hasExtras = false
+            )
+        )
+        assertFalse(
+            "a data URI is a deep link, not a plain tap",
+            isPlainLauncherIntent(
+                action = "android.intent.action.MAIN",
+                categories = setOf("android.intent.category.LAUNCHER"),
+                hasData = true,
+                hasExtras = false
+            )
+        )
+        assertFalse(
+            "an extra can be a routing hint and must not arm the cover",
+            isPlainLauncherIntent(
+                action = "android.intent.action.MAIN",
+                categories = setOf("android.intent.category.LAUNCHER"),
+                hasData = false,
+                hasExtras = true
+            )
+        )
+        assertFalse(
+            "another action is not a launcher tap",
+            isPlainLauncherIntent(
+                action = "android.intent.action.VIEW",
+                categories = setOf("android.intent.category.LAUNCHER"),
+                hasData = false,
+                hasExtras = false
+            )
+        )
+        assertFalse(
+            "a MAIN intent with no launcher category is not a launcher tap",
+            isPlainLauncherIntent(
+                action = "android.intent.action.MAIN",
+                categories = emptySet(),
+                hasData = false,
+                hasExtras = false
+            )
+        )
+        assertTrue(
+            "warm needs a plain intent, resident process and motion on",
+            launchSplashWarmEligible(
+                plainLauncherIntent = true,
+                residentProcess = true,
+                reducedMotion = false
+            )
+        )
+        assertFalse(
+            "a non-launcher intent never arms warm",
+            launchSplashWarmEligible(
+                plainLauncherIntent = false,
+                residentProcess = true,
+                reducedMotion = false
+            )
+        )
+        assertFalse(
+            "a cold process never arms warm",
+            launchSplashWarmEligible(
+                plainLauncherIntent = true,
+                residentProcess = false,
+                reducedMotion = false
+            )
+        )
+        assertFalse(
+            "reduced motion never arms warm",
+            launchSplashWarmEligible(
+                plainLauncherIntent = true,
+                residentProcess = true,
+                reducedMotion = true
+            )
         )
     }
 
