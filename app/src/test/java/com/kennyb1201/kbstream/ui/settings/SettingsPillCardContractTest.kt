@@ -38,9 +38,12 @@ class SettingsPillCardContractTest {
     private data class FencedRow(val label: String, val marker: String)
 
     /**
-     * Full-width pill rows are rows, not wrap-content pills: the card is the row
-     * plate and the row-shaped ring is intentional. Each fence names its call so
-     * a new full-width pill row fails and needs a classification decision.
+     * Temporary fence (shape pass, Batch B): until Batch C lands, these six
+     * dialog rows still paint a wrap-content pill inside a full-width card. The
+     * app-wide ShapeFamilyContractTest allowlists them as pending Batch C; Batch
+     * C replaces the capsule with the row-variant KBChoiceChip under KBShapeRow
+     * and removes both lists. Each fence names its call so a new full-width pill
+     * row fails and needs a classification decision.
      *
      * The external-player dialog has five full-width pill rows by this rule
      * (including the "Detected players only" reset row), plus the catalog draft
