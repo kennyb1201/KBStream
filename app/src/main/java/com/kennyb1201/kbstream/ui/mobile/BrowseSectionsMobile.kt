@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.tmdb.StudioItem
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
@@ -381,9 +383,9 @@ internal fun SectionsBrowseMobile(
                         Row(modifier = Modifier.padding(top = 10.dp)) {
                             TouchChoiceChip(
                                 label = if (hideWatched) {
-                                    "WATCHED HIDDEN"
+                                    stringResource(R.string.library_watched_hidden)
                                 } else {
-                                    "UNWATCHED"
+                                    stringResource(R.string.library_unwatched)
                                 },
                                 selected = hideWatched,
                                 onClick = onToggleHideWatched
@@ -410,7 +412,7 @@ internal fun SectionsBrowseMobile(
                 isLoading && sections.isEmpty() -> {
                     item(key = "loading", contentType = "status") {
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            BrowseStatus(message = "Loading…")
+                            BrowseStatus(message = stringResource(R.string.library_loading))
                         }
                     }
                 }
@@ -421,7 +423,7 @@ internal fun SectionsBrowseMobile(
                     item(key = "error", contentType = "status") {
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
-                                message = "Error: $error",
+                                message = stringResource(R.string.error_with_detail, error),
                                 action = "TRY AGAIN",
                                 onAction = onRetry
                             )
@@ -445,7 +447,7 @@ internal fun SectionsBrowseMobile(
                     item(key = "all_hidden", contentType = "status") {
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
-                                message = "Every title here is hidden.",
+                                message = stringResource(R.string.app_every_title_here_is_hidden),
                                 action = "UNHIDE ALL",
                                 onAction = { HiddenTitles.unhideAll(context) }
                             )
@@ -460,7 +462,7 @@ internal fun SectionsBrowseMobile(
                     item(key = "all_watched", contentType = "status") {
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
-                                message = "All watched. Tap UNWATCHED to show watched titles.",
+                                message = stringResource(R.string.app_all_watched_tap_unwatched_to_show_watched),
                                 action = "UNWATCHED",
                                 onAction = { onToggleHideWatched?.invoke() }
                             )
@@ -589,9 +591,9 @@ internal fun SectionsBrowseMobile(
                                     ) {
                                         KBButton(
                                             label = if (pagingState.isLoadingMore) {
-                                                "LOADING…"
+                                                stringResource(R.string.guide_loading)
                                             } else {
-                                                "LOAD MORE"
+                                                stringResource(R.string.app_load_more)
                                             },
                                             enabled = !pagingState.isLoadingMore,
                                             modifier = Modifier.fillMaxWidth()
@@ -645,8 +647,8 @@ internal fun SectionsBrowseMobile(
                 ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this title's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         menu = null
                         // The menu opens the same Detail page the card does,
@@ -819,7 +821,7 @@ private fun BrowseRailTitle(title: String, loadingMore: Boolean) {
         )
         if (loadingMore) {
             Text(
-                text = "LOADING…",
+                text = stringResource(R.string.guide_loading),
                 color = KBAccent,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,

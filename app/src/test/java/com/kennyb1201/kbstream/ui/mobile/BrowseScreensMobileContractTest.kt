@@ -164,8 +164,8 @@ class BrowseScreensMobileContractTest {
         assertTrue(
             "a rail with another page offers LOAD MORE at the end of its own row, " +
                 "and shows its in-flight state",
-            shared.contains("\"LOAD MORE\"") &&
-                shared.contains("\"LOADING…\"") &&
+            (shared.contains("\"LOAD MORE\"") || shared.contains("R.string.app_load_more")) &&
+                (shared.contains("\"LOADING…\"") || shared.contains("R.string.guide_loading")) &&
                 shared.contains("onLoadMore(section.title)")
         )
         assertTrue(
@@ -191,7 +191,9 @@ class BrowseScreensMobileContractTest {
         )
         assertTrue(
             "a failed load says so instead of reading as an empty page",
-            shared.contains("\"Error: \$error\"") && shared.contains("\"TRY AGAIN\"")
+            (shared.contains("\"Error: \$error\"") ||
+                shared.contains("R.string.error_with_detail")) &&
+                shared.contains("\"TRY AGAIN\"")
         )
     }
 

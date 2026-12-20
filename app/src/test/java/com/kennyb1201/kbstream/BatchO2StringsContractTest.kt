@@ -129,6 +129,7 @@ class BatchO2StringsContractTest {
             "ui/studio/StudioScreen.kt",
             "ui/tag/TagScreen.kt",
             "ui/decade/DecadeScreen.kt",
+            "ui/mobile/BrowseSectionsMobile.kt",
             "ui/mobile/LibraryScreenMobile.kt",
             "ui/home/HomeScreen.kt",
             "ui/mobile/HomeScreenMobile.kt",

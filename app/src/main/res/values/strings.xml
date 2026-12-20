@@ -2143,4 +2143,7 @@
 
     <!-- Batch O2: DecadeScreen.kt -->
     <string name="app_decade">DECADE</string>
+
+    <!-- Batch O2: BrowseSectionsMobile.kt -->
+    <string name="app_load_more">LOAD MORE</string>
 </resources>
