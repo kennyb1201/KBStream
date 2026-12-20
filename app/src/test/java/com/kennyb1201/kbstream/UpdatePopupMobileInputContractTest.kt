@@ -171,8 +171,14 @@ class UpdatePopupMobileInputContractTest {
         )
         assertTrue(
             "and both answers are touch plates on a phone",
-            exit.contains("ExitDialogButton(label = \"STAY\", mobile = mobile") &&
-                exit.contains("ExitDialogButton(label = \"EXIT\", mobile = mobile")
+            (exit.contains("ExitDialogButton(label = \"STAY\", mobile = mobile") ||
+                exit.contains(
+                    "ExitDialogButton(label = stringResource(R.string.app_stay), mobile = mobile"
+                )) &&
+                (exit.contains("ExitDialogButton(label = \"EXIT\", mobile = mobile") ||
+                    exit.contains(
+                        "ExitDialogButton(label = stringResource(R.string.app_exit), mobile = mobile"
+                    ))
         )
         assertTrue(
             "the panel is capped for a portrait phone and fixed on a television",

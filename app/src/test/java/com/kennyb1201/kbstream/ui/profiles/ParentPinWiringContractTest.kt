@@ -39,14 +39,17 @@ class ParentPinWiringContractTest {
         assertTrue(
             "the field itself renders on that flag rather than on the profile's PIN alone",
             veil.contains("if (profile != null && hasPinField) {") &&
-                veil.contains("text = \"Parent PIN to unlock\"") &&
+                (veil.contains("text = \"Parent PIN to unlock\"") ||
+                    veil.contains("R.string.app_parent_pin_to_unlock")) &&
                 veil.contains("value = pin, ")
         )
         assertTrue(
             "and the copy a viewer reads is the same either way: which credential " +
                 "answers is the parent's business, not something the veil announces",
-            veil.contains("text = \"Parent PIN to unlock\"") &&
-                veil.contains("text = \"A parent can remove the limit in profile settings.\"")
+            (veil.contains("text = \"Parent PIN to unlock\"") ||
+                veil.contains("R.string.app_parent_pin_to_unlock")) &&
+                (veil.contains("text = \"A parent can remove the limit in profile settings.\"") ||
+                    veil.contains("R.string.app_a_parent_can_remove_the_limit_in"))
         )
         assertTrue(
             "the entry is verified through the guard's override, which is the " +

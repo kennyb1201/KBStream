@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -4477,7 +4479,12 @@ fun AppRoot(
                             StreamsTarget(
                                 contentType = "series",
                                 streamId = "$id:$season:$episode",
-                                title = "$title S$season E$episode",
+                                title = context.getString(
+                                    R.string.app_series_episode_title,
+                                    title,
+                                    season,
+                                    episode
+                                ),
                                 displayName = title,
                                 season = season,
                                 episode = episode,
@@ -6483,7 +6490,7 @@ fun AppRoot(
                 ?: detailAutoPlay.itemClearLogo,
             title = detailAutoPlay.pendingTarget?.displayName.orEmpty()
                 .ifBlank { detailAutoPlay.id },
-            subtitle = "Finding sources…",
+            subtitle = stringResource(R.string.app_finding_sources),
             tmdbId = splashTmdbId(detailAutoPlay.type, detailAutoPlay.id)
         )
 
@@ -6502,7 +6509,7 @@ fun AppRoot(
                 pending.clearLogoUrl
             ),
             title = pending.target.displayName,
-            subtitle = "Finding sources…",
+            subtitle = stringResource(R.string.app_finding_sources),
             tmdbId = splashTmdbId(pending.parentType, pending.parentId)
         )
 
@@ -6804,7 +6811,7 @@ fun AppRoot(
             transitionSpec = {
                 EnterTransition.None togetherWith ExitTransition.None
             },
-            label = "player-overlay"
+            label = stringResource(R.string.app_player_overlay)
         ) { player ->
             renderScreen(player)
         }
@@ -7055,9 +7062,9 @@ private fun KidsTimeLockOverlay() {
             Text(
                 text = when (lockState.reason) {
                     com.kennyb1201.kbstream.data.sync.KidsTimeGuard.LockState.Reason.BEDTIME ->
-                        "TIME FOR BED"
+                        stringResource(R.string.app_time_for_bed)
                     com.kennyb1201.kbstream.data.sync.KidsTimeGuard.LockState.Reason.CLOCK ->
-                        "CLOCK CHANGED"
+                        stringResource(R.string.app_clock_changed)
                     com.kennyb1201.kbstream.data.sync.KidsTimeGuard.LockState.Reason.UNKNOWN ->
                         "LOCKED"
                     else -> "WATCH TIME IS DONE"
@@ -7069,7 +7076,10 @@ private fun KidsTimeLockOverlay() {
             Text(
                 text = when (lockState.reason) {
                     com.kennyb1201.kbstream.data.sync.KidsTimeGuard.LockState.Reason.BEDTIME ->
-                        "${lockState.profileName ?: "This profile"} is resting until 4:00 AM."
+                        stringResource(
+                            R.string.app_is_resting_until_4_00_am,
+                            lockState.profileName ?: stringResource(R.string.app_this_profile)
+                        )
                     // M3: the device clock moved without time passing, so the
                     // limits cannot be trusted; the lock holds until it is put
                     // back (and lifts with the next day).
@@ -7093,7 +7103,7 @@ private fun KidsTimeLockOverlay() {
 
             if (profile != null && hasPinField) {
                 Text(
-                    text = "Parent PIN to unlock",
+                    text = stringResource(R.string.app_parent_pin_to_unlock),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 26.dp)
@@ -7113,7 +7123,7 @@ private fun KidsTimeLockOverlay() {
                 )
                 if (pinError) {
                     Text(
-                        text = "Wrong PIN — try again",
+                        text = stringResource(R.string.trakt_wrong_pin),
                         color = KBDanger,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)
@@ -7121,7 +7131,7 @@ private fun KidsTimeLockOverlay() {
                 }
             } else {
                 Text(
-                    text = "A parent can remove the limit in profile settings.",
+                    text = stringResource(R.string.app_a_parent_can_remove_the_limit_in),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 26.dp)
@@ -7271,7 +7281,11 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                 UpdatePhase.Offer -> available?.let { offer ->
                     UpdateDialogTitle("UPDATE AVAILABLE")
                     KBBadgePill(
-                        text = "v${offer.versionName} · build ${offer.versionCode}",
+                        text = stringResource(
+                            R.string.app_version_build,
+                            offer.versionName,
+                            offer.versionCode
+                        ),
                         dotColor = KBAccent,
                         modifier = Modifier.padding(top = 8.dp)
                     )
@@ -7503,7 +7517,10 @@ private fun PlayUpdatePrompt() {
             )
             if (ready.versionCode > 0) {
                 KBBadgePill(
-                    text = "build ${ready.versionCode}",
+                    text = stringResource(
+                        R.string.app_build_number,
+                        ready.versionCode
+                    ),
                     dotColor = KBAccent,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -7602,17 +7619,16 @@ private fun NotificationRationaleDialog(
                 .kbDialogPlate()
                 .padding(22.dp)
         ) {
-            KBBadgePill(text = "NOTIFICATIONS", dotColor = KBAccent)
+            KBBadgePill(text = stringResource(R.string.app_notifications), dotColor = KBAccent)
             Text(
-                text = "New episodes and reminders",
+                text = stringResource(R.string.app_new_episodes_and_reminders),
                 color = KBTextHi,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 10.dp)
             )
             Text(
-                text = "KBStream can tell you when a new episode airs or a live " +
-                    "reminder starts. You can change this later in Settings.",
+                text = stringResource(R.string.app_kbstream_can_tell_you_when_a_new),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp)
@@ -7816,13 +7832,13 @@ private fun ExitConfirmDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "EXIT KBSTREAM?",
+                text = stringResource(R.string.app_exit_kbstream),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Are you sure you want to exit?",
+                text = stringResource(R.string.app_are_you_sure_you_want_to_exit),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp)
@@ -7831,8 +7847,8 @@ private fun ExitConfirmDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 18.dp)
             ) {
-                ExitDialogButton(label = "STAY", mobile = mobile, onClick = onDismiss)
-                ExitDialogButton(label = "EXIT", mobile = mobile, onClick = onConfirm)
+                ExitDialogButton(label = stringResource(R.string.app_stay), mobile = mobile, onClick = onDismiss)
+                ExitDialogButton(label = stringResource(R.string.app_exit), mobile = mobile, onClick = onConfirm)
             }
         }
     }

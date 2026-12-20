@@ -2104,4 +2104,26 @@
         <item quantity="one">%1$d movie</item>
         <item quantity="other">%1$d movies</item>
     </plurals>
+
+    <!-- Batch O2: MainActivity.kt -->
+    <string name="app_a_parent_can_remove_the_limit_in">A parent can remove the limit in profile settings.</string>
+    <string name="app_are_you_sure_you_want_to_exit">Are you sure you want to exit?</string>
+    <string name="app_clock_changed">CLOCK CHANGED</string>
+    <string name="app_exit">EXIT</string>
+    <string name="app_exit_kbstream">EXIT KBSTREAM?</string>
+    <string name="app_finding_sources">Finding sources…</string>
+    <string name="app_is_resting_until_4_00_am">%1$s is resting until 4:00 AM.</string>
+    <string name="app_kbstream_can_tell_you_when_a_new">KBStream can tell you when a new episode airs or a live reminder starts. You can change this later in Settings.</string>
+    <string name="app_new_episodes_and_reminders">New episodes and reminders</string>
+    <string name="app_notifications">NOTIFICATIONS</string>
+    <string name="app_parent_pin_to_unlock">Parent PIN to unlock</string>
+    <string name="app_player_overlay">player-overlay</string>
+    <string name="app_stay">STAY</string>
+    <string name="app_time_for_bed">TIME FOR BED</string>
+
+    <!-- Batch O2: MainActivity.kt manuals -->
+    <string name="app_build_number">build %1$d</string>
+    <string name="app_series_episode_title">%1$s S%2$d E%3$d</string>
+    <string name="app_this_profile">This profile</string>
+    <string name="app_version_build">v%1$s · build %2$d</string>
 </resources>

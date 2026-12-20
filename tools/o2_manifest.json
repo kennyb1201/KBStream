@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 735,
+    "candidates": 715,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 323,
+      "AUTO": 308,
       "CANVAS": 10,
-      "FORMAT": 129,
+      "FORMAT": 124,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 8
     },
     "files_with_candidates": 118,
-    "unique_copy_groups": 547,
-    "collapsed_duplicates": 188,
-    "duplicate_groups": 115,
-    "ambiguous": 72
+    "unique_copy_groups": 528,
+    "collapsed_duplicates": 187,
+    "duplicate_groups": 114,
+    "ambiguous": 59
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -55,15 +55,6 @@
       "by_category": {
         "AUTO": 33,
         "FORMAT": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "count": 21,
-      "by_category": {
-        "ALLOWLIST": 1,
-        "AUTO": 15,
-        "FORMAT": 5
       }
     },
     {
@@ -590,6 +581,13 @@
       "count": 2,
       "by_category": {
         "AUTO": 2
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
+      "count": 1,
+      "by_category": {
+        "ALLOWLIST": 1
       }
     },
     {
@@ -1750,16 +1748,6 @@
       "proposed_key": "detail_show_this_still_behind_the_source_list"
     },
     {
-      "id": "cdff2b4d7f",
-      "literal": "Finding sources…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt"
-      ],
-      "proposed_key": "app_finding_sources"
-    },
-    {
       "id": "cfce5c458f",
       "literal": "Loading subtitle\\u2026",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2206,124 +2194,7 @@
   "sites": [
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 4480,
-      "function": "routeAniListLink",
-      "shape": "named:title",
-      "literal": "$title S$season E$episode",
-      "category": "FORMAT",
-      "proposed_key": "app_value_s_value_e_value",
-      "key_status": "new",
-      "duplicate_group": "3f4b28db7f",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 6486,
-      "function": "routeAniListLink",
-      "shape": "named:subtitle",
-      "literal": "Finding sources…",
-      "category": "AUTO",
-      "proposed_key": "app_finding_sources",
-      "key_status": "new",
-      "duplicate_group": "cdff2b4d7f",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 6505,
-      "function": "routeAniListLink",
-      "shape": "named:subtitle",
-      "literal": "Finding sources…",
-      "category": "AUTO",
-      "proposed_key": "app_finding_sources",
-      "key_status": "reused-new",
-      "duplicate_group": "cdff2b4d7f",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 6807,
-      "function": "routeAniListLink",
-      "shape": "named:label",
-      "literal": "player-overlay",
-      "category": "AUTO",
-      "proposed_key": "app_player_overlay",
-      "key_status": "new",
-      "duplicate_group": "dd2ebb7bf4",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7058,
-      "function": "KidsTimeLockOverlay",
-      "shape": "named:text",
-      "literal": "TIME FOR BED",
-      "category": "AUTO",
-      "proposed_key": "app_time_for_bed",
-      "key_status": "new",
-      "duplicate_group": "a308b55e16",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7060,
-      "function": "KidsTimeLockOverlay",
-      "shape": "named:text",
-      "literal": "CLOCK CHANGED",
-      "category": "AUTO",
-      "proposed_key": "app_clock_changed",
-      "key_status": "new",
-      "duplicate_group": "0170cf5f19",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7072,
-      "function": "KidsTimeLockOverlay",
-      "shape": "named:text",
-      "literal": "${lockState.profileName ?: ",
-      "category": "FORMAT",
-      "proposed_key": "app_lockstate_profilename",
-      "key_status": "new",
-      "duplicate_group": "a9fd798f45",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7072,
-      "function": "KidsTimeLockOverlay",
-      "shape": "named:text",
-      "literal": "} is resting until 4:00 AM.",
-      "category": "AUTO",
-      "proposed_key": "app_is_resting_until_4_00_am",
-      "key_status": "new",
-      "duplicate_group": "a2d6732c2a",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7096,
-      "function": "KidsTimeLockOverlay",
-      "shape": "Text",
-      "literal": "Parent PIN to unlock",
-      "category": "AUTO",
-      "proposed_key": "app_parent_pin_to_unlock",
-      "key_status": "new",
-      "duplicate_group": "1444f2bf6d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7107,
+      "line": 7117,
       "function": "KidsTimeLockOverlay",
       "shape": "named:placeholder",
       "literal": "••••",
@@ -2333,149 +2204,6 @@
       "duplicate_group": "e656b1f0d0",
       "ambiguous": true,
       "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7116,
-      "function": "KidsTimeLockOverlay",
-      "shape": "Text",
-      "literal": "Wrong PIN — try again",
-      "category": "AUTO",
-      "proposed_key": "trakt_wrong_pin",
-      "key_status": "existing",
-      "duplicate_group": "existing:trakt_wrong_pin",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7124,
-      "function": "KidsTimeLockOverlay",
-      "shape": "Text",
-      "literal": "A parent can remove the limit in profile settings.",
-      "category": "AUTO",
-      "proposed_key": "app_a_parent_can_remove_the_limit_in",
-      "key_status": "new",
-      "duplicate_group": "4dc55cdcd3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7274,
-      "function": "UpdateAvailablePopup",
-      "shape": "named:text",
-      "literal": "v${offer.versionName} · build ${offer.versionCode}",
-      "category": "FORMAT",
-      "proposed_key": "app_v_value_build_value",
-      "key_status": "new",
-      "duplicate_group": "8d2826398e",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7506,
-      "function": "PlayUpdatePrompt",
-      "shape": "named:text",
-      "literal": "build ${ready.versionCode}",
-      "category": "FORMAT",
-      "proposed_key": "app_build_value",
-      "key_status": "new",
-      "duplicate_group": "0569cb5352",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7605,
-      "function": "NotificationRationaleDialog",
-      "shape": "named:text",
-      "literal": "NOTIFICATIONS",
-      "category": "AUTO",
-      "proposed_key": "app_notifications",
-      "key_status": "new",
-      "duplicate_group": "290178b81b",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7607,
-      "function": "NotificationRationaleDialog",
-      "shape": "Text",
-      "literal": "New episodes and reminders",
-      "category": "AUTO",
-      "proposed_key": "app_new_episodes_and_reminders",
-      "key_status": "new",
-      "duplicate_group": "ed42bd12d3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7614,
-      "function": "NotificationRationaleDialog",
-      "shape": "Text",
-      "literal": "KBStream can tell you when a new episode airs or a live ",
-      "category": "FORMAT",
-      "proposed_key": "app_kbstream_can_tell_you_when_a_new",
-      "key_status": "new",
-      "duplicate_group": "66f07a669f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7819,
-      "function": "ExitConfirmDialog",
-      "shape": "Text",
-      "literal": "EXIT KBSTREAM?",
-      "category": "AUTO",
-      "proposed_key": "app_exit_kbstream",
-      "key_status": "new",
-      "duplicate_group": "22b9728d3a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7825,
-      "function": "ExitConfirmDialog",
-      "shape": "Text",
-      "literal": "Are you sure you want to exit?",
-      "category": "AUTO",
-      "proposed_key": "app_are_you_sure_you_want_to_exit",
-      "key_status": "new",
-      "duplicate_group": "5a5876273a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7834,
-      "function": "ExitConfirmDialog",
-      "shape": "named:label",
-      "literal": "STAY",
-      "category": "AUTO",
-      "proposed_key": "app_stay",
-      "key_status": "new",
-      "duplicate_group": "d3e961ba19",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7835,
-      "function": "ExitConfirmDialog",
-      "shape": "named:label",
-      "literal": "EXIT",
-      "category": "AUTO",
-      "proposed_key": "app_exit",
-      "key_status": "new",
-      "duplicate_group": "2122177654",
-      "ambiguous": true,
-      "reason": "named UI parameter outside ui/ directory; review"
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/MainApplication.kt",
