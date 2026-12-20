@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 608,
+    "candidates": 596,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 221,
+      "AUTO": 212,
       "CANVAS": 10,
-      "FORMAT": 107,
-      "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
+      "FORMAT": 105,
+      "PLAYER_NOTIFICATION_WIDGET_A11Y": 229,
       "PLURAL": 5
     },
     "files_with_candidates": 111,
-    "unique_copy_groups": 485,
-    "collapsed_duplicates": 123,
-    "duplicate_groups": 93,
+    "unique_copy_groups": 481,
+    "collapsed_duplicates": 115,
+    "duplicate_groups": 86,
     "ambiguous": 58
   },
   "categories": {
@@ -71,16 +71,6 @@
       "count": 13,
       "by_category": {
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 13
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "count": 13,
-      "by_category": {
-        "ALLOWLIST": 1,
-        "AUTO": 9,
-        "FORMAT": 2,
-        "PLAYER_NOTIFICATION_WIDGET_A11Y": 1
       }
     },
     {
@@ -825,6 +815,13 @@
       }
     },
     {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
+      "count": 1,
+      "by_category": {
+        "ALLOWLIST": 1
+      }
+    },
+    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsViewModel.kt",
       "count": 1,
       "by_category": {
@@ -915,17 +912,6 @@
       "proposed_key": "sports_copy_2"
     },
     {
-      "id": "0cc58d2c6f",
-      "literal": "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_that_sources_pack_doesnt_contain_value"
-    },
-    {
       "id": "0e0cd0bf27",
       "literal": "bingecat",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -936,17 +922,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_bingecat"
-    },
-    {
-      "id": "16b0c50993",
-      "literal": "Checking installed stream add-ons.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_checking_installed_stream_add_ons"
     },
     {
       "id": "1702949aee",
@@ -992,17 +967,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_playing_next_in_value"
-    },
-    {
-      "id": "1da4e5f348",
-      "literal": "\\u26a0 $warning",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_u26a0_value"
     },
     {
       "id": "24867d6481",
@@ -1167,17 +1131,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/profiles/ProfileEditScreen.kt"
       ],
       "proposed_key": "profiles_12_value_am"
-    },
-    {
-      "id": "6909c3c553",
-      "literal": "RESET EPISODE NUMBERING FOR THIS SHOW",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_reset_episode_numbering_for_this_show"
     },
     {
       "id": "6b3aaad04d",
@@ -1494,17 +1447,6 @@
       "proposed_key": "guide_playlist_setup_2"
     },
     {
-      "id": "baf9538d0c",
-      "literal": "TorBox could not prepare this source",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_torbox_could_not_prepare_this_source"
-    },
-    {
       "id": "bd62f3e10b",
       "literal": "#$from/${sources.size}->#$to/${sources.size}",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1567,17 +1509,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaRow.kt"
       ],
       "proposed_key": "detail_show_this_still_on_the_titles_detail"
-    },
-    {
-      "id": "ca91941226",
-      "literal": "FINDING SOURCES",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_finding_sources_2"
     },
     {
       "id": "ccbbff961f",
@@ -1695,21 +1626,6 @@
       "proposed_key": "player_subtitle_download_failed_the_file_had_no"
     },
     {
-      "id": "e4d4064312",
-      "literal": "All",
-      "category": "AUTO",
-      "count": 6,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/GenreChipRow.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchChips.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_all"
-    },
-    {
       "id": "e61485bf36",
       "literal": "Favorite channel",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1766,6 +1682,20 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
       ],
       "proposed_key": "action_open_detail_page"
+    },
+    {
+      "id": "existing:app_all",
+      "literal": "All",
+      "category": "AUTO",
+      "count": 5,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/GenreChipRow.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchChips.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt"
+      ],
+      "proposed_key": "app_all"
     },
     {
       "id": "existing:app_every_title_here_is_hidden",
@@ -1829,17 +1759,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxReviewDialog.kt"
       ],
       "proposed_key": "settings_keep"
-    },
-    {
-      "id": "f06eecf0f4",
-      "literal": "NO SOURCES FOUND",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
-      ],
-      "proposed_key": "app_no_sources_found"
     },
     {
       "id": "f8e2416f69",
@@ -3081,8 +3000,8 @@
       "literal": "All",
       "category": "AUTO",
       "proposed_key": "app_all",
-      "key_status": "new",
-      "duplicate_group": "e4d4064312",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all",
       "ambiguous": false,
       "reason": null
     },
@@ -3302,8 +3221,8 @@
       "literal": "All",
       "category": "AUTO",
       "proposed_key": "app_all",
-      "key_status": "reused-new",
-      "duplicate_group": "e4d4064312",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all",
       "ambiguous": false,
       "reason": null
     },
@@ -5369,8 +5288,8 @@
       "literal": "All",
       "category": "AUTO",
       "proposed_key": "app_all",
-      "key_status": "reused-new",
-      "duplicate_group": "e4d4064312",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all",
       "ambiguous": false,
       "reason": null
     },
@@ -5980,8 +5899,8 @@
       "literal": "All",
       "category": "AUTO",
       "proposed_key": "app_all",
-      "key_status": "reused-new",
-      "duplicate_group": "e4d4064312",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all",
       "ambiguous": false,
       "reason": null
     },
@@ -6435,8 +6354,8 @@
       "literal": "TorBox could not prepare this source",
       "category": "AUTO",
       "proposed_key": "app_torbox_could_not_prepare_this_source",
-      "key_status": "new",
-      "duplicate_group": "baf9538d0c",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_torbox_could_not_prepare_this_source",
       "ambiguous": false,
       "reason": null
     },
@@ -6474,8 +6393,8 @@
       "literal": "All",
       "category": "AUTO",
       "proposed_key": "app_all",
-      "key_status": "reused-new",
-      "duplicate_group": "e4d4064312",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all",
       "ambiguous": false,
       "reason": null
     },
@@ -6487,8 +6406,8 @@
       "literal": "FINDING SOURCES",
       "category": "AUTO",
       "proposed_key": "app_finding_sources_2",
-      "key_status": "new",
-      "duplicate_group": "ca91941226",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_finding_sources_2",
       "ambiguous": false,
       "reason": null
     },
@@ -6500,8 +6419,8 @@
       "literal": "Checking installed stream add-ons.",
       "category": "AUTO",
       "proposed_key": "app_checking_installed_stream_add_ons",
-      "key_status": "new",
-      "duplicate_group": "16b0c50993",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_checking_installed_stream_add_ons",
       "ambiguous": false,
       "reason": null
     },
@@ -6513,8 +6432,8 @@
       "literal": "NO SOURCES FOUND",
       "category": "AUTO",
       "proposed_key": "app_no_sources_found",
-      "key_status": "new",
-      "duplicate_group": "f06eecf0f4",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_no_sources_found",
       "ambiguous": false,
       "reason": null
     },
@@ -6526,8 +6445,8 @@
       "literal": "RESET EPISODE NUMBERING FOR THIS SHOW",
       "category": "AUTO",
       "proposed_key": "app_reset_episode_numbering_for_this_show",
-      "key_status": "new",
-      "duplicate_group": "6909c3c553",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_reset_episode_numbering_for_this_show",
       "ambiguous": false,
       "reason": null
     },
@@ -6539,8 +6458,8 @@
       "literal": "Still finding sources…",
       "category": "AUTO",
       "proposed_key": "app_still_finding_sources",
-      "key_status": "new",
-      "duplicate_group": "ca54fda606",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_still_finding_sources",
       "ambiguous": false,
       "reason": null
     },
@@ -9406,85 +9325,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 333,
-      "function": "selectSource",
-      "shape": "named:message",
-      "literal": "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}",
-      "category": "FORMAT",
-      "proposed_key": "app_that_sources_pack_doesnt_contain_value",
-      "key_status": "reused-new",
-      "duplicate_group": "0cc58d2c6f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 335,
-      "function": "selectSource",
-      "shape": "named:message",
-      "literal": "TorBox could not prepare this source",
-      "category": "AUTO",
-      "proposed_key": "app_torbox_could_not_prepare_this_source",
-      "key_status": "reused-new",
-      "duplicate_group": "baf9538d0c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 940,
-      "function": "autoplayStart",
-      "shape": "named:title",
-      "literal": "FINDING SOURCES",
-      "category": "AUTO",
-      "proposed_key": "app_finding_sources_2",
-      "key_status": "new",
-      "duplicate_group": "ca91941226",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 941,
-      "function": "autoplayStart",
-      "shape": "named:message",
-      "literal": "Checking installed stream add-ons.",
-      "category": "AUTO",
-      "proposed_key": "app_checking_installed_stream_add_ons",
-      "key_status": "reused-new",
-      "duplicate_group": "16b0c50993",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 950,
-      "function": "autoplayStart",
-      "shape": "named:title",
-      "literal": "NO SOURCES FOUND",
-      "category": "AUTO",
-      "proposed_key": "app_no_sources_found",
-      "key_status": "reused-new",
-      "duplicate_group": "f06eecf0f4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1075,
-      "function": "autoplayStart",
-      "shape": "Text",
-      "literal": "Still finding sources\\u2026",
-      "category": "AUTO",
-      "proposed_key": "app_still_finding_sources_u2026",
-      "key_status": "new",
-      "duplicate_group": "0753430bf7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1223,
+      "line": 1228,
       "function": "StreamsHeader",
       "shape": "named:text",
       "literal": " · ",
@@ -9494,84 +9335,6 @@
       "duplicate_group": "66a8a90b8f",
       "ambiguous": false,
       "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1345,
-      "function": "StreamCard",
-      "shape": "Text",
-      "literal": "\\u26a0 $warning",
-      "category": "FORMAT",
-      "proposed_key": "app_u26a0_value",
-      "key_status": "reused-new",
-      "duplicate_group": "1da4e5f348",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1427,
-      "function": "AddonTabs",
-      "shape": "named:label",
-      "literal": "All",
-      "category": "AUTO",
-      "proposed_key": "app_all",
-      "key_status": "reused-new",
-      "duplicate_group": "e4d4064312",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1495,
-      "function": "StreamRefreshChip",
-      "shape": "contentDescription",
-      "literal": "Refresh sources",
-      "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
-      "proposed_key": "app_refresh_sources",
-      "key_status": "new",
-      "duplicate_group": "fb78ff0094",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1515,
-      "function": "rememberRefreshSpin",
-      "shape": "named:label",
-      "literal": "streamRefreshSpin",
-      "category": "AUTO",
-      "proposed_key": "app_streamrefreshspin",
-      "key_status": "new",
-      "duplicate_group": "bd0e3244e9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1522,
-      "function": "rememberRefreshSpin",
-      "shape": "named:label",
-      "literal": "streamRefreshAngle",
-      "category": "AUTO",
-      "proposed_key": "app_streamrefreshangle",
-      "key_status": "new",
-      "duplicate_group": "674878b68a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",
-      "line": 1628,
-      "function": "SchemeResetRow",
-      "shape": "Text",
-      "literal": "RESET EPISODE NUMBERING FOR THIS SHOW",
-      "category": "AUTO",
-      "proposed_key": "app_reset_episode_numbering_for_this_show",
-      "key_status": "reused-new",
-      "duplicate_group": "6909c3c553",
-      "ambiguous": false,
-      "reason": null
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsViewModel.kt",

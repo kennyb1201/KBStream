@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.streams
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.animation.core.LinearEasing
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -330,9 +332,12 @@ fun StreamsScreen(
             val resolved = result.stream
             if (resolved == null) {
                 val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
-                    "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                    context.getString(
+                        R.string.app_that_source_s_pack_doesn_t_contain,
+                        torBoxRequest.seasonEpisodeLabel
+                    )
                 } else {
-                    "TorBox could not prepare this source"
+                    context.getString(R.string.app_torbox_could_not_prepare_this_source)
                 }
                 showPillToast(context, message)
                 return@launch
@@ -937,8 +942,8 @@ fun StreamsScreen(
                     visibleStreams.isEmpty() && isLoading -> {
                         item(key = "loading") {
                             StreamsHeroState(
-                                title = "FINDING SOURCES",
-                                message = "Checking installed stream add-ons."
+                                title = stringResource(R.string.app_finding_sources_2),
+                                message = stringResource(R.string.app_checking_installed_stream_add_ons)
                             )
                         }
                     }
@@ -947,7 +952,7 @@ fun StreamsScreen(
                         item(key = "empty") {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 StreamsHeroState(
-                                    title = "NO SOURCES FOUND",
+                                    title = stringResource(R.string.app_no_sources_found),
                                     message = emptyStateMessage
                                 )
                                 // Offered only where the saved numbering can be
@@ -1072,7 +1077,7 @@ fun StreamsScreen(
                         if (isLoading) {
                             item(key = "streams-loading") {
                                 Text(
-                                    text = "Still finding sources\u2026",
+                                    text = stringResource(R.string.app_still_finding_sources),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(start = 8.dp, top = 6.dp)
@@ -1342,7 +1347,7 @@ private fun StreamCard(
             com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
                 .warningFor(stream.url)?.let { warning ->
                     Text(
-                        text = "\u26a0 $warning",
+                        text = stringResource(R.string.app_audio_warning, warning),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -1424,7 +1429,7 @@ private fun AddonTabs(
         )
         if (addonNames.isNotEmpty()) {
             StreamTabChip(
-                label = "All",
+                label = stringResource(R.string.app_all),
                 selected = selectedIndex == ALL_ADDONS_TAB,
                 onSelect = { onSelect(ALL_ADDONS_TAB) },
                 focusRequester = activeTabFocusRequester
@@ -1492,7 +1497,7 @@ private fun StreamRefreshChip(
             Icon(
                 imageVector = Icons.Filled.Refresh,
                 // A symbol with no label needs its meaning for a screen reader.
-                contentDescription = "Refresh sources",
+                contentDescription = stringResource(R.string.app_refresh_sources),
                 // Icons render in the app text color, not material3's dark
                 // default - the same treatment every other icon in the app gets.
                 tint = KBAccent,
@@ -1512,14 +1517,14 @@ private fun StreamRefreshChip(
 private fun rememberRefreshSpin(): State<Float> {
     // Reduced motion: the chip still says "refreshing", it just does not spin.
     if (rememberReducedMotion()) return remember { mutableFloatStateOf(0f) }
-    val transition = rememberInfiniteTransition(label = "streamRefreshSpin")
+    val transition = rememberInfiniteTransition(label = stringResource(R.string.app_streamrefreshspin))
     return transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 900, easing = LinearEasing)
         ),
-        label = "streamRefreshAngle"
+        label = stringResource(R.string.app_streamrefreshangle)
     )
 }
 
@@ -1625,7 +1630,7 @@ private fun SchemeResetRow(
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
             Text(
-                text = "RESET EPISODE NUMBERING FOR THIS SHOW",
+                text = stringResource(R.string.app_reset_episode_numbering_for_this_show),
                 color = KBAccentText,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold

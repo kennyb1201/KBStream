@@ -70,7 +70,11 @@ class TorBoxPackPickContractTest {
             )
             assertTrue(
                 "${picker.first} picker must use the requested-S/E toast copy",
-                picker.second.contains("That source's pack doesn't contain \${torBoxRequest.seasonEpisodeLabel}")
+                picker.second.contains(
+                    "That source's pack doesn't contain \${torBoxRequest.seasonEpisodeLabel}"
+                ) || picker.second.contains(
+                    "R.string.app_that_source_s_pack_doesn_t_contain"
+                )
             )
         }
     }

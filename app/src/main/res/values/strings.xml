@@ -2166,4 +2166,20 @@
         <item quantity="one">%1$d episode</item>
         <item quantity="other">%1$d episodes</item>
     </plurals>
+
+    <!-- Batch O2: StreamsScreen.kt -->
+    <string name="app_all">All</string>
+    <string name="app_checking_installed_stream_add_ons">Checking installed stream add-ons.</string>
+    <string name="app_finding_sources_2">FINDING SOURCES</string>
+    <string name="app_no_sources_found">NO SOURCES FOUND</string>
+    <string name="app_reset_episode_numbering_for_this_show">RESET EPISODE NUMBERING FOR THIS SHOW</string>
+    <string name="app_still_finding_sources">Still finding sources…</string>
+    <string name="app_streamrefreshangle">streamRefreshAngle</string>
+    <string name="app_streamrefreshspin">streamRefreshSpin</string>
+    <string name="app_torbox_could_not_prepare_this_source">TorBox could not prepare this source</string>
+
+    <!-- Batch O2: StreamsScreen.kt manuals -->
+    <string name="app_audio_warning">⚠ %1$s</string>
+    <string name="app_refresh_sources">Refresh sources</string>
+    <string name="app_that_source_s_pack_doesn_t_contain">That source\'s pack doesn\'t contain %1$s</string>
 </resources>

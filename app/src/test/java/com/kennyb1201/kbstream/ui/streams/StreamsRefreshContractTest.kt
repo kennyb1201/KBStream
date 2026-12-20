@@ -118,7 +118,7 @@ class StreamsRefreshContractTest {
         )
         assertTrue(
             "with no label to read, the symbol alone has to carry its meaning",
-            chip.contains("contentDescription = \"Refresh sources\"")
+            chip.contains("contentDescription = stringResource(R.string.app_refresh_sources)")
         )
         assertTrue(
             "and the mark turns only while a refresh the viewer asked for is running, " +

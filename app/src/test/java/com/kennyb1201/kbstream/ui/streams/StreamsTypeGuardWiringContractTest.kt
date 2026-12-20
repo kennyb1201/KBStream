@@ -108,7 +108,8 @@ class StreamsTypeGuardWiringContractTest {
             val source = read(path)
             assertTrue(
                 "$path must offer the reset row",
-                source.contains("RESET EPISODE NUMBERING FOR THIS SHOW")
+                source.contains("RESET EPISODE NUMBERING FOR THIS SHOW") ||
+                    source.contains("R.string.app_reset_episode_numbering_for_this_show")
             )
             assertTrue(
                 "$path must only offer it when the ViewModel says a scheme is the reason",

@@ -271,7 +271,8 @@ class StreamsDeepDiveContractTest {
         assertTrue(
             "and says the list is still being completed",
             tv.contains("item(key = \"streams-loading\")") &&
-                tv.contains("Still finding sources")
+                (tv.contains("Still finding sources") ||
+                    tv.contains("R.string.app_still_finding_sources"))
         )
         assertFalse(
             "a bare isLoading branch is the gate that hid every arriving row",
