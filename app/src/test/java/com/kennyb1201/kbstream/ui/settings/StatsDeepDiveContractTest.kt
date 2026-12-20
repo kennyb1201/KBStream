@@ -124,11 +124,11 @@ class StatsDeepDiveContractTest {
             assertTrue(
                 "$path must word a finished movie as a movie: the list used to file " +
                     "every ranking under \"1 episode finished\" (stats C2)",
-                screen.contains("isMovie -> \"movie finished\"")
+                screen.contains("isMovie -> stringResource(R.string.stats_top_show_movie_finished)")
             )
             assertTrue(
                 "$path must call the list what it is - it ranks movies too",
-                screen.contains("\"TOP TITLES\"") &&
+                screen.contains("R.string.stats_top_titles") &&
                     !screen.contains("\"TOP SHOWS\"")
             )
         }

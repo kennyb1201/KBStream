@@ -57,10 +57,10 @@ class PickerMenuContractTest {
             screen.contains("PosterContextMenu(")
         )
         listOf(
-            "Go to Details",
+            "R.string.action_go_to_details",
             "trailerMenuAction(",
             "watchedMenuLabel(",
-            "Not tonight"
+            "R.string.picker_not_tonight"
         ).forEach { row ->
             assertTrue("the standard rows include $row", screen.contains(row))
         }
@@ -170,11 +170,11 @@ class PickerMenuContractTest {
             "Play, Respin and Not tonight stay the popup's own answers. Each " +
                 "chip names its D-pad edges now (focus spec 2026-12-09), so the " +
                 "call carries more arguments than it did; the row is the same.",
-            overlay.contains("label = \"Play\",") &&
+            overlay.contains("label = stringResource(R.string.picker_play),") &&
                 overlay.contains("onClick = onPlay,") &&
-                overlay.contains("label = \"Respin\",") &&
+                overlay.contains("label = stringResource(R.string.picker_respin),") &&
                 overlay.contains("onClick = onRespin,") &&
-                overlay.contains("label = \"Not tonight\",") &&
+                overlay.contains("label = stringResource(R.string.picker_not_tonight),") &&
                 overlay.contains("onClick = onNotTonight,")
         )
     }

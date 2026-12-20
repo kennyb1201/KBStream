@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBTextField
@@ -206,7 +208,7 @@ fun OnboardingScreen(
                         )
                     }
                     Text(
-                        text = "KBSTREAM",
+                        text = stringResource(R.string.splash_wordmark),
                         color = KBAccent,
                         style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.Bold,
@@ -215,15 +217,14 @@ fun OnboardingScreen(
                     )
                 }
                 Text(
-                    text = "Welcome — set up your sources in a couple of minutes",
+                    text = stringResource(R.string.onboarding_welcome_title),
                     color = KBTextHi,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 Text(
-                    text = "None of this is required, and every part of it can be " +
-                        "changed later in Settings.",
+                    text = stringResource(R.string.onboarding_optional_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp)
@@ -250,8 +251,8 @@ fun OnboardingScreen(
 
             Column(modifier = Modifier.weight(1f)) {
                 OnboardingSourceRow(
-                    title = "Add Add-ons",
-                    description = "Stremio manifests for movies, series & more",
+                    title = stringResource(R.string.onboarding_add_addons_title),
+                    description = stringResource(R.string.onboarding_add_addons_description),
                     icon = Icons.Filled.Add,
                     onClick = onOpenAddons,
                     // The screen's entry focus (see the requester above).
@@ -259,15 +260,15 @@ fun OnboardingScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 OnboardingSourceRow(
-                    title = "Live TV",
-                    description = "Import an M3U playlist and EPG guide",
+                    title = stringResource(R.string.onboarding_live_tv_title),
+                    description = stringResource(R.string.onboarding_live_tv_description),
                     icon = Icons.Filled.LiveTv,
                     onClick = onOpenGuide
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 OnboardingSourceRow(
-                    title = "Connect Simkl",
-                    description = "Scrobble and sync your watched state",
+                    title = stringResource(R.string.onboarding_connect_simkl_title),
+                    description = stringResource(R.string.onboarding_connect_simkl_description),
                     icon = Icons.Filled.Sync,
                     onClick = onOpenSimkl
                 )
@@ -276,8 +277,8 @@ fun OnboardingScreen(
                 // second tracker could only be found in Settings → Trackers.
                 // Same hand-off shape, its own page and its own token store.
                 OnboardingSourceRow(
-                    title = "Connect Trakt",
-                    description = "Scrobble playback and sync watched state",
+                    title = stringResource(R.string.onboarding_connect_trakt_title),
+                    description = stringResource(R.string.onboarding_connect_trakt_description),
                     icon = Icons.Filled.Sync,
                     onClick = onOpenTrakt
                 )
@@ -287,15 +288,15 @@ fun OnboardingScreen(
                 // and the three anime trackers share one dialog because they
                 // are the same kind of step with a different account.
                 OnboardingSourceRow(
-                    title = "Connect BingeCat",
-                    description = "Read and write your BingeCat history",
+                    title = stringResource(R.string.onboarding_connect_bingecat_title),
+                    description = stringResource(R.string.onboarding_connect_bingecat_description),
                     icon = Icons.Filled.Sync,
                     onClick = onOpenBingeCat
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 OnboardingSourceRow(
-                    title = "Anime trackers",
-                    description = "MyAnimeList, AniList or Kitsu",
+                    title = stringResource(R.string.onboarding_anime_trackers_title),
+                    description = stringResource(R.string.onboarding_anime_trackers_description),
                     icon = Icons.Filled.AccountCircle,
                     onClick = { showAnimeTrackers = true }
                 )
@@ -348,7 +349,7 @@ fun OnboardingScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "START BROWSING",
+                            text = stringResource(R.string.onboarding_start_browsing),
                             color = KBVoid,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -358,7 +359,7 @@ fun OnboardingScreen(
                 }
 
                 Text(
-                    text = "You can also skip everything and browse now.",
+                    text = stringResource(R.string.onboarding_skip_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
@@ -387,14 +388,13 @@ fun OnboardingScreen(
                 ) {
                     Column(modifier = Modifier.padding(22.dp)) {
                         Text(
-                            text = "ANIME TRACKERS",
+                            text = stringResource(R.string.onboarding_anime_dialog_title),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Each needs its own account. Connected ones are " +
-                                "scrobbled from now on.",
+                            text = stringResource(R.string.onboarding_anime_dialog_body),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
@@ -412,8 +412,8 @@ fun OnboardingScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         OnboardingSourceRow(
-                            title = "Done",
-                            description = "Back to setup",
+                            title = stringResource(R.string.onboarding_done_title),
+                            description = stringResource(R.string.onboarding_done_description),
                             icon = Icons.Filled.Check,
                             onClick = { showAnimeTrackers = false }
                         )
@@ -527,9 +527,9 @@ private fun OnboardingAccountPanel(
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(
                         text = if (signedIn != null) {
-                            "SIGNED IN — SYNC IS ON"
+                            stringResource(R.string.onboarding_signed_in_title)
                         } else {
-                            "SIGN IN TO SYNC (OPTIONAL)"
+                            stringResource(R.string.onboarding_sign_in_title)
                         },
                         color = if (signedIn != null) KBAccent else KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
@@ -537,13 +537,12 @@ private fun OnboardingAccountPanel(
                     )
                     Text(
                         text = if (signedIn != null) {
-                            "${signedIn.email} — watch history, resume positions, " +
-                                "watched status, add-ons, IPTV and settings now " +
-                                "follow this account to every device."
+                            stringResource(
+                                R.string.onboarding_signed_in_body,
+                                signedIn.email
+                            )
                         } else {
-                            "One account keeps every device in step: watch " +
-                                "history, resume positions, watched status, " +
-                                "add-ons, IPTV and settings."
+                            stringResource(R.string.onboarding_sign_in_body)
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
@@ -588,7 +587,7 @@ private fun OnboardingAccountPanel(
                 KBTextField(
                     value = email,
                     onValueChange = onEmailChange,
-                    placeholder = "Email",
+                    placeholder = stringResource(R.string.email_placeholder),
                     keyboardType = KeyboardType.Email,
                     // Committing a field must not drop focus, or the next
                     // D-pad Down escapes the form (same as Settings → Sync).
@@ -606,7 +605,7 @@ private fun OnboardingAccountPanel(
                 KBTextField(
                     value = password,
                     onValueChange = onPasswordChange,
-                    placeholder = "Password (6+ characters)",
+                    placeholder = stringResource(R.string.sync_password_hint),
                     keyboardType = KeyboardType.Password,
                     visualTransformation = PasswordVisualTransformation(),
                     keepFocusOnDone = true,
@@ -627,21 +626,29 @@ private fun OnboardingAccountPanel(
                     modifier = Modifier.padding(top = 12.dp)
                 ) {
                     OnboardingActionButton(
-                        label = if (busy) "SIGNING IN…" else "SIGN IN",
+                        label = if (busy) {
+                            stringResource(R.string.sync_signing_in)
+                        } else {
+                            stringResource(R.string.sync_sign_in)
+                        },
                         credentialsValid = credentialsValid,
                         busy = busy,
                         onBlocked = {
-                            blockedNote = "Enter an email and a password of 6+ characters first."
+                            blockedNote = context.getString(
+                                R.string.onboarding_invalid_credentials_note
+                            )
                         }
                     ) {
                         SupabaseSync.signIn(context, email, password)
                     }
                     OnboardingActionButton(
-                        label = "CREATE ACCOUNT",
+                        label = stringResource(R.string.sync_create_account),
                         credentialsValid = credentialsValid,
                         busy = busy,
                         onBlocked = {
-                            blockedNote = "Enter an email and a password of 6+ characters first."
+                            blockedNote = context.getString(
+                                R.string.onboarding_invalid_credentials_note
+                            )
                         }
                     ) {
                         SupabaseSync.signUp(context, email, password)
@@ -665,8 +672,7 @@ private fun OnboardingAccountPanel(
                 }
 
                 Text(
-                    text = "Any email + password (6+ characters). Already made one " +
-                        "on another TV? Sign in with the same email.",
+                    text = stringResource(R.string.onboarding_footer_tv),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)

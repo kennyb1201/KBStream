@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
@@ -128,22 +130,21 @@ fun OnboardingScreenMobile(
             ) {
                 Column {
                     Text(
-                        text = "KBSTREAM",
+                        text = stringResource(R.string.splash_wordmark),
                         color = KBAccent,
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 4.sp
                     )
                     Text(
-                        text = "Welcome — set up your sources in a couple of minutes",
+                        text = stringResource(R.string.onboarding_welcome_title),
                         color = KBTextHi,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                     Text(
-                        text = "None of this is required, and every part of it can be " +
-                            "changed later in Settings.",
+                        text = stringResource(R.string.onboarding_optional_note),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 4.dp)
@@ -162,40 +163,40 @@ fun OnboardingScreenMobile(
                 // these are for an install with nothing to inherit and for adding
                 // a source afterwards.
                 OnboardingSourceRowMobile(
-                    title = "Add Add-ons",
-                    description = "Stremio manifests for movies, series & more",
+                    title = stringResource(R.string.onboarding_add_addons_title),
+                    description = stringResource(R.string.onboarding_add_addons_description),
                     icon = Icons.Filled.Add,
                     onClick = onOpenAddons
                 )
                 OnboardingSourceRowMobile(
-                    title = "Live TV",
-                    description = "Import an M3U playlist and EPG guide",
+                    title = stringResource(R.string.onboarding_live_tv_title),
+                    description = stringResource(R.string.onboarding_live_tv_description),
                     icon = Icons.Filled.LiveTv,
                     onClick = onOpenGuide
                 )
                 OnboardingSourceRowMobile(
-                    title = "Connect Simkl",
-                    description = "Scrobble and sync your watched state",
+                    title = stringResource(R.string.onboarding_connect_simkl_title),
+                    description = stringResource(R.string.onboarding_connect_simkl_description),
                     icon = Icons.Filled.Sync,
                     onClick = onOpenSimkl
                 )
                 // m8: Trakt's half of the TV page's row - present here for the
                 // same reason, and absent for the same reason it was there.
                 OnboardingSourceRowMobile(
-                    title = "Connect Trakt",
-                    description = "Scrobble playback and sync watched state",
+                    title = stringResource(R.string.onboarding_connect_trakt_title),
+                    description = stringResource(R.string.onboarding_connect_trakt_description),
                     icon = Icons.Filled.Sync,
                     onClick = onOpenTrakt
                 )
                 OnboardingSourceRowMobile(
-                    title = "Connect BingeCat",
-                    description = "Read and write your BingeCat history",
+                    title = stringResource(R.string.onboarding_connect_bingecat_title),
+                    description = stringResource(R.string.onboarding_connect_bingecat_description),
                     icon = Icons.Filled.Sync,
                     onClick = onOpenBingeCat
                 )
                 OnboardingSourceRowMobile(
-                    title = "Anime trackers",
-                    description = "MyAnimeList, AniList or Kitsu",
+                    title = stringResource(R.string.onboarding_anime_trackers_title),
+                    description = stringResource(R.string.onboarding_anime_trackers_description),
                     icon = Icons.Filled.AccountCircle,
                     onClick = { showAnimeTrackers = true }
                 )
@@ -224,7 +225,7 @@ fun OnboardingScreenMobile(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "START BROWSING",
+                        text = stringResource(R.string.onboarding_start_browsing),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 10.dp)
@@ -232,7 +233,7 @@ fun OnboardingScreenMobile(
                 }
 
                 Text(
-                    text = "You can also skip everything and browse now.",
+                    text = stringResource(R.string.onboarding_skip_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -255,14 +256,13 @@ fun OnboardingScreenMobile(
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
-                            text = "ANIME TRACKERS",
+                            text = stringResource(R.string.onboarding_anime_dialog_title),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Each needs its own account. Connected ones are " +
-                                "scrobbled from now on.",
+                            text = stringResource(R.string.onboarding_anime_dialog_body),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
@@ -280,8 +280,8 @@ fun OnboardingScreenMobile(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         OnboardingSourceRowMobile(
-                            title = "Done",
-                            description = "Back to setup",
+                            title = stringResource(R.string.onboarding_done_title),
+                            description = stringResource(R.string.onboarding_done_description),
                             icon = Icons.Filled.Check,
                             onClick = { showAnimeTrackers = false }
                         )
@@ -351,9 +351,9 @@ private fun OnboardingAccountPanelMobile(
             Column(modifier = Modifier.padding(start = 12.dp)) {
                 Text(
                     text = if (signedIn != null) {
-                        "SIGNED IN — SYNC IS ON"
+                        stringResource(R.string.onboarding_signed_in_title)
                     } else {
-                        "SIGN IN TO SYNC (OPTIONAL)"
+                        stringResource(R.string.onboarding_sign_in_title)
                     },
                     color = if (signedIn != null) KBAccent else KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
@@ -361,12 +361,12 @@ private fun OnboardingAccountPanelMobile(
                 )
                 Text(
                     text = if (signedIn != null) {
-                        "${signedIn.email} — watch history, resume positions, watched " +
-                            "status, add-ons, IPTV and settings now follow this account " +
-                            "to every device."
+                        stringResource(
+                            R.string.onboarding_signed_in_body,
+                            signedIn.email
+                        )
                     } else {
-                        "One account keeps every device in step: watch history, resume " +
-                            "positions, watched status, add-ons, IPTV and settings."
+                        stringResource(R.string.onboarding_sign_in_body)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
@@ -403,14 +403,14 @@ private fun OnboardingAccountPanelMobile(
             KBTextField(
                 value = email,
                 onValueChange = onEmailChange,
-                placeholder = "Email",
+                placeholder = stringResource(R.string.email_placeholder),
                 keyboardType = KeyboardType.Email,
                 modifier = Modifier.fillMaxWidth()
             )
             KBTextField(
                 value = password,
                 onValueChange = onPasswordChange,
-                placeholder = "Password (6+ characters)",
+                placeholder = stringResource(R.string.sync_password_hint),
                 keyboardType = KeyboardType.Password,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
@@ -421,14 +421,18 @@ private fun OnboardingAccountPanelMobile(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 KBButton(
-                    label = if (busy) "SIGNING IN…" else "SIGN IN",
+                    label = if (busy) {
+                        stringResource(R.string.sync_signing_in)
+                    } else {
+                        stringResource(R.string.sync_sign_in)
+                    },
                     enabled = credentialsValid && !busy,
                     modifier = Modifier.weight(1f)
                 ) {
                     SupabaseSync.signIn(context, email, password)
                 }
                 KBButton(
-                    label = "CREATE ACCOUNT",
+                    label = stringResource(R.string.sync_create_account),
                     enabled = credentialsValid && !busy,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -446,8 +450,7 @@ private fun OnboardingAccountPanelMobile(
             )
 
             Text(
-                text = "Any email + password (6+ characters). Already made one on " +
-                    "another device? Sign in with the same email.",
+                text = stringResource(R.string.onboarding_footer_phone),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )

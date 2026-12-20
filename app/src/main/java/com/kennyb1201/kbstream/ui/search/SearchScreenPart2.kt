@@ -32,12 +32,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.glideLandingIndex
@@ -278,7 +280,7 @@ internal fun SearchHero(
             .padding(vertical = 4.dp)
     ) {
         Text(
-            text = "Search",
+            text = stringResource(R.string.search_title),
             style = MaterialTheme.typography.titleLarge,
             color = KBTextHi
         )
@@ -286,7 +288,7 @@ internal fun SearchHero(
         KBTextField(
             value = query,
             onValueChange = onQueryChanged,
-            placeholder = "Search titles, people, collections, studios, keywords…",
+            placeholder = stringResource(R.string.search_placeholder),
             modifier = Modifier
                 .padding(top = 12.dp)
                 .fillMaxWidth(),
@@ -349,10 +351,10 @@ internal fun SearchHero(
 
         val statusText = when {
             // "…", not "...": one glyph, and the app's own spelling.
-            isLoading -> "Searching…"
+            isLoading -> stringResource(R.string.search_searching)
             query.isBlank() -> ""
-            totalCount == 1 -> "1 match"
-            totalCount > 1 -> "$totalCount matches"
+            totalCount == 1 -> stringResource(R.string.search_one_match)
+            totalCount > 1 -> stringResource(R.string.search_matches, totalCount)
             else -> ""
         }
 
@@ -371,17 +373,42 @@ internal fun SearchHero(
         }
 
         if (!isLoading && query.isNotBlank() && totalCount > 0) {
+            val addonChip = if (addonCount > 0) {
+                stringResource(R.string.search_from_addons, addonCount)
+            } else {
+                null
+            }
+            val actorChip = if (actorCount > 0) {
+                stringResource(R.string.search_actors, actorCount)
+            } else {
+                null
+            }
+            val collectionChip = if (collectionCount > 0) {
+                stringResource(R.string.search_collections, collectionCount)
+            } else {
+                null
+            }
+            val studioChip = if (studioCount > 0) {
+                stringResource(R.string.search_studios, studioCount)
+            } else {
+                null
+            }
+            val keywordChip = if (keywordCount > 0) {
+                stringResource(R.string.search_keywords, keywordCount)
+            } else {
+                null
+            }
             Text(
                 text = buildString {
                     val chips = buildList {
                         if (catalogCount > 0) {
                             add(titleCountLabel(catalogCount, titleTypeFilter, titlesTotal))
                         }
-                        if (addonCount > 0) add("$addonCount from add-ons")
-                        if (actorCount > 0) add("$actorCount actors")
-                        if (collectionCount > 0) add("$collectionCount collections")
-                        if (studioCount > 0) add("$studioCount studios")
-                        if (keywordCount > 0) add("$keywordCount keywords")
+                        addonChip?.let(::add)
+                        actorChip?.let(::add)
+                        collectionChip?.let(::add)
+                        studioChip?.let(::add)
+                        keywordChip?.let(::add)
                     }
                     append(chips.joinToString(" · "))
                 },
@@ -565,11 +592,15 @@ internal fun SearchRailTail(
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
-            SearchChip(label = "TRY AGAIN", onClick = onRetry, accent = false)
+            SearchChip(
+                label = stringResource(R.string.action_try_again),
+                onClick = onRetry,
+                accent = false
+            )
         }
 
         loading -> Text(
-            text = "Loading more…",
+            text = stringResource(R.string.search_loading_more),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = modifier

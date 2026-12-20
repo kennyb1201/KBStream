@@ -11,10 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.ui.components.MdbListRatingChips
 import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
@@ -103,7 +105,7 @@ internal fun TvdbScoreChip(
             )
     ) {
         Text(
-            text = "TVDB",
+            text = stringResource(R.string.ratings_source_tvdb),
             color = KBAccent,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold

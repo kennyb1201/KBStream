@@ -112,8 +112,8 @@ class ProfileEditScreenMobileContractTest {
             "the PIN fields validate the current, new and confirm entries",
             mobile.contains("ProfileManager.verifyPin(requireNotNull(editing), currentPinInput)") &&
                 mobile.contains("newPinInput.length == 4 && newPinInput == confirmPinInput") &&
-                mobile.contains("\"Current PIN is incorrect\"") &&
-                mobile.contains("\"PINs don't match\"")
+                mobile.contains("R.string.profile_edit_current_pin_incorrect") &&
+                mobile.contains("R.string.profile_edit_pins_mismatch")
         )
         assertTrue(
             "the bedtime keeps the shared conversions, so a :30 stays a :30",
@@ -144,7 +144,7 @@ class ProfileEditScreenMobileContractTest {
         )
         assertTrue(
             "a lock being set says why the PIN is needed",
-            mobile.contains("\"Required to set this limit\"")
+            mobile.contains("R.string.profile_edit_required_set_limit")
         )
         assertTrue(
             "the prompt accepts the profile's PIN or the parent PIN, through the " +
@@ -161,7 +161,7 @@ class ProfileEditScreenMobileContractTest {
         assertTrue(
             "backing out of a gated prompt refuses the action",
             mobile.contains("if (refused && wasGated)") &&
-                mobile.contains("\"A parent PIN is needed for that\"")
+                mobile.contains("R.string.profile_edit_parent_pin_needed")
         )
         assertTrue(
             "DELETE is gated by the same rule as on TV",
@@ -185,7 +185,7 @@ class ProfileEditScreenMobileContractTest {
         )
         assertTrue(
             "REMOVE PHOTO clears the custom image",
-            mobile.contains("\"REMOVE PHOTO\"") &&
+            mobile.contains("R.string.profile_edit_remove_photo") &&
                 mobile.contains("ProfileManager.setCustomAvatar(context, it.id, null)")
         )
         assertTrue(
@@ -195,12 +195,12 @@ class ProfileEditScreenMobileContractTest {
         )
         assertTrue(
             "manage mode can switch target or start a new profile",
-            mobile.contains("label = \"+ New\"") &&
+            mobile.contains("R.string.profile_edit_new") &&
                 mobile.contains("effectiveEditId = p.id")
         )
         assertTrue(
             "a brand-new install explains the library migration",
-            mobile.contains("be moved into this profile so nothing is lost")
+            mobile.contains("R.string.profile_edit_existing_library_note")
         )
     }
 }

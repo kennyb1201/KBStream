@@ -47,7 +47,7 @@ class YearReviewTouchControlsContractTest {
             "the error retry and SHARE THIS YEAR both use the touch-aware paths",
             screen.contains("KBStatusMessage(") &&
                 screen.contains("onRetry = { viewModel.load(state.year) }") &&
-                screen.contains("ReviewAction(label = \"SHARE THIS YEAR\"")
+                screen.contains("ReviewAction(label = stringResource(R.string.year_review_share_button)")
         )
         assertTrue("the phone branch is the Material 3 button", action.contains("TouchKBButton("))
         assertTrue("and the TV branch is the unchanged card", action.contains("KBButton(label = label"))
@@ -92,7 +92,7 @@ class YearReviewTouchControlsContractTest {
     fun `the TV keeps its own controls and its own path`() {
         assertTrue(
             "the TV page still opens on the television theme",
-            screen.contains("KBPageTitle(text = \"YOUR \${state.year} IN REVIEW\")")
+            screen.contains("KBPageTitle(text = stringResource(R.string.year_review_title, state.year))")
         )
         assertTrue(
             "and the year picker still loads the year it names",

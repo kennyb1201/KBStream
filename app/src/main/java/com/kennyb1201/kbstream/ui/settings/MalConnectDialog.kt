@@ -15,9 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.mal.MalAuth
@@ -66,7 +68,7 @@ internal fun MalConnectDialog(
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        AnimeDialogPanel(phone = phone, title = "MyAnimeList") {
+        AnimeDialogPanel(phone = phone, title = stringResource(R.string.mal_title)) {
             Text(
                 text = malDialogCopy(state, viewerName),
                 color = KBTextLo,
@@ -80,11 +82,9 @@ internal fun MalConnectDialog(
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = if (browserUnavailable) {
-                        "This device has no browser to open the authorize page. Scan " +
-                            "the code below from another device instead."
+                        stringResource(R.string.mal_no_browser)
                     } else {
-                        "Approve KBStream on MyAnimeList, and MAL sends you straight " +
-                            "back here. Nothing is typed on this screen."
+                        stringResource(R.string.mal_phone_approve)
                     },
                     color = KBTextHi,
                     style = MaterialTheme.typography.labelMedium
@@ -100,9 +100,7 @@ internal fun MalConnectDialog(
                     KBQrCode(url = MalLinks.startLink())
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Scan with your phone: it opens KBStream and approves " +
-                            "MAL there. The connected session reaches this device " +
-                            "through your profile.",
+                        text = stringResource(R.string.mal_qr_caption),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -112,8 +110,7 @@ internal fun MalConnectDialog(
                     // broken.
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "The phone needs KBStream built with the MAL app id - " +
-                            "a build without one can only say it is not configured.",
+                        text = stringResource(R.string.mal_qr_phone_needs_app_id),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -140,9 +137,9 @@ internal fun MalConnectDialog(
                     ) {
                         Text(
                             text = if (state == MalConnectionState.NeedsReconnect) {
-                                "RECONNECT"
+                                stringResource(R.string.action_reconnect)
                             } else {
-                                "CONNECT"
+                                stringResource(R.string.action_connect)
                             },
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
@@ -169,7 +166,7 @@ internal fun MalConnectDialog(
                         }
                     ) {
                         Text(
-                            text = "DISCONNECT",
+                            text = stringResource(R.string.action_disconnect),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
@@ -187,7 +184,7 @@ internal fun MalConnectDialog(
                 }
                 AnimeDialogButton(phone = phone, onClick = onDismiss) {
                     Text(
-                        text = "CLOSE",
+                        text = stringResource(R.string.action_close),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
@@ -199,14 +196,19 @@ internal fun MalConnectDialog(
 }
 
 /** The row's label, per the integration rows' "connected as" rule. */
+@Composable
 internal fun malRowLabel(state: MalConnectionState, viewerName: String?): String {
     val name = viewerName?.trim().orEmpty()
     return when (state) {
-        MalConnectionState.NotConfigured -> "MyAnimeList — not configured"
-        MalConnectionState.NeedsReconnect -> "MyAnimeList — reconnect needed"
+        MalConnectionState.NotConfigured -> stringResource(R.string.mal_label_not_configured)
+        MalConnectionState.NeedsReconnect -> stringResource(R.string.mal_label_needs_reconnect)
         MalConnectionState.Connected ->
-            if (name.isEmpty()) "MyAnimeList — connected" else "MyAnimeList — connected as $name"
-        MalConnectionState.Disconnected -> "MyAnimeList"
+            if (name.isEmpty()) {
+                stringResource(R.string.mal_label_connected)
+            } else {
+                stringResource(R.string.mal_label_connected_as, name)
+            }
+        MalConnectionState.Disconnected -> stringResource(R.string.mal_title)
     }
 }
 
@@ -219,40 +221,32 @@ internal fun malRowLabel(state: MalConnectionState, viewerName: String?): String
  * history-safe; the not-configured sentence is the build problem, which no
  * setting can fix.
  */
+@Composable
 internal fun malRowDescription(state: MalConnectionState, viewerName: String?): String =
     when (state) {
-        MalConnectionState.NotConfigured ->
-            "This build has no MyAnimeList app id, so MAL cannot be connected here. " +
-                "Nothing in Settings can add one."
-        MalConnectionState.NeedsReconnect ->
-            "MyAnimeList refused this profile's session. Reconnect to keep writing " +
-                "progress, status and scores to your anime list."
-        MalConnectionState.Connected ->
-            "Reading and writing your MyAnimeList anime list" +
-                (viewerName?.trim()?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "") +
-                ". Open to disconnect - your local history and every other tracker " +
-                "stay as they are."
-        MalConnectionState.Disconnected ->
-            "Connect your MyAnimeList account to feed Continue Watching, Upcoming " +
-                "and Calendar from your anime list, and write back progress, status " +
-                "and scores."
+        MalConnectionState.NotConfigured -> stringResource(R.string.mal_row_not_configured)
+        MalConnectionState.NeedsReconnect -> stringResource(R.string.mal_row_needs_reconnect)
+        MalConnectionState.Connected -> {
+            val suffix = viewerName?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { " ($it)" } ?: ""
+            stringResource(R.string.mal_row_connected, suffix)
+        }
+        MalConnectionState.Disconnected -> stringResource(R.string.mal_row_disconnected)
     }
 
 /** The dialog's opening sentence - the row's state, spelled out for the flow. */
+@Composable
 internal fun malDialogCopy(state: MalConnectionState, viewerName: String?): String =
     when (state) {
-        MalConnectionState.NotConfigured ->
-            "MyAnimeList is not configured in this build: the app has no client id, " +
-                "so the connect cannot start. This is a build problem, not a setting."
-        MalConnectionState.NeedsReconnect ->
-            "MyAnimeList refused this profile's session token, so nothing is being " +
-                "read or written until you reconnect."
-        MalConnectionState.Connected ->
-            "Connected" +
-                (viewerName?.trim()?.takeIf { it.isNotEmpty() }?.let { " as $it" } ?: "") +
-                ". Progress, status and scores are written to your MAL anime list. " +
-                "Disconnecting stops the writes and keeps everything local."
-        MalConnectionState.Disconnected ->
-            "Connect your MyAnimeList account to write progress, status and scores, " +
-                "and to feed Continue Watching, Upcoming and Calendar from your list."
+        MalConnectionState.NotConfigured -> stringResource(R.string.mal_dialog_not_configured)
+        MalConnectionState.NeedsReconnect -> stringResource(R.string.mal_dialog_needs_reconnect)
+        MalConnectionState.Connected -> {
+            val name = viewerName?.trim()?.takeIf { it.isNotEmpty() }
+            if (name != null) {
+                stringResource(R.string.mal_dialog_connected_with_viewer, name)
+            } else {
+                stringResource(R.string.mal_dialog_connected)
+            }
+        }
+        MalConnectionState.Disconnected -> stringResource(R.string.mal_dialog_disconnected)
     }

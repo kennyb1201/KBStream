@@ -18,6 +18,9 @@ import org.junit.Test
 class ScreensaverWiringContractTest {
 
     private val sourceRoot: File by lazy { findSourceRoot() }
+    private val strings: String by lazy {
+        File(sourceRoot.parentFile, "res/values/strings.xml").readText()
+    }
 
     private fun findSourceRoot(): File {
         val prefixes = listOf("", "app/")
@@ -688,13 +691,14 @@ class ScreensaverWiringContractTest {
             "the timeout row's first sentence names every surface the host arms on: " +
                 "Home, Library, Browse (the Search browser and its drill-downs), a " +
                 "title's page and Settings",
-            copy(timeoutRow).contains(
+            strings.contains(
                 "How long Home, Library, Browse, a title's page or Settings must sit " +
                     "untouched before the screensaver takes the screen. Any press on the " +
                     "remote brings the screen straight back, exactly where it was. " +
                     "Trailers stop while it is up, and a title without both a backdrop and " +
                     "a logo is skipped rather than shown as a poster."
-            )
+            ) &&
+                timeoutRow.contains("R.string.screensaver_after_caption")
         )
         assertFalse(
             "no Home-only phrasing is left in the copy",

@@ -17,8 +17,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSecretField
@@ -93,33 +95,36 @@ fun PasswordRecoveryHost() {
     val expired = current.accessToken == null || current.error != null
 
     SyncDialog(
-        title = if (expired) "Reset link expired" else "Set a new password",
+        title = if (expired) {
+            stringResource(R.string.recovery_title_expired)
+        } else {
+            stringResource(R.string.recovery_title_set)
+        },
         onDismissRequest = { if (!busy) PasswordRecovery.clear() }
     ) {
         Column {
             if (expired) {
                 Text(
-                    text = "This reset link is expired or already used. Request a new one.",
+                    text = stringResource(R.string.recovery_expired_note),
                     color = KBTextLo
                 )
             } else if (!done) {
                 Text(
-                    text = "Enter your new password twice. Your synced keys survive when " +
-                        "this device holds them; other devices unlock with the new password.",
+                    text = stringResource(R.string.recovery_new_password_note),
                     color = KBTextLo
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 KBSecretField(
                     value = password,
                     onValueChange = { password = it },
-                    placeholder = "New password (6+)",
+                    placeholder = stringResource(R.string.new_password_placeholder),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 KBSecretField(
                     value = confirm,
                     onValueChange = { confirm = it },
-                    placeholder = "Confirm new password",
+                    placeholder = stringResource(R.string.recovery_confirm_password_placeholder),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -136,16 +141,22 @@ fun PasswordRecoveryHost() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (expired) {
                         KBButton(
-                            label = "CLOSE",
+                            label = stringResource(R.string.action_close),
                             onClick = { PasswordRecovery.clear() }
                         )
                     } else {
                         KBButton(
-                            label = if (busy) "SAVING…" else "SET PASSWORD",
+                            label = if (busy) {
+                                stringResource(R.string.recovery_saving)
+                            } else {
+                                stringResource(R.string.recovery_set_password)
+                            },
                             enabled = !busy && password.length >= 6 && password == confirm,
                             onClick = {
                                 if (password != confirm) {
-                                    message = "The two passwords do not match."
+                                    message = context.getString(
+                                        R.string.recovery_passwords_mismatch
+                                    )
                                     failed = true
                                 } else {
                                     busy = true
@@ -177,14 +188,17 @@ fun PasswordRecoveryHost() {
                             }
                         )
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             enabled = !busy,
                             onClick = { PasswordRecovery.clear() }
                         )
                     }
                 }
             } else {
-                KBButton(label = "OK", onClick = { PasswordRecovery.clear() })
+                KBButton(
+                    label = stringResource(R.string.action_ok),
+                    onClick = { PasswordRecovery.clear() }
+                )
             }
         }
     }
@@ -209,7 +223,11 @@ fun ForgotPasswordControl(email: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         val seconds = ((remaining + 999L) / 1000L).coerceAtLeast(0L)
         KBButton(
-            label = if (seconds > 0L) "RESET IN ${seconds}s" else "FORGOT PASSWORD?",
+            label = if (seconds > 0L) {
+                stringResource(R.string.recovery_reset_in, seconds)
+            } else {
+                stringResource(R.string.recovery_forgot_password)
+            },
             enabled = !busy && email.isNotBlank() && remaining == 0L,
             onClick = {
                 busy = true
@@ -239,7 +257,7 @@ fun ForgotPasswordControl(email: String, modifier: Modifier = Modifier) {
         }
         if (message == null) {
             Text(
-                text = "We never say whether an email has an account. One request per minute.",
+                text = stringResource(R.string.recovery_generic_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth()
@@ -262,19 +280,23 @@ fun ChangePasswordControl(modifier: Modifier = Modifier) {
         KBSecretField(
             value = current,
             onValueChange = { current = it },
-            placeholder = "Current password",
+            placeholder = stringResource(R.string.change_password_current_placeholder),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         KBSecretField(
             value = next,
             onValueChange = { next = it },
-            placeholder = "New password (6+)",
+            placeholder = stringResource(R.string.new_password_placeholder),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         KBButton(
-            label = if (busy) "CHANGING…" else "CHANGE PASSWORD",
+            label = if (busy) {
+                stringResource(R.string.change_password_changing)
+            } else {
+                stringResource(R.string.change_password_button)
+            },
             enabled = !busy && current.isNotBlank() && next.length >= 6,
             onClick = {
                 busy = true
@@ -286,10 +308,12 @@ fun ChangePasswordControl(modifier: Modifier = Modifier) {
                     if (result.isSuccess) {
                         current = ""
                         next = ""
-                        message = result.getOrNull() ?: "Password changed."
+                        message = result.getOrNull()
+                            ?: context.getString(R.string.change_password_done)
                         failed = false
                     } else {
-                        message = result.exceptionOrNull()?.message ?: "Could not change password."
+                        message = result.exceptionOrNull()?.message
+                            ?: context.getString(R.string.change_password_failed)
                         failed = true
                     }
                 }

@@ -163,7 +163,7 @@ class SimklPollResumeContractTest {
         assertTrue(
             "and the retry is offered alongside the code, not instead of it",
             phone.substringAfter("uiState.canResumePoll")
-                .contains("GENERATE CODE")
+                .contains("R.string.action_generate_code")
         )
     }
 

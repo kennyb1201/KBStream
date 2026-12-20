@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.reporting.SpotlightDiagTrace
 import com.kennyb1201.kbstream.data.settings.BillboardTrailerMode
@@ -350,6 +352,7 @@ internal fun SpotlightPreviewPanel(
     // cannot poke past the curve. The shape object is the whole contract - no
     // radius is copied here and no edge is special-cased.
     val panelShape = posterEdgeShape()
+    val watchedGlyph = "\u2713"
 
     // ── Which picture draws, and at what size (F1/F2/F3, 2026-11-13) ───────
     //
@@ -458,7 +461,7 @@ internal fun SpotlightPreviewPanel(
             )
             if (snapshot.isWatched) {
                 Text(
-                    text = "\u2713",
+                    text = watchedGlyph,
                     color = KBAccent,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
@@ -469,7 +472,7 @@ internal fun SpotlightPreviewPanel(
                 // its card carried the eye.
                 Icon(
                     imageVector = Icons.Filled.Visibility,
-                    contentDescription = "Started, not finished",
+                    contentDescription = stringResource(R.string.badge_started),
                     tint = KBAccent,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                 )
@@ -535,8 +538,8 @@ internal fun SpotlightPreviewPanel(
         // has a placeholder, and a failed resolve says so.
         Text(
             text = when {
-                metaFailed -> "DETAILS UNAVAILABLE"
-                metaLoading -> "LOADING DETAILS…"
+                metaFailed -> stringResource(R.string.spotlight_details_unavailable)
+                metaLoading -> stringResource(R.string.spotlight_loading_details)
                 else -> spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)
             },
             // Meta ranks above the synopsis: its own role, not the synopsis
@@ -552,8 +555,8 @@ internal fun SpotlightPreviewPanel(
             // The RETRY pill went with the rest of the row (F2): the panel says
             // what failed and the card's own OK opens Details regardless -
             // Details fetches its own metadata.
-            metaFailed -> "Could not fetch this title's details."
-            metaLoading -> "Fetching the synopsis…"
+            metaFailed -> stringResource(R.string.spotlight_details_failed)
+            metaLoading -> stringResource(R.string.spotlight_fetching_synopsis)
             else -> overview
         }
         if (overviewLine.isNotEmpty()) {

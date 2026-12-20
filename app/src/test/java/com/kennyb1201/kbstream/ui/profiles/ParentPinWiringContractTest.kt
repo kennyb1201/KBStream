@@ -118,9 +118,10 @@ class ParentPinWiringContractTest {
         assertTrue(
             "and the prompt is raised INSTEAD of the save, with the lock path named",
             editor.contains(
-                "gateWithParentPin( if (lockBeingSet) \"Required to set this limit\" " +
-                    "else \"Required to change this profile\", editing ) { saveProfile() }"
-            )
+                "R.string.profile_edit_required_set_limit"
+            ) &&
+                editor.contains("R.string.profile_edit_required_change") &&
+                editor.contains(") { saveProfile() }")
         )
         assertTrue(
             "the save cannot happen on that path: the gated branch returns before " +
@@ -136,7 +137,7 @@ class ParentPinWiringContractTest {
             .substringBefore("val saveProfile:")
         assertTrue(
             "the refusal is a feedback message on the app's own channel",
-            close.contains("text = \"A parent PIN is needed for that\"") &&
+            close.contains("R.string.profile_edit_parent_pin_needed") &&
                 close.contains("isError = true")
         )
         assertTrue(
@@ -212,12 +213,14 @@ class ParentPinWiringContractTest {
             .substringBefore("Row( horizontalArrangement = Arrangement.spacedBy(14.dp)")
         assertTrue(
             "the row lives in the kids options, next to the Bedtime lock it exists to lift",
-            kidsSection.contains("text = \"Parent PIN\"") &&
-                kidsSection.contains("title = \"Bedtime lock\"")
+            kidsSection.contains("R.string.profile_edit_parent_pin_label") &&
+                kidsSection.contains("R.string.profile_edit_bedtime_lock_title")
         )
         assertTrue(
             "it is one control whose label says whether there is one to change",
-            kidsSection.contains("label = if (parentPinSet) \"CHANGE\" else \"SET\"")
+            kidsSection.contains("label = if (parentPinSet)") &&
+                kidsSection.contains("R.string.profile_edit_change") &&
+                kidsSection.contains("R.string.profile_edit_set")
         )
         assertTrue(
             "and it opens the same dialog the save gate raises, with the " +

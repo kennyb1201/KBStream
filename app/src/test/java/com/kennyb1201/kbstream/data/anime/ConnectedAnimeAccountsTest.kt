@@ -19,6 +19,18 @@ class ConnectedAnimeAccountsTest {
         throw AssertionError("source $rel not found")
     }
 
+    private fun stringsXml(): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            for (prefix in listOf("", "app/")) {
+                val candidate = File(dir, "${prefix}src/main/res/values/strings.xml")
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("strings.xml not found")
+    }
+
     @Test
     fun `username resolver honors tombstone and falls back to connected viewer name`() {
         val resolver = src("data/anime/AnimeAccountResolver.kt")
@@ -79,10 +91,13 @@ class ConnectedAnimeAccountsTest {
         val aniListDialog = src("ui/settings/AniListConnectDialog.kt")
         val kitsuDialog = src("ui/settings/KitsuConnectDialog.kt")
         val rows = src("ui/settings/AnimeTrackerRows.kt")
-        assertTrue(aniListDialog.contains("including private"))
-        assertTrue(aniListDialog.contains("public list only"))
-        assertTrue(kitsuDialog.contains("including private"))
-        assertTrue(kitsuDialog.contains("public list only"))
+        assertTrue(aniListDialog.contains("R.string.anilist_dialog_connected"))
+        assertTrue(aniListDialog.contains("R.string.anilist_dialog_disconnected"))
+        val strings = stringsXml()
+        assertTrue(kitsuDialog.contains("R.string.kitsu_dialog_connected"))
+        assertTrue(kitsuDialog.contains("R.string.kitsu_dialog_disconnected"))
+        assertTrue(strings.contains("including private"))
+        assertTrue(strings.contains("public list only"))
         assertTrue(rows.contains("including private"))
         assertTrue(rows.contains("public anime list"))
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

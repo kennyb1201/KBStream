@@ -77,7 +77,7 @@ class ActorDeepDiveContractTest {
         val mobileSource = mobile()
         assertTrue(
             "and so must the phone page",
-            mobileSource.contains("SectionLabel(\"DIRECTING & WRITING\")") &&
+            mobileSource.contains("stringResource(R.string.actor_directing_writing)") &&
                 mobileSource.contains("viewModel.sortedCrewCredits(person)")
         )
     }
@@ -175,13 +175,13 @@ class ActorDeepDiveContractTest {
         val tvSource = tv()
         assertTrue(
             "the TV `when` used to fall off the end into a blank screen",
-            tvSource.contains("message = \"Couldn't load this person.\"") &&
+            tvSource.contains("message = stringResource(R.string.actor_load_failed)") &&
                 tvSource.contains("onRetry = { viewModel.load(actorId) }")
         )
         val mobileSource = mobile()
         assertTrue(
             "the phone used to leave a name-less header and nothing else",
-            mobileSource.contains("message = \"Couldn't load this person.\"") &&
+            mobileSource.contains("message = stringResource(R.string.actor_load_failed)") &&
                 mobileSource.contains("onAction = { viewModel.load(actorId) }")
         )
     }

@@ -258,8 +258,8 @@ class SpotlightDwellContractTest {
         val panel = source(SPOTLIGHT_PREVIEW)
         assertTrue(
             "the panel says it is still working, and says when the resolve failed",
-            panel.contains("metaLoading -> \"LOADING DETAILS…\"") &&
-                panel.contains("metaFailed -> \"DETAILS UNAVAILABLE\"")
+            panel.contains("metaLoading -> stringResource(R.string.spotlight_loading_details)") &&
+                panel.contains("metaFailed -> stringResource(R.string.spotlight_details_unavailable)")
         )
         assertTrue(
             "and the panel's own picture arrives the same way (the panel-backdrop spec), " +

@@ -365,8 +365,8 @@ class TraktIntegrationContractTest {
         )
         assertTrue(
             "the tile says which of the two it is",
-            src.contains("\"WRITE A REVIEW\"") &&
-                src.contains("\"CONNECT TRAKT TO REVIEW\"")
+            src.contains("R.string.trakt_review_tile_write_tv") &&
+                src.contains("R.string.trakt_review_tile_connect_tv")
         )
     }
 

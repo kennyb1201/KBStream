@@ -23,9 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.download.DownloadRecord
 import com.kennyb1201.kbstream.data.download.DownloadState
 import com.kennyb1201.kbstream.data.download.DownloadsManager
@@ -125,7 +127,9 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                 // whether downloads may use cellular data.
                 item(key = "download-settings") {
                     Column(modifier = Modifier.padding(top = 14.dp)) {
-                        SettingsSectionMobile("Download Settings")
+                        SettingsSectionMobile(
+                            stringResource(R.string.download_settings_title)
+                        )
                         DownloadSwitchesMobile()
                     }
                 }
@@ -154,8 +158,8 @@ private fun DownloadSwitchesMobile() {
     }
 
     SettingsToggleMobile(
-        label = "Download over cellular",
-        description = "Let downloads run on mobile data. Off, a download waits for Wi-Fi.",
+        label = stringResource(R.string.download_over_cellular),
+        description = stringResource(R.string.download_over_cellular_desc),
         checked = overCellular,
         onChange = { enabled ->
             overCellular = enabled
@@ -167,8 +171,8 @@ private fun DownloadSwitchesMobile() {
         }
     )
     SettingsToggleMobile(
-        label = "Delete after finishing",
-        description = "Remove a download once you have watched what it holds.",
+        label = stringResource(R.string.download_delete_after_finish),
+        description = stringResource(R.string.download_delete_after_finish_desc),
         checked = deleteAfterFinish,
         onChange = { enabled ->
             deleteAfterFinish = enabled
@@ -190,7 +194,7 @@ private fun DownloadsHeader(totalBytes: Long, count: Int, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MobileBackButton(onBack = onBack)
                 Text(
-                    text = "DOWNLOADS",
+                    text = stringResource(R.string.downloads_title),
                     color = KBAccent,
                     fontFamily = InterFamily,
                     fontWeight = FontWeight.Bold,
@@ -203,9 +207,13 @@ private fun DownloadsHeader(totalBytes: Long, count: Int, onBack: () -> Unit) {
                 // for now, but counting them would make this figure disagree
                 // with what deleting a row gives back (spec §7).
                 text = if (count == 0) {
-                    "Nothing downloaded yet"
+                    stringResource(R.string.downloads_empty_badge)
                 } else {
-                    "$count on this phone · ${formatDownloadBytes(totalBytes)}"
+                    stringResource(
+                        R.string.downloads_count_on_phone,
+                        count,
+                        formatDownloadBytes(totalBytes)
+                    )
                 }
             )
         }
@@ -227,15 +235,12 @@ private fun DownloadsEmptyState() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Downloads live on this phone only. They don't sync, " +
-                    "and uninstalling removes them.",
+                text = stringResource(R.string.downloads_local_only),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                text = "They're kept inside the app, so they never show up in " +
-                    "your gallery or Files, and they're stored against this " +
-                    "profile.",
+                text = stringResource(R.string.downloads_app_private),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -309,31 +314,63 @@ private fun DownloadRow(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (record.state) {
                     DownloadState.DOWNLOADED -> {
-                        MobileFilterChip(label = "PLAY", selected = true, onClick = onPlay)
-                        MobileFilterChip(label = "DELETE", selected = false, onClick = onDelete)
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_play),
+                            selected = true,
+                            onClick = onPlay
+                        )
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_delete),
+                            selected = false,
+                            onClick = onDelete
+                        )
                     }
 
                     DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
                         if (record.state == DownloadState.DOWNLOADING) {
-                            MobileFilterChip(label = "PAUSE", selected = false, onClick = onPause)
+                            MobileFilterChip(
+                                label = stringResource(R.string.action_pause),
+                                selected = false,
+                                onClick = onPause
+                            )
                         }
-                        MobileFilterChip(label = "CANCEL", selected = false, onClick = onDelete)
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_cancel),
+                            selected = false,
+                            onClick = onDelete
+                        )
                     }
 
                     DownloadState.PAUSED -> {
-                        MobileFilterChip(label = "RESUME", selected = false, onClick = onResume)
-                        MobileFilterChip(label = "CANCEL", selected = false, onClick = onDelete)
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_resume),
+                            selected = false,
+                            onClick = onResume
+                        )
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_cancel),
+                            selected = false,
+                            onClick = onDelete
+                        )
                     }
 
                     DownloadState.FAILED -> {
                         // Retry, never a Play: the bytes for a failed row are
                         // not here, and re-resolving is what a retry means.
-                        MobileFilterChip(label = "RETRY", selected = false, onClick = onRetry)
-                        MobileFilterChip(label = "DELETE", selected = false, onClick = onDelete)
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_retry),
+                            selected = false,
+                            onClick = onRetry
+                        )
+                        MobileFilterChip(
+                            label = stringResource(R.string.action_delete),
+                            selected = false,
+                            onClick = onDelete
+                        )
                     }
 
                     DownloadState.DELETED -> MobileFilterChip(
-                        label = "REMOVE",
+                        label = stringResource(R.string.action_remove),
                         selected = false,
                         onClick = onDelete
                     )

@@ -45,7 +45,7 @@ class BatchIFourthRoundContractTest {
         assertTrue(!remote.contains("RemoteKey(\"▲\""))
         assertTrue(!remote.contains("RemoteKey(\"⏪"))
         assertTrue(remote.contains("danger = true"))
-        assertTrue(remote.contains("KBButton(label = \"DONE\""))
+        assertTrue(remote.contains("R.string.action_done"))
         assertTrue(remote.contains("private val KEY_SIZE = 64.dp"))
     }
 }

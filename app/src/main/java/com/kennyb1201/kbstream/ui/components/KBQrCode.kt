@@ -14,10 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.addons.qrcodeBitmap
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
@@ -65,7 +67,7 @@ fun KBQrCode(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "SCAN TO OPEN",
+            text = stringResource(R.string.qr_scan_to_open),
             color = KBAccentText,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold
@@ -74,7 +76,7 @@ fun KBQrCode(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "QR code for $url",
+                contentDescription = stringResource(R.string.qr_code_description, url),
                 modifier = Modifier
                     .padding(top = 8.dp)
                     .size(size)

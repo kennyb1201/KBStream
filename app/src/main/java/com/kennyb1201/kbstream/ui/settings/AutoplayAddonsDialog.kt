@@ -29,10 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AutoplayAddonPool
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
@@ -132,7 +134,7 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
         }
         SettingsModalHold()
         if (tv) {
-            TvKBDialogPanel(title = "Autoplay add-ons", width = 620.dp) {
+            TvKBDialogPanel(title = stringResource(R.string.autoplay_addons_title), width = 620.dp) {
                 AutoplayAddonsBody(
                     tv = true,
                     addons = addons,
@@ -145,7 +147,10 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
                 )
             }
         } else {
-            TouchKBDialogPanel(title = "Autoplay add-ons", width = 620.dp) {
+            TouchKBDialogPanel(
+                title = stringResource(R.string.autoplay_addons_title),
+                width = 620.dp
+            ) {
                 AutoplayAddonsBody(
                     tv = false,
                     addons = addons,
@@ -185,9 +190,7 @@ private fun AutoplayAddonsBody(
     onDismiss: () -> Unit
 ) {
     Text(
-        text = "Which add-ons auto-play may ask. All is the default. Add-ons " +
-            "left out here still appear in the source list, and you can pick " +
-            "them by hand there.",
+        text = stringResource(R.string.autoplay_addons_blurb),
         color = KBTextLo,
         style = MaterialTheme.typography.bodySmall
     )
@@ -201,8 +204,8 @@ private fun AutoplayAddonsBody(
         item(key = AUTOPLAY_MASTER_KEY) {
             AutoplayAddonRow(
                 tv = tv,
-                label = "All add-ons",
-                detail = "Every installed stream add-on, including ones added later.",
+                label = stringResource(R.string.autoplay_addons_all),
+                detail = stringResource(R.string.autoplay_addons_all_detail),
                 ticked = !selection.isCustom,
                 focus = if (tv) masterFocus else null,
                 onPress = { onWrite(AutoplayAddonPool.withMaster(rowKeys, on = !selection.isCustom)) }
@@ -219,9 +222,13 @@ private fun AutoplayAddonsBody(
                 tv = tv,
                 label = addon.displayName,
                 detail = if (selection.isCustom) {
-                    if (key in ticked) "Asked by autoplay" else "Not asked by autoplay"
+                    if (key in ticked) {
+                        stringResource(R.string.autoplay_addons_asked)
+                    } else {
+                        stringResource(R.string.autoplay_addons_not_asked)
+                    }
                 } else {
-                    "Asked by autoplay"
+                    stringResource(R.string.autoplay_addons_asked)
                 },
                 ticked = key in ticked,
                 focus = null,
@@ -240,9 +247,7 @@ private fun AutoplayAddonsBody(
         if (addons.isEmpty()) {
             item(key = AUTOPLAY_EMPTY_KEY) {
                 Text(
-                    text = "No installed add-on offers sources yet. Install one under " +
-                        "Manage Add-ons, and it joins autoplay by itself while this " +
-                        "stays on All.",
+                    text = stringResource(R.string.autoplay_addons_empty),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -250,17 +255,16 @@ private fun AutoplayAddonsBody(
         }
     }
     Text(
-        text = "Unticking the last add-on switches back to All: autoplay always " +
-            "has a pool to ask.",
+        text = stringResource(R.string.autoplay_addons_footer),
         color = KBTextLo,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(top = 12.dp)
     )
     Row(modifier = Modifier.padding(top = 8.dp)) {
         if (tv) {
-            TvKBButton(label = "DONE", onClick = onDismiss)
+            TvKBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
         } else {
-            TouchKBButton(label = "DONE", onClick = onDismiss)
+            TouchKBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
         }
     }
 }
@@ -320,14 +324,14 @@ private fun AutoplayAddonRow(
             if (ticked) {
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.Filled.Check,
-                    contentDescription = "On",
+                    contentDescription = stringResource(R.string.autoplay_addons_on),
                     tint = KBAccent,
                     modifier = Modifier.size(18.dp)
                 )
             } else {
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.Filled.Close,
-                    contentDescription = "Off",
+                    contentDescription = stringResource(R.string.autoplay_addons_off),
                     tint = KBTextLo,
                     modifier = Modifier.size(18.dp)
                 )

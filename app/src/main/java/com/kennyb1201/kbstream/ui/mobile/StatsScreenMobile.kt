@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.TopShow
 import com.kennyb1201.kbstream.data.history.ViewingStats
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -108,7 +110,7 @@ fun StatsScreenMobile(
                         MobileBackButton(onBack = onBack)
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "VIEWING STATS",
+                            text = stringResource(R.string.stats_viewing_title),
                             color = KBAccent,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -118,8 +120,7 @@ fun StatsScreenMobile(
                         )
                     }
                     Text(
-                        text = "Finished watches, counted from this profile's history " +
-                            "on this device.",
+                        text = stringResource(R.string.stats_finished_subtitle),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)
@@ -131,7 +132,7 @@ fun StatsScreenMobile(
             if (state.loading) {
                 item(key = "loading") {
                     KBStatusMessage(
-                        message = "Reading history…",
+                        message = stringResource(R.string.stats_reading_history),
                         loading = true,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     )
@@ -159,12 +160,12 @@ fun StatsScreenMobile(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             StatTileMobile(
-                                label = "Titles finished",
+                                label = stringResource(R.string.stats_titles_finished),
                                 value = state.finishedTitles.toString(),
                                 modifier = Modifier.weight(1f)
                             )
                             StatTileMobile(
-                                label = "Episodes finished",
+                                label = stringResource(R.string.stats_episodes_finished),
                                 value = state.finishedEpisodes.toString(),
                                 modifier = Modifier.weight(1f)
                             )
@@ -174,12 +175,12 @@ fun StatsScreenMobile(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             StatTileMobile(
-                                label = "Movies finished",
+                                label = stringResource(R.string.stats_movies_finished),
                                 value = state.finishedMovies.toString(),
                                 modifier = Modifier.weight(1f)
                             )
                             StatTileMobile(
-                                label = "Finished runtime",
+                                label = stringResource(R.string.stats_finished_runtime),
                                 value = ViewingStats.formatFinishedRuntime(state.finishedRuntimeMs),
                                 modifier = Modifier.weight(1f)
                             )
@@ -200,7 +201,7 @@ fun StatsScreenMobile(
                     // "Titles", not "shows": movies are finished titles and
                     // rank here (stats C2).
                     Text(
-                        text = "TOP TITLES",
+                        text = stringResource(R.string.stats_top_titles),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -211,8 +212,7 @@ fun StatsScreenMobile(
                 if (state.topShows.isEmpty()) {
                     item(key = "top_shows_empty") {
                         KBStatusMessage(
-                            message = "Nothing finished yet — the titles you complete " +
-                                "will rank here.",
+                            message = stringResource(R.string.stats_nothing_finished),
                             icon = KB_STATUS_ICON_EMPTY,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                         )
@@ -268,7 +268,11 @@ private fun StreakBadgeMobile(days: Int) {
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(
-            text = if (days == 1) "1 day streak" else "$days day streak",
+            text = if (days == 1) {
+                stringResource(R.string.stats_day_streak_one)
+            } else {
+                stringResource(R.string.stats_day_streak_many, days)
+            },
             color = KBAccent,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
@@ -283,6 +287,17 @@ private fun TopShowRowMobile(show: TopShow) {
     // Same labeling rule as the TV row: a movie that ranks here is a finished
     // movie, not "1 episode finished" (stats C2).
     val isMovie = show.type.equals("movie", ignoreCase = true)
+    val status = when {
+        show.done == 0 -> stringResource(R.string.stats_top_show_in_progress)
+        isMovie -> stringResource(R.string.stats_top_show_movie_finished)
+        show.done == 1 -> stringResource(R.string.stats_top_show_episode_one_finished)
+        else -> stringResource(R.string.stats_top_show_episodes_finished, show.done)
+    }
+    val meta = stringResource(
+        R.string.stats_top_show_meta,
+        ViewingStats.formatFinishedRuntime(show.ms),
+        status
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -328,18 +343,7 @@ private fun TopShowRowMobile(show: TopShow) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = buildString {
-                    append(ViewingStats.formatFinishedRuntime(show.ms))
-                    append("  \u00b7  ")
-                    append(
-                        when {
-                            show.done == 0 -> "in progress"
-                            isMovie -> "movie finished"
-                            show.done == 1 -> "1 episode finished"
-                            else -> "${show.done} episodes finished"
-                        }
-                    )
-                },
+                text = meta,
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 3.dp)

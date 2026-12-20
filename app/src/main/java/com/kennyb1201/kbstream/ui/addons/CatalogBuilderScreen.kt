@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
@@ -58,6 +59,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.catalogs.CATALOG_MEDIA_TV
 import com.kennyb1201.kbstream.data.catalogs.CustomCatalog
@@ -132,16 +134,16 @@ fun CatalogBuilderScreen(
     ) {
         Header(
             title = if (draft != null) {
-                if (isNewDraft) "NEW CATALOG" else "EDIT CATALOG"
+                if (isNewDraft) stringResource(R.string.addons_new_catalog) else stringResource(R.string.addons_edit_catalog)
             } else {
-                "CATALOGS"
+                stringResource(R.string.addons_detail_catalogs)
             },
             subtitle = if (draft != null) {
                 draft?.let { catalogSummaryLine(it) }.orEmpty()
             } else {
                 when (state.catalogs.size) {
-                    0 -> "No catalogs yet"
-                    1 -> "1 catalog"
+                    0 -> stringResource(R.string.addons_no_catalogs_yet)
+                    1 -> stringResource(R.string.addons_1_catalog)
                     else -> "${state.catalogs.size} catalogs"
                 }
             },
@@ -281,7 +283,7 @@ private fun Header(
             ) {
                 if (editing) {
                     ActionButton(
-                        label = "PREVIEW",
+                        label = stringResource(R.string.addons_preview),
                         icon = Icons.Filled.Refresh,
                         enabled = canSave,
                         onClick = onPreview
@@ -292,14 +294,14 @@ private fun Header(
                         enabled = canSave,
                         onClick = onSave
                     )
-                    ActionButton(label = "CANCEL", onClick = onBack)
+                    ActionButton(label = stringResource(R.string.action_cancel), onClick = onBack)
                 } else {
                     ActionButton(
-                        label = "NEW CATALOG",
+                        label = stringResource(R.string.addons_new_catalog),
                         icon = Icons.Filled.Add,
                         onClick = onNew
                     )
-                    ActionButton(label = "BACK", onClick = onBack)
+                    ActionButton(label = stringResource(R.string.action_back), onClick = onBack)
                 }
             }
         }
@@ -333,16 +335,14 @@ private fun CatalogList(
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "Build a rail from filters",
+                    text = stringResource(R.string.addons_build_a_rail_from_filters),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "A catalog is a saved set of rules — genres, services, " +
-                        "studios, networks, keywords, decade, language, rating — that " +
-                        "Home runs fresh every load. Press NEW CATALOG to start.",
+                    text = stringResource(R.string.addons_a_catalog_is_a_saved_set_of),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -365,8 +365,7 @@ private fun CatalogList(
         // reorder nothing the viewer can see. Nothing on screen said the two
         // orders were different things (see moveCatalog's own kdoc).
         Text(
-            text = "The arrows set this list's order. Where a rail sits on Home is " +
-                "set in the home manager.",
+            text = stringResource(R.string.addons_the_arrows_set_this_lists_order_where),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )
@@ -572,13 +571,13 @@ private fun CatalogEditor(
         KBTextField(
             value = catalog.name,
             onValueChange = onNameChange,
-            placeholder = "Catalog name (e.g. \"Cosy Sci-Fi Nights\")",
+            placeholder = stringResource(R.string.addons_catalog_name_e_g_cosy_sci_fi),
             modifier = Modifier.fillMaxWidth(),
             // Long TV form: focus alone must not raise the full-screen IME.
             openKeyboardOnFocus = false
         )
 
-        EditorSection(title = "Type") {
+        EditorSection(title = stringResource(R.string.addons_type)) {
             ChoiceRow(
                 options = CATALOG_MEDIA_TYPE_CHOICES,
                 selectedId = catalog.mediaType,
@@ -586,7 +585,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Sort by") {
+        EditorSection(title = stringResource(R.string.addons_sort_by)) {
             ChoiceRow(
                 options = CATALOG_SORT_CHOICES,
                 selectedId = catalog.sort,
@@ -594,7 +593,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Runtime") {
+        EditorSection(title = stringResource(R.string.addons_runtime)) {
             // Two rows, one rule: how short/long the thing is. On a series
             // this is the episode runtime, which is the length that decides
             // whether a title fits an evening.
@@ -613,7 +612,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Genres") {
+        EditorSection(title = stringResource(R.string.addons_genres)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     catalogGenreOptions(catalog.mediaType),
@@ -626,7 +625,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Exclude genres") {
+        EditorSection(title = stringResource(R.string.addons_exclude_genres)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     catalogGenreOptions(catalog.mediaType),
@@ -639,7 +638,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Services") {
+        EditorSection(title = stringResource(R.string.addons_services)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     CATALOG_SERVICE_OPTIONS,
@@ -652,7 +651,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Exclude services") {
+        EditorSection(title = stringResource(R.string.addons_exclude_services)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     CATALOG_SERVICE_OPTIONS,
@@ -665,7 +664,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Watch region") {
+        EditorSection(title = stringResource(R.string.addons_watch_region)) {
             CodeChipRow(
                 options = CATALOG_REGION_OPTIONS,
                 isSelected = { it == (filters.watchRegion ?: "") },
@@ -673,7 +672,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Studios") {
+        EditorSection(title = stringResource(R.string.addons_studios)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     CATALOG_STUDIO_OPTIONS,
@@ -686,7 +685,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Exclude studios") {
+        EditorSection(title = stringResource(R.string.addons_exclude_studios)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     CATALOG_STUDIO_OPTIONS,
@@ -699,7 +698,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Networks") {
+        EditorSection(title = stringResource(R.string.addons_networks)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     CATALOG_NETWORK_OPTIONS,
@@ -712,7 +711,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Exclude networks") {
+        EditorSection(title = stringResource(R.string.addons_exclude_networks)) {
             ChipRow(
                 options = catalogOptionsWithCustom(
                     CATALOG_NETWORK_OPTIONS,
@@ -730,7 +729,7 @@ private fun CatalogEditor(
         // endpoint ignores is worse than no chip (the media-type switch prunes
         // them off too - see pruneMediaTypeFilters).
         if (isTv) {
-            EditorSection(title = "Status") {
+            EditorSection(title = stringResource(R.string.addons_status)) {
                 CodeChipRow(
                     options = CATALOG_TV_STATUS_OPTIONS,
                     isSelected = { it == (filters.withStatus ?: "") },
@@ -738,7 +737,7 @@ private fun CatalogEditor(
                 )
             }
 
-            EditorSection(title = "Show type") {
+            EditorSection(title = stringResource(R.string.addons_show_type)) {
                 CodeChipRow(
                     options = CATALOG_TV_TYPE_OPTIONS,
                     isSelected = { it == (filters.withType ?: "") },
@@ -747,7 +746,7 @@ private fun CatalogEditor(
             }
         }
 
-        EditorSection(title = "Keywords") {
+        EditorSection(title = stringResource(R.string.addons_keywords)) {
             ChoiceRow(
                 options = CATALOG_MATCH_CHOICES,
                 selectedId = if (keywordsInclude) "include" else "exclude",
@@ -760,7 +759,7 @@ private fun CatalogEditor(
                     keywordQuery = it
                     onKeywordQuery(it)
                 },
-                placeholder = "Search keywords (\"time travel\", \"zombie\")",
+                placeholder = stringResource(R.string.addons_search_keywords_time_travel_zombie),
                 modifier = Modifier.fillMaxWidth(),
                 openKeyboardOnFocus = false
             )
@@ -786,8 +785,8 @@ private fun CatalogEditor(
             }
             Spacer(modifier = Modifier.height(8.dp))
             PickedFilterRow(
-                includeLabel = "Matched",
-                excludeLabel = "Excluded",
+                includeLabel = stringResource(R.string.addons_matched),
+                excludeLabel = stringResource(R.string.addons_excluded),
                 includeIds = splitIds(filters.withKeywords),
                 excludeIds = splitIds(filters.withoutKeywords),
                 labelOf = { id -> keywordNames[id] ?: "Keyword #$id" },
@@ -799,14 +798,14 @@ private fun CatalogEditor(
         // so a typed name is resolved through TMDB's person search first.
         // Movie-only - /discover/tv has no person filter.
         if (!isTv) {
-            EditorSection(title = "Cast") {
+            EditorSection(title = stringResource(R.string.addons_cast)) {
                 KBTextField(
                     value = castQuery,
                     onValueChange = {
                         castQuery = it
                         onPeopleQuery(it)
                     },
-                    placeholder = "Search actors (\"Tom Hanks\")",
+                    placeholder = stringResource(R.string.addons_search_actors_tom_hanks),
                     modifier = Modifier.fillMaxWidth(),
                     openKeyboardOnFocus = false
                 )
@@ -825,18 +824,18 @@ private fun CatalogEditor(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PickedFilterRow(
-                    includeLabel = "Cast",
+                    includeLabel = stringResource(R.string.addons_cast),
                     excludeLabel = "",
                     includeIds = splitIds(filters.withCast),
                     excludeIds = emptyList(),
                     labelOf = { id -> castNames[id] ?: "Person #$id" },
-                    emptyText = "No cast picked yet.",
+                    emptyText = stringResource(R.string.addons_no_cast_picked_yet),
                     onRemove = { id, _ -> onRemovePerson(id) }
                 )
             }
         }
 
-        EditorSection(title = "Decade") {
+        EditorSection(title = stringResource(R.string.addons_decade)) {
             val decadeStart = (filters.year as? String)
                 ?.substringBefore('-')
                 ?.trim()
@@ -848,7 +847,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Released after") {
+        EditorSection(title = stringResource(R.string.addons_released_after)) {
             val afterYear = (filters.releaseDateGte as? String)
                 ?.take(4)
                 ?.toIntOrNull()
@@ -860,7 +859,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Released before") {
+        EditorSection(title = stringResource(R.string.addons_released_before)) {
             val beforeYear = (filters.releaseDateLte as? String)
                 ?.take(4)
                 ?.toIntOrNull()
@@ -876,7 +875,7 @@ private fun CatalogEditor(
         // pruneMediaTypeFilters), and a chip that writes a rule the endpoint
         // ignores is worse than no chip - the same reason Cast is hidden here.
         if (!isTv) {
-            EditorSection(title = "Release type") {
+            EditorSection(title = stringResource(R.string.addons_release_type)) {
                 ChoiceRow(
                     options = CATALOG_RELEASE_TYPE_CHOICES,
                     selectedId = filters.withReleaseType.orEmpty(),
@@ -884,16 +883,14 @@ private fun CatalogEditor(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Digital release is the one that means a title is watchable " +
-                        "at home rather than only in cinemas. Read against the watch " +
-                        "region.",
+                    text = stringResource(R.string.addons_digital_release_is_the_one_that_means),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
 
-        EditorSection(title = "Original language") {
+        EditorSection(title = stringResource(R.string.addons_original_language)) {
             CodeChipRow(
                 options = CATALOG_LANGUAGE_OPTIONS,
                 isSelected = { splitCodes(filters.withOriginalLanguage).contains(it) },
@@ -901,7 +898,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Origin country") {
+        EditorSection(title = stringResource(R.string.addons_origin_country)) {
             CodeChipRow(
                 options = CATALOG_COUNTRY_OPTIONS,
                 isSelected = { splitCodes(filters.withOriginCountry).contains(it) },
@@ -909,7 +906,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Age rating") {
+        EditorSection(title = stringResource(R.string.addons_age_rating)) {
             // Scale first, then the value read against it: TMDB resolves
             // `certification` per country, so the two chips are one rule.
             CodeChipRow(
@@ -931,7 +928,7 @@ private fun CatalogEditor(
         // The ceiling is its own row because it is its own rule: TMDB's exact
         // `certification` matches ONE rating, so "PG" there drops every G title,
         // while `certification.lte` is "this rating or milder".
-        EditorSection(title = "Age rating or milder") {
+        EditorSection(title = stringResource(R.string.addons_age_rating_or_milder)) {
             CodeChipRow(
                 options = catalogCertificationOptions(catalog.mediaType),
                 isSelected = { it == (filters.certificationLte ?: "") },
@@ -939,7 +936,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Minimum rating") {
+        EditorSection(title = stringResource(R.string.addons_minimum_rating)) {
             NumberChipRow(
                 options = CATALOG_MIN_RATING_OPTIONS,
                 selected = filters.voteAverageGte ?: 0,
@@ -948,7 +945,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Maximum rating") {
+        EditorSection(title = stringResource(R.string.addons_maximum_rating)) {
             NumberChipRow(
                 options = CATALOG_MAX_RATING_OPTIONS,
                 selected = filters.voteAverageLte ?: 0,
@@ -957,7 +954,7 @@ private fun CatalogEditor(
             )
         }
 
-        EditorSection(title = "Minimum votes") {
+        EditorSection(title = stringResource(R.string.addons_minimum_votes)) {
             NumberChipRow(
                 options = voteCountOptionsWithCustom(
                     CATALOG_MIN_VOTE_OPTIONS,
@@ -1061,7 +1058,7 @@ private fun ChipRow(
         customField?.let { field ->
             item(key = "custom-id") {
                 BuilderChip(
-                    label = "+ ENTER AN ID",
+                    label = stringResource(R.string.addons_enter_an_id),
                     selected = false,
                     onClick = { onAddCustom(field) }
                 )
@@ -1349,7 +1346,7 @@ private fun PreviewPanel(preview: CatalogBuilderViewModel.PreviewState) {
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     text = if (preview.items.isEmpty()) {
-                        "PREVIEW"
+                        stringResource(R.string.addons_preview)
                     } else {
                         "PREVIEW \u00b7 ${preview.items.size} TITLES"
                     },
@@ -1369,7 +1366,7 @@ private fun PreviewPanel(preview: CatalogBuilderViewModel.PreviewState) {
 private fun PreviewRow(preview: CatalogBuilderViewModel.PreviewState) {
     when {
         preview.loading -> Text(
-            text = "Running the rules\u2026",
+            text = stringResource(R.string.addons_running_the_rules),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -1381,7 +1378,7 @@ private fun PreviewRow(preview: CatalogBuilderViewModel.PreviewState) {
         )
 
         preview.items.isEmpty() -> Text(
-            text = "Press PREVIEW to see what these rules return.",
+            text = stringResource(R.string.addons_press_preview_to_see_what_these_rules),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -1575,7 +1572,7 @@ private fun CustomIdDialog(
             KBTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = "e.g. 8, 337",
+                placeholder = stringResource(R.string.addons_e_g_8_337),
                 modifier = Modifier.fillMaxWidth(),
                 focusRequester = focusRequester,
                 onDone = { if (ids.isNotEmpty()) onAdd(ids) }
@@ -1583,7 +1580,7 @@ private fun CustomIdDialog(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = if (ids.isEmpty()) {
-                    "No ids in that yet."
+                    stringResource(R.string.addons_no_ids_in_that_yet)
                 } else {
                     "Adds: " + ids.joinToString(", ") { id -> "#$id" }
                 },
@@ -1593,11 +1590,11 @@ private fun CustomIdDialog(
             Spacer(modifier = Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(
-                    label = "ADD",
+                    label = stringResource(R.string.addons_add),
                     enabled = ids.isNotEmpty(),
                     onClick = { onAdd(ids) }
                 )
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
             }
         }
     }
@@ -1640,16 +1637,14 @@ private fun CustomVoteCountDialog(
                 .padding(20.dp)
         ) {
             Text(
-                text = "MINIMUM VOTES \u2014 YOUR OWN",
+                text = stringResource(R.string.addons_minimum_votes_your_own),
                 color = KBAccent,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "TMDB's vote count for a title. A high floor hides " +
-                    "obscure titles with a handful of votes, which is what makes " +
-                    "a rating filter trustworthy. Any positive number works.",
+                text = stringResource(R.string.addons_tmdbs_vote_count_for_a_title_a),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -1657,7 +1652,7 @@ private fun CustomVoteCountDialog(
             KBTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = "e.g. 2500",
+                placeholder = stringResource(R.string.addons_e_g_2500),
                 modifier = Modifier.fillMaxWidth(),
                 focusRequester = focusRequester,
                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
@@ -1673,11 +1668,11 @@ private fun CustomVoteCountDialog(
             Spacer(modifier = Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(
-                    label = "SET",
+                    label = stringResource(R.string.profile_edit_set),
                     enabled = value != null,
                     onClick = { value?.let(onSet) }
                 )
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
             }
         }
     }
@@ -1699,7 +1694,7 @@ private fun ConfirmDeleteDialog(
                 .padding(20.dp)
         ) {
             Text(
-                text = "DELETE CATALOG",
+                text = stringResource(R.string.addons_delete_catalog),
                 color = KBDanger,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
@@ -1712,8 +1707,8 @@ private fun ConfirmDeleteDialog(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(label = "DELETE", onClick = onConfirm)
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(label = stringResource(R.string.action_delete), onClick = onConfirm)
+                ActionButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
             }
         }
     }

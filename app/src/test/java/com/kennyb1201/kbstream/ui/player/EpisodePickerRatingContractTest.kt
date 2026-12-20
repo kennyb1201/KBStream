@@ -57,7 +57,8 @@ class EpisodePickerRatingContractTest {
                 "TMDB's episode vote average and not an IMDb score (spec audit " +
                 "2026-11-18, Detail H1)",
             adapter.contains("internal const val RATING_PLATE_LABEL = \"TMDB\"") &&
-                card.contains("label: String = \"TMDB\"")
+                card.contains("label: String? = null") &&
+                card.contains("R.string.ratings_source_tmdb")
         )
         assertTrue(
             "and the card's own one-decimal format, so the two cannot disagree",

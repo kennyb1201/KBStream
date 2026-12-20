@@ -59,10 +59,18 @@ class NumericRatingContractTest {
         assertTrue("two rows of five on a phone", dialog.contains("platesPerRow = 5"))
         assertTrue(
             "the caption keeps the derivation visible",
-            dialog.contains("ratingCaption(") && dialog.contains("\"No rating yet\"") &&
-                dialog.contains("mid-range")
+            dialog.contains("ratingCaption(") &&
+                dialog.contains("R.string.rating_caption_none") &&
+                strings.contains("No rating yet") &&
+                strings.contains("mid-range")
         )
-        assertTrue("Remove and Cancel are both here", dialog.contains("\"Remove rating\"") && dialog.contains("\"Cancel\""))
+        assertTrue(
+            "Remove and Cancel are both here",
+            dialog.contains("R.string.rating_remove") &&
+                dialog.contains("R.string.rating_cancel") &&
+                strings.contains("Remove rating") &&
+                strings.contains("Cancel")
+        )
         assertFalse("no star control was invented", dialog.contains("RatingBar") || dialog.contains("ic_star"))
         assertFalse("no decimal handling exists", dialog.contains("toFloat") || dialog.contains("half"))
     }
@@ -149,6 +157,10 @@ class NumericRatingContractTest {
         val file = File(findSourceRoot(), path)
         assertTrue("source missing: $file", file.isFile)
         return file.readText()
+    }
+
+    private val strings: String by lazy {
+        File(findSourceRoot().parentFile, "res/values/strings.xml").readText()
     }
 
     private fun findSourceRoot(): File {

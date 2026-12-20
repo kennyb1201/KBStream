@@ -18,6 +18,9 @@ import org.junit.Test
 class ScreensaverGenrePersistenceContractTest {
 
     private val sourceRoot: File by lazy { findSourceRoot() }
+    private val strings: String by lazy {
+        File(sourceRoot.parentFile, "res/values/strings.xml").readText()
+    }
 
     private fun findSourceRoot(): File {
         val prefixes = listOf("", "app/")
@@ -295,10 +298,11 @@ class ScreensaverGenrePersistenceContractTest {
         )
         assertTrue(
             "and the wait row agrees",
-            copy(timeoutRow).contains(
+            strings.contains(
                 "How long Home, Library, Browse, a title's page or Settings must sit " +
                     "untouched before"
-            )
+            ) &&
+                timeoutRow.contains("R.string.screensaver_after_caption")
         )
     }
 }

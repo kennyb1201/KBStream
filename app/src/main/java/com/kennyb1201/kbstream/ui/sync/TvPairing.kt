@@ -17,8 +17,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.SyncAuthRules
 import com.kennyb1201.kbstream.data.sync.TvPairingClient
@@ -33,13 +35,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-
-const val TV_GOOGLE_BUTTON_LABEL = "SIGN IN WITH GOOGLE"
-const val TV_PAIRING_TITLE = "SIGN IN WITH GOOGLE"
-const val TV_PAIRING_BODY =
-    "Scan with your phone, or open KBStream on your phone and enter this code in " +
-        "Settings → Sync."
-const val TV_PAIRING_APPROVE_TITLE_PREFIX = "Sign in the TV as "
 
 /** Pending TV pairing code delivered by `kbstream://pair?code=XXXX-XXXX`. */
 object TvPairingApproval {
@@ -63,7 +58,7 @@ fun TvPairingSignInControl(modifier: Modifier = Modifier) {
     var show by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth()) {
         KBButton(
-            label = TV_GOOGLE_BUTTON_LABEL,
+            label = stringResource(R.string.tv_pairing_google_button),
             modifier = Modifier.fillMaxWidth(),
             onClick = { show = true }
         )
@@ -95,7 +90,7 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
         )
         if (created.isFailure) {
             error = created.exceptionOrNull()?.message
-                ?: "TV sign-in isn't available right now. Use email and password."
+                ?: context.getString(R.string.tv_pairing_unavailable)
             return@LaunchedEffect
         }
         ready = true
@@ -109,11 +104,11 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                     return@LaunchedEffect
                 }
                 TvPairingClient.PollResult.Denied -> {
-                    error = "The sign-in was denied on the phone."
+                    error = context.getString(R.string.tv_pairing_denied)
                     return@LaunchedEffect
                 }
                 TvPairingClient.PollResult.Expired -> {
-                    error = "This code expired. Close and try again."
+                    error = context.getString(R.string.tv_pairing_expired)
                     return@LaunchedEffect
                 }
                 is TvPairingClient.PollResult.Failed -> {
@@ -123,7 +118,7 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                 }
             }
         }
-        if (error == null) error = "This code expired. Close and try again."
+        if (error == null) error = context.getString(R.string.tv_pairing_expired)
     }
 
     LaunchedEffect(ready) {
@@ -135,11 +130,11 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
     }
 
     SyncDialog(
-        title = TV_PAIRING_TITLE,
+        title = stringResource(R.string.tv_pairing_google_title),
         onDismissRequest = onDismiss
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Text(text = TV_PAIRING_BODY, color = KBTextLo)
+            Text(text = stringResource(R.string.tv_pairing_body), color = KBTextLo)
             val pairingCode = code
             if (pairingCode != null && error == null) {
                 KBQrCode(
@@ -158,9 +153,9 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                     ) / 1000L
                 Text(
                     text = if (ready) {
-                        "Waiting for your phone… expires in ${seconds}s"
+                        stringResource(R.string.tv_pairing_waiting, seconds)
                     } else {
-                        "Starting…"
+                        stringResource(R.string.tv_pairing_starting)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
@@ -175,7 +170,7 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                 )
             }
             Row(modifier = Modifier.padding(top = 10.dp)) {
-                KBButton(label = "CLOSE", onClick = onDismiss)
+                KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
             }
         }
     }
@@ -202,28 +197,26 @@ fun TvPairingApprovalHost() {
 
     SyncDialog(
         title = if (signedIn == null) {
-            "Sign in on your phone first"
+            stringResource(R.string.tv_pairing_sign_in_phone_first)
         } else {
-            "$TV_PAIRING_APPROVE_TITLE_PREFIX${signedIn.email}?"
+            stringResource(R.string.tv_pairing_approve_title, signedIn.email)
         },
         onDismissRequest = { if (!busy) TvPairingApproval.dismiss() }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (signedIn == null) {
                 Text(
-                    text = "Open KBStream on your phone and sign in, then scan the TV's " +
-                        "code again or enter it in Settings → Sync.",
+                    text = stringResource(R.string.tv_pairing_sign_in_phone_body),
                     color = KBTextLo
                 )
             } else {
                 Text(
-                    text = "Only approve a TV you are setting up. The TV will then ask " +
-                        "for your sync password.",
+                    text = stringResource(R.string.tv_pairing_only_approve),
                     color = KBTextLo
                 )
                 deviceLabel?.let { label ->
                     Text(
-                        text = "TV: $label",
+                        text = stringResource(R.string.tv_pairing_tv_label, label),
                         color = KBTextHi,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -242,17 +235,21 @@ fun TvPairingApprovalHost() {
             ) {
                 if (signedIn == null) {
                     KBButton(
-                        label = "CLOSE",
+                        label = stringResource(R.string.action_close),
                         onClick = { TvPairingApproval.dismiss() }
                     )
                 } else {
                     KBButton(
-                        label = if (busy) "APPROVING…" else "APPROVE",
+                        label = if (busy) {
+                            stringResource(R.string.action_approving)
+                        } else {
+                            stringResource(R.string.setup_approve)
+                        },
                         enabled = !busy,
                         onClick = {
                             val token = SupabaseSync.currentAccessToken()
                             if (token == null) {
-                                error = "Sign in again, then retry."
+                                error = context.getString(R.string.tv_pairing_sign_in_again)
                                 return@KBButton
                             }
                             busy = true
@@ -264,13 +261,13 @@ fun TvPairingApprovalHost() {
                                     TvPairingApproval.dismiss()
                                 } else {
                                     error = result.exceptionOrNull()?.message
-                                        ?: "Could not approve the TV."
+                                        ?: context.getString(R.string.tv_pairing_approve_failed)
                                 }
                             }
                         }
                     )
                     KBButton(
-                        label = "DENY",
+                        label = stringResource(R.string.setup_deny),
                         enabled = !busy,
                         onClick = {
                             val token = SupabaseSync.currentAccessToken()
@@ -292,6 +289,7 @@ fun TvPairingApprovalHost() {
 @Composable
 fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
     if (!SupabaseSync.isTvPairingConfigured()) return
+    val context = LocalContext.current
     val state = SupabaseSync.authState.collectAsStateWithLifecycle().value
     val signedIn = state as? SupabaseSync.AuthState.SignedIn ?: return
     val scope = rememberCoroutineScope()
@@ -304,12 +302,12 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
         KBTextField(
             value = code,
             onValueChange = { code = it },
-            placeholder = "TV code (XXXX-XXXX)",
+            placeholder = stringResource(R.string.tv_pairing_code_placeholder),
             keepFocusOnDone = true,
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = "$TV_PAIRING_APPROVE_TITLE_PREFIX${signedIn.email}?",
+            text = stringResource(R.string.tv_pairing_approve_title, signedIn.email),
             color = KBTextHi,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp)
@@ -319,14 +317,18 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 6.dp)
         ) {
             KBButton(
-                label = if (busy) "APPROVING…" else "APPROVE",
+                label = if (busy) {
+                    stringResource(R.string.action_approving)
+                } else {
+                    stringResource(R.string.setup_approve)
+                },
                 enabled = !busy && normalised != null,
                 onClick = {
                     val token = SupabaseSync.currentAccessToken()
                     val entered = normalised ?: return@KBButton
                     if (token == null) {
                         failed = true
-                        message = "Sign in again, then retry."
+                        message = context.getString(R.string.tv_pairing_sign_in_again)
                         return@KBButton
                     }
                     busy = true
@@ -337,17 +339,17 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
                         busy = false
                         if (result.isSuccess) {
                             code = ""
-                            message = "TV approved."
+                            message = context.getString(R.string.tv_pairing_approved)
                         } else {
                             failed = true
                             message = result.exceptionOrNull()?.message
-                                ?: "Could not approve the TV."
+                                ?: context.getString(R.string.tv_pairing_approve_failed)
                         }
                     }
                 }
             )
             KBButton(
-                label = "DENY",
+                label = stringResource(R.string.setup_deny),
                 enabled = !busy && normalised != null,
                 onClick = {
                     val token = SupabaseSync.currentAccessToken()
@@ -357,7 +359,7 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
                         TvPairingClient.approve(token, entered, false)
                         code = ""
                         failed = false
-                        message = "TV sign-in denied."
+                        message = context.getString(R.string.tv_pairing_sign_in_denied)
                     }
                 }
             )

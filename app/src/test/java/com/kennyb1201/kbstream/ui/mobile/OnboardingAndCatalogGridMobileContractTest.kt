@@ -205,15 +205,16 @@ class OnboardingAndCatalogGridMobileContractTest {
             text,
             "OnboardingScreenMobile",
             "OnboardingAccountPanelMobile(",
-            "\"Add Add-ons\"",
-            "\"Live TV\"",
-            "\"Connect Simkl\"",
+            "R.string.onboarding_add_addons_title",
+            "R.string.onboarding_live_tv_title",
+            "R.string.onboarding_connect_simkl_title",
             "onClick = onFinish",
-            "You can also skip everything and browse now."
+            "R.string.onboarding_skip_note"
         )
         assertTrue(
             "START BROWSING must be the accent CTA",
-            text.contains("START BROWSING") && text.contains("containerColor = KBAccent")
+            text.contains("R.string.onboarding_start_browsing") &&
+                text.contains("containerColor = KBAccent")
         )
 
         // Same callbacks, same account backend as the TV page and Settings.
@@ -224,7 +225,7 @@ class OnboardingAndCatalogGridMobileContractTest {
         assertTrue(text.contains("SupabaseSync.signUp(context, email, password)"))
         assertTrue(
             "signing in must still be reported as a signed-in strip",
-            text.contains("SIGNED IN — SYNC IS ON")
+            text.contains("R.string.onboarding_signed_in_title")
         )
         assertTrue(
             "the 6-character rule must match the TV form",

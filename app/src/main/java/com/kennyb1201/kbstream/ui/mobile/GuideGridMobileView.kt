@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.ui.iptv.GridCell
@@ -567,7 +569,9 @@ private fun MobileChannelCell(
         }
         Column(modifier = Modifier.padding(start = 6.dp)) {
             Text(
-                text = item.channel.displayName.ifBlank { "Live Channel" },
+                text = item.channel.displayName.ifBlank {
+                    stringResource(R.string.guide_grid_live_channel)
+                },
                 color = KBTextHi,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
@@ -581,9 +585,11 @@ private fun MobileChannelCell(
             Text(
                 text = when {
                     number != null -> number
-                    guideState == GuideRowGuideState.LOADING -> "Loading guide…"
-                    guideState == GuideRowGuideState.NO_GUIDE_DATA -> "No guide data"
-                    else -> " "
+                    guideState == GuideRowGuideState.LOADING ->
+                        stringResource(R.string.guide_grid_loading)
+                    guideState == GuideRowGuideState.NO_GUIDE_DATA ->
+                        stringResource(R.string.guide_grid_no_guide)
+                    else -> stringResource(R.string.guide_grid_blank)
                 },
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
@@ -618,7 +624,8 @@ private fun MobileProgramCell(
     val evenStripe = halfHourStripeEven(cell.startUtcMillis)
     // One slot, two occupants (F3m-c): a score wins the second line, else the
     // reminder. Its presence caps the title to one line, as on TV.
-    val secondLine = score?.line ?: "REMINDER SET".takeIf { reminderSet }
+    val reminderText = stringResource(R.string.guide_grid_reminder_set)
+    val secondLine = score?.line ?: reminderText.takeIf { reminderSet }
     val boundaryTicks = remember(cell.startUtcMillis, cell.endUtcMillis, windowStartUtcMillis) {
         halfHourBoundaryTicks(cell.startUtcMillis, cell.endUtcMillis, windowStartUtcMillis, pxPerMin)
     }
@@ -677,7 +684,7 @@ private fun MobileProgramCell(
                     cell = cell,
                     channelName = channelName,
                     gapOnlyRow = gapOnlyRow,
-                    gapText = "No program data"
+                    gapText = stringResource(R.string.guide_grid_no_program)
                 ),
                 color = if (cell.isGap) KBTextLo else KBTextHi,
                 style = MaterialTheme.typography.labelSmall,
@@ -723,7 +730,11 @@ private fun MobileGridDetailStrip(
         val cell = selected.second
         Column {
             Text(
-                text = if (cell.isGap) "No program data" else cell.title.orEmpty(),
+                text = if (cell.isGap) {
+                    stringResource(R.string.guide_grid_no_program)
+                } else {
+                    cell.title.orEmpty()
+                },
                 color = if (cell.isGap) KBTextLo else KBTextHi,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
@@ -731,8 +742,11 @@ private fun MobileGridDetailStrip(
             )
             if (!cell.isGap) {
                 Text(
-                    text = "${item.channel.displayName} · " +
-                        gridCellHeadline(cell, nowMs, use24Hour),
+                    text = stringResource(
+                        R.string.guide_grid_channel_line,
+                        item.channel.displayName,
+                        gridCellHeadline(cell, nowMs, use24Hour)
+                    ),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,

@@ -152,7 +152,7 @@ class GuideGapRowNameContractTest {
         )
         assertTrue(
             "the cell asks the rule with the phone's own gap text",
-            mobile.contains("gapText = \"No program data\""),
+            mobile.contains("gapText = stringResource(R.string.guide_grid_no_program)"),
         )
         // The cell writes the branch across three lines, so the placeholder
         // line count and the ordinary rule are read from the block itself.
@@ -173,11 +173,12 @@ class GuideGapRowNameContractTest {
     @Test
     fun `the phone's detail strip still calls a gap what it is`() {
         val mobile = source("com/kennyb1201/kbstream/ui/mobile/GuideGridMobileView.kt")
+        val detailStrip = mobile.substringAfter("private fun MobileGridDetailStrip(")
         assertEquals(
-            "one rendering of \"No program data\" outside the rule: the tapped gap's strip",
+            "one rendering of the gap text outside the rule: the tapped gap's strip",
             1,
-            Regex(Regex.escape("text = if (cell.isGap) \"No program data\" else cell.title.orEmpty(),"))
-                .findAll(mobile)
+            Regex(Regex.escape("R.string.guide_grid_no_program"))
+                .findAll(detailStrip)
                 .count(),
         )
     }

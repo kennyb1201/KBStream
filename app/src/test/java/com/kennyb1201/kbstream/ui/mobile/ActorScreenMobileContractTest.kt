@@ -148,7 +148,7 @@ class ActorScreenMobileContractTest {
         )
         assertTrue(
             "the header still names the top work and falls back to initials",
-            mobile.contains("\"Known for \$title\"") &&
+            mobile.contains("stringResource(R.string.actor_known_for, title)") &&
                 mobile.contains(".uppercaseChar()")
         )
         assertTrue(
@@ -205,7 +205,7 @@ class ActorScreenMobileContractTest {
         val mobile = mobileActor()
         assertTrue(
             "the menu has the TV rows",
-            mobile.contains("\"Go to Details\"") &&
+            mobile.contains("R.string.action_go_to_details") &&
                 mobile.contains("watchedMenuLabel(") &&
                 mobile.contains("watchedMenuDescription(")
         )

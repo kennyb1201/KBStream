@@ -17,9 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListConnectionState
 import com.kennyb1201.kbstream.data.anime.AniListLinks
@@ -98,17 +100,14 @@ internal fun AniListConnectDialog(
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        AnimeDialogPanel(phone = phone, title = "AniList") {
+        AnimeDialogPanel(phone = phone, title = stringResource(R.string.anilist_title)) {
+            val dialogCopy = if (state == AniListConnectionState.Connected) {
+                stringResource(R.string.anilist_dialog_connected, state.label)
+            } else {
+                stringResource(R.string.anilist_dialog_disconnected, state.label)
+            }
             Text(
-                text = "AniList: ${state.label}. " +
-                    if (state == AniListConnectionState.Connected) {
-                        "Connected reads your list including private, writes progress and " +
-                            "ratings, and feeds Continue Watching, Calendar and Library. " +
-                            "Disconnecting stops the writes and keeps everything local."
-                    } else {
-                        "Connect to read your own list including private and to write " +
-                            "progress and ratings. A username-only entry reads a public list only."
-                    },
+                text = dialogCopy,
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -117,15 +116,12 @@ internal fun AniListConnectDialog(
                 Spacer(modifier = Modifier.height(10.dp))
                 when {
                     authorizeUrl == null && missingClientSecret -> Text(
-                        text = "This build has no AniList sign-in backend, so connecting " +
-                            "is unavailable here - the code exchange runs on the server " +
-                            "side. The public-profile read below still works.",
+                        text = stringResource(R.string.anilist_no_backend),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelMedium
                     )
                     authorizeUrl == null -> Text(
-                        text = "This build has no AniList app id, so connecting is " +
-                            "unavailable here. The public-profile read below still works.",
+                        text = stringResource(R.string.anilist_no_app_id),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -142,13 +138,9 @@ internal fun AniListConnectDialog(
                         if (phone) {
                             Text(
                                 text = if (browserUnavailable) {
-                                    "This device has no browser to open the authorize " +
-                                        "page. Open the link below on another device and " +
-                                        "approve there - the session arrives through " +
-                                        "your profile."
+                                    stringResource(R.string.anilist_phone_no_browser)
                                 } else {
-                                    "Approve KBStream on AniList, and AniList sends you " +
-                                        "straight back here. Nothing has to be typed."
+                                    stringResource(R.string.anilist_phone_approve)
                                 },
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.labelMedium
@@ -167,15 +159,10 @@ internal fun AniListConnectDialog(
                                 // TV said nothing about why - the MAL dialog already
                                 // names its requirement, this one did not.
                                 Text(
-                                    text = "1. On a phone WITH KBStream installed, open " +
-                                        "this link (or scan the code) and approve:\n" +
-                                        "$authorizeUrl\n" +
-                                        "2. That phone catches the approval and the " +
-                                        "connected session reaches this device through " +
-                                        "your profile.\n" +
-                                        "3. No KBStream on the phone? Approve there and " +
-                                        "paste the code AniList shows into the field " +
-                                        "below.",
+                                    text = stringResource(
+                                        R.string.anilist_tv_steps,
+                                        authorizeUrl
+                                    ),
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.weight(1f)
@@ -206,14 +193,19 @@ internal fun AniListConnectDialog(
                                             ) {
                                                 onDismiss()
                                             } else {
-                                                status = "Not approved yet. Approve on the " +
-                                                    "phone, then press again."
+                                                status = context.getString(
+                                                    R.string.anilist_not_approved
+                                                )
                                             }
                                         }
                                     }
                                 ) {
                                     Text(
-                                        text = if (checking) "CHECKING…" else "CHECK FOR APPROVAL",
+                                        text = if (checking) {
+                                            stringResource(R.string.anilist_checking)
+                                        } else {
+                                            stringResource(R.string.anilist_check_for_approval)
+                                        },
                                         color = KBTextHi,
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
@@ -222,8 +214,7 @@ internal fun AniListConnectDialog(
                                     )
                                 }
                                 Text(
-                                    text = "A TV has no browser to catch the approval, so " +
-                                        "the phone finishes it and this pulls the session over.",
+                                    text = stringResource(R.string.anilist_tv_pull_note),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.weight(1f)
@@ -245,7 +236,7 @@ internal fun AniListConnectDialog(
                             phone = phone,
                             value = token,
                             onValueChange = { entered -> token = entered },
-                            placeholder = "AniList code (only if the browser did not return)",
+                            placeholder = stringResource(R.string.anilist_code_placeholder),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -278,7 +269,7 @@ internal fun AniListConnectDialog(
                         }
                     ) {
                         Text(
-                            text = "DISCONNECT",
+                            text = stringResource(R.string.action_disconnect),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             // A label that fits on Kenny's phone today can still
@@ -318,11 +309,9 @@ internal fun AniListConnectDialog(
                             val pasted = token.trim()
                             if (pasted.isEmpty()) {
                                 error = if (phone) {
-                                    "Approve in the browser, or paste the code AniList " +
-                                        "sent back"
+                                    context.getString(R.string.anilist_empty_error_phone)
                                 } else {
-                                    "Paste the code AniList sent back, or approve on " +
-                                        "your phone"
+                                    context.getString(R.string.anilist_empty_error_tv)
                                 }
                                 return@AnimeDialogButton
                             }
@@ -344,7 +333,11 @@ internal fun AniListConnectDialog(
                         }
                     ) {
                         Text(
-                            text = if (busy) "CONNECTING…" else "CONNECT",
+                            text = if (busy) {
+                                stringResource(R.string.action_connecting)
+                            } else {
+                                stringResource(R.string.action_connect)
+                            },
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -358,7 +351,7 @@ internal fun AniListConnectDialog(
 
                 AnimeDialogButton(phone = phone, onClick = onDismiss) {
                     Text(
-                        text = "CANCEL",
+                        text = stringResource(R.string.action_cancel),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
@@ -370,7 +363,7 @@ internal fun AniListConnectDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Or read a PUBLIC AniList profile - no account needed.",
+                text = stringResource(R.string.anilist_public_profile_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -379,7 +372,7 @@ internal fun AniListConnectDialog(
                 phone = phone,
                 value = username,
                 onValueChange = { entered -> username = entered },
-                placeholder = "AniList username",
+                placeholder = stringResource(R.string.anilist_username_placeholder),
                 modifier = Modifier.fillMaxWidth(),
                 onDone = {
                     keyboard?.hide()

@@ -25,6 +25,7 @@ import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedCounts
 import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
@@ -115,16 +117,14 @@ fun TraktConnectScreenMobile(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "TRAKT CONNECT",
+                        text = stringResource(R.string.trakt_connect_title),
                         color = KBAccent,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
                     )
 
                     Text(
-                        text = "Connect your Trakt account to scrobble playback and " +
-                            "keep watched state in sync. Your watch history stays on " +
-                            "this device if you disconnect.",
+                        text = stringResource(R.string.trakt_connect_body),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -132,10 +132,8 @@ fun TraktConnectScreenMobile(
                     when {
                         !uiState.isConfigured -> {
                             TraktStatusPanel(
-                                title = "Not available in this build",
-                                message = "This build has no Trakt client id, so Trakt " +
-                                    "cannot be connected. Set TRAKT_CLIENT_ID for the " +
-                                    "build and reinstall."
+                                title = stringResource(R.string.trakt_unconfigured_title),
+                                message = stringResource(R.string.trakt_unconfigured_body)
                             )
                         }
 
@@ -144,18 +142,18 @@ fun TraktConnectScreenMobile(
                         // connected" over silently dead scrobbles and totals.
                         uiState.isConnected && uiState.needsReconnect -> {
                             TraktStatusPanel(
-                                title = "Trakt needs reconnecting",
+                                title = stringResource(R.string.trakt_needs_reconnect_title),
                                 message = uiState.statusMessage
-                                    ?: "This device's Trakt session was refused."
+                                    ?: stringResource(R.string.trakt_session_refused)
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 KBButton(
-                                    label = "RECONNECT",
+                                    label = stringResource(R.string.action_reconnect),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = vm::startConnect
                                 )
                                 KBButton(
-                                    label = "DISCONNECT",
+                                    label = stringResource(R.string.action_disconnect),
                                     danger = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { showDisconnectConfirm = true }
@@ -164,10 +162,15 @@ fun TraktConnectScreenMobile(
                         }
 
                         uiState.isConnected -> {
+                            val accountSlug = uiState.accountSlug
+                            val connectedMessage = if (accountSlug != null) {
+                                stringResource(R.string.trakt_signed_in_as, accountSlug)
+                            } else {
+                                stringResource(R.string.trakt_connected_body)
+                            }
                             TraktStatusPanel(
-                                title = "Account connected",
-                                message = uiState.accountSlug?.let { "Signed in as $it." }
-                                    ?: "Your Trakt account is connected and ready."
+                                title = stringResource(R.string.trakt_connected_title),
+                                message = connectedMessage
                             )
                             uiState.watchedCounts?.let { counts ->
                                 TraktWatchedCountsRow(counts = counts)
@@ -182,16 +185,16 @@ fun TraktConnectScreenMobile(
                                 // with no way to ask again (trackers I1).
                                 KBButton(
                                     label = if (uiState.isLoadingCounts) {
-                                        "REFRESHING…"
+                                        stringResource(R.string.trakt_refreshing)
                                     } else {
-                                        "REFRESH"
+                                        stringResource(R.string.trakt_refresh)
                                     },
                                     enabled = !uiState.isLoadingCounts,
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = vm::refreshWatchedCountsNow
                                 )
                                 KBButton(
-                                    label = "DISCONNECT",
+                                    label = stringResource(R.string.action_disconnect),
                                     danger = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { showDisconnectConfirm = true }
@@ -213,9 +216,8 @@ fun TraktConnectScreenMobile(
 
                         else -> {
                             TraktStatusPanel(
-                                title = "Device link required",
-                                message = "Generate a code, open the verification " +
-                                    "address on your phone or computer, and enter the code."
+                                title = stringResource(R.string.trakt_device_link_title),
+                                message = stringResource(R.string.trakt_device_link_body)
                             )
 
                             // Linking only: the connected branch has no URL.
@@ -231,7 +233,7 @@ fun TraktConnectScreenMobile(
                                 // installed; the code still has to be typed.
                                 val context = LocalContext.current
                                 KBButton(
-                                    label = "OPEN VERIFICATION PAGE",
+                                    label = stringResource(R.string.trakt_open_verification),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
                                         runCatching {
@@ -252,7 +254,7 @@ fun TraktConnectScreenMobile(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "CODE",
+                                        text = stringResource(R.string.trakt_code_label),
                                         color = KBAccent,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
@@ -273,9 +275,9 @@ fun TraktConnectScreenMobile(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 KBButton(
                                     label = if (uiState.isLoading || uiState.isPolling) {
-                                        "WORKING…"
+                                        stringResource(R.string.trakt_working)
                                     } else {
-                                        "GENERATE CODE"
+                                        stringResource(R.string.trakt_generate_code)
                                     },
                                     // Disabled while polling, as Simkl's twin
                                     // already is: a second tap restarts the
@@ -296,10 +298,9 @@ fun TraktConnectScreenMobile(
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { showDisconnectConfirm = false }
             ) {
-                KBDialogPanel(title = "Disconnect from Trakt?") {
+                KBDialogPanel(title = stringResource(R.string.trakt_disconnect_title)) {
                     Text(
-                        text = "This unlinks your Trakt account. Your local watch " +
-                            "history, resume positions and watched badges are kept.",
+                        text = stringResource(R.string.trakt_disconnect_body_phone),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -310,11 +311,11 @@ fun TraktConnectScreenMobile(
                         // CANCEL first: on a destructive confirm the safe
                         // choice is the left-hand one, as on Remove add-on.
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             onClick = { showDisconnectConfirm = false }
                         )
                         KBButton(
-                            label = "DISCONNECT",
+                            label = stringResource(R.string.action_disconnect),
                             danger = true,
                             onClick = {
                                 showDisconnectConfirm = false
@@ -338,9 +339,8 @@ private fun TraktParentPinCreateGateMobile(
     var confirmPin by remember { mutableStateOf("") }
 
     TraktStatusPanel(
-        title = "Set a parent PIN",
-        message = "Linking an account on a kids profile is a parent's action, and " +
-            "this device has no parent PIN yet."
+        title = stringResource(R.string.trakt_parent_pin_create_title),
+        message = stringResource(R.string.trakt_parent_pin_create_body)
     )
     KBTextField(
         value = newPin,
@@ -348,7 +348,7 @@ private fun TraktParentPinCreateGateMobile(
             newPin = it.filter(Char::isDigit).take(4)
             vm.clearError()
         },
-        placeholder = "New PIN",
+        placeholder = stringResource(R.string.trakt_new_pin_placeholder),
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation()
     )
@@ -358,19 +358,19 @@ private fun TraktParentPinCreateGateMobile(
             confirmPin = it.filter(Char::isDigit).take(4)
             vm.clearError()
         },
-        placeholder = "Confirm PIN",
+        placeholder = stringResource(R.string.trakt_confirm_pin_placeholder),
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation()
     )
     uiState.parentPinMessage?.let { TraktErrorLine(it) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "SET PIN",
+            label = stringResource(R.string.trakt_set_pin),
             modifier = Modifier.fillMaxWidth(),
             onClick = { vm.submitParentPinCreation(newPin, confirmPin) }
         )
         KBButton(
-            label = "CANCEL",
+            label = stringResource(R.string.action_cancel),
             modifier = Modifier.fillMaxWidth(),
             onClick = onBack
         )
@@ -386,8 +386,8 @@ private fun TraktParentPinGateMobile(
     var pin by remember { mutableStateOf("") }
 
     TraktStatusPanel(
-        title = "Parent PIN required",
-        message = "Linking an account on a kids profile is a parent's action."
+        title = stringResource(R.string.trakt_parent_pin_title),
+        message = stringResource(R.string.trakt_parent_pin_body)
     )
     KBTextField(
         value = pin,
@@ -395,21 +395,21 @@ private fun TraktParentPinGateMobile(
             pin = it.filter(Char::isDigit).take(4)
             vm.clearError()
         },
-        placeholder = "••••",
+        placeholder = stringResource(R.string.trakt_pin_placeholder),
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation()
     )
     if (uiState.pinError) {
-        TraktErrorLine("Wrong PIN — try again")
+        TraktErrorLine(stringResource(R.string.trakt_wrong_pin))
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "UNLOCK",
+            label = stringResource(R.string.trakt_unlock),
             modifier = Modifier.fillMaxWidth(),
             onClick = { vm.submitParentPin(pin) }
         )
         KBButton(
-            label = "CANCEL",
+            label = stringResource(R.string.action_cancel),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 vm.cancelParentPin()
@@ -453,12 +453,12 @@ private fun TraktWatchedCountsRow(counts: TraktWatchedCounts) {
         modifier = Modifier.fillMaxWidth()
     ) {
         TraktWatchedCountTile(
-            label = "MOVIES WATCHED",
+            label = stringResource(R.string.trakt_movies_watched),
             value = counts.movies,
             modifier = Modifier.weight(1f)
         )
         TraktWatchedCountTile(
-            label = "SHOWS WATCHED",
+            label = stringResource(R.string.trakt_shows_watched),
             value = counts.shows,
             modifier = Modifier.weight(1f)
         )

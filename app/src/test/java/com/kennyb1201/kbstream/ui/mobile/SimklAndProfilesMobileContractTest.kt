@@ -138,7 +138,8 @@ class SimklAndProfilesMobileContractTest {
         }
         assertTrue(
             "the code is shown as a code, with its own label",
-            mobile.contains("\"CODE\"") && mobile.contains("style = MaterialTheme.typography.displaySmall")
+            mobile.contains("R.string.simkl_code_label") &&
+                mobile.contains("style = MaterialTheme.typography.displaySmall")
         )
     }
 
@@ -221,11 +222,11 @@ class SimklAndProfilesMobileContractTest {
             "with no credential it creates the parent PIN before leaving",
             mobile.contains("ProfileManager.isValidPin(exitGateNew)") &&
                 mobile.contains("KidsTimeGuard.setParentPin(exitGateNew)") &&
-                mobile.contains("PINs don't match")
+                mobile.contains("R.string.profile_picker_pin_mismatch")
         )
         assertTrue(
             "MANAGE sits in the same grid and is gated the same way",
-            mobile.contains("\"MANAGE\"") &&
+            mobile.contains("R.string.profile_picker_manage") &&
                 mobile.contains("ExitGateAction.Manage")
         )
     }

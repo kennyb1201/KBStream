@@ -108,17 +108,20 @@ class StatsScreenMobileContractTest {
             assertTrue("mobile stats must read $read", mobile.contains(read))
         }
         listOf(
-            "\"Titles finished\"",
-            "\"Episodes finished\"",
-            "\"Movies finished\"",
-            "\"Finished runtime\"",
+            "stats_titles_finished",
+            "stats_episodes_finished",
+            "stats_movies_finished",
+            "stats_finished_runtime",
             // The header renamed with the ranking it describes: the list ranks
             // every finished title, movies included (stats C2).
-            "\"TOP TITLES\"",
-            "\"Nothing finished yet — the titles you complete \"",
-            "\"1 day streak\""
-        ).forEach { wording ->
-            assertTrue("the phone must keep the TV's wording: $wording", mobile.contains(wording))
+            "stats_top_titles",
+            "stats_nothing_finished",
+            "stats_day_streak_one"
+        ).forEach { key ->
+            assertTrue(
+                "the phone must keep the TV's wording: R.string.$key",
+                mobile.contains("R.string.$key")
+            )
         }
         assertTrue(
             "runtime must use the shared formatter, not a second copy",
@@ -126,7 +129,8 @@ class StatsScreenMobileContractTest {
         )
         assertTrue(
             "top shows must say 'episodes finished' the same way",
-            mobile.contains("\" episodes finished\"") || mobile.contains("episodes finished\"")
+            mobile.contains("R.string.stats_top_show_episodes_finished") &&
+                mobile.contains("R.string.stats_top_show_episode_one_finished")
         )
     }
 

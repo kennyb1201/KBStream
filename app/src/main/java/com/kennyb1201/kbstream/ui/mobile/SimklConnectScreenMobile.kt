@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
@@ -132,15 +134,14 @@ fun SimklConnectScreenMobile(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "SIMKL CONNECT",
+                        text = stringResource(R.string.simkl_title),
                         color = KBAccent,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
                     )
 
                     Text(
-                        text = "Connect your Simkl account to sync activity and " +
-                            "continue watching data.",
+                        text = stringResource(R.string.simkl_intro),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -150,10 +151,8 @@ fun SimklConnectScreenMobile(
                         // no client id says so instead of offering a code request
                         // that can only fail (trackers I2).
                         SimklStatusPanel(
-                            title = "Not available in this build",
-                            message = "This build has no Simkl client id, so Simkl cannot " +
-                                "be connected. Set SIMKL_CLIENT_ID for the build and " +
-                                "reinstall."
+                            title = stringResource(R.string.simkl_unconfigured_title),
+                            message = stringResource(R.string.simkl_unconfigured_body)
                         )
                     } else if (uiState.requiresParentPin) {
                         // Before the connected branch (F1/F2): a connected kids
@@ -165,10 +164,15 @@ fun SimklConnectScreenMobile(
                             isConnected = uiState.isConnected
                         )
                     } else if (uiState.isConnected) {
+                        val accountName = uiState.accountName
+                        val connectedMessage = if (accountName != null) {
+                            stringResource(R.string.simkl_connected_signed_in, accountName)
+                        } else {
+                            stringResource(R.string.simkl_connected_ready)
+                        }
                         SimklStatusPanel(
-                            title = "Account connected",
-                            message = uiState.accountName?.let { "Signed in as $it." }
-                                ?: "Your Simkl account is connected and ready."
+                            title = stringResource(R.string.simkl_connected_title),
+                            message = connectedMessage
                         )
 
                         uiState.watchedCounts?.let { counts ->
@@ -177,12 +181,12 @@ fun SimklConnectScreenMobile(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SimklCountTile(
-                                    label = "MOVIES WATCHED",
+                                    label = stringResource(R.string.simkl_movies_watched),
                                     value = counts.movies,
                                     modifier = Modifier.weight(1f)
                                 )
                                 SimklCountTile(
-                                    label = "SERIES WATCHED",
+                                    label = stringResource(R.string.simkl_series_watched),
                                     value = counts.series,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -191,7 +195,7 @@ fun SimklConnectScreenMobile(
 
                         if (uiState.isLoadingWatching) {
                             Text(
-                                text = "Fetching continue watching…",
+                                text = stringResource(R.string.simkl_fetching_continue),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -218,9 +222,7 @@ fun SimklConnectScreenMobile(
                         // about the same session.
                         if (uiState.isLegacySession) {
                             Text(
-                                text = "This device is signed in with the old Simkl " +
-                                    "sign-in. Reconnect to keep syncing after Simkl " +
-                                    "retires it.",
+                                text = stringResource(R.string.simkl_legacy_session_notice),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -228,7 +230,7 @@ fun SimklConnectScreenMobile(
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             KBButton(
-                                label = "REFRESH",
+                                label = stringResource(R.string.simkl_refresh),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = vm::refreshSimklNow
                             )
@@ -236,7 +238,7 @@ fun SimklConnectScreenMobile(
                             // is what asks for the parent PIN.
                             if (uiState.isLegacySession) {
                                 KBButton(
-                                    label = "RECONNECT",
+                                    label = stringResource(R.string.action_reconnect),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = vm::generateCode
                                 )
@@ -244,7 +246,7 @@ fun SimklConnectScreenMobile(
                             // And DISCONNECT on a kids profile as well (F2): the
                             // PIN comes first, the confirmation after it.
                             KBButton(
-                                label = "DISCONNECT",
+                                label = stringResource(R.string.action_disconnect),
                                 danger = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
@@ -274,9 +276,8 @@ fun SimklConnectScreenMobile(
                         }
 
                         SimklStatusPanel(
-                            title = "Device link required",
-                            message = "Generate a code, then open the verification " +
-                                "URL on your phone or computer and enter the code."
+                            title = stringResource(R.string.simkl_device_link_title),
+                            message = stringResource(R.string.simkl_device_link_body)
                         )
 
                         // Linking only: no QR on the connected branch above.
@@ -289,7 +290,7 @@ fun SimklConnectScreenMobile(
                             // instead of a typed URL.
                             val context = LocalContext.current
                             KBButton(
-                                label = "OPEN VERIFICATION PAGE",
+                                label = stringResource(R.string.simkl_open_verification_page),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     runCatching {
@@ -313,7 +314,7 @@ fun SimklConnectScreenMobile(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = "CODE",
+                                    text = stringResource(R.string.simkl_code_label),
                                     color = KBAccent,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
@@ -328,8 +329,11 @@ fun SimklConnectScreenMobile(
                                 // The code's own lifetime, counting down (F1).
                                 uiState.secondsRemaining?.let { left ->
                                     Text(
-                                        text = "expires in " +
-                                            "${left / 60}:${(left % 60).toString().padStart(2, '0')}",
+                                        text = stringResource(
+                                            R.string.simkl_expires_in,
+                                            "${left / 60}:" +
+                                                "${(left % 60).toString().padStart(2, '0')}"
+                                        ),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.labelMedium,
                                         modifier = Modifier.padding(top = 8.dp)
@@ -361,17 +365,18 @@ fun SimklConnectScreenMobile(
                             // viewer re-approve a new one.
                             if (uiState.canResumePoll) {
                                 KBButton(
-                                    label = "RETRY",
+                                    label = stringResource(R.string.action_retry),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = vm::retryPoll
                                 )
                             }
                             KBButton(
                                 label = when {
-                                    uiState.isLoading -> "WORKING…"
+                                    uiState.isLoading ->
+                                        stringResource(R.string.simkl_working)
                                     uiState.linkedElsewhereName != null ->
                                         SimklLinkOfferCopy.ACTION
-                                    else -> "GENERATE CODE"
+                                    else -> stringResource(R.string.action_generate_code)
                                 },
                                 enabled = !uiState.isLoading,
                                 modifier = Modifier.fillMaxWidth(),
@@ -428,11 +433,11 @@ fun SimklConnectScreenMobile(
                             modifier = Modifier.padding(top = 8.dp)
                         ) {
                             KBButton(
-                                label = "CANCEL",
+                                label = stringResource(R.string.action_cancel),
                                 onClick = { showDisconnectConfirm = false }
                             )
                             KBButton(
-                                label = "DISCONNECT",
+                                label = stringResource(R.string.action_disconnect),
                                 danger = true,
                                 onClick = {
                                     showDisconnectConfirm = false
@@ -467,10 +472,9 @@ private fun SimklParentPinGateMobile(
     var pin by remember { mutableStateOf("") }
 
     SimklStatusPanel(
-        title = "Parent PIN required",
+        title = stringResource(R.string.trakt_parent_pin_title),
         // "Linking or disconnecting": this gate covers both acts now (F2).
-        message = "Linking or disconnecting an account on a kids profile is " +
-            "a parent's action."
+        message = stringResource(R.string.simkl_parent_pin_kids_action)
     )
     KBTextField(
         value = pin,
@@ -478,25 +482,25 @@ private fun SimklParentPinGateMobile(
             pin = it.filter(Char::isDigit).take(4)
             vm.clearPinError()
         },
-        placeholder = "••••",
+        placeholder = stringResource(R.string.trakt_pin_placeholder),
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation()
     )
     if (uiState.pinError) {
         Text(
-            text = "Wrong PIN — try again",
+            text = stringResource(R.string.trakt_wrong_pin),
             color = KBRust,
             style = MaterialTheme.typography.bodyMedium
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "UNLOCK",
+            label = stringResource(R.string.simkl_unlock),
             modifier = Modifier.fillMaxWidth(),
             onClick = { vm.submitParentPin(pin) }
         )
         KBButton(
-            label = "CANCEL",
+            label = stringResource(R.string.action_cancel),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 vm.cancelParentPin()
@@ -525,7 +529,7 @@ private fun SimklParentPinCreateGateMobile(
     var confirmPin by remember { mutableStateOf("") }
 
     SimklStatusPanel(
-        title = "Set a parent PIN",
+        title = stringResource(R.string.trakt_parent_pin_create_title),
         // F3: the sentence is the prompt's reason now, not the whole screen.
         message = SimklParentPinCopy.MISSING
     )
@@ -535,7 +539,7 @@ private fun SimklParentPinCreateGateMobile(
             newPin = it.filter(Char::isDigit).take(4)
             vm.clearPinError()
         },
-        placeholder = "New PIN",
+        placeholder = stringResource(R.string.trakt_new_pin_placeholder),
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation()
     )
@@ -545,7 +549,7 @@ private fun SimklParentPinCreateGateMobile(
             confirmPin = it.filter(Char::isDigit).take(4)
             vm.clearPinError()
         },
-        placeholder = "Confirm PIN",
+        placeholder = stringResource(R.string.trakt_confirm_pin_placeholder),
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation()
     )
@@ -558,12 +562,12 @@ private fun SimklParentPinCreateGateMobile(
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "SET PIN",
+            label = stringResource(R.string.trakt_set_pin),
             modifier = Modifier.fillMaxWidth(),
             onClick = { vm.submitParentPinCreation(newPin, confirmPin) }
         )
         KBButton(
-            label = "CANCEL",
+            label = stringResource(R.string.action_cancel),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 vm.cancelParentPin()

@@ -75,12 +75,21 @@ class GuideCellDensityContractTest {
     @Test
     fun `the second line wins the slot, so the title caps`() {
         listOf("tv" to tvCell, "phone" to phoneCell).forEach { (surface, cell) ->
+            val secondLine = if (surface == "tv") {
+                "val secondLine = score?.line ?: \"REMINDER SET\".takeIf { reminderSet }"
+            } else {
+                "val secondLine = score?.line ?: reminderText.takeIf { reminderSet }"
+            }
             assertTrue(
                 "$surface: one secondLine value feeds both the title cap and the slot",
-                cell.contains("val secondLine = score?.line ?: \"REMINDER SET\".takeIf { reminderSet }") &&
+                cell.contains(secondLine) &&
                     cell.contains("cellTitleMaxLines(widthDp, secondLine != null)")
             )
         }
+        assertTrue(
+            "the phone reads the reminder wording from resources",
+            phoneCell.contains("R.string.guide_grid_reminder_set")
+        )
     }
 
     // ── F2: the edge, the shade, the ticks ────────────────────────────────

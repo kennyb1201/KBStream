@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -29,6 +30,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -54,7 +56,7 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
  */
 internal fun voiceSearchIntent(
     context: Context,
-    prompt: String = "Search KBStream"
+    prompt: String = context.getString(R.string.voice_search_prompt)
 ): Intent {
     val base = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(
@@ -131,7 +133,7 @@ internal fun voiceSearchAvailable(context: Context): Boolean =
 @Composable
 internal fun rememberVoiceSearch(
     onTranscript: (String) -> Unit,
-    prompt: String = "Search KBStream"
+    prompt: String = stringResource(R.string.voice_search_prompt)
 ): (Context) -> Boolean {
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -166,7 +168,7 @@ internal fun rememberVoiceSearch(
 internal fun VoiceSearchChip(
     onTranscript: (String) -> Unit,
     modifier: Modifier = Modifier,
-    prompt: String = "Search KBStream",
+    prompt: String = stringResource(R.string.voice_search_prompt),
     onUnavailable: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -234,7 +236,7 @@ internal fun VoiceSearchChip(
         ) {
             Icon(
                 imageVector = Icons.Default.Mic,
-                contentDescription = "Voice search",
+                contentDescription = stringResource(R.string.voice_search_label),
                 // tv Surface drives tv-material's LocalContentColor, not
                 // material3's — read it explicitly so the mic follows the
                 // same KBTextLo -> KBVoid flip as the label on focus.
@@ -242,7 +244,7 @@ internal fun VoiceSearchChip(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "Voice search",
+                text = stringResource(R.string.voice_search_label),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = 7.dp)
             )

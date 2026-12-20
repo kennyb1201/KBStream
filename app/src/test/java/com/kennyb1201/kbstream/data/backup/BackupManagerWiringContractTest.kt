@@ -25,6 +25,9 @@ class BackupManagerWiringContractTest {
     private val sync by lazy { read("$root/data/sync/SupabaseSync.kt") }
     private val prefs by lazy { read("$root/data/sync/SyncPrefsPayload.kt") }
     private val dialogs by lazy { read("$root/ui/settings/BackupDialogs.kt") }
+    private val strings by lazy {
+        File(findSourceRoot().parentFile, "res/values/strings.xml").readText()
+    }
     private val tv by lazy { read("$root/ui/settings/SettingsScreen.kt") }
     private val mobile by lazy { read("$root/ui/mobile/SettingsScreenMobile.kt") }
 
@@ -165,11 +168,17 @@ class BackupManagerWiringContractTest {
     fun `plaintext export needs the explicit warning on both surfaces`() {
         assertTrue(
             "the warning names the add-on URL risk",
-            dialogs.contains("add-on URLs") && dialogs.contains("Treat it")
+            strings.contains("add-on URLs") && strings.contains("Treat it") &&
+                dialogs.contains("R.string.backup_plaintext_warning")
         )
         assertTrue(
             "the encrypted path is the default button",
-            dialogs.contains("SAVE ENCRYPTED") && dialogs.contains("EXPORT UNENCRYPTED")
+            dialogs.contains("R.string.backup_save_encrypted") &&
+                dialogs.contains("R.string.backup_export_unencrypted") &&
+                strings.contains("<string name=\"backup_save_encrypted\">SAVE ENCRYPTED</string>") &&
+                strings.contains(
+                    "<string name=\"backup_export_unencrypted\">EXPORT UNENCRYPTED</string>"
+                )
         )
         assertTrue(
             "the TV surface can only reach plaintext through the dialog",

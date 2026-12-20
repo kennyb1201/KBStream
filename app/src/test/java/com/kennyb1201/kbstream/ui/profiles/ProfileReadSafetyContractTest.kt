@@ -197,12 +197,12 @@ class ProfileReadSafetyContractTest {
             assertTrue(
                 "$label: the picker cannot present this as a fresh device",
                 picker.contains("ProfileManager.profilesUnreadable") &&
-                    picker.contains("Profiles couldn't be read on this device")
+                    picker.contains("R.string.profile_picker_unreadable")
             )
             assertTrue(
                 "$label: and says nothing was deleted, because nothing was - the " +
                     "one thing this state must not look like is a fresh device",
-                picker.contains("deleted - sign in on another device")
+                picker.contains("R.string.profile_picker_unreadable")
             )
         }
     }

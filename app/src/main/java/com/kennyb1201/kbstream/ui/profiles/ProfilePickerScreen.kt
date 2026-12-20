@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -306,7 +307,7 @@ fun ProfilePickerScreen(
                 modifier = Modifier.size(41.dp)
             )
             Text(
-                text = "KBSTREAM",
+                text = stringResource(R.string.splash_wordmark),
                 color = KBAccent,
                 // The splash's wordmark, one step down: same accent, same 6sp
                 // tracking, so the two read as one brand.
@@ -327,7 +328,7 @@ fun ProfilePickerScreen(
         // The screen's name, through the shared page title (Batch F item 38):
         // it was a headlineMedium+Bold of its own, so walking in from Library
         // or Add-ons changed the size of the app's name for the screen.
-        KBPageTitle(text = "Who's watching?")
+        KBPageTitle(text = stringResource(R.string.profile_picker_title))
 
         if (profilesUnreadable) {
             // The one thing this state must not look like is a fresh device.
@@ -336,9 +337,7 @@ fun ProfilePickerScreen(
             // sentence says where it comes back from rather than offering a
             // create that would be refused.
             Text(
-                text = "Profiles couldn't be read on this device. Nothing has been " +
-                    "deleted - sign in on another device to restore them, then open " +
-                    "this screen again.",
+                text = stringResource(R.string.profile_picker_unreadable),
                 color = KBDangerHi,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -405,7 +404,7 @@ fun ProfilePickerScreen(
                 // A control label in the same slot as the names: ALL CAPS is how
                 // every other chip and button in the app is written, so the one
                 // tile that is an action rather than a person reads as one.
-                name = "MANAGE",
+                name = stringResource(R.string.profile_picker_manage),
                 avatarIndex = -1,
                 customAvatarUrl = null,
                 selected = false,
@@ -470,7 +469,7 @@ fun ProfilePickerScreen(
             // The shared dialog plate: heading, then the profile it is asking
             // about.
             KBDialogPanel(
-                title = "Enter PIN",
+                title = stringResource(R.string.profile_picker_enter_pin_title),
                 subtitle = pinProfile.name,
                 width = 420.dp
             ) {
@@ -480,19 +479,19 @@ fun ProfilePickerScreen(
                         pinEntry = it.filter(Char::isDigit).take(4)
                         pinError = false
                     },
-                    placeholder = "••••",
+                    placeholder = stringResource(R.string.trakt_pin_placeholder),
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
                 )
                 if (pinError) {
                     Text(
-                        text = "Wrong PIN — try again",
+                        text = stringResource(R.string.trakt_wrong_pin),
                         color = KBDangerHi,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     pinTarget = null
@@ -554,17 +553,15 @@ fun ProfilePickerScreen(
             }
         ) {
             KBDialogPanel(
-                title = "Parent PIN",
+                title = stringResource(R.string.profile_picker_parent_pin_title),
                 subtitle = gateProfile?.name,
                 width = 460.dp
             ) {
                 Text(
                     text = if (creating) {
-                        "This profile asks for a PIN before it can be left, and " +
-                            "no PIN is set on this TV yet. Set one now - it stays " +
-                            "with the device, not the profile."
+                        stringResource(R.string.profile_picker_parent_pin_create_body_tv)
                     } else {
-                        "Enter this profile's PIN to leave it, or the parent PIN."
+                        stringResource(R.string.profile_picker_parent_pin_enter_body)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
@@ -576,7 +573,9 @@ fun ProfilePickerScreen(
                             exitGateNew = it.filter(Char::isDigit).take(4)
                             exitGateCreateError = null
                         },
-                        placeholder = "New PIN (4 digits)",
+                        placeholder = stringResource(
+                            R.string.profile_picker_new_pin_placeholder
+                        ),
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                         visualTransformation =
                             androidx.compose.ui.text.input.PasswordVisualTransformation()
@@ -587,7 +586,9 @@ fun ProfilePickerScreen(
                             exitGateConfirm = it.filter(Char::isDigit).take(4)
                             exitGateCreateError = null
                         },
-                        placeholder = "Confirm PIN",
+                        placeholder = stringResource(
+                            R.string.trakt_confirm_pin_placeholder
+                        ),
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                         visualTransformation =
                             androidx.compose.ui.text.input.PasswordVisualTransformation()
@@ -603,11 +604,16 @@ fun ProfilePickerScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        KBButton(label = "SAVE", enabled = true) {
+                        KBButton(label = stringResource(R.string.action_save), enabled = true) {
                             val failure = when {
                                 !ProfileManager.isValidPin(exitGateNew) ->
-                                    "The parent PIN must be 4 digits"
-                                exitGateNew != exitGateConfirm -> "PINs don't match"
+                                    pickerContext.getString(
+                                        R.string.profile_picker_pin_invalid
+                                    )
+                                exitGateNew != exitGateConfirm ->
+                                    pickerContext.getString(
+                                        R.string.profile_picker_pin_mismatch
+                                    )
                                 else -> null
                             }
                             if (failure != null) {
@@ -617,7 +623,7 @@ fun ProfilePickerScreen(
                                 runGateAction()
                             }
                         }
-                        KBButton(label = "CANCEL", enabled = true) {
+                        KBButton(label = stringResource(R.string.action_cancel), enabled = true) {
                             exitGateAction = null
                             exitGateNew = ""
                             exitGateConfirm = ""
@@ -631,20 +637,20 @@ fun ProfilePickerScreen(
                             exitGateEntry = it.filter(Char::isDigit).take(4)
                             exitGateError = false
                         },
-                        placeholder = "••••",
+                        placeholder = stringResource(R.string.trakt_pin_placeholder),
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                         visualTransformation =
                             androidx.compose.ui.text.input.PasswordVisualTransformation()
                     )
                     if (exitGateError) {
                         Text(
-                            text = "Wrong PIN — try again",
+                            text = stringResource(R.string.trakt_wrong_pin),
                             color = KBDangerHi,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     KBButton(
-                        label = "CANCEL",
+                        label = stringResource(R.string.action_cancel),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         exitGateAction = null
@@ -819,7 +825,9 @@ private fun ProfileAvatarTile(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_profile_manage),
-                            contentDescription = "Manage profiles",
+                            contentDescription = stringResource(
+                                R.string.profile_picker_manage_description
+                            ),
                             tint = KBTextLo,
                             modifier = Modifier.size(30.dp)
                         )

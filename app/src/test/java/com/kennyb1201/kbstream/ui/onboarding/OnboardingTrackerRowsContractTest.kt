@@ -50,12 +50,25 @@ class OnboardingTrackerRowsContractTest {
     @Test
     fun `both surfaces offer BingeCat and the anime trackers`() {
         listOf(tv to "OnboardingSourceRow(", phone to "OnboardingSourceRowMobile(").forEach { (screen, row) ->
-            assertTrue("a BingeCat hand-off ($row)", screen.contains("title = \"Connect BingeCat\""))
+            assertTrue(
+                "a BingeCat hand-off ($row)",
+                screen.contains(
+                    "title = stringResource(R.string.onboarding_connect_bingecat_title)"
+                )
+            )
             assertTrue("with its own page", screen.contains("onOpenBingeCat"))
-            assertTrue("and one anime-tracker hand-off", screen.contains("title = \"Anime trackers\""))
+            assertTrue(
+                "and one anime-tracker hand-off",
+                screen.contains(
+                    "title = stringResource(R.string.onboarding_anime_trackers_title)"
+                )
+            )
             assertTrue(
                 "the description names the three, so the row says what it opens",
-                screen.contains("description = \"MyAnimeList, AniList or Kitsu\"")
+                screen.contains(
+                    "description = " +
+                        "stringResource(R.string.onboarding_anime_trackers_description)"
+                )
             )
             assertTrue("the row is what opens the sheet", screen.contains("onClick = { showAnimeTrackers = true }"))
         }

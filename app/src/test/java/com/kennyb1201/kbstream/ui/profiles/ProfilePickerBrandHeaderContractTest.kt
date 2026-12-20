@@ -82,7 +82,7 @@ class ProfilePickerBrandHeaderContractTest {
 
     @Test
     fun `the mark and the wordmark sit above the title on the television picker`() {
-        val region = header(tv, "KBPageTitle(text = \"Who's watching?\")")
+        val region = header(tv, "KBPageTitle(text = stringResource(R.string.profile_picker_title))")
         assertTrue(
             "the mark comes first, at the RING's size: the tight drawable hugs " +
                 "the artwork, so 41dp is the 41dp ring the icon layer painted: $region",
@@ -90,7 +90,7 @@ class ProfilePickerBrandHeaderContractTest {
         )
         assertTrue(
             "then the app's name, in the splash's accent: $region",
-            region.contains("text = \"KBSTREAM\"") && region.contains("color = KBAccent")
+            region.contains("text = stringResource(R.string.splash_wordmark)") && region.contains("color = KBAccent")
         )
         assertTrue(
             "the gap to the title is the header's own, so the tiles keep theirs",
@@ -100,14 +100,14 @@ class ProfilePickerBrandHeaderContractTest {
 
     @Test
     fun `the same header sits above the title on the phone picker`() {
-        val region = header(phone, "text = \"Who's watching?\"")
+        val region = header(phone, "text = stringResource(R.string.profile_picker_title)")
         assertTrue(
             "the mark, the phone's ring size: $region",
             region.contains("Image(") && region.contains("Modifier.size(32.dp)")
         )
         assertTrue(
             "and the app's name in the splash's accent: $region",
-            region.contains("text = \"KBSTREAM\"") && region.contains("color = KBAccent")
+            region.contains("text = stringResource(R.string.splash_wordmark)") && region.contains("color = KBAccent")
         )
         assertTrue(
             "with the phone's gap to the title",
@@ -118,8 +118,8 @@ class ProfilePickerBrandHeaderContractTest {
     @Test
     fun `the mark sits beside the wordmark, not above it`() {
         listOf(
-            "tv" to header(tv, "KBPageTitle(text = \"Who's watching?\")"),
-            "phone" to header(phone, "text = \"Who's watching?\"")
+            "tv" to header(tv, "KBPageTitle(text = stringResource(R.string.profile_picker_title))"),
+            "phone" to header(phone, "text = stringResource(R.string.profile_picker_title)")
         ).forEach { (surface, region) ->
             assertTrue(
                 "$surface: the pair is a row, so the mark's end is left of the " +
@@ -138,7 +138,7 @@ class ProfilePickerBrandHeaderContractTest {
             )
             assertTrue(
                 "$surface: the icon is drawn first, so it leads the name",
-                region.indexOf("Image(") in 0 until region.indexOf("text = \"KBSTREAM\"")
+                region.indexOf("Image(") in 0 until region.indexOf("text = stringResource(R.string.splash_wordmark)")
             )
             assertTrue(
                 "$surface: an 8dp gap replaces the old 6dp top padding",
@@ -162,7 +162,7 @@ class ProfilePickerBrandHeaderContractTest {
         listOf("tv" to tv, "phone" to phone).forEach { (surface, source) ->
             assertTrue(
                 "$surface: the wordmark is the splash's, with its 6sp tracking",
-                source.contains("text = \"KBSTREAM\"") &&
+                source.contains("text = stringResource(R.string.splash_wordmark)") &&
                     source.contains("letterSpacing = 6.sp")
             )
             assertFalse(
@@ -197,12 +197,12 @@ class ProfilePickerBrandHeaderContractTest {
             // mark 41dp + gap 8dp - 6sp = 43dp, and 32 + 8 - 6 = 34dp.
             Triple(
                 "tv",
-                header(tv, "KBPageTitle(text = \"Who's watching?\")"),
+                header(tv, "KBPageTitle(text = stringResource(R.string.profile_picker_title))"),
                 "Modifier.width(43.dp)"
             ),
             Triple(
                 "phone",
-                header(phone, "text = \"Who's watching?\""),
+                header(phone, "text = stringResource(R.string.profile_picker_title)"),
                 "Modifier.width(34.dp)"
             )
         )
@@ -215,7 +215,7 @@ class ProfilePickerBrandHeaderContractTest {
             assertTrue(
                 "$surface: the Spacer must sit AFTER the wordmark, or it balances " +
                     "the wrong side and doubles the offset",
-                region.indexOf("text = \"KBSTREAM\"") in 0 until region.indexOf(spacer)
+                region.indexOf("text = stringResource(R.string.splash_wordmark)") in 0 until region.indexOf(spacer)
             )
         }
     }
@@ -223,8 +223,8 @@ class ProfilePickerBrandHeaderContractTest {
     @Test
     fun `the header cannot take focus or a screen reader from the tiles`() {
         listOf(
-            "tv" to header(tv, "KBPageTitle(text = \"Who's watching?\")"),
-            "phone" to header(phone, "text = \"Who's watching?\"")
+            "tv" to header(tv, "KBPageTitle(text = stringResource(R.string.profile_picker_title))"),
+            "phone" to header(phone, "text = stringResource(R.string.profile_picker_title)")
         ).forEach { (surface, region) ->
             assertTrue(
                 "$surface: the mark is decorative - the wordmark is the name",

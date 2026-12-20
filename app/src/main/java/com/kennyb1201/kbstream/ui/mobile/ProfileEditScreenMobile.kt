@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
@@ -76,6 +78,8 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
+
+private const val PLUS_GLYPH = "+"
 
 /**
  * Create/edit a profile, for a finger.
@@ -234,7 +238,7 @@ fun ProfileEditScreenMobile(
         parentPinError = null
         if (refused && wasGated) {
             feedback.show(
-                text = "A parent PIN is needed for that",
+                text = context.getString(R.string.profile_edit_parent_pin_needed),
                 isError = true
             )
         }
@@ -257,7 +261,10 @@ fun ProfileEditScreenMobile(
     // parent-PIN gate it always had (see the TV editor's deleteProfile).
     val deleteProfile: (ProfileManager.Profile) -> Unit = { target ->
         if (KidsGate.deleteNeedsPin(target, ProfileManager.activeProfile.value)) {
-            gateWithParentPin("Required to delete this profile", target) {
+            gateWithParentPin(
+                context.getString(R.string.profile_edit_required_delete),
+                target
+            ) {
                 ProfileManager.delete(context, target.id)
                 onDone()
             }
@@ -283,10 +290,13 @@ fun ProfileEditScreenMobile(
             if (!currentOk || !newPinOk) {
                 feedback.show(
                     text = when {
-                        !currentOk -> "Current PIN is incorrect"
-                        pinChanged && newPinInput.length != 4 ->
-                            "The new PIN must be 4 digits"
-                        else -> "PINs don't match"
+                        !currentOk -> context.getString(
+                            R.string.profile_edit_current_pin_incorrect
+                        )
+                        pinChanged && newPinInput.length != 4 -> context.getString(
+                            R.string.profile_edit_new_pin_invalid
+                        )
+                        else -> context.getString(R.string.profile_edit_pins_mismatch)
                     },
                     isError = true
                 )
@@ -302,8 +312,7 @@ fun ProfileEditScreenMobile(
             // the stored list could not be read, not that a profile now exists.
             if (created == null) {
                 feedback.show(
-                    text = "This device's profiles couldn't be read, so nothing " +
-                        "was saved",
+                    text = context.getString(R.string.profile_edit_unreadable),
                     isError = true
                 )
                 return@save
@@ -395,7 +404,13 @@ fun ProfileEditScreenMobile(
                                 // profile's editor. A target with a PIN, or a
                                 // kids sandbox, opens only with the parent PIN.
                                 if (KidsGate.hasOwnPin(p) || KidsGate.isKids(p)) {
-                                    gateWithParentPin("Required to edit ${p.name}", p) {
+                                    gateWithParentPin(
+                                        context.getString(
+                                            R.string.profile_edit_required_edit,
+                                            p.name
+                                        ),
+                                        p
+                                    ) {
                                         effectiveEditId = p.id
                                     }
                                 } else {
@@ -405,7 +420,7 @@ fun ProfileEditScreenMobile(
                         )
                     }
                     TouchChoiceChip(
-                        label = "+ New",
+                        label = stringResource(R.string.profile_edit_new),
                         selected = effectiveEditId == null,
                         onClick = {
                             effectiveEditId = null
@@ -420,36 +435,48 @@ fun ProfileEditScreenMobile(
             }
 
             Text(
-                text = if (editing == null) "New profile" else "Edit profile",
+                text = if (editing == null) {
+                    stringResource(R.string.profile_edit_new_title)
+                } else {
+                    stringResource(R.string.profile_edit_edit_title)
+                },
                 color = KBTextHi,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 16.dp)
             )
 
-            EditSectionMobile("Name", modifier = Modifier.padding(top = 16.dp)) {
+            EditSectionMobile(
+                stringResource(R.string.profile_edit_section_name),
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
                 KBTextField(
                     value = name,
                     onValueChange = { name = it },
-                    placeholder = "Profile name",
+                    placeholder = stringResource(R.string.profile_edit_name_placeholder),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             // ── Parental PIN ─────────────────────────────────────────
-            EditSectionMobile("Parental lock", modifier = Modifier.padding(top = 16.dp)) {
+            EditSectionMobile(
+                stringResource(R.string.profile_edit_section_parental),
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
             Hint(
                 if (editing?.pinHash != null) {
-                    "A PIN is set. Enter the current PIN to change or remove it."
+                    stringResource(R.string.profile_edit_pin_is_set)
                 } else {
-                    "Require a 4-digit PIN to open this profile from Who's Watching."
+                    stringResource(R.string.profile_edit_pin_require)
                 }
             )
             if (editing?.pinHash != null) {
                 PinField(
                     value = currentPinInput,
                     onValueChange = { currentPinInput = it.filter(Char::isDigit).take(4) },
-                    placeholder = "Current PIN"
+                    placeholder = stringResource(
+                        R.string.profile_edit_current_pin_placeholder
+                    )
                 )
             }
             Row(
@@ -461,7 +488,7 @@ fun ProfileEditScreenMobile(
                 KBTextField(
                     value = newPinInput,
                     onValueChange = { newPinInput = it.filter(Char::isDigit).take(4) },
-                    placeholder = "New PIN",
+                    placeholder = stringResource(R.string.trakt_new_pin_placeholder),
                     modifier = Modifier.weight(1f),
                     keyboardType = KeyboardType.NumberPassword,
                     visualTransformation = PasswordVisualTransformation()
@@ -469,7 +496,9 @@ fun ProfileEditScreenMobile(
                 KBTextField(
                     value = confirmPinInput,
                     onValueChange = { confirmPinInput = it.filter(Char::isDigit).take(4) },
-                    placeholder = "Confirm",
+                    placeholder = stringResource(
+                        R.string.profile_edit_confirm_placeholder_phone
+                    ),
                     modifier = Modifier.weight(1f),
                     keyboardType = KeyboardType.NumberPassword,
                     visualTransformation = PasswordVisualTransformation()
@@ -479,19 +508,22 @@ fun ProfileEditScreenMobile(
             }
 
             // ── Guest profile ────────────────────────────────────────
-            EditSectionMobile("Guest profile", modifier = Modifier.padding(top = 16.dp)) {
+            EditSectionMobile(
+                stringResource(R.string.profile_edit_guest_profile),
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
             Hint(
                 if (guestProfile) {
-                    "Home leads with a fixed set of built-in rails - the two Top 10 " +
-                        "rows, new releases, airing now, trending, popular and top " +
-                        "rated - so this profile needs no add-ons."
+                    stringResource(R.string.profile_edit_guest_on)
                 } else {
-                    "Turn on for a profile that needs no add-ons: Home leads with " +
-                        "built-in TMDB rails for movies and shows."
+                    stringResource(R.string.profile_edit_guest_off)
                 }
             )
             ChipRow(
-                options = listOf("Off" to false, "On" to true),
+                options = listOf(
+                    stringResource(R.string.profile_edit_off) to false,
+                    stringResource(R.string.profile_edit_on) to true
+                ),
                 selected = guestProfile,
                 onSelect = { guestProfile = it }
             )
@@ -499,14 +531,15 @@ fun ProfileEditScreenMobile(
             }
 
             // ── Kids Mode ────────────────────────────────────────────
-            EditSectionMobile("Kids Mode", modifier = Modifier.padding(top = 16.dp)) {
+            EditSectionMobile(
+                stringResource(R.string.profile_edit_kids_mode),
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
             Hint(
                 if (kidsModeOn) {
-                    "Search, discover and home rails only show titles rated at or " +
-                        "below the chosen rating for this profile."
+                    stringResource(R.string.profile_edit_kids_on)
                 } else {
-                    "Turn on to filter search and discover to kid-friendly content " +
-                        "with a maximum rating."
+                    stringResource(R.string.profile_edit_kids_off)
                 }
             )
             FlowRow(
@@ -517,14 +550,14 @@ fun ProfileEditScreenMobile(
                     .padding(top = 8.dp)
             ) {
                 TouchChoiceChip(
-                    label = "Off",
+                    label = stringResource(R.string.profile_edit_off),
                     selected = !kidsModeOn,
                     onClick = { kidsModeOn = false }
                 )
                 listOf(
-                    "PG-13 & under" to KidsMode.CEIL_PG13,
-                    "PG & under" to KidsMode.CEIL_PG,
-                    "G & under" to KidsMode.CEIL_G
+                    stringResource(R.string.profile_edit_kids_pg13) to KidsMode.CEIL_PG13,
+                    stringResource(R.string.profile_edit_kids_pg) to KidsMode.CEIL_PG,
+                    stringResource(R.string.profile_edit_kids_g) to KidsMode.CEIL_G
                 ).forEach { (label, level) ->
                     TouchChoiceChip(
                         label = label,
@@ -538,41 +571,50 @@ fun ProfileEditScreenMobile(
             }
 
             if (kidsModeOn) {
-                SectionTitle("Kids Mode options", top = 18.dp, small = true)
+                SectionTitle(
+                    stringResource(R.string.profile_edit_kids_options),
+                    top = 18.dp,
+                    small = true
+                )
                 KidsOption(
-                    title = "Lock add-ons",
-                    hint = "Hides the Add-ons screen for this profile so new " +
-                        "catalogs can't be installed.",
-                    options = listOf("On" to true, "Off" to false),
+                    title = stringResource(R.string.profile_edit_lock_addons_title),
+                    hint = stringResource(R.string.profile_edit_lock_addons_hint),
+                    options = listOf(
+                        stringResource(R.string.profile_edit_on) to true,
+                        stringResource(R.string.profile_edit_off) to false
+                    ),
                     selected = kidsHideAddons,
                     onSelect = { kidsHideAddons = it }
                 )
                 KidsOption(
-                    title = "Kid-safe Live TV",
-                    hint = "Hides live TV channel groups that don't look " +
-                        "kid-focused (cartoons, family, kids).",
-                    options = listOf("On" to true, "Off" to false),
+                    title = stringResource(R.string.profile_edit_kid_safe_live_tv_title),
+                    hint = stringResource(R.string.profile_edit_kid_safe_live_tv_hint),
+                    options = listOf(
+                        stringResource(R.string.profile_edit_on) to true,
+                        stringResource(R.string.profile_edit_off) to false
+                    ),
                     selected = kidsLockLiveTv,
                     onSelect = { kidsLockLiveTv = it }
                 )
                 KidsOption(
-                    title = "PIN to leave profile",
-                    hint = "Asks for this profile's PIN before switching to a " +
-                        "different profile. Requires a PIN above.",
-                    options = listOf("On" to true, "Off" to false),
+                    title = stringResource(R.string.profile_edit_pin_to_leave_title),
+                    hint = stringResource(R.string.profile_edit_pin_to_leave_hint_phone),
+                    options = listOf(
+                        stringResource(R.string.profile_edit_on) to true,
+                        stringResource(R.string.profile_edit_off) to false
+                    ),
                     selected = kidsRequirePinToExit,
                     onSelect = { kidsRequirePinToExit = it }
                 )
                 KidsOption(
-                    title = "Daily watch limit",
-                    hint = "Locks this profile once the daily watch time is used " +
-                        "up. A PIN unlocks it early.",
+                    title = stringResource(R.string.profile_edit_daily_limit_title),
+                    hint = stringResource(R.string.profile_edit_daily_limit_hint),
                     options = listOf(
-                        "Off" to 0,
-                        "1h" to 1,
-                        "2h" to 2,
-                        "3h" to 3,
-                        "4h" to 4
+                        stringResource(R.string.profile_edit_off) to 0,
+                        stringResource(R.string.profile_edit_hour_1) to 1,
+                        stringResource(R.string.profile_edit_hour_2) to 2,
+                        stringResource(R.string.profile_edit_hour_3) to 3,
+                        stringResource(R.string.profile_edit_hour_4) to 4
                     ),
                     // A limit that is not a whole hour selects nothing, and
                     // survives untouched until a chip is picked.
@@ -583,9 +625,8 @@ fun ProfileEditScreenMobile(
                     onSelect = { kidsDailyLimitMinutes = it * 60 }
                 )
                 KidsOption(
-                    title = "Bedtime lock",
-                    hint = "Locks this profile from bedtime until 4:00 AM. A PIN " +
-                        "unlocks it early.",
+                    title = stringResource(R.string.profile_edit_bedtime_lock_title),
+                    hint = stringResource(R.string.profile_edit_bedtime_lock_hint),
                     options = (BEDTIME_CHIP_OFF..BEDTIME_CHIP_MIDNIGHT).map { h ->
                         val minute = kidsBedtimeMinute.coerceIn(0, 59)
                         val label = when {
@@ -610,10 +651,12 @@ fun ProfileEditScreenMobile(
                 )
                 if (kidsBedtimeOn) {
                     KidsOption(
-                        title = "Bedtime minute",
-                        hint = "The exact boundary the lock uses, on top of the " +
-                            "hour above. A half hour here is what a 9:30 bedtime means.",
-                        options = listOf(":00" to 0, ":30" to 30),
+                        title = stringResource(R.string.profile_edit_bedtime_minute_title),
+                        hint = stringResource(R.string.profile_edit_bedtime_minute_hint),
+                        options = listOf(
+                            stringResource(R.string.profile_edit_minute_00) to 0,
+                            stringResource(R.string.profile_edit_minute_30) to 30
+                        ),
                         selected = if (kidsBedtimeMinute >= 30) 30 else 0,
                         onSelect = { kidsBedtimeMinute = it }
                     )
@@ -624,24 +667,24 @@ fun ProfileEditScreenMobile(
                     KidsTimeGuard.hasParentPin()
                 }
                 Text(
-                    text = "Parent PIN",
+                    text = stringResource(R.string.profile_edit_parent_pin_label),
                     style = MaterialTheme.typography.bodyLarge,
                     color = KBTextHi,
                     modifier = Modifier.padding(top = 16.dp)
                 )
                 Hint(
                     if (parentPinSet) {
-                        "Set on this device, and asked for only when a time limit " +
-                            "has locked a profile. It unlocks that session - and " +
-                            "re-engages when the app restarts."
+                        stringResource(R.string.profile_edit_parent_pin_set_phone)
                     } else {
-                        "One PIN for this device, asked for only when a time limit " +
-                            "has locked a profile. A lock needs one, so kids " +
-                            "profiles can stay PIN-free for daily use."
+                        stringResource(R.string.profile_edit_parent_pin_unset_phone)
                     }
                 )
                 KBButton(
-                    label = if (parentPinSet) "CHANGE" else "SET",
+                    label = if (parentPinSet) {
+                        stringResource(R.string.profile_edit_change)
+                    } else {
+                        stringResource(R.string.profile_edit_set)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
@@ -657,7 +700,10 @@ fun ProfileEditScreenMobile(
             }
 
             // ── Avatars ──────────────────────────────────────────────
-            EditSectionMobile("Avatar", modifier = Modifier.padding(top = 16.dp)) {
+            EditSectionMobile(
+                stringResource(R.string.profile_edit_section_avatar),
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
@@ -676,7 +722,9 @@ fun ProfileEditScreenMobile(
                         if (shownCustomUrl != null) {
                             AsyncImage(
                                 model = shownCustomUrl,
-                                contentDescription = "Custom avatar",
+                                contentDescription = stringResource(
+                                    R.string.profile_edit_custom_avatar_description
+                                ),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(56.dp)
@@ -693,7 +741,7 @@ fun ProfileEditScreenMobile(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "+",
+                                    text = PLUS_GLYPH,
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = KBTextHi
                                 )
@@ -754,7 +802,9 @@ fun ProfileEditScreenMobile(
                             useCustomAvatar = true
                         }
                     },
-                    placeholder = "Avatar image URL (optional)",
+                    placeholder = stringResource(
+                        R.string.profile_edit_avatar_url_placeholder
+                    ),
                     modifier = Modifier.weight(1f),
                     keyboardType = KeyboardType.Uri
                 )
@@ -774,9 +824,12 @@ fun ProfileEditScreenMobile(
             }
 
             // ── Actions ──────────────────────────────────────────────
-            EditSectionMobile("Save / Delete", modifier = Modifier.padding(top = 16.dp)) {
+            EditSectionMobile(
+                stringResource(R.string.profile_edit_section_save_delete),
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
             KBButton(
-                label = "SAVE",
+                label = stringResource(R.string.action_save),
                 enabled = name.isNotBlank(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -792,7 +845,9 @@ fun ProfileEditScreenMobile(
                     // stays, but it now raises the prompt's CREATE shape and
                     // runs this save once the parent PIN is written.
                     parentPinPromptGated = false
-                    parentPinPromptWhy = "Set a parent PIN to protect this profile"
+                    parentPinPromptWhy = context.getString(
+                        R.string.profile_edit_parent_pin_protect_reason
+                    )
                     parentPinGateTarget = editing
                     parentPinAfterVerify = saveProfile
                     parentPinPrompt = true
@@ -828,8 +883,11 @@ fun ProfileEditScreenMobile(
                     )
                 ) {
                     gateWithParentPin(
-                        if (lockBeingSet) "Required to set this limit"
-                        else "Required to change this profile",
+                        if (lockBeingSet) {
+                            context.getString(R.string.profile_edit_required_set_limit)
+                        } else {
+                            context.getString(R.string.profile_edit_required_change)
+                        },
                         editing
                     ) { saveProfile() }
                     return@KBButton
@@ -838,7 +896,7 @@ fun ProfileEditScreenMobile(
             }
 
             KBButton(
-                label = "CANCEL",
+                label = stringResource(R.string.action_cancel),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
@@ -848,7 +906,7 @@ fun ProfileEditScreenMobile(
 
             if (shownCustomUrl != null) {
                 KBButton(
-                    label = "REMOVE PHOTO",
+                    label = stringResource(R.string.profile_edit_remove_photo),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
@@ -864,7 +922,7 @@ fun ProfileEditScreenMobile(
 
             if (editing != null && profiles.size > 1) {
                 KBButton(
-                    label = "DELETE",
+                    label = stringResource(R.string.action_delete),
                     danger = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -877,8 +935,7 @@ fun ProfileEditScreenMobile(
 
             if (editing == null && profiles.isEmpty()) {
                 Text(
-                    text = "Your existing library (history, add-ons, settings) will " +
-                        "be moved into this profile so nothing is lost.",
+                    text = stringResource(R.string.profile_edit_existing_library_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 16.dp)
@@ -895,19 +952,17 @@ fun ProfileEditScreenMobile(
                 onDismissRequest = { deleteTarget = null }
             ) {
                 KBDialogPanel(
-                    title = "Delete profile",
+                    title = stringResource(R.string.profile_edit_delete_title),
                     subtitle = target.name,
                     width = 480.dp
                 ) {
                     Text(
-                        text = "Its watch history and progress, downloads, lists " +
-                            "and channel guide are deleted with it. This cannot be " +
-                            "undone.",
+                        text = stringResource(R.string.profile_edit_delete_body),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     KBButton(
-                        label = "DELETE",
+                        label = stringResource(R.string.action_delete),
                         danger = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -917,7 +972,7 @@ fun ProfileEditScreenMobile(
                         deleteProfile(target)
                     }
                     KBButton(
-                        label = "CANCEL",
+                        label = stringResource(R.string.action_cancel),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         deleteTarget = null
@@ -944,22 +999,20 @@ fun ProfileEditScreenMobile(
             )
             Dialog(onDismissRequest = { closeParentPinPrompt(true) }) {
                 KBDialogPanel(
-                    title = "Parent PIN",
+                    title = stringResource(R.string.profile_picker_parent_pin_title),
                     subtitle = parentPinPromptWhy,
                     width = 480.dp
                 ) {
                     Text(
                         text = when {
                             parentPinPromptGated && !credentialExists ->
-                                "This device has no PIN yet, and the profile's " +
-                                    "settings are the parent's to change. Set one now " +
-                                    "- it stays with the device, not the profile."
+                                stringResource(
+                                    R.string.profile_edit_parent_prompt_create_body_phone
+                                )
                             parentPinPromptGated ->
-                                "Enter the profile's PIN, or the parent PIN, to " +
-                                    "continue. Without it nothing is changed."
+                                stringResource(R.string.profile_edit_parent_prompt_enter_body)
                             else ->
-                                "Asked for at the lock screen when a time limit has " +
-                                    "locked a profile, and to change profile settings."
+                                stringResource(R.string.profile_edit_parent_prompt_verify_body)
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
@@ -972,9 +1025,11 @@ fun ProfileEditScreenMobile(
                                 parentPinError = null
                             },
                             placeholder = if (spec.mode == ParentPinPromptMode.VERIFY) {
-                                "PIN"
+                                stringResource(R.string.profile_edit_pin_placeholder)
                             } else {
-                                "Current PIN"
+                                stringResource(
+                                    R.string.profile_edit_current_pin_placeholder
+                                )
                             },
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
@@ -988,7 +1043,7 @@ fun ProfileEditScreenMobile(
                                 parentPinNew = it.filter(Char::isDigit).take(4)
                                 parentPinError = null
                             },
-                            placeholder = "New PIN (4 digits)",
+                            placeholder = stringResource(R.string.profile_picker_new_pin_placeholder),
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
@@ -999,7 +1054,7 @@ fun ProfileEditScreenMobile(
                                 parentPinConfirm = it.filter(Char::isDigit).take(4)
                                 parentPinError = null
                             },
-                            placeholder = "Confirm PIN",
+                            placeholder = stringResource(R.string.trakt_confirm_pin_placeholder),
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
@@ -1017,7 +1072,7 @@ fun ProfileEditScreenMobile(
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
                         KBButton(
-                            label = "SAVE",
+                            label = stringResource(R.string.action_save),
                             modifier = Modifier.weight(1f)
                         ) {
                             // The decision itself is shared with the TV editor
@@ -1044,7 +1099,7 @@ fun ProfileEditScreenMobile(
                             }
                         }
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             modifier = Modifier.weight(1f)
                         ) {
                             closeParentPinPrompt(true)

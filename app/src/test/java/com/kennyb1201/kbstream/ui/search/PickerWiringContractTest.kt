@@ -277,9 +277,9 @@ class PickerWiringContractTest {
         val screen = source("com/kennyb1201/kbstream/ui/search/PickerScreen.kt")
         assertTrue(
             "Play, Respin and Not tonight",
-            screen.contains("label = \"Play\"") &&
-                screen.contains("label = \"Respin\"") &&
-                screen.contains("label = \"Not tonight\"")
+            screen.contains("R.string.picker_play") &&
+                screen.contains("R.string.picker_respin") &&
+                screen.contains("R.string.picker_not_tonight")
         )
         assertTrue(
             "and a Respin asks the rule for a different title",

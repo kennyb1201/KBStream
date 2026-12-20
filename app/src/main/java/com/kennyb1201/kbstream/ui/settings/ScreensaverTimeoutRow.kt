@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -40,7 +42,7 @@ internal fun ScreensaverTimeoutRow(
 ) {
     val dim = if (enabled) 1f else 0.35f
     Text(
-        text = "Screensaver After",
+        text = stringResource(R.string.screensaver_after_label),
         color = if (enabled) KBTextHi else KBTextLo,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(bottom = 4.dp)
@@ -59,11 +61,7 @@ internal fun ScreensaverTimeoutRow(
         }
     }
     Text(
-        text = "How long Home, Library, Browse, a title's page or Settings must sit " +
-            "untouched before the screensaver takes the screen. Any press on the remote " +
-            "brings the screen straight back, exactly where it was. Trailers stop while " +
-            "it is up, and a title without both a backdrop and a logo is skipped rather " +
-            "than shown as a poster.",
+        text = stringResource(R.string.screensaver_after_caption),
         color = KBTextLo,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier

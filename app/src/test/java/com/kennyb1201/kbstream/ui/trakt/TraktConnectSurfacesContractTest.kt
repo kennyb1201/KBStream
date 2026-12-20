@@ -92,7 +92,8 @@ class TraktConnectSurfacesContractTest {
             val afterQr = source.substring(qr, (qr + 1400).coerceAtMost(source.length))
             assertTrue(
                 "$name: the code shares that Row, weighted into the space beside the QR",
-                afterQr.contains(".weight(1f)") && afterQr.contains("\"CODE\"")
+                afterQr.contains(".weight(1f)") &&
+                    afterQr.contains("R.string.trakt_code_label")
             )
             assertTrue(
                 "$name: directional search stays on the page, not in the nav rail",

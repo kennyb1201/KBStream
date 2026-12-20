@@ -367,8 +367,9 @@ class SimklAuthV2ContractTest {
         )
         assertTrue(
             "the row leads to the device flow, not to a page with no way forward",
-            tvScreen.contains("KBButton(label = \"RECONNECT\", onClick = vm::generateCode)") &&
-                phoneScreen.contains("label = \"RECONNECT\"")
+            tvScreen.contains("R.string.action_reconnect") &&
+                tvScreen.contains("vm::generateCode") &&
+                phoneScreen.contains("R.string.action_reconnect")
         )
         assertTrue(
             "existing V1 tokens keep working: nothing signs them out",

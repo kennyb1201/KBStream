@@ -16,9 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.trakt.traktReviewLongEnough
 import com.kennyb1201.kbstream.data.trakt.traktReviewWordCount
@@ -83,10 +85,9 @@ internal fun TraktReviewCompose(
     val errorLine = traktReviewErrorCopy(error)
 
     Dialog(onDismissRequest = onDismiss) {
-        AnimeDialogPanel(phone = phone, title = "Write a review") {
+        AnimeDialogPanel(phone = phone, title = stringResource(R.string.trakt_review_title)) {
             Text(
-                text = "Your review is posted to Trakt with the review flag, so it " +
-                    "shows beside the other reviews on this title.",
+                text = stringResource(R.string.trakt_review_posted_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -95,7 +96,7 @@ internal fun TraktReviewCompose(
                 phone = phone,
                 value = text,
                 onValueChange = { entered -> text = entered },
-                placeholder = "What did you think?",
+                placeholder = stringResource(R.string.trakt_review_placeholder),
                 modifier = Modifier.fillMaxWidth(),
                 multiline = true,
                 focusRequester = if (phone) null else fieldFocus
@@ -106,14 +107,17 @@ internal fun TraktReviewCompose(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "${traktReviewWordCount(text)} words",
+                    text = stringResource(
+                        R.string.trakt_review_words,
+                        traktReviewWordCount(text)
+                    ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 11.sp
                 )
                 if (!enough) {
                     Text(
-                        text = "Reviews need at least 5 words",
+                        text = stringResource(R.string.trakt_review_min_words),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 11.sp
@@ -130,7 +134,7 @@ internal fun TraktReviewCompose(
                 if (error is TraktCommentOutcome.Auth) {
                     ComposeButton(
                         phone = phone,
-                        label = "RECONNECT",
+                        label = stringResource(R.string.trakt_review_reconnect),
                         enabled = true,
                         onClick = onReconnect
                     )
@@ -145,19 +149,27 @@ internal fun TraktReviewCompose(
             ) {
                 ComposeButton(
                     phone = phone,
-                    label = if (spoiler) "SPOILER: ON" else "SPOILER: OFF",
+                    label = if (spoiler) {
+                        stringResource(R.string.trakt_review_spoiler_on)
+                    } else {
+                        stringResource(R.string.trakt_review_spoiler_off)
+                    },
                     enabled = !pending,
                     onClick = { spoiler = !spoiler }
                 )
                 ComposeButton(
                     phone = phone,
-                    label = if (pending) "POSTING…" else "POST",
+                    label = if (pending) {
+                        stringResource(R.string.trakt_review_posting)
+                    } else {
+                        stringResource(R.string.trakt_review_post)
+                    },
                     enabled = enough && !pending,
                     onClick = { onPost(text.trim(), spoiler) }
                 )
                 ComposeButton(
                     phone = phone,
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     enabled = true,
                     onClick = onDismiss
                 )
@@ -174,15 +186,16 @@ internal fun TraktReviewCompose(
  * why it refused this text. Everything else is one sentence the viewer can act
  * on by pressing Post again.
  */
+@Composable
 internal fun traktReviewErrorCopy(outcome: TraktCommentOutcome?): String? = when (outcome) {
     null, is TraktCommentOutcome.Landed -> null
-    TraktCommentOutcome.Paused -> "Trakt is busy right now — try again in a moment."
-    TraktCommentOutcome.Auth -> "Trakt sign-in expired — reconnect in Settings."
+    TraktCommentOutcome.Paused -> stringResource(R.string.trakt_review_error_paused)
+    TraktCommentOutcome.Auth -> stringResource(R.string.trakt_review_error_auth)
     is TraktCommentOutcome.Rejected ->
         outcome.message?.takeIf { it.isNotBlank() }
-            ?: "Trakt refused this review — edit it and try again."
+            ?: stringResource(R.string.trakt_review_error_rejected)
     TraktCommentOutcome.NoIds,
-    TraktCommentOutcome.NoAnswer -> "Couldn't post — check the connection and try again."
+    TraktCommentOutcome.NoAnswer -> stringResource(R.string.trakt_review_error_generic)
 }
 
 /** One button of the composer, on the plate that raised it. */
@@ -216,13 +229,21 @@ internal fun TraktReviewTile(
 ) {
     if (phone) {
         TouchKBButton(
-            label = if (connected) "Write a review" else "Connect Trakt to review",
+            label = if (connected) {
+                stringResource(R.string.trakt_review_title)
+            } else {
+                stringResource(R.string.trakt_review_tile_connect)
+            },
             modifier = modifier,
             onClick = onClick
         )
     } else {
         TvKBButton(
-            label = if (connected) "WRITE A REVIEW" else "CONNECT TRAKT TO REVIEW",
+            label = if (connected) {
+                stringResource(R.string.trakt_review_tile_write_tv)
+            } else {
+                stringResource(R.string.trakt_review_tile_connect_tv)
+            },
             modifier = modifier,
             onClick = onClick
         )

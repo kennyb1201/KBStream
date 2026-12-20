@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -33,7 +35,7 @@ internal fun ResumeAuthorityRow(
     onPick: (ResumeAuthority) -> Unit
 ) {
     Text(
-        text = "Resume Source",
+        text = stringResource(R.string.resume_source_label),
         color = KBTextHi,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(bottom = 4.dp)
@@ -46,9 +48,7 @@ internal fun ResumeAuthorityRow(
         }
     }
     Text(
-        text = "Which tracker's position Continue Watching shows when more than one " +
-            "knows a title. Every linked tracker still scrobbles and gets your " +
-            "watched marks; the others fill in titles this one has not seen.",
+        text = stringResource(R.string.resume_source_caption),
         color = KBTextLo,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(top = 4.dp)

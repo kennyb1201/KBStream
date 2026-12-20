@@ -21,10 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KBCard
@@ -85,14 +87,13 @@ internal fun CopyAddonsDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "COPY ADD-ONS",
+                text = stringResource(R.string.copy_addons_title),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Pick a profile, then the add-ons to add to this one. " +
-                    "Anything already installed here is skipped.",
+                text = stringResource(R.string.copy_addons_blurb),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
@@ -100,7 +101,7 @@ internal fun CopyAddonsDialog(
 
             if (profiles.isEmpty()) {
                 Text(
-                    text = "There is no other profile to copy from.",
+                    text = stringResource(R.string.copy_addons_no_profile),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -130,7 +131,7 @@ internal fun CopyAddonsDialog(
 
                 if (sourceAddons.isEmpty()) {
                     Text(
-                        text = "That profile has no add-ons installed.",
+                        text = stringResource(R.string.copy_addons_empty),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -162,7 +163,11 @@ internal fun CopyAddonsDialog(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
                                     Text(
-                                        text = if (checked) "[x]" else "[  ]",
+                                        text = if (checked) {
+                                            stringResource(R.string.copy_addons_checked)
+                                        } else {
+                                            stringResource(R.string.copy_addons_unchecked)
+                                        },
                                         color = if (checked) KBAccent else KBTextLo,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
@@ -185,13 +190,16 @@ internal fun CopyAddonsDialog(
                 modifier = Modifier.padding(top = 16.dp)
             ) {
                 ActionButton(
-                    label = "COPY SELECTED",
+                    label = stringResource(R.string.copy_addons_copy_selected),
                     enabled = selected.isNotEmpty(),
                     onClick = {
                         onImport(sourceAddons.filter { it.manifestUrl in selected })
                     }
                 )
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss
+                )
             }
         }
     }

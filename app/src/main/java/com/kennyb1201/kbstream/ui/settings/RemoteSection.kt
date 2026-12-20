@@ -18,9 +18,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.remote.RemoteControlRuntime
 import com.kennyb1201.kbstream.data.remote.RemotePairings
 import com.kennyb1201.kbstream.data.remote.RemotePhone
@@ -79,22 +81,22 @@ internal fun RemoteSection() {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Pair code",
+                    text = stringResource(R.string.remote_pair_code_title),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
                     text = if (RemoteControlRuntime.isServing) {
-                        "This TV is discoverable on your Wi-Fi."
+                        stringResource(R.string.remote_tv_discoverable)
                     } else {
-                        "This TV has no network address right now."
+                        stringResource(R.string.remote_tv_no_network)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
             KBReadoutPill(
-                text = pin ?: "----",
+                text = pin ?: stringResource(R.string.remote_pin_unset),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(start = 10.dp)
@@ -104,8 +106,10 @@ internal fun RemoteSection() {
         Spacer(Modifier.height(6.dp))
 
         Text(
-            text = "Enter this code once in KBStream on your phone: Settings → Remote. " +
-                "It expires after ${RemoteRules.PIN_TTL_MS / 60_000} minutes.",
+            text = stringResource(
+                R.string.remote_pair_code_hint,
+                RemoteRules.PIN_TTL_MS / 60_000
+            ),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )
@@ -113,14 +117,14 @@ internal fun RemoteSection() {
         if (phones.isEmpty()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "No phones paired yet.",
+                text = stringResource(R.string.remote_no_phones),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
             )
         } else {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "PAIRED PHONES",
+                text = stringResource(R.string.remote_paired_phones),
                 color = KBAccent,
                 style = MaterialTheme.typography.labelSmall
             )
@@ -140,7 +144,7 @@ internal fun RemoteSection() {
                     )
                     Spacer(Modifier.width(8.dp))
                     com.kennyb1201.kbstream.ui.components.KBButton(
-                        label = "FORGET",
+                        label = stringResource(R.string.action_forget),
                         onClick = { RemotePairings.forget(context, phone.id) }
                     )
                 }

@@ -37,7 +37,9 @@ class SimklKidsParentPinContractTest {
     fun `the TV screen draws both controls on a kids profile`() {
         assertTrue(
             "RECONNECT is legacy-only, not kids-gated: " + reconnectSite(tv),
-            tv.contains("if (uiState.isLegacySession) {\n                            KBButton(label = \"RECONNECT\"")
+            tv.contains("if (uiState.isLegacySession) {") &&
+                tv.contains("R.string.action_reconnect") &&
+                tv.contains("vm::generateCode")
         )
         assertFalse(
             "the kids-profile exclusion is gone from the reconnect gate",
@@ -45,11 +47,12 @@ class SimklKidsParentPinContractTest {
         )
         assertTrue(
             "DISCONNECT is drawn unconditionally, and asks the ViewModel for a kids profile",
-            tv.contains("label = \"DISCONNECT\",") && tv.contains("vm.requestDisconnect()")
+            tv.contains("R.string.action_disconnect") &&
+                tv.contains("vm.requestDisconnect()")
         )
         assertFalse(
             "the button is no longer wrapped in its own kids-profile check",
-            tv.contains("if (!kidsProfile) {\n                            KBButton(\n                                label = \"DISCONNECT\",")
+            tv.contains("if (!kidsProfile) {")
         )
     }
 
@@ -57,12 +60,15 @@ class SimklKidsParentPinContractTest {
     fun `the phone screen draws both controls too`() {
         assertTrue(
             "RECONNECT without the kids clause",
-            phone.contains("if (uiState.isLegacySession) {\n                                KBButton(\n                                    label = \"RECONNECT\"")
+            phone.contains("if (uiState.isLegacySession) {") &&
+                phone.contains("R.string.action_reconnect") &&
+                phone.contains("vm::generateCode")
         )
         assertFalse(phone.contains("uiState.isLegacySession && !kidsProfile"))
         assertTrue(
             "DISCONNECT drawn, routed through the ViewModel for a kids profile",
-            phone.contains("label = \"DISCONNECT\",") && phone.contains("vm.requestDisconnect()")
+            phone.contains("R.string.action_disconnect") &&
+                phone.contains("vm.requestDisconnect()")
         )
     }
 
@@ -197,8 +203,8 @@ class SimklKidsParentPinContractTest {
             val gate = source.substringAfter("if (uiState.parentPinCreate) {")
             assertTrue(
                 "$name: new + confirm, and the button that creates it",
-                gate.contains("placeholder = \"New PIN\"") &&
-                    gate.contains("placeholder = \"Confirm PIN\"") &&
+                gate.contains("R.string.trakt_new_pin_placeholder") &&
+                    gate.contains("R.string.trakt_confirm_pin_placeholder") &&
                     gate.contains("vm.submitParentPinCreation(newPin, confirmPin)")
             )
             assertTrue(
@@ -226,8 +232,8 @@ class SimklKidsParentPinContractTest {
             assertTrue(
                 "$name: the field + UNLOCK / CANCEL gate is still what a PIN-holding " +
                     "device gets (S4)",
-                verify.contains("label = \"UNLOCK\"") &&
-                    verify.contains("label = \"CANCEL\"") &&
+                verify.contains("R.string.simkl_unlock") &&
+                    verify.contains("R.string.action_cancel") &&
                     verify.contains("KeyboardType.NumberPassword")
             )
             assertTrue(

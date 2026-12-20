@@ -58,7 +58,8 @@ class BingeCatPublicListsContractTest {
         assertTrue(
             "the connect page carries the entry (\"alongside the connect screen\"): " +
                 "a BROWSE PUBLIC LISTS button wired to the browser",
-            connect.contains("BROWSE PUBLIC LISTS") && connect.contains("onBrowsePublicLists")
+            connect.contains("R.string.bingecat_browse_public_lists") &&
+                connect.contains("onBrowsePublicLists")
         )
         assertTrue(
             "the Settings row says what the surface is for",
@@ -159,7 +160,7 @@ class BingeCatPublicListsContractTest {
         assertTrue(
             "and the screen says titles come after import",
             screenSquashed.contains("BingeCatTitlesState.AfterImport") &&
-                screen.contains("readable after you import it")
+                screen.contains("R.string.bingecat_lists_after_import_note")
         )
         assertFalse(
             "a cover collage must never be dressed as a title grid: titles come from " +
@@ -211,7 +212,7 @@ class BingeCatPublicListsContractTest {
         assertTrue("attribution must not be optional: found $calls call sites", calls >= 3)
         assertTrue(
             "the surface's standing sentence says these are community lists",
-            screenSquashed.contains("KBStream does not pick these titles")
+            screenSquashed.contains("R.string.bingecat_lists_attribution")
         )
     }
 

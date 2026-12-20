@@ -201,10 +201,10 @@ class BingeCatReconnectStateContractTest {
         )
         assertTrue(
             "and both form factors word the device flow as a RECONNECT for it",
-            tvScreen.contains("\"Reconnect required\"") &&
-                tvScreen.contains("Generate a code to reconnect.") &&
-                mobileScreen.contains("\"Reconnect required\"") &&
-                mobileScreen.contains("reconnect.")
+            tvScreen.contains("R.string.bingecat_reconnect_title") &&
+                tvScreen.contains("R.string.bingecat_reconnect_body") &&
+                mobileScreen.contains("R.string.bingecat_reconnect_title") &&
+                mobileScreen.contains("R.string.bingecat_reconnect_body")
         )
         val loader = source("com/kennyb1201/kbstream/ui/home/LibraryHomeRailLoader.kt")
         val tvHome = source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")

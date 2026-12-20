@@ -12,12 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSecretField
@@ -100,17 +102,25 @@ fun SyncSection() {
 
     when (val state = authState) {
         is SupabaseSync.AuthState.SignedIn -> {
+            val accountLabel = if (state.email.isBlank()) {
+                stringResource(R.string.sync_your_account)
+            } else {
+                state.email
+            }
             Text(
-                text = "Signed in as " + state.email.ifBlank { "your account" },
+                text = stringResource(R.string.sync_signed_in_as, accountLabel),
                 color = KBTextHi
             )
+            val lastSyncLine = if (lastSync > 0L) {
+                stringResource(
+                    R.string.sync_last_sync,
+                    android.text.format.DateFormat.getTimeFormat(context).format(lastSync)
+                )
+            } else {
+                stringResource(R.string.sync_syncing)
+            }
             Text(
-                text = if (lastSync > 0L) {
-                    "Last sync: " + android.text.format.DateFormat.getTimeFormat(context)
-                        .format(lastSync)
-                } else {
-                    "Syncing…"
-                },
+                text = lastSyncLine,
                 color = KBTextLo
             )
             syncError?.let { err ->
@@ -127,7 +137,7 @@ fun SyncSection() {
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 KBButton(
-                    label = "SYNC NOW",
+                    label = stringResource(R.string.sync_now),
                     onClick = { SupabaseSync.syncNow(context) },
                     enabled = !busy
                 )
@@ -137,7 +147,7 @@ fun SyncSection() {
                 // drawn here; an adult profile still signs out normally.
                 if (!kidsProfile) {
                     KBButton(
-                        label = "SIGN OUT",
+                        label = stringResource(R.string.sync_sign_out),
                         onClick = { SupabaseSync.signOut(context) }
                     )
                 }
@@ -149,28 +159,36 @@ fun SyncSection() {
 
             if (!kidsProfile) {
                 Text(
-                    text = "SIGN-IN METHODS",
+                    text = stringResource(R.string.sync_sign_in_methods),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 14.dp)
                 )
+                val passwordMethodLabel = if (state.hasPassword) {
+                    stringResource(R.string.sync_set)
+                } else {
+                    stringResource(R.string.sync_not_set)
+                }
                 Text(
-                    text = "Email + password: " +
-                        if (state.hasPassword) "Set" else "Not set",
+                    text = stringResource(R.string.sync_email_password_line, passwordMethodLabel),
                     color = KBTextLo,
                     modifier = Modifier.padding(top = 4.dp)
                 )
                 if (SupabaseSync.isGoogleConfigured()) {
+                    val googleMethodLabel = state.googleEmail
+                        ?: if (state.hasGoogle) {
+                            stringResource(R.string.sync_linked)
+                        } else {
+                            stringResource(R.string.sync_not_linked)
+                        }
                     Text(
-                        text = "Google: " + (state.googleEmail
-                            ?: if (state.hasGoogle) "Linked" else "Not linked"),
+                        text = stringResource(R.string.sync_google_line, googleMethodLabel),
                         color = KBTextLo,
                         modifier = Modifier.padding(top = 2.dp)
                     )
                     if (!state.hasGoogle) {
                         Text(
-                            text = "To link Google, open KBStream on your phone: " +
-                                "Settings → Sync.",
+                            text = stringResource(R.string.sync_link_google_note),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 4.dp)
@@ -178,7 +196,7 @@ fun SyncSection() {
                     }
                     if (state.hasGoogle && state.hasPassword) {
                         KBButton(
-                            label = "UNLINK GOOGLE",
+                            label = stringResource(R.string.sync_unlink_google),
                             modifier = Modifier.padding(top = 6.dp),
                             onClick = {
                                 linkMessage = null
@@ -204,11 +222,7 @@ fun SyncSection() {
             }
 
             Text(
-                text = "Syncs watch history, resume positions, watched status, " +
-                    "add-ons, IPTV sources, Trakt session, display settings, and " +
-                    "your subtitle style + audio/subtitle language choices. " +
-                    "Each device connects Simkl separately. Decoder settings " +
-                    "stay per-device.",
+                text = stringResource(R.string.sync_scope_note),
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 6.dp)
             )
@@ -220,13 +234,13 @@ fun SyncSection() {
             // that by accident.
             if (!kidsProfile) {
                 Text(
-                    text = "Delete account and synced data",
+                    text = stringResource(R.string.sync_delete_account_title),
                     color = KBTextHi,
                     modifier = Modifier.padding(top = 14.dp)
                 )
                 if (!deleteOpen) {
                     KBButton(
-                        label = "DELETE ACCOUNT…",
+                        label = stringResource(R.string.sync_delete_account_button),
                         danger = true,
                         enabled = !deleteBusy,
                         onClick = {
@@ -238,16 +252,17 @@ fun SyncSection() {
                     )
                 } else {
                     Text(
-                        text = "This deletes the account and every row synced to it " +
-                            "(history, settings, profiles, tracker sign-ins, saved keys) " +
-                            "on every device. Your other devices sign out. It cannot be undone.",
+                        text = stringResource(R.string.sync_delete_account_warning),
                         color = KBTextLo,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                     KBTextField(
                         value = deleteEmail,
                         onValueChange = { deleteEmail = it },
-                        placeholder = "Type ${state.email} to confirm",
+                        placeholder = stringResource(
+                            R.string.sync_confirm_email_placeholder,
+                            state.email
+                        ),
                         keyboardType = KeyboardType.Email,
                         keepFocusOnDone = true,
                         modifier = Modifier
@@ -258,7 +273,7 @@ fun SyncSection() {
                     KBSecretField(
                         value = deletePassword,
                         onValueChange = { deletePassword = it },
-                        placeholder = "Password",
+                        placeholder = stringResource(R.string.password_placeholder),
                         keepFocusOnDone = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -272,15 +287,19 @@ fun SyncSection() {
                     ) {
                         KBButton(
                             label = if (deleteAlsoLocal) {
-                                "ALSO CLEAR THIS DEVICE: ON"
+                                stringResource(R.string.sync_delete_also_local_on)
                             } else {
-                                "ALSO CLEAR THIS DEVICE: OFF"
+                                stringResource(R.string.sync_delete_also_local_off)
                             },
                             enabled = !deleteBusy,
                             onClick = { deleteAlsoLocal = !deleteAlsoLocal }
                         )
                         KBButton(
-                            label = if (deleteBusy) "DELETING…" else "DELETE FOREVER",
+                            label = if (deleteBusy) {
+                                stringResource(R.string.sync_deleting)
+                            } else {
+                                stringResource(R.string.sync_delete_forever)
+                            },
                             danger = true,
                             enabled = !deleteBusy &&
                                 deletePassword.isNotBlank() &&
@@ -299,7 +318,7 @@ fun SyncSection() {
                                     ) {
                                         is SupabaseSync.DeleteAccountResult.Deleted -> {
                                             deleteMessage =
-                                                "Account deleted. This device is signed out."
+                                                context.getString(R.string.sync_account_deleted)
                                             deleteFailed = false
                                             deleteOpen = false
                                         }
@@ -314,7 +333,7 @@ fun SyncSection() {
                             }
                         )
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             enabled = !deleteBusy,
                             onClick = {
                                 deleteOpen = false
@@ -348,7 +367,7 @@ fun SyncSection() {
             KBTextField(
                 value = email,
                 onValueChange = { email = it },
-                placeholder = "Email",
+                placeholder = stringResource(R.string.email_placeholder),
                 keyboardType = KeyboardType.Email,
                 // Modal-style form on a scrolling page: committing a field
                 // must not drop focus or the next Down escapes into the
@@ -371,7 +390,7 @@ fun SyncSection() {
             KBSecretField(
                 value = password,
                 onValueChange = { password = it },
-                placeholder = "Password (6+ characters)",
+                placeholder = stringResource(R.string.sync_password_hint),
                 keepFocusOnDone = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -385,12 +404,16 @@ fun SyncSection() {
                 modifier = Modifier.padding(top = 6.dp)
             ) {
                 KBButton(
-                    label = if (busy) "SIGNING IN…" else "SIGN IN",
+                    label = if (busy) {
+                        stringResource(R.string.sync_signing_in)
+                    } else {
+                        stringResource(R.string.sync_sign_in)
+                    },
                     onClick = { SupabaseSync.signIn(context, email, password) },
                     enabled = !busy && credentialsValid
                 )
                 KBButton(
-                    label = "CREATE ACCOUNT",
+                    label = stringResource(R.string.sync_create_account),
                     onClick = { SupabaseSync.signUp(context, email, password) },
                     enabled = !busy && credentialsValid
                 )
@@ -405,8 +428,7 @@ fun SyncSection() {
             )
 
             Text(
-                text = "One account keeps every device in step. New here? " +
-                    "Create an account with any email + password (6+ chars).",
+                text = stringResource(R.string.sync_account_footer),
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 6.dp)
             )

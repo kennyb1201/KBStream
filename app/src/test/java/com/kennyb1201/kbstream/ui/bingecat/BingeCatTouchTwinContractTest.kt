@@ -81,23 +81,27 @@ class BingeCatTouchTwinContractTest {
     @Test
     fun `the phone page covers every state the TV page does`() {
         listOf(
-            "GENERATE CODE",
-            "CHANGE PROFILE",
-            "BROWSE PUBLIC LISTS",
-            "NOT NOW",
-            "RECONNECT",
-            "MAPPED"
-        ).forEach { label ->
-            assertContains(phone, label, "the touch layout is missing $label")
+            "R.string.action_generate_code",
+            "R.string.bingecat_change_profile",
+            "R.string.bingecat_browse_public_lists",
+            "R.string.action_not_now",
+            "R.string.action_reconnect",
+            "R.string.bingecat_mapped"
+        ).forEach { key ->
+            assertContains(phone, key, "the touch layout is missing $key")
         }
         assertContains(
             phone,
-            "KBDialogPanel(title = \"Disconnect from BingeCat?\")",
+            "KBDialogPanel(title = stringResource(R.string.bingecat_disconnect_title))",
             "unlinking an account by mis-tap is worth one question"
         )
         // A QR is unscannable on the phone showing it, so the browser hand-off is
         // how a phone actually approves the code (Trakt's twin already does).
-        assertContains(phone, "OPEN APPROVAL PAGE", "the phone needs a way into the approval page")
+        assertContains(
+            phone,
+            "R.string.bingecat_open_approval",
+            "the phone needs a way into the approval page"
+        )
         assertContains(phone, "Intent.ACTION_VIEW", "and it opens the browser")
         assertContains(
             phone,

@@ -62,7 +62,11 @@ class PasswordRecoveryContractTest {
         assertTrue(src.contains("authUpdateUser("))
         val prompt = src("ui/sync/SyncRingUnlockPrompt.kt")
         assertFalse(prompt.contains("Sign out in Settings, then sign in again"))
-        assertTrue(prompt.contains("Start fresh?"))
+        assertTrue(prompt.contains("R.string.sync_ring_reconnect_body"))
+        assertTrue(
+            "the fresh-start sentence stays in resources",
+            repoFile("app/src/main/res/values/strings.xml").readText().contains("Start fresh?")
+        )
         assertTrue(prompt.contains("SupabaseSync.startFreshSecretKeyRing(context, password)"))
     }
 

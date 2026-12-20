@@ -107,11 +107,11 @@ class SpotlightAuditFixesContractTest {
         val p = preview()
         assertTrue(
             "the meta line is a placeholder while resolving, not silence",
-            p.contains("metaLoading -> \"LOADING DETAILS")
+            p.contains("metaLoading -> stringResource(R.string.spotlight_loading_details)")
         )
         assertTrue(
             "and a failed resolve says so",
-            p.contains("metaFailed -> \"DETAILS UNAVAILABLE\"")
+            p.contains("metaFailed -> stringResource(R.string.spotlight_details_unavailable)")
         )
         // The RETRY pill went with the action row (2026-11-12 F2) and was not
         // replaced: the failure now says so twice - the meta line and the
@@ -119,7 +119,7 @@ class SpotlightAuditFixesContractTest {
         // was an affordance for a dead end the viewer never had.
         assertTrue(
             "with the failure spelled out where the synopsis would be",
-            p.contains("metaFailed -> \"Could not fetch this title's details.\"")
+            p.contains("metaFailed -> stringResource(R.string.spotlight_details_failed)")
         )
         assertFalse(
             "and no RETRY pill is drawn",

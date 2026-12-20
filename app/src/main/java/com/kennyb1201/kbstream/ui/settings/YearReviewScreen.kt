@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.YearReview
 import com.kennyb1201.kbstream.data.history.YearTitle
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -149,16 +152,16 @@ private fun YearReviewContent(
             // TV keeps the text button: it is the D-pad-focusable affordance
             // there, and a television has no touch back arrow.
             if (com.kennyb1201.kbstream.FormFactor.isTv) {
-                KBButton(label = "BACK", onClick = onBack)
+                KBButton(label = stringResource(R.string.action_back), onClick = onBack)
             } else {
                 MobileBackButton(onBack = onBack)
             }
-            KBPageTitle(text = "YOUR ${state.year} IN REVIEW")
+            KBPageTitle(text = stringResource(R.string.year_review_title, state.year))
         }
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "This profile's own history, on this device.",
+            text = stringResource(R.string.year_review_subtitle),
             color = KBTextLo,
             style = MaterialTheme.typography.bodyMedium
         )
@@ -193,7 +196,7 @@ private fun YearReviewContent(
         when {
             state.loading -> {
                 KBStatusMessage(
-                    message = "Reading history…",
+                    message = stringResource(R.string.stats_reading_history),
                     loading = true,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
                 )
@@ -211,7 +214,7 @@ private fun YearReviewContent(
                 // Nothing to draw and nothing failed: only possible between a
                 // profile switch and its read landing.
                 KBStatusMessage(
-                    message = "Reading history…",
+                    message = stringResource(R.string.stats_reading_history),
                     loading = true,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
                 )
@@ -229,7 +232,7 @@ private fun YearReviewContent(
                             YearReviewShareCard.share(
                                 context = context,
                                 review = review,
-                                hoursLabel = hoursLabel(review.approxRuntimeMs),
+                                hoursLabel = hoursLabel(review.approxRuntimeMs, context),
                                 accentArgb = KBAccent.toArgb()
                             )
                         }
@@ -247,6 +250,7 @@ private fun ReviewBody(
     onShare: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -265,15 +269,17 @@ private fun ReviewBody(
                         // overwrites the previous value, so this is the runtime of
                         // what was finished (plus what was left part-way), never a
                         // stopwatch.
-                        text = "≈ ${hoursLabel(review.approxRuntimeMs)} watched",
+                        text = stringResource(
+                            R.string.year_review_watched_approximate,
+                            hoursLabel(review.approxRuntimeMs, context)
+                        ),
                         color = KBTextHi,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Approximate: history keeps one row per title, so this is the " +
-                            "runtime of what you finished plus where you stopped - not a stopwatch.",
+                        text = stringResource(R.string.year_review_approximate_reason),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -286,48 +292,77 @@ private fun ReviewBody(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                ReviewTile("Episodes", review.episodesFinished.toString(), Modifier.weight(1f))
-                ReviewTile("Movies", review.moviesFinished.toString(), Modifier.weight(1f))
-                ReviewTile("Shows", review.showsFinished.toString(), Modifier.weight(1f))
+                ReviewTile(
+                    stringResource(R.string.year_review_tile_episodes),
+                    review.episodesFinished.toString(),
+                    Modifier.weight(1f)
+                )
+                ReviewTile(
+                    stringResource(R.string.year_review_tile_movies),
+                    review.moviesFinished.toString(),
+                    Modifier.weight(1f)
+                )
+                ReviewTile(
+                    stringResource(R.string.year_review_tile_shows),
+                    review.showsFinished.toString(),
+                    Modifier.weight(1f)
+                )
             }
         }
 
         item(key = "days") {
+            val busiest = review.busiestDay
+            val busiestValue = if (busiest != null) {
+                stringResource(
+                    R.string.year_review_dot_join,
+                    busiest.date.format(DateTimeFormatter.ofPattern("MMM d")),
+                    hoursLabel(busiest.runtimeMs, context)
+                )
+            } else {
+                stringResource(R.string.year_review_missing)
+            }
+            val streakValue = if (review.longestStreakDays > 0) {
+                stringResource(R.string.year_review_days, review.longestStreakDays)
+            } else {
+                stringResource(R.string.year_review_missing)
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 ReviewTile(
-                    "Busiest day",
-                    review.busiestDay?.let { day ->
-                        day.date.format(DateTimeFormatter.ofPattern("MMM d")) +
-                            " · " + hoursLabel(day.runtimeMs)
-                    } ?: "—",
+                    stringResource(R.string.year_review_busiest_day),
+                    busiestValue,
                     Modifier.weight(1f)
                 )
                 ReviewTile(
-                    "Longest streak",
-                    if (review.longestStreakDays > 0) {
-                        "${review.longestStreakDays} days"
-                    } else {
-                        "—"
-                    },
+                    stringResource(R.string.year_review_longest_streak),
+                    streakValue,
                     Modifier.weight(1f)
                 )
             }
         }
 
         if (review.topShows.isNotEmpty()) {
-            item(key = "topshows-header") { SectionHeader("TOP SHOWS · BY EPISODES FINISHED") }
+            item(key = "topshows-header") {
+                SectionHeader(stringResource(R.string.year_review_top_shows_header))
+            }
             items(review.topShows, key = { "show:${it.parentId}" }) { show ->
-                TitleRow(show = show, suffix = plural(show.episodes, "episode"))
+                val suffix = if (show.episodes == 1) {
+                    stringResource(R.string.year_review_episode_one)
+                } else {
+                    stringResource(R.string.year_review_episodes, show.episodes)
+                }
+                TitleRow(show = show, suffix = suffix)
             }
         }
 
         if (review.recentMovies.isNotEmpty()) {
             // "Most recent", never "most watched": a movie completes once, so
             // there is no count to rank by and the table has no play counter.
-            item(key = "movies-header") { SectionHeader("MOVIES · MOST RECENT") }
+            item(key = "movies-header") {
+                SectionHeader(stringResource(R.string.year_review_movies_header))
+            }
             items(review.recentMovies, key = { "movie:${it.parentId}" }) { movie ->
                 TitleRow(show = movie, suffix = "")
             }
@@ -335,25 +370,26 @@ private fun ReviewBody(
 
         if (review.firstFinished != null || review.lastFinished != null) {
             item(key = "endpoints") {
+                val firstLabel = stringResource(R.string.year_review_first_finished)
+                val lastLabel = stringResource(R.string.year_review_last_finished)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     review.firstFinished?.let { first ->
-                        EndpointLine("First finished", first)
+                        EndpointLine(firstLabel, first)
                     }
                     review.lastFinished?.let { last ->
-                        EndpointLine("Last finished", last)
+                        EndpointLine(lastLabel, last)
                     }
                 }
             }
         }
 
         item(key = "share") {
-            ReviewAction(label = "SHARE THIS YEAR", onClick = onShare)
+            ReviewAction(label = stringResource(R.string.year_review_share_button), onClick = onShare)
         }
 
         item(key = "note") {
             Text(
-                text = "Counted from completed watches only. Titles you marked watched " +
-                    "in one tap are left out: a mark is a verdict, not a measured watch.",
+                text = stringResource(R.string.year_review_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
             )
@@ -366,9 +402,8 @@ private fun EmptyYearReview(year: Int) {
     // An honest empty state: a year with nothing in it is not an error, and it
     // must not be dressed up with the current year's numbers.
     KBStatusMessage(
-        title = "Nothing watched in $year.",
-        message = "Finish something and it will appear here - the review is built from " +
-            "this profile's own history.",
+        title = stringResource(R.string.year_review_empty_title, year),
+        message = stringResource(R.string.year_review_empty_message),
         icon = KB_STATUS_ICON_EMPTY,
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
     )
@@ -465,8 +500,14 @@ private fun EndpointLine(label: String, title: YearTitle) {
                 .format(DateTimeFormatter.ofPattern("MMM d"))
         }.getOrNull()
     }
+    val base = stringResource(R.string.year_review_dot_join, label, title.name)
+    val line = if (whenText != null) {
+        stringResource(R.string.year_review_dot_join, base, whenText)
+    } else {
+        base
+    }
     Text(
-        text = "$label · ${title.name}" + (whenText?.let { " · $it" } ?: ""),
+        text = line,
         color = KBTextLo,
         style = MaterialTheme.typography.labelMedium,
         maxLines = 1,
@@ -540,12 +581,19 @@ private fun YearChip(year: Int, selected: Boolean, onClick: () -> Unit) {
 }
 
 /** "≈ 214 hours" / "≈ 45 minutes" - the unit the review speaks in. */
-internal fun hoursLabel(ms: Long): String {
+internal fun hoursLabel(ms: Long, context: Context): String {
     val hours = ms / 3_600_000L
-    if (hours > 0) return if (hours == 1L) "1 hour" else "$hours hours"
+    if (hours > 0) {
+        return if (hours == 1L) {
+            context.getString(R.string.year_review_one_hour)
+        } else {
+            context.getString(R.string.year_review_hours, hours)
+        }
+    }
     val minutes = ms / 60_000L
-    return if (minutes == 1L) "1 minute" else "$minutes minutes"
+    return if (minutes == 1L) {
+        context.getString(R.string.year_review_one_minute)
+    } else {
+        context.getString(R.string.year_review_minutes, minutes)
+    }
 }
-
-private fun plural(count: Int, noun: String): String =
-    "$count $noun" + if (count == 1) "" else "s"

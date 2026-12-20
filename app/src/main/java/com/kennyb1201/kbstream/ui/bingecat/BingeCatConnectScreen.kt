@@ -26,12 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.bingecat.BingeCatConfig
 import com.kennyb1201.kbstream.data.bingecat.bingecatActivationUrlForQr
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
@@ -162,19 +164,14 @@ fun BingeCatConnectScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                KBPageTitle(text = "BINGECAT", color = KBAccent)
+                KBPageTitle(text = stringResource(R.string.bingecat_title), color = KBAccent)
 
                 // Both write directions are disclosed, because the grant now
                 // carries both: what KBStream sends is what the viewer is
                 // approving, and "records what you watch" alone would leave the
                 // saving half of the connection unmentioned.
                 Text(
-                    text = "Reads your BingeCat watchlist, saved list, lists, and watched " +
-                        "history for the profile you pick, and records what you watch there - " +
-                        "finished plays and the titles you mark watched or unwatched. It " +
-                        "can also save and unsave titles: the Library button adds a title " +
-                        "to that profile's watchlist, and the add-to-list dialog adds to " +
-                        "and removes from its lists.",
+                    text = stringResource(R.string.bingecat_info_tv),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -182,13 +179,11 @@ fun BingeCatConnectScreen(
                 when {
                     !uiState.isConfigured -> {
                         BingeCatPanel(
-                            title = "Not available in this build",
-                            message = "This build has no BingeCat client id, so BingeCat " +
-                                "cannot be connected. Set BINGECAT_CLIENT_ID for the build " +
-                                "and reinstall."
+                            title = stringResource(R.string.bingecat_unconfigured_title),
+                            message = stringResource(R.string.bingecat_unconfigured_body)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            KBButton(label = "BACK", onClick = onBack)
+                            KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                     }
 
@@ -196,8 +191,10 @@ fun BingeCatConnectScreen(
                         BingeCatLinkingPanel(uiState = uiState)
                         uiState.errorMessage?.let { BingeCatErrorLine(it) }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            KBButton(label = "CANCEL") { vm.cancelCode() }
-                            KBButton(label = "BACK", onClick = onBack)
+                            KBButton(label = stringResource(R.string.action_cancel)) {
+                                vm.cancelCode()
+                            }
+                            KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                     }
 
@@ -210,19 +207,22 @@ fun BingeCatConnectScreen(
                             // fresh approval (the mapping and cached rows
                             // survive it).
                             BingeCatPanel(
-                                title = "Writing needs a reconnect",
-                                message = "Part of BingeCat is off - this connection was " +
-                                    "approved before KBStream asked to record plays and to " +
-                                    "save titles to your watchlist and lists. Reconnect to " +
-                                    "let KBStream record what you watch and save what you " +
-                                    "add; your profile choice and cached rows are kept."
+                                title = stringResource(R.string.bingecat_reapproval_title),
+                                message = stringResource(R.string.bingecat_reapproval_body_tv)
                             )
                         } else {
+                            val mappedProfileName = uiState.mappedProfileName
+                            val connectedMessage = if (mappedProfileName != null) {
+                                stringResource(
+                                    R.string.bingecat_connected_profile,
+                                    mappedProfileName
+                                )
+                            } else {
+                                stringResource(R.string.bingecat_connected_mapped)
+                            }
                             BingeCatPanel(
-                                title = "Account connected",
-                                message = uiState.mappedProfileName?.let {
-                                    "Reading and recording BingeCat profile $it."
-                                } ?: "This KBStream profile is mapped to a BingeCat profile."
+                                title = stringResource(R.string.bingecat_connected_title),
+                                message = connectedMessage
                             )
                         }
                         uiState.statusMessage?.let { BingeCatStatusLine(it) }
@@ -231,14 +231,14 @@ fun BingeCatConnectScreen(
                             if (uiState.needsReapproval) {
                                 KBButton(
                                     label = if (uiState.isRequestingCode) {
-                                        "REQUESTING…"
+                                        stringResource(R.string.action_requesting)
                                     } else {
-                                        "RECONNECT"
+                                        stringResource(R.string.action_reconnect)
                                     },
                                     enabled = !uiState.isRequestingCode
                                 ) { vm.requestCode() }
                             }
-                            KBButton(label = "CHANGE PROFILE") {
+                            KBButton(label = stringResource(R.string.bingecat_change_profile)) {
                                 // Reopening the picker is a mapping change, not a
                                 // disconnect: the grant stays.
                                 showPicker = true
@@ -247,13 +247,19 @@ fun BingeCatConnectScreen(
                             // connected section (it reads with this session) and
                             // needs no mapping to BROWSE; the import inside asks
                             // for the mapping and the `lists:write` scope itself.
-                            KBButton(label = "BROWSE PUBLIC LISTS") { onBrowsePublicLists() }
                             KBButton(
-                                label = if (uiState.isDisconnecting) "DISCONNECTING…" else "DISCONNECT",
+                                label = stringResource(R.string.bingecat_browse_public_lists)
+                            ) { onBrowsePublicLists() }
+                            KBButton(
+                                label = if (uiState.isDisconnecting) {
+                                    stringResource(R.string.action_disconnecting)
+                                } else {
+                                    stringResource(R.string.action_disconnect)
+                                },
                                 enabled = !uiState.isDisconnecting,
                                 danger = true
                             ) { vm.disconnect() }
-                            KBButton(label = "BACK", onClick = onBack)
+                            KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                         if (showPicker) {
                             BingeCatProfilePicker(
@@ -270,10 +276,8 @@ fun BingeCatConnectScreen(
 
                     uiState.isConnected -> {
                         BingeCatPanel(
-                            title = "Choose a BingeCat profile",
-                            message = "The connection is account-level. Pick the BingeCat " +
-                                "profile this KBStream profile reads - until you do, no " +
-                                "BingeCat data is requested."
+                            title = stringResource(R.string.bingecat_choose_profile_title),
+                            message = stringResource(R.string.bingecat_choose_profile_body)
                         )
                         BingeCatProfilePicker(
                             state = uiState,
@@ -285,15 +289,23 @@ fun BingeCatConnectScreen(
                         uiState.errorMessage?.let { BingeCatErrorLine(it) }
                         // Browse is available before the mapping (reading public
                         // lists takes no profile); only importing needs one.
-                        KBButton(label = "BROWSE PUBLIC LISTS") { onBrowsePublicLists() }
+                        KBButton(
+                            label = stringResource(R.string.bingecat_browse_public_lists)
+                        ) { onBrowsePublicLists() }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            KBButton(label = "NOT NOW") { vm.skipMapping() }
+                            KBButton(label = stringResource(R.string.action_not_now)) {
+                                vm.skipMapping()
+                            }
                             KBButton(
-                                label = if (uiState.isDisconnecting) "DISCONNECTING…" else "DISCONNECT",
+                                label = if (uiState.isDisconnecting) {
+                                    stringResource(R.string.action_disconnecting)
+                                } else {
+                                    stringResource(R.string.action_disconnect)
+                                },
                                 enabled = !uiState.isDisconnecting,
                                 danger = true
                             ) { vm.disconnect() }
-                            KBButton(label = "BACK", onClick = onBack)
+                            KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                     }
 
@@ -305,28 +317,28 @@ fun BingeCatConnectScreen(
                         // would say so while the lists sat empty (spec F2).
                         BingeCatPanel(
                             title = if (uiState.needsReconnect) {
-                                "Reconnect required"
+                                stringResource(R.string.bingecat_reconnect_title)
                             } else {
-                                "Device link required"
+                                stringResource(R.string.bingecat_device_link_title)
                             },
                             message = if (uiState.needsReconnect) {
-                                "BingeCat no longer accepts this device's session, so " +
-                                    "your watchlist, saved list and lists cannot be read " +
-                                    "until you sign in again. Your profile choice and " +
-                                    "pinned rails are kept. Generate a code to reconnect."
+                                stringResource(R.string.bingecat_reconnect_body)
                             } else {
-                                "Generate a code, open the verification address on " +
-                                    "your phone or computer, and enter the code."
+                                stringResource(R.string.bingecat_device_link_body_tv)
                             }
                         )
                         uiState.statusMessage?.let { BingeCatStatusLine(it) }
                         uiState.errorMessage?.let { BingeCatErrorLine(it) }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             KBButton(
-                                label = if (uiState.isRequestingCode) "REQUESTING…" else "GENERATE CODE",
+                                label = if (uiState.isRequestingCode) {
+                                    stringResource(R.string.action_requesting)
+                                } else {
+                                    stringResource(R.string.action_generate_code)
+                                },
                                 enabled = !uiState.isRequestingCode
                             ) { vm.requestCode() }
-                            KBButton(label = "BACK", onClick = onBack)
+                            KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                     }
                 }
@@ -341,8 +353,8 @@ private fun BingeCatLinkingPanel(uiState: BingeCatUiState) {
     val code = uiState.userCode
     if (code == null) {
         BingeCatPanel(
-            title = "Requesting a code",
-            message = "Asking BingeCat for a device code…"
+            title = stringResource(R.string.bingecat_requesting_code_title),
+            message = stringResource(R.string.bingecat_requesting_code_body)
         )
         return
     }
@@ -356,9 +368,8 @@ private fun BingeCatLinkingPanel(uiState: BingeCatUiState) {
     // the code as well as the URL, so a fresh code can never reuse the old QR.
     val qrUrl = remember(url, code) { bingecatActivationUrlForQr(url, code) }
     BingeCatPanel(
-        title = "Scan to connect BingeCat",
-        message = "Point your phone's camera at the code and approve it there. " +
-            "No camera handy? Enter the code below at $url."
+        title = stringResource(R.string.bingecat_scan_title),
+        message = stringResource(R.string.bingecat_scan_body, url)
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -373,9 +384,10 @@ private fun BingeCatLinkingPanel(uiState: BingeCatUiState) {
                 style = MaterialTheme.typography.headlineMedium
             )
             Text(
-                text = "Waiting for approval · ${
+                text = stringResource(
+                    R.string.bingecat_waiting_approval,
                     uiState.secondsLeft.coerceAtLeast(0)
-                }s left",
+                ),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
@@ -393,17 +405,22 @@ private fun BingeCatProfilePicker(
 ) {
     val profiles = state.profiles.filter { (it.id ?: 0L) > 0L }
     if (state.isLoadingProfiles) {
-        BingeCatPanel(title = "Reading profiles", message = "Asking BingeCat…")
+        BingeCatPanel(
+            title = stringResource(R.string.bingecat_reading_profiles_title),
+            message = stringResource(R.string.bingecat_reading_profiles_body)
+        )
         return
     }
     if (profiles.isEmpty()) {
         BingeCatPanel(
-            title = "No profiles to choose",
-            message = "BingeCat returned no profiles for this account."
+            title = stringResource(R.string.bingecat_no_profiles_title),
+            message = stringResource(R.string.bingecat_no_profiles_body)
         )
         onReload?.let { reload ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KBButton(label = "RELOAD PROFILES") { reload() }
+                KBButton(label = stringResource(R.string.bingecat_reload_profiles)) {
+                    reload()
+                }
             }
         }
         return
@@ -413,15 +430,24 @@ private fun BingeCatProfilePicker(
         modifier = Modifier.fillMaxWidth()
     ) {
         profiles.forEach { profile ->
-            val name = profile.name?.takeIf { it.isNotBlank() } ?: "Profile ${profile.id}"
+            val name = profile.name?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.bingecat_profile_fallback, profile.id)
+            val label = if (profile.isMain) {
+                stringResource(R.string.bingecat_profile_main, name)
+            } else {
+                name
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KBButton(
-                    label = if (profile.isMain) "$name (main)" else name,
+                    label = label,
                     enabled = profile.id != state.mappedProfileId
                 ) { onPick(profile) }
                 if (profile.id == state.mappedProfileId) {
                     Spacer(modifier = Modifier.width(10.dp))
-                    KBBadgePill(text = "MAPPED", contentColor = KBAccent)
+                    KBBadgePill(
+                        text = stringResource(R.string.bingecat_mapped),
+                        contentColor = KBAccent
+                    )
                 }
             }
         }

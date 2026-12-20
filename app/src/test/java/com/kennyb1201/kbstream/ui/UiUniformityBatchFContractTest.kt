@@ -55,19 +55,21 @@ class UiUniformityBatchFContractTest {
             "the profile picker's name for itself goes through KBPageTitle, not " +
                 "a headlineMedium+Bold of its own",
             source("ui/profiles/ProfilePickerScreen.kt")
-                .contains("KBPageTitle(text = \"Who's watching?\")")
+                .contains("KBPageTitle(text = stringResource(R.string.profile_picker_title))")
         )
         assertTrue(
             "and so does the editor's",
             source("ui/profiles/ProfileEditScreen.kt")
-                .contains("KBPageTitle(text = if (editing == null) \"New profile\" else \"Edit profile\")")
+                .contains("R.string.profile_edit_new_title") &&
+                source("ui/profiles/ProfileEditScreen.kt")
+                    .contains("R.string.profile_edit_edit_title")
         )
         assertTrue(
             "and Simkl's, accent-colored like Library's, where it used to be a " +
                 "labelLarge caption - the one screen that asks for an account " +
                 "named itself smaller than a rail heading",
             source("ui/simkl/SimklConnectScreen.kt")
-                .contains("KBPageTitle(text = \"SIMKL CONNECT\", color = KBAccent)")
+                .contains("KBPageTitle(text = stringResource(R.string.simkl_title), color = KBAccent)")
         )
     }
 
@@ -115,7 +117,7 @@ class UiUniformityBatchFContractTest {
         assertTrue(
             "the ASCII plus, not U+FF0B: the full-width form was the app's only " +
                 "one and renders differently from the plus beside it",
-            source("ui/profiles/ProfileEditScreen.kt").contains("text = \"+\",")
+            source("ui/profiles/ProfileEditScreen.kt").contains("text = PLUS_GLYPH,")
         )
         assertFalse(
             "and the dead onBack parameter is gone from the library screen",

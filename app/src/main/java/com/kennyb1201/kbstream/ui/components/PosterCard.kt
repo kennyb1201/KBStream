@@ -68,6 +68,7 @@ fun WatchedCheckBadge(
     // markers stopped matching after a profile switch or an accent change.
     val accent = KBAccent
     val watchedLabel = stringResource(R.string.badge_watched)
+    val watchedGlyph = "✓"
     Box(
         modifier = modifier
             .size(diameter)
@@ -84,7 +85,7 @@ fun WatchedCheckBadge(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "✓",
+            text = watchedGlyph,
             color = accent,
             // 15sp at the 26dp default, scaled with the disc so a compact
             // marker keeps the glyph inside its ring.

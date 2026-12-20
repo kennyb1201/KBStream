@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -109,13 +110,13 @@ internal fun RemoteScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "REMOTE",
+                text = stringResource(R.string.remote_title),
                 color = KBTextHi,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
-            KBButton(label = "DONE", onClick = onBack)
+            KBButton(label = stringResource(R.string.action_done), onClick = onBack)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -149,14 +150,22 @@ internal fun RemoteScreen(
                 onPick = client::connect
             )
 
-            RemotePhase.CONNECTING -> MobileStatus("Connecting to ${state.device?.name ?: "your TV"}…")
+            RemotePhase.CONNECTING -> MobileStatus(
+                stringResource(
+                    R.string.remote_connecting_to,
+                    state.device?.name ?: stringResource(R.string.remote_your_tv)
+                )
+            )
 
             RemotePhase.RECONNECTING -> MobileStatus(
-                "Reconnecting to ${state.device?.name ?: "your TV"}…"
+                stringResource(
+                    R.string.remote_reconnecting_to,
+                    state.device?.name ?: stringResource(R.string.remote_your_tv)
+                )
             )
 
             RemotePhase.NEEDS_PIN -> PinPanel(
-                tvName = state.device?.name ?: "your TV",
+                tvName = state.device?.name ?: stringResource(R.string.remote_your_tv),
                 rejected = state.pinRejected,
                 onForget = client::forgetTv,
                 onSubmit = client::pair
@@ -170,7 +179,7 @@ internal fun RemoteScreen(
         if (state.devices.size > 1 && state.phase != RemotePhase.CONNECTED) {
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "OTHER TVs ON THIS WI-FI",
+                text = stringResource(R.string.remote_other_tvs),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
@@ -188,7 +197,7 @@ internal fun RemoteScreen(
 
 @Composable
 private fun SearchingPanel(state: RemoteClientState, onPick: (RemoteDevice) -> Unit) {
-    MobileStatus("Looking for your TV on this Wi-Fi…")
+    MobileStatus(stringResource(R.string.remote_searching))
     state.devices.forEach { device ->
         DeviceRow(device = device) { onPick(device) }
     }
@@ -206,19 +215,21 @@ private fun NoDevicePanel(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "No TV found on this Wi-Fi",
+            text = stringResource(R.string.remote_no_tv_found),
             color = KBTextHi,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
         )
         Text(
-            text = "Open KBStream on the TV and keep both devices on the same network.",
+            text = stringResource(R.string.remote_no_tv_hint),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center
         )
-        KBButton(label = "TRY AGAIN", modifier = Modifier.fillMaxWidth()) { onRetry() }
+        KBButton(label = stringResource(R.string.remote_try_again), modifier = Modifier.fillMaxWidth()) {
+            onRetry()
+        }
     }
     state.devices.forEach { device ->
         DeviceRow(device = device) { onPick(device) }
@@ -243,12 +254,12 @@ private fun PinPanel(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Enter the 4-digit code shown on $tvName",
+            text = stringResource(R.string.remote_enter_pin, tvName),
             color = KBTextHi,
             style = MaterialTheme.typography.bodyMedium
         )
         Text(
-            text = "Settings → Remote on the TV shows it. It expires after five minutes.",
+            text = stringResource(R.string.remote_pin_hint),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -257,24 +268,24 @@ private fun PinPanel(
             onValueChange = { typed ->
                 pin = typed.filter { it.isDigit() }.take(RemoteRules.PIN_DIGITS)
             },
-            placeholder = "PIN",
+            placeholder = stringResource(R.string.remote_pin_placeholder),
             visualTransformation = PasswordVisualTransformation(),
             keyboardType = KeyboardType.NumberPassword,
             modifier = Modifier.fillMaxWidth()
         )
         if (rejected) {
             Text(
-                text = "That PIN was not accepted.",
+                text = stringResource(R.string.remote_pin_rejected),
                 color = KBAccent,
                 style = MaterialTheme.typography.bodySmall
             )
         }
         KBButton(
-            label = "PAIR",
+            label = stringResource(R.string.remote_pair),
             modifier = Modifier.fillMaxWidth()
         ) { onSubmit(pin) }
         KBButton(
-            label = "Forget this TV",
+            label = stringResource(R.string.remote_forget_tv),
             danger = true,
             modifier = Modifier.fillMaxWidth(),
             onClick = onForget
@@ -305,48 +316,76 @@ private fun KeysPanel(onKey: (String) -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.size(KEY_SIZE))
-            RemoteKey("", "Up", icon = Icons.Filled.KeyboardArrowUp) { press("UP") }
+            RemoteKey(
+                "",
+                stringResource(R.string.remote_desc_up),
+                icon = Icons.Filled.KeyboardArrowUp
+            ) { press("UP") }
             Spacer(Modifier.size(KEY_SIZE))
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RemoteKey("", "Left", icon = Icons.Filled.KeyboardArrowLeft) { press("LEFT") }
-            RemoteKey("OK", "OK", accent = true) { press("OK") }
-            RemoteKey("", "Right", icon = Icons.Filled.KeyboardArrowRight) { press("RIGHT") }
+            RemoteKey(
+                "",
+                stringResource(R.string.remote_desc_left),
+                icon = Icons.Filled.KeyboardArrowLeft
+            ) { press("LEFT") }
+            RemoteKey(
+                stringResource(R.string.remote_key_ok),
+                stringResource(R.string.remote_key_ok),
+                accent = true
+            ) { press("OK") }
+            RemoteKey(
+                "",
+                stringResource(R.string.remote_desc_right),
+                icon = Icons.Filled.KeyboardArrowRight
+            ) { press("RIGHT") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.size(KEY_SIZE))
-            RemoteKey("", "Down", icon = Icons.Filled.KeyboardArrowDown) { press("DOWN") }
+            RemoteKey(
+                "",
+                stringResource(R.string.remote_desc_down),
+                icon = Icons.Filled.KeyboardArrowDown
+            ) { press("DOWN") }
             Spacer(Modifier.size(KEY_SIZE))
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RemoteKey("BACK", "Back", wide = true) { press("BACK") }
-            RemoteKey("HOME", "Home", wide = true) { press("HOME") }
         }
 
         Spacer(Modifier.height(4.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RemoteKey(
-                "10s",
-                "Back 10 seconds",
+                stringResource(R.string.remote_key_back),
+                stringResource(R.string.remote_desc_back),
+                wide = true
+            ) { press("BACK") }
+            RemoteKey(
+                stringResource(R.string.remote_key_home),
+                stringResource(R.string.remote_desc_home),
+                wide = true
+            ) { press("HOME") }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RemoteKey(
+                stringResource(R.string.remote_key_10s),
+                stringResource(R.string.remote_desc_back_10s),
                 icon = Icons.Filled.FastRewind,
                 wide = true
             ) { press("SEEK_BACK") }
             RemoteKey(
                 "",
-                "Play or pause",
+                stringResource(R.string.remote_desc_play_pause),
                 icon = Icons.Filled.PlayArrow,
                 wide = true
             ) { press("PLAY_PAUSE") }
             RemoteKey(
-                "10s",
-                "Forward 10 seconds",
+                stringResource(R.string.remote_key_10s),
+                stringResource(R.string.remote_desc_forward_10s),
                 icon = Icons.Filled.FastForward,
                 wide = true
             ) { press("SEEK_FORWARD") }
@@ -355,16 +394,27 @@ private fun KeysPanel(onKey: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RemoteKey("VOL −", "Volume down", wide = true) { press("VOLUME_DOWN") }
-            RemoteKey("MUTE", "Mute", wide = true) { press("MUTE") }
-            RemoteKey("VOL +", "Volume up", wide = true) { press("VOLUME_UP") }
+            RemoteKey(
+                stringResource(R.string.remote_key_vol_minus),
+                stringResource(R.string.remote_desc_volume_down),
+                wide = true
+            ) { press("VOLUME_DOWN") }
+            RemoteKey(
+                stringResource(R.string.remote_key_mute),
+                stringResource(R.string.remote_desc_mute),
+                wide = true
+            ) { press("MUTE") }
+            RemoteKey(
+                stringResource(R.string.remote_key_vol_plus),
+                stringResource(R.string.remote_desc_volume_up),
+                wide = true
+            ) { press("VOLUME_UP") }
         }
 
         Spacer(Modifier.height(8.dp))
 
         Text(
-            text = "Keys go to whatever the TV is showing. Transport and volume only " +
-                "matter while something is playing.",
+            text = stringResource(R.string.remote_keys_hint),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center
@@ -456,13 +506,17 @@ private fun MobileStatus(text: String) {
     KBStatusMessage(message = text, modifier = Modifier.padding(vertical = 8.dp))
 }
 
+@Composable
 private fun statusLine(state: RemoteClientState): String = when (state.phase) {
-    RemotePhase.CONNECTED -> "Connected to ${state.tvName ?: state.device?.name ?: "your TV"}"
-    RemotePhase.CONNECTING -> "Connecting…"
-    RemotePhase.RECONNECTING -> "Reconnecting…"
-    RemotePhase.NEEDS_PIN -> "Not paired yet"
-    RemotePhase.NO_DEVICE -> "Not connected"
-    RemotePhase.SEARCHING -> "Searching this Wi-Fi"
+    RemotePhase.CONNECTED -> stringResource(
+        R.string.remote_status_connected,
+        state.tvName ?: state.device?.name ?: stringResource(R.string.remote_your_tv)
+    )
+    RemotePhase.CONNECTING -> stringResource(R.string.remote_status_connecting)
+    RemotePhase.RECONNECTING -> stringResource(R.string.remote_status_reconnecting)
+    RemotePhase.NEEDS_PIN -> stringResource(R.string.remote_status_not_paired)
+    RemotePhase.NO_DEVICE -> stringResource(R.string.remote_status_not_connected)
+    RemotePhase.SEARCHING -> stringResource(R.string.remote_status_searching)
     RemotePhase.IDLE -> ""
 }
 

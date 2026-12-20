@@ -22,9 +22,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.publiclists.PublicListCard
 import com.kennyb1201.kbstream.data.publiclists.PublicListDirectory
 import com.kennyb1201.kbstream.data.publiclists.PublicListRules
@@ -204,7 +206,7 @@ private fun DirectoryTabsMobile(
             }
         }
         KBButton(
-            label = "SEARCH LISTS",
+            label = stringResource(R.string.public_lists_search_lists),
             modifier = Modifier.fillMaxWidth()
         ) { onOpenSearch() }
     }
@@ -219,7 +221,10 @@ private fun GatePanelMobile(gate: PublicListGate, vendor: PublicListVendor) {
                 PublicListRules.notConnectedMessage(vendor)
 
         PublicListGate.ALLOWANCE_SPENT ->
-            "${vendor.label}'s allowance is spent" to PublicListRules.allowanceText(vendor)
+            stringResource(
+                R.string.public_lists_allowance_spent_title,
+                vendor.label
+            ) to PublicListRules.allowanceText(vendor)
     }
     PanelMobile(title = title, message = message)
 }
@@ -237,7 +242,10 @@ private fun LazyListScope.usernameBodyItemsMobile(
 ) {
     item {
         Text(
-            text = "Read a ${state.vendor.label} profile",
+            text = stringResource(
+                R.string.public_lists_read_profile_title,
+                state.vendor.label
+            ),
             color = KBTextHi,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
@@ -254,7 +262,11 @@ private fun LazyListScope.usernameBodyItemsMobile(
     }
     item {
         KBButton(
-            label = if (state.isReadingUsername) "READING…" else "READ LISTS",
+            label = if (state.isReadingUsername) {
+                stringResource(R.string.public_lists_reading)
+            } else {
+                stringResource(R.string.public_lists_read_lists)
+            },
             enabled = !state.isReadingUsername &&
                 PublicListRules.usernameEnabled(state.usernameQuery),
             modifier = Modifier.fillMaxWidth()
@@ -263,8 +275,7 @@ private fun LazyListScope.usernameBodyItemsMobile(
     if (!state.vendor.needsConnection) {
         item {
             Text(
-                text = "Public profiles need no account of yours: type any username. A " +
-                    "private profile answers with a prompt, never an empty list.",
+                text = stringResource(R.string.public_lists_public_profiles_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -314,7 +325,10 @@ private fun LazyListScope.directoryBodyItemsMobile(
     if (state.isLoadingCards) {
         item {
             Text(
-                text = "Reading ${state.vendor.label}'s lists…",
+                text = stringResource(
+                    R.string.public_lists_reading_lists,
+                    state.vendor.label
+                ),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -328,7 +342,7 @@ private fun LazyListScope.directoryBodyItemsMobile(
         item {
             Text(
                 text = if (state.cardsError != null) {
-                    "Nothing to show from the last read."
+                    stringResource(R.string.public_lists_nothing_last_read)
                 } else {
                     PublicListRules.emptyDirectoryText(state.vendor)
                 },
@@ -359,7 +373,7 @@ private fun LazyListScope.searchBodyItemsMobile(
 ) {
     item {
         Text(
-            text = "Search public lists",
+            text = stringResource(R.string.public_lists_search_title),
             color = KBTextHi,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
@@ -369,14 +383,18 @@ private fun LazyListScope.searchBodyItemsMobile(
         KBTextField(
             value = state.searchQuery,
             onValueChange = onQueryChange,
-            placeholder = "List name, theme, owner…",
+            placeholder = stringResource(R.string.public_lists_search_placeholder),
             modifier = Modifier.fillMaxWidth(),
             onDone = onSearch
         )
     }
     item {
         KBButton(
-            label = if (state.isSearching) "SEARCHING…" else "SEARCH",
+            label = if (state.isSearching) {
+                stringResource(R.string.public_lists_searching)
+            } else {
+                stringResource(R.string.public_lists_search)
+            },
             enabled = !state.isSearching && PublicListRules.searchEnabled(state.searchQuery),
             modifier = Modifier.fillMaxWidth()
         ) { onSearch() }
@@ -384,8 +402,7 @@ private fun LazyListScope.searchBodyItemsMobile(
     if (!PublicListRules.searchEnabled(state.searchQuery) && !state.isSearching) {
         item {
             Text(
-                text = "Type at least two characters. Search finds LISTS, never individual " +
-                    "titles.",
+                text = stringResource(R.string.public_lists_search_hint),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -436,7 +453,11 @@ private fun PublicListCardMobile(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = if (card.official) "${card.name} · OFFICIAL" else card.name,
+            text = if (card.official) {
+                stringResource(R.string.public_lists_official_title, card.name)
+            } else {
+                card.name
+            },
             color = KBTextHi,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -460,7 +481,10 @@ private fun PublicListCardMobile(
         }
         SavePhaseLineMobile(phase)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KBButton(label = "DETAILS", modifier = Modifier.weight(1f)) { onOpen() }
+            KBButton(
+                label = stringResource(R.string.public_lists_details),
+                modifier = Modifier.weight(1f)
+            ) { onOpen() }
             KBButton(
                 label = saveLabelMobile(phase, card.liked, card.vendor),
                 enabled = phase !is PublicListSavePhase.Saving && card.liked != true,
@@ -528,7 +552,7 @@ private fun LazyListScope.detailBodyItemsMobile(
 
     item {
         Text(
-            text = "Titles",
+            text = stringResource(R.string.public_lists_titles),
             color = KBTextHi,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
@@ -537,7 +561,7 @@ private fun LazyListScope.detailBodyItemsMobile(
     when (titles) {
         PublicListTitlesState.Loading -> item {
             Text(
-                text = "Reading this list's titles…",
+                text = stringResource(R.string.public_lists_reading_titles),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -556,7 +580,10 @@ private fun LazyListScope.detailBodyItemsMobile(
             if (titles.rows.isEmpty()) {
                 item {
                     Text(
-                        text = "This list has no titles ${card.vendor.label} can show.",
+                        text = stringResource(
+                            R.string.public_lists_no_titles,
+                            card.vendor.label
+                        ),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -596,26 +623,42 @@ private fun TitleRowMobile(row: PublicListTitle, onClick: () -> Unit) {
         Text(
             text = listOfNotNull(
                 row.year?.toString(),
-                if (row.isMovie) "MOVIE" else "SERIES"
+                if (row.isMovie) {
+                    stringResource(R.string.public_lists_movie)
+                } else {
+                    stringResource(R.string.public_lists_series)
+                }
             ).joinToString(" · "),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )
-        KBButton(label = "OPEN") { onClick() }
+        KBButton(label = stringResource(R.string.public_lists_open)) { onClick() }
     }
 }
 
 /** The phone twin of the TV's label rule (see PublicListsScreen.saveLabel). */
+@Composable
 private fun saveLabelMobile(
     phase: PublicListSavePhase?,
     liked: Boolean?,
     vendor: PublicListVendor
 ): String = when {
-    phase is PublicListSavePhase.Saving -> "SAVING…"
-    phase is PublicListSavePhase.Done -> if (vendor.byUsername) "COPIED" else "SAVED"
-    liked == true -> if (vendor.byUsername) "COPIED" else "SAVED"
-    vendor.byUsername -> "COPY"
-    else -> "SAVE"
+    phase is PublicListSavePhase.Saving ->
+        stringResource(R.string.public_lists_save_saving)
+    phase is PublicListSavePhase.Done ->
+        if (vendor.byUsername) {
+            stringResource(R.string.public_lists_copied)
+        } else {
+            stringResource(R.string.public_lists_saved)
+        }
+    liked == true ->
+        if (vendor.byUsername) {
+            stringResource(R.string.public_lists_copied)
+        } else {
+            stringResource(R.string.public_lists_saved)
+        }
+    vendor.byUsername -> stringResource(R.string.public_lists_copy)
+    else -> stringResource(R.string.action_save)
 }
 
 @Composable
@@ -623,7 +666,7 @@ private fun SavePhaseLineMobile(phase: PublicListSavePhase?) {
     if (phase == null) return
     when (phase) {
         PublicListSavePhase.Saving -> Text(
-            text = "Saving…",
+            text = stringResource(R.string.public_lists_saving_status),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )

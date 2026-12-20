@@ -45,10 +45,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
@@ -268,7 +270,7 @@ internal fun DetailRatingsTab(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Ratings · ${source.label}",
+                text = stringResource(R.string.ratings_grid_title, source.label),
                 color = KBAccentText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
@@ -293,21 +295,35 @@ internal fun DetailRatingsTab(
                             watched = watched,
                             started = started
                         )
+                    val scoreText = if (score != null) {
+                        stringResource(
+                            R.string.ratings_grid_dot_join,
+                            ratingCellDisplay(score),
+                            source.label
+                        )
+                    } else {
+                        ratingCellDisplay(score)
+                    }
+                    val episodeTitle = episode?.name?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.ratings_grid_episode_fallback, episodeNumber)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "S${column.seasonNumber} · E$episodeNumber",
+                                text = stringResource(
+                                    R.string.ratings_grid_season_episode,
+                                    column.seasonNumber,
+                                    episodeNumber
+                                ),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
                             Text(
-                                text = ratingCellDisplay(score) +
-                                    if (score != null) " · ${source.label}" else "",
+                                text = scoreText,
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
@@ -318,8 +334,7 @@ internal fun DetailRatingsTab(
                         if (episode != null) {
                             if (!hideSpoilers) {
                                 Text(
-                                    text = episode.name?.takeIf { it.isNotBlank() }
-                                        ?: "Episode $episodeNumber",
+                                    text = episodeTitle,
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
@@ -327,12 +342,21 @@ internal fun DetailRatingsTab(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            val meta = listOfNotNull(
+                            val metaParts = listOfNotNull(
                                 episode.airDate?.takeIf { it.isNotBlank() }
                                     ?.let { formatEpisodeAirDate(it) },
                                 episode.runtimeMinutes?.takeIf { it > 0 }
                                     ?.let { formatRuntimeMinutes(it) }
-                            ).joinToString(" · ")
+                            )
+                            val meta = when (metaParts.size) {
+                                0 -> ""
+                                1 -> metaParts[0]
+                                else -> stringResource(
+                                    R.string.ratings_grid_dot_join,
+                                    metaParts[0],
+                                    metaParts[1]
+                                )
+                            }
                             if (meta.isNotBlank()) {
                                 Text(
                                     text = meta,
@@ -406,7 +430,10 @@ internal fun DetailRatingsTab(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "S${column.seasonNumber}",
+                                    text = stringResource(
+                                        R.string.ratings_grid_season,
+                                        column.seasonNumber
+                                    ),
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
@@ -447,7 +474,10 @@ internal fun DetailRatingsTab(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "E$episodeNumber",
+                                    text = stringResource(
+                                        R.string.ratings_grid_episode,
+                                        episodeNumber
+                                    ),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.labelMedium
                                 )
@@ -542,6 +572,7 @@ private fun RatingHeatCell(
     val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
     val foreground = step?.let { Color(it.foregroundArgb) } ?: KBTextLo
     val shape = KBShapeSmall
+    val watchedGlyph = "✓"
     Box(
         modifier = Modifier
             .width(RATINGS_CELL_WIDTH)
@@ -567,7 +598,7 @@ private fun RatingHeatCell(
         )
         if (watched) {
             Text(
-                text = "✓",
+                text = watchedGlyph,
                 color = foreground,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,

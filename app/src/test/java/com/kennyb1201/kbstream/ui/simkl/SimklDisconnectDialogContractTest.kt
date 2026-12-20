@@ -105,8 +105,14 @@ class SimklDisconnectDialogContractTest {
         assertTrue(
             "and each button carries no size modifier at all, so nothing can squeeze " +
                 "a label into two lines: $flat",
-            flat.contains("label = \"CANCEL\", onClick = { showDisconnectConfirm = false }") &&
-                flat.contains("label = \"DISCONNECT\", danger = true, onClick")
+            flat.contains(
+                "label = stringResource(R.string.action_cancel), " +
+                    "onClick = { showDisconnectConfirm = false }"
+            ) &&
+                flat.contains(
+                    "label = stringResource(R.string.action_disconnect), " +
+                        "danger = true, onClick"
+                )
         )
     }
 

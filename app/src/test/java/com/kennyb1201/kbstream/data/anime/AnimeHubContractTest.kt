@@ -359,7 +359,8 @@ class AnimeHubContractTest {
         )
         assertTrue(
             "and the settings copy names username-only as public only",
-            source(SETTINGS + "AniListConnectDialog.kt").contains("public list only")
+            source(SETTINGS + "AniListConnectDialog.kt")
+                .contains("R.string.anilist_dialog_disconnected")
         )
     }
 

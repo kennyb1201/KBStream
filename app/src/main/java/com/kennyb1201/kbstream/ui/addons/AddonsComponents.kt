@@ -51,6 +51,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +62,7 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.ui.components.logoArt
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.R
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -193,7 +195,7 @@ internal fun AddonListCard(
                     text = addon.resources
                         .map { it.uppercase() }
                         .joinToString(" • ")
-                        .ifBlank { "NO RESOURCES" },
+                        .ifBlank { stringResource(R.string.addons_no_resources) },
                     style = MaterialTheme.typography.labelSmall,
                     color = KBTextLo,
                     maxLines = 1,
@@ -210,7 +212,7 @@ internal fun AddonListCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "OFF",
+                        text = stringResource(R.string.addons_off_pill),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
@@ -226,7 +228,14 @@ internal fun AddonListCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "${addon.catalogs.size} CATALOG${if (addon.catalogs.size == 1) "" else "S"}",
+                        text = if (addon.catalogs.size == 1) {
+                            stringResource(R.string.addons_catalog_count_one)
+                        } else {
+                            stringResource(
+                                R.string.addons_catalog_count_many,
+                                addon.catalogs.size
+                            )
+                        },
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
@@ -258,7 +267,11 @@ internal fun HealthBadge(healthy: Boolean) {
                 .background(color, KBShapePill)
         )
         Text(
-            text = if (healthy) "OK" else "OFFLINE",
+            text = if (healthy) {
+                stringResource(R.string.addons_ok_status)
+            } else {
+                stringResource(R.string.addons_offline_upper)
+            },
             color = color,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
@@ -325,7 +338,7 @@ internal fun AddonDetails(
 
                 if (addon.customName != null) {
                     Text(
-                        text = "CUSTOM NAME",
+                        text = stringResource(R.string.addons_custom_name),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
@@ -357,36 +370,39 @@ internal fun AddonDetails(
         Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             DetailLine(
-                label = "ID",
+                label = stringResource(R.string.addons_detail_id),
                 value = addon.id,
                 modifier = Modifier.weight(1f)
             )
             DetailLine(
-                label = "VERSION",
+                label = stringResource(R.string.addons_detail_version),
                 value = addon.version ?: "—",
                 modifier = Modifier.weight(1f)
             )
         }
         Row(modifier = Modifier.fillMaxWidth()) {
             DetailLine(
-                label = "RESOURCES",
+                label = stringResource(R.string.addons_detail_resources),
                 value = addon.resources.joinToString(", ").ifBlank { "—" },
                 modifier = Modifier.weight(1f)
             )
             DetailLine(
-                label = "CATALOGS",
+                label = stringResource(R.string.addons_detail_catalogs),
                 value = addon.catalogs.size.toString(),
                 modifier = Modifier.weight(1f)
             )
         }
-        DetailLine("TYPES", addon.types.joinToString(", ").ifBlank { "—" })
         DetailLine(
-            "STATUS",
+            stringResource(R.string.addons_detail_types),
+            addon.types.joinToString(", ").ifBlank { "—" }
+        )
+        DetailLine(
+            stringResource(R.string.addons_detail_status),
             when {
-                !addon.enabled -> "DISABLED — kept installed, not used anywhere"
-                health == null -> "Unknown — CHECK HEALTH to verify"
-                health.healthy -> "Online"
-                else -> "Offline"
+                !addon.enabled -> stringResource(R.string.addons_status_disabled)
+                health == null -> stringResource(R.string.addons_status_unknown)
+                health.healthy -> stringResource(R.string.addons_status_online)
+                else -> stringResource(R.string.addons_status_offline)
             }
         )
 
@@ -394,7 +410,7 @@ internal fun AddonDetails(
         // reachable even with dozens of catalogs.
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "ADD-ON ACTIONS",
+            text = stringResource(R.string.addons_addon_actions),
             color = KBTextLo,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
@@ -405,7 +421,7 @@ internal fun AddonDetails(
             modifier = Modifier.fillMaxWidth()
         ) {
             SmallAction(
-                label = "UP",
+                label = stringResource(R.string.addons_up),
                 icon = Icons.Filled.ArrowUpward,
                 onClick = onMoveUp,
                 modifier = Modifier
@@ -419,7 +435,7 @@ internal fun AddonDetails(
                     )
             )
             SmallAction(
-                label = "DOWN",
+                label = stringResource(R.string.addons_down),
                 icon = Icons.Filled.ArrowDownward,
                 onClick = onMoveDown,
                 modifier = Modifier.weight(1f)
@@ -432,13 +448,13 @@ internal fun AddonDetails(
             modifier = Modifier.fillMaxWidth()
         ) {
             SmallAction(
-                label = "RENAME",
+                label = stringResource(R.string.addons_rename),
                 icon = Icons.Filled.Edit,
                 onClick = onRename,
                 modifier = Modifier.weight(1f)
             )
             SmallAction(
-                label = "MANIFEST",
+                label = stringResource(R.string.addons_detail_manifest),
                 icon = Icons.AutoMirrored.Filled.OpenInNew,
                 onClick = onOpenManifest,
                 modifier = Modifier.weight(1f)
@@ -456,7 +472,7 @@ internal fun AddonDetails(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 ActionButton(
-                    label = "CONFIGURE",
+                    label = stringResource(R.string.addons_configure),
                     icon = Icons.Filled.Settings,
                     onClick = configure,
                     modifier = Modifier.weight(1f),
@@ -474,13 +490,21 @@ internal fun AddonDetails(
             // order) but vanishes from catalogs/streams/search/player until
             // re-enabled.
             SmallAction(
-                label = if (addon.enabled) "DISABLE" else "ENABLE",
+                label = if (addon.enabled) {
+                    stringResource(R.string.addons_disable)
+                } else {
+                    stringResource(R.string.addons_enable)
+                },
                 icon = if (addon.enabled) Icons.Filled.Close else Icons.Filled.Check,
                 onClick = { onToggleEnabled(!addon.enabled) },
                 modifier = Modifier.weight(1f)
             )
             SmallAction(
-                label = if (refreshing) "REFRESHING…" else "REFRESH",
+                label = if (refreshing) {
+                    stringResource(R.string.addons_refreshing)
+                } else {
+                    stringResource(R.string.addons_refresh)
+                },
                 icon = Icons.Filled.Refresh,
                 enabled = !refreshing,
                 onClick = onRefresh,
@@ -494,7 +518,7 @@ internal fun AddonDetails(
             modifier = Modifier.fillMaxWidth()
         ) {
             ActionButton(
-                label = "REMOVE",
+                label = stringResource(R.string.addons_remove),
                 icon = Icons.Filled.Delete,
                 onClick = onRemove,
                 modifier = Modifier.weight(1f),
@@ -506,7 +530,7 @@ internal fun AddonDetails(
         if (addon.catalogs.isEmpty()) {
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "This add-on has no catalogs. Use HOME to manage them.",
+                text = stringResource(R.string.addons_no_catalogs),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -514,7 +538,7 @@ internal fun AddonDetails(
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "MANIFEST",
+            text = stringResource(R.string.addons_detail_manifest),
             color = KBTextLo,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold
@@ -699,7 +723,9 @@ internal fun AddonFilterField(
             )
 
             Text(
-                text = query.ifBlank { "Filter add-ons by name, id, or resource" },
+                text = query.ifBlank {
+                    stringResource(R.string.addons_filter_placeholder)
+                },
                 color = if (query.isBlank()) KBTextLo else KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
@@ -711,7 +737,7 @@ internal fun AddonFilterField(
 
             if (query.isNotBlank()) {
                 Text(
-                    text = "FILTERING",
+                    text = stringResource(R.string.addons_filtering),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
@@ -737,29 +763,39 @@ internal fun FilterAddonsDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "FILTER ADD-ONS",
+                text = stringResource(R.string.addons_filter_title),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Filter by name, id, or resource.",
+                text = stringResource(R.string.addons_filter_hint),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
             )
-            UrlField(query, onQueryChange, "Filter add-ons")
+            UrlField(
+                query,
+                onQueryChange,
+                stringResource(R.string.addons_filter_field_placeholder)
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 16.dp)
             ) {
                 ActionButton(
-                    label = "APPLY",
+                    label = stringResource(R.string.addons_apply),
                     enabled = query.trim().isNotEmpty(),
                     onClick = onApply
                 )
-                ActionButton(label = "CLEAR", onClick = onClear)
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(
+                    label = stringResource(R.string.addons_clear),
+                    onClick = onClear
+                )
+                ActionButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss
+                )
             }
         }
     }
@@ -814,20 +850,20 @@ internal fun EmptyAddons(
                 .padding(horizontal = 30.dp, vertical = 28.dp)
         ) {
             Text(
-                text = "NO ADD-ONS INSTALLED",
+                text = stringResource(R.string.addons_no_installed_title),
                 color = KBTextHi,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Add a Stremio manifest URL to get started.",
+                text = stringResource(R.string.addons_no_installed_body),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 7.dp)
             )
             Spacer(modifier = Modifier.height(14.dp))
             ActionButton(
-                label = "ADD ADD-ON",
+                label = stringResource(R.string.addons_add_addon),
                 icon = Icons.Filled.Add,
                 onClick = onAdd
             )
@@ -843,13 +879,13 @@ internal fun AddonDetailPlaceholder() {
             modifier = Modifier.padding(30.dp)
         ) {
             Text(
-                text = "SELECT AN ADD-ON",
+                text = stringResource(R.string.addons_select_addon_title),
                 color = KBTextHi,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Select an add-on to manage its order and settings.",
+                text = stringResource(R.string.addons_select_addon_body),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 7.dp)

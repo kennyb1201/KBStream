@@ -26,12 +26,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.publiclists.PublicListCard
 import com.kennyb1201.kbstream.data.publiclists.PublicListTitle
 import com.kennyb1201.kbstream.data.publiclists.PublicListRules
@@ -186,7 +188,7 @@ fun PublicListsScreen(
                                 color = KBAccent,
                                 modifier = Modifier.weight(1f)
                             )
-                            KBButton(label = "BACK") {
+                            KBButton(label = stringResource(R.string.action_back)) {
                                 if (uiState.canGoBack) vm.back() else onBack()
                             }
                         }
@@ -279,7 +281,9 @@ private fun DirectoryTabs(
             ) { onSelect(directory) }
         }
         Spacer(modifier = Modifier.width(12.dp))
-        KBButton(label = "SEARCH LISTS") { onOpenSearch() }
+        KBButton(label = stringResource(R.string.public_lists_search_lists)) {
+            onOpenSearch()
+        }
     }
 }
 
@@ -292,7 +296,10 @@ private fun GatePanel(gate: PublicListGate, vendor: PublicListVendor) {
                 PublicListRules.notConnectedMessage(vendor)
 
         PublicListGate.ALLOWANCE_SPENT ->
-            "${vendor.label}'s allowance is spent" to PublicListRules.allowanceText(vendor)
+            stringResource(
+                R.string.public_lists_allowance_spent_title,
+                vendor.label
+            ) to PublicListRules.allowanceText(vendor)
     }
     Panel(title = title, message = message)
 }
@@ -312,7 +319,14 @@ private fun LazyListScope.usernameBodyItems(
     onOpenCard: (PublicListCard) -> Unit,
     onSave: (PublicListCard) -> Unit
 ) {
-    item { KBSectionHeader(title = "Read a ${state.vendor.label} profile") }
+    item {
+        KBSectionHeader(
+            title = stringResource(
+                R.string.public_lists_read_profile_title,
+                state.vendor.label
+            )
+        )
+    }
     item {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KBTextField(
@@ -324,7 +338,11 @@ private fun LazyListScope.usernameBodyItems(
             )
             Spacer(modifier = Modifier.width(10.dp))
             KBButton(
-                label = if (state.isReadingUsername) "READING…" else "READ LISTS",
+                label = if (state.isReadingUsername) {
+                    stringResource(R.string.public_lists_reading)
+                } else {
+                    stringResource(R.string.public_lists_read_lists)
+                },
                 enabled = !state.isReadingUsername &&
                     PublicListRules.usernameEnabled(state.usernameQuery)
             ) { onRead() }
@@ -333,8 +351,7 @@ private fun LazyListScope.usernameBodyItems(
     if (!state.vendor.needsConnection) {
         item {
             Text(
-                text = "Public profiles need no account of yours: type any username. A " +
-                    "private profile answers with a prompt, never an empty list.",
+                text = stringResource(R.string.public_lists_public_profiles_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -389,7 +406,7 @@ private fun LazyListScope.directoryBodyItems(
     if (isLoading) {
         item {
             Text(
-                text = "Reading ${vendor.label}'s lists…",
+                text = stringResource(R.string.public_lists_reading_lists, vendor.label),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -403,7 +420,7 @@ private fun LazyListScope.directoryBodyItems(
         item {
             Text(
                 text = if (error != null) {
-                    "Nothing to show from the last read."
+                    stringResource(R.string.public_lists_nothing_last_read)
                 } else {
                     PublicListRules.emptyDirectoryText(vendor)
                 },
@@ -433,19 +450,25 @@ private fun LazyListScope.searchBodyItems(
     onOpenCard: (PublicListCard) -> Unit,
     onSave: (PublicListCard) -> Unit
 ) {
-    item { KBSectionHeader(title = "Search public lists") }
+    item {
+        KBSectionHeader(title = stringResource(R.string.public_lists_search_title))
+    }
     item {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KBTextField(
                 value = state.searchQuery,
                 onValueChange = onQueryChange,
-                placeholder = "List name, theme, owner…",
+                placeholder = stringResource(R.string.public_lists_search_placeholder),
                 modifier = Modifier.weight(1f),
                 onDone = onSearch
             )
             Spacer(modifier = Modifier.width(10.dp))
             KBButton(
-                label = if (state.isSearching) "SEARCHING…" else "SEARCH",
+                label = if (state.isSearching) {
+                    stringResource(R.string.public_lists_searching)
+                } else {
+                    stringResource(R.string.public_lists_search)
+                },
                 enabled = !state.isSearching &&
                     PublicListRules.searchEnabled(state.searchQuery)
             ) { onSearch() }
@@ -454,8 +477,7 @@ private fun LazyListScope.searchBodyItems(
     if (!PublicListRules.searchEnabled(state.searchQuery) && !state.isSearching) {
         item {
             Text(
-                text = "Type at least two characters. Search finds LISTS, never individual " +
-                    "titles.",
+                text = stringResource(R.string.public_lists_search_hint),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -507,7 +529,11 @@ private fun PublicListCardView(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (card.official) "${card.name} · OFFICIAL" else card.name,
+                    text = if (card.official) {
+                        stringResource(R.string.public_lists_official_title, card.name)
+                    } else {
+                        card.name
+                    },
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
@@ -532,7 +558,9 @@ private fun PublicListCardView(
                 PhaseLine(phase)
             }
             Column(horizontalAlignment = Alignment.End) {
-                KBButton(label = "DETAILS") { onOpen() }
+                KBButton(label = stringResource(R.string.public_lists_details)) {
+                    onOpen()
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 KBButton(
                     label = saveLabel(phase, card.liked, card.vendor),
@@ -603,12 +631,12 @@ private fun LazyListScope.detailBodyItems(
             )
         }
     }
-    item { KBSectionHeader(title = "Titles") }
+    item { KBSectionHeader(title = stringResource(R.string.public_lists_titles)) }
 
     when (titles) {
         PublicListTitlesState.Loading -> item {
             Text(
-                text = "Reading this list's titles…",
+                text = stringResource(R.string.public_lists_reading_titles),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -642,7 +670,10 @@ private fun LazyListScope.detailBodyItems(
             if (titles.rows.isEmpty()) {
                 item {
                     Text(
-                        text = "This list has no titles ${card.vendor.label} can show.",
+                        text = stringResource(
+                            R.string.public_lists_no_titles,
+                            card.vendor.label
+                        ),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -697,7 +728,11 @@ private fun TitleRow(row: PublicListTitle, onClick: () -> Unit) {
             Text(
                 text = listOfNotNull(
                     row.year?.toString(),
-                    if (row.isMovie) "MOVIE" else "SERIES"
+                    if (row.isMovie) {
+                        stringResource(R.string.public_lists_movie)
+                    } else {
+                        stringResource(R.string.public_lists_series)
+                    }
                 ).joinToString(" · "),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
@@ -710,16 +745,28 @@ private fun TitleRow(row: PublicListTitle, onClick: () -> Unit) {
  * SAVE / SAVING… / SAVED for a directory vendor; COPY / SAVING… / COPIED for an
  * anime one, because that leg writes a local copy rather than a like.
  */
+@Composable
 private fun saveLabel(
     phase: PublicListSavePhase?,
     liked: Boolean?,
     vendor: PublicListVendor
 ): String = when {
-    phase is PublicListSavePhase.Saving -> "SAVING…"
-    phase is PublicListSavePhase.Done -> if (vendor.byUsername) "COPIED" else "SAVED"
-    liked == true -> if (vendor.byUsername) "COPIED" else "SAVED"
-    vendor.byUsername -> "COPY"
-    else -> "SAVE"
+    phase is PublicListSavePhase.Saving ->
+        stringResource(R.string.public_lists_save_saving)
+    phase is PublicListSavePhase.Done ->
+        if (vendor.byUsername) {
+            stringResource(R.string.public_lists_copied)
+        } else {
+            stringResource(R.string.public_lists_saved)
+        }
+    liked == true ->
+        if (vendor.byUsername) {
+            stringResource(R.string.public_lists_copied)
+        } else {
+            stringResource(R.string.public_lists_saved)
+        }
+    vendor.byUsername -> stringResource(R.string.public_lists_copy)
+    else -> stringResource(R.string.action_save)
 }
 
 /** The card's (and the detail's) save line, when it has one. */
@@ -728,7 +775,7 @@ private fun PhaseLine(phase: PublicListSavePhase?) {
     if (phase == null) return
     when (phase) {
         PublicListSavePhase.Saving -> Text(
-            text = "Saving…",
+            text = stringResource(R.string.public_lists_saving_status),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )

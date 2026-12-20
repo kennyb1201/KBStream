@@ -16,12 +16,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import androidx.compose.ui.graphics.Color
@@ -50,11 +52,12 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
  * read from [TasteSignals] so the strip cannot drift from the scale the store
  * accepts.
  */
+@Composable
 internal fun ratingCaption(rating: Int?): String = when {
-    rating == null -> "No rating yet"
-    rating >= TasteSignals.RATING_LIKE_FLOOR -> "Liked"
-    rating <= TasteSignals.RATING_DISLIKE_CEIL -> "Disliked"
-    else -> "No thumb — a mid-range rating"
+    rating == null -> stringResource(R.string.rating_caption_none)
+    rating >= TasteSignals.RATING_LIKE_FLOOR -> stringResource(R.string.rating_caption_liked)
+    rating <= TasteSignals.RATING_DISLIKE_CEIL -> stringResource(R.string.rating_caption_disliked)
+    else -> stringResource(R.string.rating_caption_mid)
 }
 
 /** The strip, the caption and the two rows, shared by both plates. */
@@ -90,6 +93,11 @@ internal fun RatingDialogContent(
             ) {
                 rowNumbers.forEach { number ->
                     val selected = rating == number
+                    val plateDescription = if (selected) {
+                        stringResource(R.string.rating_plate_desc_current, number)
+                    } else {
+                        stringResource(R.string.rating_plate_desc, number)
+                    }
                     KBCard(
                         onClick = { onPick(number) },
                         shape = KBShapePill,
@@ -115,17 +123,13 @@ internal fun RatingDialogContent(
                                 // pressing it does, and the plate the press
                                 // would most likely repeat should say so.
                                 .semantics {
-                                    contentDescription = if (selected) {
-                                        "Rate $number out of 10 — current rating"
-                                    } else {
-                                        "Rate $number out of 10"
-                                    }
+                                    contentDescription = plateDescription
                                 }
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "$number",
+                                text = stringResource(R.string.rating_dialog_number, number),
                                 color = if (selected) KBVoid else KBTextHi,
                                 style = MaterialTheme.typography.labelLarge
                             )
@@ -144,13 +148,17 @@ internal fun RatingDialogContent(
 
         if (onRemove != null && hasSignal) {
             RatingDialogRow(
-                label = "Remove rating",
+                label = stringResource(R.string.rating_remove),
                 isDestructive = true,
                 onClick = onRemove
             )
         }
         // "Cancel" says what it does, but not that it leaves the signal alone.
-        RatingDialogRow(label = "Cancel", hint = "Cancel, no changes", onClick = onCancel)
+        RatingDialogRow(
+            label = stringResource(R.string.rating_cancel),
+            hint = stringResource(R.string.rating_cancel_hint),
+            onClick = onCancel
+        )
     }
 }
 
@@ -198,7 +206,7 @@ fun TvTitleRatingDialog(
     val plateFocus = remember { FocusRequester() }
     Dialog(onDismissRequest = onCancel) {
         KBDialogPanel(
-            title = "RATE THIS TITLE",
+            title = stringResource(R.string.rating_dialog_title),
             subtitle = title.takeIf { it.isNotBlank() }
         ) {
             RatingDialogContent(
@@ -229,7 +237,7 @@ fun TouchTitleRatingDialog(
 ) {
     Dialog(onDismissRequest = onCancel) {
         com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel(
-            title = "RATE THIS TITLE",
+            title = stringResource(R.string.rating_dialog_title),
             subtitle = title.takeIf { it.isNotBlank() }
         ) {
             RatingDialogContent(

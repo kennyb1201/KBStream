@@ -63,8 +63,8 @@ class SimklConnectOutcomeContractTest {
             assertTrue(
                 "$path must draw the branch Trakt's page has always had (trackers I2)",
                 screen.contains("if (!uiState.isConfigured) {") &&
-                    screen.contains("\"Not available in this build\"") &&
-                    screen.contains("SIMKL_CLIENT_ID")
+                    screen.contains("R.string.simkl_unconfigured_title") &&
+                    screen.contains("R.string.simkl_unconfigured_body")
             )
         }
     }
@@ -178,7 +178,7 @@ class SimklConnectOutcomeContractTest {
             assertTrue(
                 "$path must draw the gate and hand it the PIN, as Trakt's page does",
                 screen.contains("uiState.requiresParentPin") &&
-                    screen.contains("Parent PIN required") &&
+                    screen.contains("R.string.trakt_parent_pin_title") &&
                     screen.contains("vm.submitParentPin(pin)")
             )
         }

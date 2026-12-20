@@ -285,7 +285,7 @@ class AniListCodeGrantWiringContractTest {
         )
         assertTrue(
             "the field is a code, never a token",
-            dialog.contains("AniList code")
+            dialog.contains("R.string.anilist_code_placeholder")
         )
         assertFalse(
             "a token is the flow AniList removed, and the field must not invite one",
@@ -293,11 +293,11 @@ class AniListCodeGrantWiringContractTest {
         )
         assertTrue(
             "the inert build names the backend it lacks, not a secret in this APK",
-            dialog.contains("This build has no AniList sign-in backend")
+            dialog.contains("R.string.anilist_no_backend")
         )
         assertTrue(
             "and the no-id sentence stays for the other build problem",
-            dialog.contains("This build has no AniList app id")
+            dialog.contains("R.string.anilist_no_app_id")
         )
     }
 

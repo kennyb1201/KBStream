@@ -269,7 +269,10 @@ class Sweep5ReleaseReadinessContractTest {
             val source = read(path)
             assertTrue(
                 "$path must offer a browser hand-off - a QR is unscannable on the phone showing it",
-                source.contains("OPEN VERIFICATION PAGE") &&
+                (
+                    source.contains("R.string.simkl_open_verification_page") ||
+                        source.contains("R.string.trakt_open_verification")
+                    ) &&
                     source.contains("Intent.ACTION_VIEW")
             )
         }

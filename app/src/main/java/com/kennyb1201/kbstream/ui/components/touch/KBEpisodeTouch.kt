@@ -28,10 +28,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.ui.components.EpisodeScoreSource
@@ -280,7 +282,7 @@ fun KBEpisodeRailCardTouch(
                     .padding(10.dp)
             ) {
                 Text(
-                    text = "UNAVAILABLE",
+                    text = stringResource(R.string.episode_unavailable),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -315,11 +317,12 @@ fun KBEpisodeRailCardTouch(
  * strictly between 0 and 1, because a finished episode's total is the useful
  * number, not a zero-minute remainder.
  */
+@Composable
 fun episodeRuntimeLabel(runtimeMinutes: Int?, progress: Float?): String? {
     val runtime = runtimeMinutes?.takeIf { it > 0 } ?: return null
     val fraction = progress?.takeIf { it > 0f && it < 1f } ?: return formatRuntimeMinutes(runtime)
     val remaining = (runtime * (1f - fraction)).toInt().coerceAtLeast(1)
-    return "${formatRuntimeMinutes(remaining)} left"
+    return stringResource(R.string.episode_runtime_left, formatRuntimeMinutes(remaining))
 }
 
 /**
@@ -345,9 +348,10 @@ fun EpisodeRatingChip(
      * always drawn; a fallback score says IMDB, and MyAnimeList's says MAL - the
      * plate names the source the number actually came from.
      */
-    label: String = "TMDB",
+    label: String? = null,
     tint: Color = TmdbTint
 ) {
+    val ratingText = "%.1f".format(rating)
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -358,14 +362,14 @@ fun EpisodeRatingChip(
             color = tint
         ) {
             Text(
-                text = label,
+                text = label ?: stringResource(R.string.ratings_source_tmdb),
                 color = Color.Black,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
             )
         }
         Text(
-            text = "%.1f".format(rating),
+            text = ratingText,
             color = KBTextHi,
             style = MaterialTheme.typography.bodySmall
         )
@@ -418,7 +422,7 @@ private fun EpisodeNumberBadge(
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(
-            text = "EPISODE $number",
+            text = stringResource(R.string.episode_number_badge, number),
             color = KBTextHi,
             style = MaterialTheme.typography.labelSmall
         )

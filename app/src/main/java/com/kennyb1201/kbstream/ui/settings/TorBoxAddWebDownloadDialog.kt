@@ -21,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxManageRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxWebRules
@@ -135,7 +137,7 @@ internal fun TorBoxAddWebDownloadDialog(
                                 link = it
                                 refusal = null
                             },
-                            placeholder = "Paste a file-host link",
+                            placeholder = stringResource(R.string.torbox_web_link_placeholder),
                             keepFocusOnDone = true,
                             closeKeyboardOnBlur = true,
                             focusRequester = fieldFocus,
@@ -161,7 +163,7 @@ internal fun TorBoxAddWebDownloadDialog(
                                 link = it
                                 refusal = null
                             },
-                            placeholder = "Paste a file-host link",
+                            placeholder = stringResource(R.string.torbox_web_link_placeholder),
                             onClear = { link = "" },
                             modifier = Modifier.weight(1f)
                         )
@@ -197,7 +199,7 @@ internal fun TorBoxAddWebDownloadDialog(
                             modifier = Modifier.weight(1f).focusRequester(cancelFocus)
                         ) {
                             Text(
-                                text = "Cancel",
+                                text = stringResource(R.string.torbox_web_cancel),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -208,7 +210,11 @@ internal fun TorBoxAddWebDownloadDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = if (adding) "Adding…" else "Add to TorBox",
+                                text = if (adding) {
+                                    stringResource(R.string.torbox_web_adding)
+                                } else {
+                                    stringResource(R.string.torbox_web_add)
+                                },
                                 color = if (valid && !adding) KBAccent else KBTextLo,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -216,13 +222,17 @@ internal fun TorBoxAddWebDownloadDialog(
                         }
                     } else {
                         TouchKBButton(
-                            label = "Cancel",
+                            label = stringResource(R.string.torbox_web_cancel),
                             enabled = !adding,
                             modifier = Modifier.weight(1f),
                             onClick = onDismiss
                         )
                         TouchKBButton(
-                            label = if (adding) "Adding…" else "Add to TorBox",
+                            label = if (adding) {
+                                stringResource(R.string.torbox_web_adding)
+                            } else {
+                                stringResource(R.string.torbox_web_add)
+                            },
                             enabled = valid && !adding,
                             modifier = Modifier.weight(1f),
                             onClick = add

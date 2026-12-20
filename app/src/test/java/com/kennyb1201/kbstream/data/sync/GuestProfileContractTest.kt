@@ -93,7 +93,7 @@ class GuestProfileContractTest {
         val src = readSource(PROFILE_EDIT)
         assertTrue(src.contains("editing?.guest ?: false"))
         assertTrue(src.contains("ProfileManager.setGuest(context, id, guestProfile)"))
-        assertTrue(src.contains("Guest profile"))
+        assertTrue(src.contains("R.string.profile_edit_guest_profile"))
     }
 
     @Test

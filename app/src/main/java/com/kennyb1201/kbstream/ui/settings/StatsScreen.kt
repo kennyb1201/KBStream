@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,6 +43,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.TopShow
 import com.kennyb1201.kbstream.data.history.ViewingStats
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -112,13 +114,13 @@ fun StatsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            KBButton(label = "BACK", onClick = onBack)
-            KBPageTitle(text = "VIEWING STATS")
+            KBButton(label = stringResource(R.string.action_back), onClick = onBack)
+            KBPageTitle(text = stringResource(R.string.stats_viewing_title))
         }
 
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Finished watches, counted from this profile's history on this device.",
+            text = stringResource(R.string.stats_finished_subtitle),
             color = KBTextLo,
             style = MaterialTheme.typography.bodyMedium
         )
@@ -127,7 +129,7 @@ fun StatsScreen(
 
         if (state.loading) {
             KBStatusMessage(
-                message = "Reading history…",
+                message = stringResource(R.string.stats_reading_history),
                 loading = true,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             )
@@ -158,22 +160,22 @@ fun StatsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             StatTile(
-                "Titles finished",
+                stringResource(R.string.stats_titles_finished),
                 state.finishedTitles.toString(),
                 modifier = Modifier.weight(1f)
             )
             StatTile(
-                "Episodes finished",
+                stringResource(R.string.stats_episodes_finished),
                 state.finishedEpisodes.toString(),
                 modifier = Modifier.weight(1f)
             )
             StatTile(
-                "Movies finished",
+                stringResource(R.string.stats_movies_finished),
                 state.finishedMovies.toString(),
                 modifier = Modifier.weight(1f)
             )
             StatTile(
-                "Finished runtime",
+                stringResource(R.string.stats_finished_runtime),
                 ViewingStats.formatFinishedRuntime(state.finishedRuntimeMs),
                 modifier = Modifier.weight(1f)
             )
@@ -196,7 +198,7 @@ fun StatsScreen(
         // below promises "the titles you complete will rank here", so a header
         // calling them all shows contradicted both (stats C2).
         Text(
-            text = "TOP TITLES",
+            text = stringResource(R.string.stats_top_titles),
             color = KBAccent,
             style = MaterialTheme.typography.labelMedium
         )
@@ -204,7 +206,7 @@ fun StatsScreen(
 
         if (state.topShows.isEmpty()) {
             KBStatusMessage(
-                message = "Nothing finished yet — the titles you complete will rank here.",
+                message = stringResource(R.string.stats_nothing_finished),
                 icon = KB_STATUS_ICON_EMPTY,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             )
@@ -285,7 +287,11 @@ private fun StreakBadge(days: Int) {
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(
-                text = if (days == 1) "1 day streak" else "$days day streak",
+                text = if (days == 1) {
+                    stringResource(R.string.stats_day_streak_one)
+                } else {
+                    stringResource(R.string.stats_day_streak_many, days)
+                },
                 color = KBAccent,
                 style = MaterialTheme.typography.labelLarge
             )
@@ -311,6 +317,17 @@ private fun TopShowRow(show: TopShow) {
     // be named as one: every row used to be worded as episodes, which filed a
     // film under "1 episode finished" (stats C2).
     val isMovie = show.type.equals("movie", ignoreCase = true)
+    val status = when {
+        show.done == 0 -> stringResource(R.string.stats_top_show_in_progress)
+        isMovie -> stringResource(R.string.stats_top_show_movie_finished)
+        show.done == 1 -> stringResource(R.string.stats_top_show_episode_one_finished)
+        else -> stringResource(R.string.stats_top_show_episodes_finished, show.done)
+    }
+    val meta = stringResource(
+        R.string.stats_top_show_meta,
+        ViewingStats.formatFinishedRuntime(show.ms),
+        status
+    )
     Surface(
         shape = KBShapePanel,
         colors = SurfaceDefaults.colors(
@@ -376,18 +393,7 @@ private fun TopShowRow(show: TopShow) {
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = buildString {
-                        append(ViewingStats.formatFinishedRuntime(show.ms))
-                        append("  \u00b7  ")
-                        append(
-                            when {
-                                show.done == 0 -> "in progress"
-                                isMovie -> "movie finished"
-                                show.done == 1 -> "1 episode finished"
-                                else -> "${show.done} episodes finished"
-                            }
-                        )
-                    },
+                    text = meta,
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )

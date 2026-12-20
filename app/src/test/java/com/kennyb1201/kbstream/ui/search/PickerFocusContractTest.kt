@@ -126,7 +126,7 @@ class PickerFocusContractTest {
         )
         assertTrue(
             "the Shuffle chip is the node it names",
-            screen.contains("label = \"Shuffle\",") &&
+            screen.contains("label = stringResource(R.string.picker_shuffle),") &&
                 screen.contains(".focusRequester(shuffleFocus)")
         )
         assertTrue(
@@ -223,7 +223,7 @@ class PickerFocusContractTest {
         assertTrue(
             "and the chip still closes the picker - the same callback, not a new " +
                 "path",
-            screen.contains("label = \"Back to Search\",") &&
+            screen.contains("label = stringResource(R.string.picker_back_to_search),") &&
                 screen.contains("onClick = onClose,")
         )
     }

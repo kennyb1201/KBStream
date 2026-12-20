@@ -117,20 +117,37 @@ class UiUniformityBatchCContractTest {
     @Test
     fun `settings and profile buttons are all caps`() {
         val sync = source("ui/settings/SyncSection.kt")
-        listOf("SYNC NOW", "SIGN OUT", "SIGN IN", "SIGNING IN…", "CREATE ACCOUNT")
-            .forEach { label ->
-                assertTrue("Sync's \"$label\" button lost its casing", sync.contains(label))
-            }
+        val strings = File(mainDir, "res/values/strings.xml").readText()
+        listOf(
+            "sync_now" to "SYNC NOW",
+            "sync_sign_out" to "SIGN OUT",
+            "sync_sign_in" to "SIGN IN",
+            "sync_signing_in" to "SIGNING IN…",
+            "sync_create_account" to "CREATE ACCOUNT"
+        ).forEach { (key, label) ->
+            assertTrue(
+                "Sync's \"$label\" button lost its casing",
+                strings.contains("<string name=\"$key\">$label</string>") &&
+                    sync.contains("R.string.$key")
+            )
+        }
         assertTrue(
             "Simkl sessions are per-device, not synced",
-            sync.contains("Each device connects Simkl separately.") &&
+            strings.contains("Each device connects Simkl separately.") &&
+                sync.contains("R.string.sync_scope_note") &&
+                !strings.contains("Simkl sign-in, display settings") &&
                 !sync.contains("Simkl sign-in, display settings")
         )
         val profile = source("ui/profiles/ProfileEditScreen.kt")
-        listOf("SAVE", "CANCEL", "REMOVE PHOTO", "DELETE").forEach { label ->
+        listOf(
+            "action_save",
+            "action_cancel",
+            "profile_edit_remove_photo",
+            "action_delete"
+        ).forEach { key ->
             assertTrue(
-                "the profile editor's \"$label\" button lost its casing",
-                profile.contains("label = \"$label\",")
+                "the profile editor's $key button lost its casing",
+                profile.contains("R.string.$key")
             )
         }
     }
@@ -146,7 +163,8 @@ class UiUniformityBatchCContractTest {
         assertTrue(
             "and the picker's one action tile reads as an action among the " +
                 "viewer's names",
-            source("ui/profiles/ProfilePickerScreen.kt").contains("name = \"MANAGE\",")
+            source("ui/profiles/ProfilePickerScreen.kt")
+                .contains("name = stringResource(R.string.profile_picker_manage),")
         )
     }
 

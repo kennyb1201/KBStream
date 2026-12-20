@@ -62,7 +62,7 @@ class AutoplayAddonsTvFocusContractTest {
         assertTrue(
             "the rows and the DONE press are the TV focus surface",
             dialog.contains("TvKBCard(") &&
-                dialog.contains("TvKBButton(label = \"DONE\"")
+                dialog.contains("TvKBButton(label = stringResource(R.string.action_done)")
         )
         // The failure this pins: a row that is only the touch card. The touch
         // card must stay the phone's branch and never the TV's.
@@ -102,7 +102,7 @@ class AutoplayAddonsTvFocusContractTest {
     fun `the master row is the entry point, and the list follows focus`() {
         assertTrue(
             "All add-ons is the first row and the request's target",
-            dialog.contains("label = \"All add-ons\"") &&
+            dialog.contains("label = stringResource(R.string.autoplay_addons_all)") &&
                 dialog.contains("focus = if (tv) masterFocus else null")
         )
         assertTrue(
@@ -111,7 +111,8 @@ class AutoplayAddonsTvFocusContractTest {
         )
         assertTrue(
             "and DONE sits below the list, so Down reaches it after the last row",
-            dialog.indexOf("TvKBButton(label = \"DONE\"") > dialog.indexOf("label = \"All add-ons\"")
+            dialog.indexOf("TvKBButton(label = stringResource(R.string.action_done)") >
+                dialog.indexOf("label = stringResource(R.string.autoplay_addons_all)")
         )
     }
 

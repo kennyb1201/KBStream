@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry
 import com.kennyb1201.kbstream.data.tmdb.WatchProviders
 import com.kennyb1201.kbstream.data.tmdb.mergedLogoEntries
@@ -106,7 +108,7 @@ internal fun WatchProvidersCluster(
             }
             if (group.more > 0) {
                 Text(
-                    text = "+${group.more}",
+                    text = stringResource(R.string.watch_providers_more, group.more),
                     color = KBTextHi,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
@@ -119,7 +121,10 @@ internal fun WatchProvidersCluster(
             }
         }
         Text(
-            text = "Streaming data provided by JustWatch · ${providers.region}",
+            text = stringResource(
+                R.string.watch_providers_attribution,
+                providers.region
+            ),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall.copy(
                 shadow = WatchProviderTextShadow

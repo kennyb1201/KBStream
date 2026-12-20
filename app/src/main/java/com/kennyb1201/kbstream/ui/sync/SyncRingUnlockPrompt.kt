@@ -17,8 +17,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
@@ -268,22 +270,18 @@ fun SyncRingUnlockPrompt() {
     if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_UNLOCK)) return
 
     SyncDialog(
-        title = "Restore your keys",
+        title = stringResource(R.string.sync_ring_unlock_title),
         onDismissRequest = { /* Explicit buttons only: this is a decision. */ }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "This device is signed in, but its copy of the sync key is " +
-                    "gone (a reinstall or a downgrade removes it). Your profiles, " +
-                    "history and settings are still in your account, and the " +
-                    "tracker keys you saved on your other devices cannot open " +
-                    "here without it. Enter the account password to bring them back.",
+                text = stringResource(R.string.sync_ring_unlock_body),
                 color = KBTextLo
             )
             val signedInState = authState as? SupabaseSync.AuthState.SignedIn
             if (signedInState != null && signedInState.method == "google") {
                 Text(
-                    text = "This is your sync password, not your Google password.",
+                    text = stringResource(R.string.sync_ring_unlock_google_note),
                     color = KBTextLo,
                     modifier = Modifier.padding(top = 6.dp)
                 )
@@ -294,7 +292,7 @@ fun SyncRingUnlockPrompt() {
                     password = it
                     failed = false
                 },
-                placeholder = "Password",
+                placeholder = stringResource(R.string.password_placeholder),
                 keepFocusOnDone = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -302,8 +300,7 @@ fun SyncRingUnlockPrompt() {
             )
             if (failed) {
                 Text(
-                    text = "That password did not open the sync key. Nothing was " +
-                        "changed on this device or in your account.",
+                    text = stringResource(R.string.sync_ring_unlock_failed),
                     color = KBDanger,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -313,7 +310,11 @@ fun SyncRingUnlockPrompt() {
                 modifier = Modifier.padding(top = 10.dp)
             ) {
                 KBButton(
-                    label = if (busy) "UNLOCKING…" else "UNLOCK AND SYNC",
+                    label = if (busy) {
+                        stringResource(R.string.sync_password_unlocking)
+                    } else {
+                        stringResource(R.string.sync_password_unlock_button)
+                    },
                     enabled = !busy && password.isNotBlank(),
                     onClick = {
                         busy = true
@@ -333,7 +334,7 @@ fun SyncRingUnlockPrompt() {
                     }
                 )
                 KBButton(
-                    label = "NOT NOW",
+                    label = stringResource(R.string.sync_password_not_now),
                     enabled = !busy,
                     onClick = { dismissed = true }
                 )
@@ -386,28 +387,26 @@ fun SyncRingReconnectNotice() {
     if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_RECONNECT)) return
 
     SyncDialog(
-        title = "Sync key could not be opened",
+        title = stringResource(R.string.sync_ring_reconnect_title),
         onDismissRequest = { if (!busy) dismissed = true }
     ) {
         Column {
             Text(
-                text = "Your synced keys and sign-ins were locked with your old " +
-                    "password and can't be recovered. Start fresh? This device's " +
-                    "current sign-ins and keys will be re-saved under your new " +
-                    "password; other devices will need to sign in again.",
+                text = stringResource(R.string.sync_ring_reconnect_body),
                 color = KBTextLo
             )
             if (confirmStart) {
                 KBSecretField(
                     value = password,
                     onValueChange = { password = it; failed = false },
-                    placeholder = "New password",
+                    placeholder = stringResource(
+                        R.string.sync_ring_new_password_placeholder
+                    ),
                     keepFocusOnDone = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                 )
                 Text(
-                    text = "This abandons the old encrypted data in your account. " +
-                        "Nothing is started without your final press below.",
+                    text = stringResource(R.string.sync_ring_reconnect_warning),
                     color = KBDanger,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
@@ -415,7 +414,7 @@ fun SyncRingReconnectNotice() {
             }
             if (failed) {
                 Text(
-                    text = "Could not start fresh. Check your connection and try again.",
+                    text = stringResource(R.string.sync_ring_reconnect_failed),
                     color = KBDanger,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -426,12 +425,16 @@ fun SyncRingReconnectNotice() {
             ) {
                 if (!confirmStart) {
                     KBButton(
-                        label = "START FRESH…",
+                        label = stringResource(R.string.sync_ring_start_fresh),
                         onClick = { confirmStart = true }
                     )
                 } else {
                     KBButton(
-                        label = if (busy) "STARTING…" else "START FRESH NOW",
+                        label = if (busy) {
+                            stringResource(R.string.sync_ring_starting)
+                        } else {
+                            stringResource(R.string.sync_ring_start_fresh_now)
+                        },
                         enabled = !busy && password.length >= 6,
                         onClick = {
                             busy = true
@@ -448,7 +451,7 @@ fun SyncRingReconnectNotice() {
                     )
                 }
                 KBButton(
-                    label = "NOT NOW",
+                    label = stringResource(R.string.sync_password_not_now),
                     enabled = !busy,
                     onClick = { dismissed = true }
                 )

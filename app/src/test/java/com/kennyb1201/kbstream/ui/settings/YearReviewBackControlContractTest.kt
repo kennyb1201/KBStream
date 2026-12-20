@@ -45,7 +45,7 @@ class YearReviewBackControlContractTest {
     fun `the TV header keeps its text button`() {
         assertTrue(
             "the TV branch is unchanged: a focusable text button",
-            backControl.contains("KBButton(label = \"BACK\", onClick = onBack)")
+            backControl.contains("KBButton(label = stringResource(R.string.action_back), onClick = onBack)")
         )
         assertTrue(
             "and the branch is on the form factor, where the padding already branches",
@@ -57,7 +57,7 @@ class YearReviewBackControlContractTest {
     fun `the title and system back are untouched`() {
         assertTrue(
             "the title is still the shared page title",
-            screen.contains("KBPageTitle(text = \"YOUR \${state.year} IN REVIEW\")")
+            screen.contains("KBPageTitle(text = stringResource(R.string.year_review_title, state.year))")
         )
         assertTrue(
             "system back still goes through the screen's own handler",

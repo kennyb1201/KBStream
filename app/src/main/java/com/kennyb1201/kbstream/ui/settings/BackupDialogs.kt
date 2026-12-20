@@ -12,11 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.KBButton as TvKBButton
@@ -55,7 +57,11 @@ fun BackupExportDialog(
 
     BackupDialogPlate(
         phone = phone,
-        title = if (warnPlaintext) "Export without a passphrase?" else "Encrypt the backup",
+        title = if (warnPlaintext) {
+            stringResource(R.string.backup_export_plaintext_title)
+        } else {
+            stringResource(R.string.backup_export_title)
+        },
         width = 440.dp,
         onDismiss = onDismiss
     ) {
@@ -64,9 +70,7 @@ fun BackupExportDialog(
                 // 2026-12-12: the file carries the profiles (with their
                 // PIN hashes) and the API keys now, so the warning names
                 // them as well as the add-on URLs.
-                text = "This file contains your profiles, your API keys and " +
-                    "your add-on URLs, which may include passwords. Anyone " +
-                    "with this file has your setup. Treat it like a password.",
+                text = stringResource(R.string.backup_plaintext_warning),
                 color = KBDanger,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -76,20 +80,19 @@ fun BackupExportDialog(
             ) {
                 BackupDialogButton(
                     phone = phone,
-                    label = "EXPORT UNENCRYPTED",
+                    label = stringResource(R.string.backup_export_unencrypted),
                     danger = true,
                     onClick = onPlaintext
                 )
                 BackupDialogButton(
                     phone = phone,
-                    label = "BACK",
+                    label = stringResource(R.string.action_back),
                     onClick = { warnPlaintext = false }
                 )
             }
         } else {
             Text(
-                text = "Choose a passphrase. You will need it to import this " +
-                    "file on another device.",
+                text = stringResource(R.string.backup_choose_passphrase),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -97,21 +100,20 @@ fun BackupExportDialog(
                 phone = phone,
                 value = passphrase,
                 onValueChange = { passphrase = it },
-                placeholder = "Passphrase (8+ characters)",
+                placeholder = stringResource(R.string.backup_passphrase_new_placeholder),
                 modifier = Modifier.padding(top = 10.dp)
             )
             BackupDialogField(
                 phone = phone,
                 value = confirm,
                 onValueChange = { confirm = it },
-                placeholder = "Passphrase again",
+                placeholder = stringResource(R.string.backup_passphrase_confirm_placeholder),
                 modifier = Modifier.padding(top = 8.dp)
             )
             val valid = passphrase.length >= 8 && passphrase == confirm
             if (passphrase.isNotEmpty() && confirm.isNotEmpty() && !valid) {
                 Text(
-                    text = "Use at least 8 characters, and the same passphrase " +
-                        "twice.",
+                    text = stringResource(R.string.backup_passphrase_error),
                     color = KBDanger,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 6.dp)
@@ -123,19 +125,19 @@ fun BackupExportDialog(
             ) {
                 BackupDialogButton(
                     phone = phone,
-                    label = "SAVE ENCRYPTED",
+                    label = stringResource(R.string.backup_save_encrypted),
                     enabled = valid,
                     onClick = { onEncrypted(passphrase) }
                 )
                 BackupDialogButton(
                     phone = phone,
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     onClick = onDismiss
                 )
             }
             BackupDialogButton(
                 phone = phone,
-                label = "EXPORT UNENCRYPTED…",
+                label = stringResource(R.string.backup_export_unencrypted_more),
                 modifier = Modifier.padding(top = 10.dp),
                 onClick = { warnPlaintext = true }
             )
@@ -154,19 +156,18 @@ fun BackupImportPassphraseDialog(
     var passphrase by remember { mutableStateOf("") }
     BackupDialogPlate(
         phone = phone,
-        title = "This backup is encrypted",
+        title = stringResource(R.string.backup_import_title),
         width = 420.dp,
         onDismiss = onDismiss
     ) {
         Text(
-            text = "Enter the passphrase you chose when it was exported.",
+            text = stringResource(R.string.backup_import_hint),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
         if (wrong) {
             Text(
-                text = "That passphrase did not open this backup. Nothing was " +
-                    "changed.",
+                text = stringResource(R.string.backup_import_wrong),
                 color = KBDanger,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
@@ -176,7 +177,7 @@ fun BackupImportPassphraseDialog(
             phone = phone,
             value = passphrase,
             onValueChange = { passphrase = it },
-            placeholder = "Passphrase",
+            placeholder = stringResource(R.string.backup_passphrase_placeholder),
             modifier = Modifier.padding(top = 10.dp)
         )
         Row(
@@ -185,13 +186,13 @@ fun BackupImportPassphraseDialog(
         ) {
             BackupDialogButton(
                 phone = phone,
-                label = "IMPORT",
+                label = stringResource(R.string.action_import),
                 enabled = passphrase.isNotEmpty(),
                 onClick = { onSubmit(passphrase) }
             )
             BackupDialogButton(
                 phone = phone,
-                label = "CANCEL",
+                label = stringResource(R.string.action_cancel),
                 onClick = onDismiss
             )
         }
@@ -211,7 +212,7 @@ fun BackupProfileConflictDialog(
 ) {
     BackupDialogPlate(
         phone = phone,
-        title = "This backup is for a different profile",
+        title = stringResource(R.string.backup_profile_conflict_title),
         width = 440.dp,
         onDismiss = onDismiss
     ) {
@@ -221,8 +222,7 @@ fun BackupProfileConflictDialog(
             style = MaterialTheme.typography.bodyMedium
         )
         Text(
-            text = "Importing replaces this profile's setup. Choose No to keep " +
-                "this device exactly as it is.",
+            text = stringResource(R.string.backup_profile_conflict_body),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 8.dp)
@@ -233,12 +233,12 @@ fun BackupProfileConflictDialog(
         ) {
             BackupDialogButton(
                 phone = phone,
-                label = "NO",
+                label = stringResource(R.string.backup_choice_no),
                 onClick = onDismiss
             )
             BackupDialogButton(
                 phone = phone,
-                label = "IMPORT ANYWAY",
+                label = stringResource(R.string.backup_import_anyway),
                 danger = true,
                 onClick = onConfirm
             )

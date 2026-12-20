@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedCounts
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.components.KBButton
@@ -152,26 +154,23 @@ fun TraktConnectScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                KBPageTitle(text = "TRAKT CONNECT", color = KBAccent)
+                KBPageTitle(text = stringResource(R.string.trakt_connect_title), color = KBAccent)
 
                 Text(
-                    text = "Connect your Trakt account to scrobble playback and keep " +
-                        "watched state in sync. Your watch history stays on this device " +
-                        "if you disconnect.",
+                    text = stringResource(R.string.trakt_connect_body),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
 
                 if (!uiState.isConfigured) {
                     TraktStatusPanel(
-                        title = "Not available in this build",
-                        message = "This build has no Trakt client id, so Trakt cannot be " +
-                            "connected. Set TRAKT_CLIENT_ID for the build and reinstall."
+                        title = stringResource(R.string.trakt_unconfigured_title),
+                        message = stringResource(R.string.trakt_unconfigured_body)
                     )
                     // The branch had no control at all, so on a D-pad the page
                     // was a dead end with nothing to focus below the panel.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 } else if (uiState.isConnected && uiState.needsReconnect) {
                     // The dead-grant state every other tracker has and Trakt did
@@ -179,22 +178,33 @@ fun TraktConnectScreen(
                     // session used to read as "Account connected" with silently
                     // dead scrobbles, ratings and totals.
                     TraktStatusPanel(
-                        title = "Trakt needs reconnecting",
+                        title = stringResource(R.string.trakt_needs_reconnect_title),
                         message = uiState.statusMessage
-                            ?: "This device's Trakt session was refused."
+                            ?: stringResource(R.string.trakt_session_refused)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KBButton(label = "RECONNECT", onClick = vm::startConnect)
-                        KBButton(label = "DISCONNECT", danger = true) {
+                        KBButton(
+                            label = stringResource(R.string.action_reconnect),
+                            onClick = vm::startConnect
+                        )
+                        KBButton(
+                            label = stringResource(R.string.action_disconnect),
+                            danger = true
+                        ) {
                             showDisconnectConfirm = true
                         }
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 } else if (uiState.isConnected) {
+                    val accountSlug = uiState.accountSlug
+                    val connectedMessage = if (accountSlug != null) {
+                        stringResource(R.string.trakt_signed_in_as, accountSlug)
+                    } else {
+                        stringResource(R.string.trakt_connected_body)
+                    }
                     TraktStatusPanel(
-                        title = "Account connected",
-                        message = uiState.accountSlug?.let { "Signed in as $it." }
-                            ?: "Your Trakt account is connected and ready."
+                        title = stringResource(R.string.trakt_connected_title),
+                        message = connectedMessage
                     )
                     uiState.watchedCounts?.let { counts ->
                         TraktWatchedCountsRow(counts = counts)
@@ -209,14 +219,21 @@ fun TraktConnectScreen(
                         // failed (the row just stays hidden), so the only retry
                         // was leaving the page and coming back (trackers I1).
                         KBButton(
-                            label = if (uiState.isLoadingCounts) "REFRESHING…" else "REFRESH",
+                            label = if (uiState.isLoadingCounts) {
+                                stringResource(R.string.trakt_refreshing)
+                            } else {
+                                stringResource(R.string.trakt_refresh)
+                            },
                             enabled = !uiState.isLoadingCounts,
                             onClick = vm::refreshWatchedCountsNow
                         )
-                        KBButton(label = "DISCONNECT", danger = true) {
+                        KBButton(
+                            label = stringResource(R.string.action_disconnect),
+                            danger = true
+                        ) {
                             showDisconnectConfirm = true
                         }
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 } else if (uiState.requiresParentPin) {
                     TraktParentPinGate(vm = vm, onBack = onBack)
@@ -227,9 +244,8 @@ fun TraktConnectScreen(
                     TraktParentPinCreateGate(vm = vm, onBack = onBack)
                 } else {
                     TraktStatusPanel(
-                        title = "Device link required",
-                        message = "Generate a code, open the verification address on your " +
-                            "phone or computer, and enter the code."
+                        title = stringResource(R.string.trakt_device_link_title),
+                        message = stringResource(R.string.trakt_device_link_body)
                     )
 
                     // Only while linking: the connected state above never draws
@@ -278,7 +294,7 @@ fun TraktConnectScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "CODE",
+                                        text = stringResource(R.string.trakt_code_label),
                                         color = KBAccent,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
@@ -301,13 +317,13 @@ fun TraktConnectScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         KBButton(
                             label = if (uiState.isLoading || uiState.isPolling) {
-                                "WORKING…"
+                                stringResource(R.string.trakt_working)
                             } else {
-                                "GENERATE CODE"
+                                stringResource(R.string.trakt_generate_code)
                             },
                             onClick = vm::startConnect
                         )
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 }
             }
@@ -357,9 +373,8 @@ private fun TraktParentPinCreateGate(
     LaunchedEffect(Unit) { landFocusOn(newPinField) }
 
     TraktStatusPanel(
-        title = "Set a parent PIN",
-        message = "Linking an account on a kids profile is a parent's action, and " +
-            "this device has no parent PIN yet."
+        title = stringResource(R.string.trakt_parent_pin_create_title),
+        message = stringResource(R.string.trakt_parent_pin_create_body)
     )
     KBTextField(
         value = newPin,
@@ -367,7 +382,7 @@ private fun TraktParentPinCreateGate(
             newPin = it.filter(Char::isDigit).take(4)
             vm.clearError()
         },
-        placeholder = "New PIN",
+        placeholder = stringResource(R.string.trakt_new_pin_placeholder),
         focusRequester = newPinField,
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation(),
@@ -379,7 +394,7 @@ private fun TraktParentPinCreateGate(
             confirmPin = it.filter(Char::isDigit).take(4)
             vm.clearError()
         },
-        placeholder = "Confirm PIN",
+        placeholder = stringResource(R.string.trakt_confirm_pin_placeholder),
         focusRequester = confirmPinField,
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation(),
@@ -388,10 +403,10 @@ private fun TraktParentPinCreateGate(
     uiState.parentPinMessage?.let { TraktErrorLine(it) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "SET PIN",
+            label = stringResource(R.string.trakt_set_pin),
             onClick = { vm.submitParentPinCreation(newPin, confirmPin) }
         )
-        KBButton(label = "CANCEL", onClick = onBack)
+        KBButton(label = stringResource(R.string.action_cancel), onClick = onBack)
     }
 }
 
@@ -406,8 +421,8 @@ private fun TraktParentPinGate(
     LaunchedEffect(Unit) { landFocusOn(pinField) }
 
     TraktStatusPanel(
-        title = "Parent PIN required",
-        message = "Linking an account on a kids profile is a parent's action."
+        title = stringResource(R.string.trakt_parent_pin_title),
+        message = stringResource(R.string.trakt_parent_pin_body)
     )
     KBTextField(
         value = pin,
@@ -415,21 +430,21 @@ private fun TraktParentPinGate(
             pin = it.filter(Char::isDigit).take(4)
             vm.clearError()
         },
-        placeholder = "••••",
+        placeholder = stringResource(R.string.trakt_pin_placeholder),
         focusRequester = pinField,
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation(),
         keepFocusOnDone = true
     )
     if (uiState.pinError) {
-        TraktErrorLine("Wrong PIN — try again")
+        TraktErrorLine(stringResource(R.string.trakt_wrong_pin))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "UNLOCK",
+            label = stringResource(R.string.trakt_unlock),
             onClick = { vm.submitParentPin(pin) }
         )
-        KBButton(label = "CANCEL", onClick = {
+        KBButton(label = stringResource(R.string.action_cancel), onClick = {
             vm.cancelParentPin()
             onBack()
         })
@@ -445,10 +460,9 @@ private fun TraktDisconnectConfirmDialog(
     LaunchedEffect(Unit) { landFocusOn(cancelFocusRequester) }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Disconnect from Trakt?") {
+        KBDialogPanel(title = stringResource(R.string.trakt_disconnect_title)) {
             Text(
-                text = "This unlinks your Trakt account. Your local watch history, " +
-                    "resume positions and watched badges are kept exactly as they are.",
+                text = stringResource(R.string.trakt_disconnect_body_tv),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -456,9 +470,13 @@ private fun TraktDisconnectConfirmDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBButton(label = "DISCONNECT", danger = true, onClick = onConfirm)
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_disconnect),
+                    danger = true,
+                    onClick = onConfirm
+                )
+                KBButton(
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.focusRequester(cancelFocusRequester),
                     onClick = onDismiss
                 )
@@ -506,12 +524,12 @@ private fun TraktWatchedCountsRow(counts: TraktWatchedCounts) {
         modifier = Modifier.fillMaxWidth()
     ) {
         TraktWatchedCountTile(
-            label = "MOVIES WATCHED",
+            label = stringResource(R.string.trakt_movies_watched),
             value = counts.movies,
             modifier = Modifier.weight(1f)
         )
         TraktWatchedCountTile(
-            label = "SHOWS WATCHED",
+            label = stringResource(R.string.trakt_shows_watched),
             value = counts.shows,
             modifier = Modifier.weight(1f)
         )

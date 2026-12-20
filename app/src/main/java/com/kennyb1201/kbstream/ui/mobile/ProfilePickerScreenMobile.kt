@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -179,7 +180,7 @@ fun ProfilePickerScreenMobile(
                     modifier = Modifier.size(32.dp)
                 )
                 Text(
-                    text = "KBSTREAM",
+                    text = stringResource(R.string.splash_wordmark),
                     color = KBAccent,
                     style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 6.sp),
                     textAlign = TextAlign.Center,
@@ -195,7 +196,7 @@ fun ProfilePickerScreenMobile(
             }
 
             Text(
-                text = "Who's watching?",
+                text = stringResource(R.string.profile_picker_title),
                 color = KBTextHi,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
@@ -203,9 +204,7 @@ fun ProfilePickerScreenMobile(
 
             if (profilesUnreadable) {
                 Text(
-                    text = "Profiles couldn't be read on this device. Nothing has " +
-                        "been deleted - sign in on another device to restore them, " +
-                        "then open this screen again.",
+                    text = stringResource(R.string.profile_picker_unreadable),
                     color = KBDanger,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
@@ -232,7 +231,7 @@ fun ProfilePickerScreenMobile(
                 }
                 item(key = "manage") {
                     ProfileAvatarTileMobile(
-                        name = "MANAGE",
+                        name = stringResource(R.string.profile_picker_manage),
                         avatarIndex = -1,
                         customAvatarUrl = null,
                         selected = false,
@@ -258,7 +257,7 @@ fun ProfilePickerScreenMobile(
                 }
             ) {
                 KBDialogPanel(
-                    title = "Enter PIN",
+                    title = stringResource(R.string.profile_picker_enter_pin_title),
                     subtitle = pinProfile.name,
                     width = 420.dp
                 ) {
@@ -268,20 +267,20 @@ fun ProfilePickerScreenMobile(
                             pinEntry = it.filter(Char::isDigit).take(4)
                             pinError = false
                         },
-                        placeholder = "••••",
+                        placeholder = stringResource(R.string.trakt_pin_placeholder),
                         modifier = Modifier.fillMaxWidth(),
                         keyboardType = KeyboardType.NumberPassword,
                         visualTransformation = PasswordVisualTransformation()
                     )
                     if (pinError) {
                         Text(
-                            text = "Wrong PIN — try again",
+                            text = stringResource(R.string.trakt_wrong_pin),
                             color = KBDanger,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     KBButton(
-                        label = "CANCEL",
+                        label = stringResource(R.string.action_cancel),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         pinTarget = null
@@ -329,17 +328,15 @@ fun ProfilePickerScreenMobile(
 
             Dialog(onDismissRequest = { clearExitGate() }) {
                 KBDialogPanel(
-                    title = "Parent PIN",
+                    title = stringResource(R.string.profile_picker_parent_pin_title),
                     subtitle = gateProfile?.name,
                     width = 460.dp
                 ) {
                     Text(
                         text = if (creating) {
-                            "This profile asks for a PIN before it can be left, and " +
-                                "no PIN is set on this device yet. Set one now - it " +
-                                "stays with the device, not the profile."
+                            stringResource(R.string.profile_picker_parent_pin_create_body_phone)
                         } else {
-                            "Enter this profile's PIN to leave it, or the parent PIN."
+                            stringResource(R.string.profile_picker_parent_pin_enter_body)
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
@@ -352,7 +349,9 @@ fun ProfilePickerScreenMobile(
                                 exitGateNew = it.filter(Char::isDigit).take(4)
                                 exitGateCreateError = null
                             },
-                            placeholder = "New PIN (4 digits)",
+                            placeholder = stringResource(
+                                R.string.profile_picker_new_pin_placeholder
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
@@ -363,7 +362,9 @@ fun ProfilePickerScreenMobile(
                                 exitGateConfirm = it.filter(Char::isDigit).take(4)
                                 exitGateCreateError = null
                             },
-                            placeholder = "Confirm PIN",
+                            placeholder = stringResource(
+                                R.string.trakt_confirm_pin_placeholder
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
@@ -380,13 +381,18 @@ fun ProfilePickerScreenMobile(
                             modifier = Modifier.padding(top = 8.dp)
                         ) {
                             KBButton(
-                                label = "SAVE",
+                                label = stringResource(R.string.action_save),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 val failure = when {
                                     !ProfileManager.isValidPin(exitGateNew) ->
-                                        "The parent PIN must be 4 digits"
-                                    exitGateNew != exitGateConfirm -> "PINs don't match"
+                                        context.getString(
+                                            R.string.profile_picker_pin_invalid
+                                        )
+                                    exitGateNew != exitGateConfirm ->
+                                        context.getString(
+                                            R.string.profile_picker_pin_mismatch
+                                        )
                                     else -> null
                                 }
                                 if (failure != null) {
@@ -397,7 +403,7 @@ fun ProfilePickerScreenMobile(
                                 }
                             }
                             KBButton(
-                                label = "CANCEL",
+                                label = stringResource(R.string.action_cancel),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 clearExitGate()
@@ -410,20 +416,20 @@ fun ProfilePickerScreenMobile(
                                 exitGateEntry = it.filter(Char::isDigit).take(4)
                                 exitGateError = false
                             },
-                            placeholder = "••••",
+                            placeholder = stringResource(R.string.trakt_pin_placeholder),
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
                         )
                         if (exitGateError) {
                             Text(
-                                text = "Wrong PIN — try again",
+                                text = stringResource(R.string.trakt_wrong_pin),
                                 color = KBDanger,
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             clearExitGate()

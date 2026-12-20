@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.backup.setup.SetupPairingRules
 import com.kennyb1201.kbstream.data.backup.setup.SetupSession
@@ -65,11 +66,11 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = "Set up this device", width = 460.dp) {
+        KBDialogPanel(title = stringResource(R.string.setup_dialog_title), width = 460.dp) {
             val current = session
             when {
                 current == null -> Text(
-                    text = "Preparing a setup code…",
+                    text = stringResource(R.string.setup_preparing),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -83,7 +84,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
-                        KBButton(label = "DONE", onClick = onDismiss)
+                        KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
                     }
                 }
 
@@ -98,11 +99,11 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = "SHOW A NEW CODE") {
+                        KBButton(label = stringResource(R.string.setup_show_new_code)) {
                             SetupTransfer.begin(context)
                             nowMs = System.currentTimeMillis()
                         }
-                        KBButton(label = "CLOSE", onClick = onDismiss)
+                        KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
                     }
                 }
 
@@ -110,20 +111,32 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                     val confirm = current.confirm
                     if (confirm == null) {
                         Text(
-                            text = "Waiting for the other device…",
+                            text = stringResource(R.string.setup_waiting_other),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     } else {
+                        val profileName = confirm.profileName
+                            ?: stringResource(R.string.setup_unknown_profile)
+                        val backupLine = stringResource(
+                            if (confirm.profileKids) {
+                                R.string.setup_backup_line_kids
+                            } else {
+                                R.string.setup_backup_line
+                            },
+                            profileName,
+                            confirm.counts.addons,
+                            confirm.counts.settings,
+                            confirm.counts.titles,
+                            confirm.counts.markers
+                        )
                         Text(
-                            text = "${confirm.senderName} is sending this profile's setup " +
-                                "here.",
+                            text = stringResource(R.string.setup_sender_sending, confirm.senderName),
                             color = KBAccent,
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            text = "Compare this fingerprint with the one on the other " +
-                                "device. If they are not the same, deny.",
+                            text = stringResource(R.string.setup_compare_fingerprint),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 10.dp)
@@ -135,16 +148,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                             modifier = Modifier.padding(top = 4.dp)
                         )
                         Text(
-                            text = buildString {
-                                append("Backup: ")
-                                append(confirm.profileName ?: "unknown profile")
-                                if (confirm.profileKids) append(" (kids)")
-                                append(". ")
-                                append(confirm.counts.addons).append(" add-ons, ")
-                                append(confirm.counts.settings).append(" settings, ")
-                                append(confirm.counts.titles).append(" titles, ")
-                                append(confirm.counts.markers).append(" markers.")
-                            },
+                            text = backupLine,
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 10.dp)
@@ -158,8 +162,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                             )
                         }
                         Text(
-                            text = "Accepting replaces this profile's setup with the " +
-                                "backup. Denying imports nothing and ends this code.",
+                            text = stringResource(R.string.setup_accepting),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp)
@@ -168,8 +171,10 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(top = 12.dp)
                         ) {
-                            KBButton(label = "ACCEPT") { SetupTransfer.confirmImport() }
-                            KBButton(label = "DENY") {
+                            KBButton(label = stringResource(R.string.setup_accept)) {
+                                SetupTransfer.confirmImport()
+                            }
+                            KBButton(label = stringResource(R.string.setup_deny)) {
                                 SetupTransfer.denyImport()
                             }
                         }
@@ -178,8 +183,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
 
                 current.phase == SetupSession.Phase.CLAIMED -> {
                     Text(
-                        text = "The other device is sending your setup. Accept or deny " +
-                            "here when it asks.",
+                        text = stringResource(R.string.setup_claimed),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -188,10 +192,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                 else -> {
                     val live = current.isLive(nowMs)
                     Text(
-                        text = "On the device that already has your KBStream setup, " +
-                            "scan this code and approve. Nothing moves until that " +
-                            "device says yes - and nothing imports until you accept " +
-                            "it here.",
+                        text = stringResource(R.string.setup_scan_hint),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -208,10 +209,12 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                     )
                     Text(
                         text = if (live) {
-                            "Expires in " +
+                            stringResource(
+                                R.string.setup_expires_in,
                                 countdown(
                                     SetupPairingRules.remainingMs(current.issuedAtMs, nowMs)
                                 )
+                            )
                         } else {
                             SetupPairingRules.Failure.EXPIRED.message
                         },
@@ -223,11 +226,11 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = "NEW CODE") {
+                        KBButton(label = stringResource(R.string.setup_new_code)) {
                             SetupTransfer.begin(context)
                             nowMs = System.currentTimeMillis()
                         }
-                        KBButton(label = "CLOSE", onClick = onDismiss)
+                        KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
                     }
                 }
             }
@@ -257,29 +260,28 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = "Allow setup?", width = 460.dp) {
+        KBDialogPanel(title = stringResource(R.string.setup_approval_title), width = 460.dp) {
             val current = approval
             if (current == null) {
                 Text(
-                    text = "Nothing to approve.",
+                    text = stringResource(R.string.setup_nothing_to_approve),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Row(modifier = Modifier.padding(top = 12.dp)) {
-                    KBButton(label = "CLOSE", onClick = onDismiss)
+                    KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
                 }
                 return@KBDialogPanel
             }
             when (current.phase) {
                 SetupTransfer.Approval.Phase.SEARCHING -> Text(
-                    text = "Looking for the new device on this network…",
+                    text = stringResource(R.string.setup_looking),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
 
                 SetupTransfer.Approval.Phase.SENDING -> Text(
-                    text = "Sent. Waiting for the new device to accept — accept or deny " +
-                        "on its screen.",
+                    text = stringResource(R.string.setup_sent_waiting),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -291,7 +293,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
-                        KBButton(label = "DONE", onClick = onDismiss)
+                        KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
                     }
                 }
 
@@ -306,21 +308,18 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = "CLOSE", onClick = onDismiss)
+                        KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
                     }
                 }
 
                 SetupTransfer.Approval.Phase.READY -> {
                     Text(
-                        text = "A device calling itself ${current.deviceName} wants your " +
-                            "KBStream setup.",
+                        text = stringResource(R.string.setup_device_wants, current.deviceName),
                         color = KBAccent,
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
-                        text = "Check that this fingerprint matches the one on that " +
-                            "device's screen. A name proves nothing; the fingerprint is " +
-                            "the connection.",
+                        text = stringResource(R.string.setup_fingerprint_check),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 10.dp)
@@ -332,15 +331,13 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.padding(top = 4.dp)
                     )
                     Text(
-                        text = "Approving sends this profile's settings, add-ons and " +
-                            "watched state. Tracker logins and API keys stay here: " +
-                            "they have to be connected again over there.",
+                        text = stringResource(R.string.setup_approve_warning),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 10.dp)
                     )
                     Text(
-                        text = "Denying sends nothing at all.",
+                        text = stringResource(R.string.setup_deny_nothing),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)
@@ -349,9 +346,11 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = "FINGERPRINTS MATCH") { affirmed = true }
+                        KBButton(label = stringResource(R.string.setup_fingerprints_match)) {
+                            affirmed = true
+                        }
                         KBButton(
-                            label = "CLEAR",
+                            label = stringResource(R.string.setup_clear),
                             enabled = affirmed,
                             onClick = { affirmed = false }
                         )
@@ -361,7 +360,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.padding(top = 10.dp)
                     ) {
                         KBButton(
-                            label = "APPROVE",
+                            label = stringResource(R.string.setup_approve),
                             enabled = affirmed,
                             onClick = {
                                 scope.launch {
@@ -370,7 +369,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                             }
                         )
                         KBButton(
-                            label = "DENY",
+                            label = stringResource(R.string.setup_deny),
                             onClick = {
                                 SetupTransfer.deny()
                                 onDismiss()

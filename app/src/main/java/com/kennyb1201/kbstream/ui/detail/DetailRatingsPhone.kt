@@ -34,10 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
@@ -137,7 +139,7 @@ internal fun DetailRatingsPhone(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Ratings · ${source.label}",
+            text = stringResource(R.string.ratings_phone_title, source.label),
             color = KBAccentText,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
@@ -157,7 +159,10 @@ internal fun DetailRatingsPhone(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "S${column.seasonNumber}",
+                            text = stringResource(
+                                R.string.ratings_phone_season_short,
+                                column.seasonNumber
+                            ),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
@@ -176,7 +181,10 @@ internal fun DetailRatingsPhone(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "E$episodeNumber",
+                            text = stringResource(
+                                R.string.ratings_phone_episode_short,
+                                episodeNumber
+                            ),
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -272,15 +280,28 @@ internal fun DetailRatingsPhone(
                         started = started
                     )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val displayScore = ratingCellDisplay(score)
+                    val scoreLine = if (score != null) {
+                        stringResource(
+                            R.string.ratings_phone_score_source,
+                            displayScore,
+                            source.label
+                        )
+                    } else {
+                        displayScore
+                    }
                     Text(
-                        text = "S${column.seasonNumber} · E$episodeNumber",
+                        text = stringResource(
+                            R.string.ratings_phone_season_episode,
+                            column.seasonNumber,
+                            episodeNumber
+                        ),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = ratingCellDisplay(score) +
-                            if (score != null) " · ${source.label}" else "",
+                        text = scoreLine,
                         color = KBTextHi,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
@@ -289,7 +310,10 @@ internal fun DetailRatingsPhone(
                         if (!hideSpoilers) {
                             Text(
                                 text = episode.name?.takeIf { it.isNotBlank() }
-                                    ?: "Episode $episodeNumber",
+                                    ?: stringResource(
+                                        R.string.ratings_phone_episode_label,
+                                        episodeNumber
+                                    ),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -378,7 +402,7 @@ private fun RatingPhoneCell(
         )
         if (watched) {
             Text(
-                text = "✓",
+                text = stringResource(R.string.ratings_phone_watched_mark),
                 color = foreground,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,

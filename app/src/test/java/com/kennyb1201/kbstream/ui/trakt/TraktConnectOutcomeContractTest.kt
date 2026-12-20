@@ -117,7 +117,7 @@ class TraktConnectOutcomeContractTest {
                 "$path must offer the retry its connected branch lacked: a failed " +
                     "totals read hid the row with no way to ask again (trackers I1)",
                 screen.contains("vm::refreshWatchedCountsNow") &&
-                    screen.contains("REFRESH")
+                    screen.contains("R.string.trakt_refresh")
             )
         }
         assertTrue(
@@ -130,7 +130,7 @@ class TraktConnectOutcomeContractTest {
 
     @Test
     fun `the unconfigured branch is not a dead end on the d-pad`() {
-        val panel = tvScreen.indexOf("\"Not available in this build\"")
+        val panel = tvScreen.indexOf("R.string.trakt_unconfigured_title")
         assertTrue("the unconfigured panel exists", panel >= 0)
         val branch = tvScreen.substring(panel, tvScreen.indexOf("} else if (uiState.isConnected) {", panel))
         assertFalse(
@@ -141,7 +141,9 @@ class TraktConnectOutcomeContractTest {
         )
         assertTrue(
             "and that control is the page's own back",
-            branch.contains("KBButton(label = \"BACK\", onClick = onBack)")
+            branch.contains(
+                "KBButton(label = stringResource(R.string.action_back), onClick = onBack)"
+            )
         )
     }
 }

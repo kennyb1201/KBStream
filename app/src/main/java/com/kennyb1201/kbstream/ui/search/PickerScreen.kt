@@ -34,12 +34,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
@@ -221,7 +223,7 @@ internal fun PickerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PickerChip(
-                    label = "Shuffle",
+                    label = stringResource(R.string.picker_shuffle),
                     // Not "selected": it holds no filter value, so the highlight
                     // belongs to focus alone (spec 2026-12-08). A chip that is
                     // always lit gives the D-pad viewer no way to tell where
@@ -242,7 +244,11 @@ internal fun PickerScreen(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = if (offer.isEmpty()) "" else "${offer.size} to pick from",
+                    text = if (offer.isEmpty()) {
+                        ""
+                    } else {
+                        stringResource(R.string.picker_count, offer.size)
+                    },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -338,7 +344,7 @@ private fun PickerTileMenu(
         title = candidate.name,
         subtitle = listOfNotNull(
             candidate.year?.toString(),
-            "Pick something"
+            stringResource(R.string.picker_title)
         ).joinToString(" · "),
         libraryTarget = LibraryAddTarget(
             mediaType = candidate.type,
@@ -350,8 +356,8 @@ private fun PickerTileMenu(
         ),
         actions = listOf(
             PosterContextAction(
-                label = "Go to Details",
-                description = "Open this title's detail page"
+                label = stringResource(R.string.action_go_to_details),
+                description = stringResource(R.string.action_open_detail_page)
             ) { onOpen() },
             trailerMenuAction(
                 context = context,
@@ -369,8 +375,8 @@ private fun PickerTileMenu(
                 )
             ) { onWatched(!isWatched) },
             PosterContextAction(
-                label = "Not tonight",
-                description = "Take this one out of the picker for seven days",
+                label = stringResource(R.string.picker_not_tonight),
+                description = stringResource(R.string.picker_not_tonight_description),
                 isDestructive = true
             ) { onNotTonight() }
         ),
@@ -395,20 +401,23 @@ private fun PickerHeader(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Pick something",
+                text = stringResource(R.string.picker_title),
                 color = KBTextHi,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = if (loading) "Looking through the catalog…" else
-                    "Runtime, mood and where to look — then shuffle.",
+                text = if (loading) {
+                    stringResource(R.string.picker_loading)
+                } else {
+                    stringResource(R.string.picker_subtitle)
+                },
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
         }
         PickerChip(
-            label = "Back to Search",
+            label = stringResource(R.string.picker_back_to_search),
             selected = false,
             onClick = onClose,
             modifier = Modifier
@@ -557,7 +566,7 @@ private fun PickerEmpty(hint: String) {
             .padding(horizontal = KBScreenEdge, vertical = 48.dp),
         contentAlignment = Alignment.Center
     ) {
-        KBStatusMessage(title = "Nothing matches", message = hint)
+        KBStatusMessage(title = stringResource(R.string.picker_nothing_matches), message = hint)
     }
 }
 
@@ -781,7 +790,7 @@ private fun PickerShuffleOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Tonight's pick",
+                        text = stringResource(R.string.picker_tonight_pick),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -846,7 +855,7 @@ private fun PickerShuffleOverlay(
                         // made the whole row look chosen at once (spec
                         // 2026-12-08).
                         PickerChip(
-                            label = "Play",
+                            label = stringResource(R.string.picker_play),
                             selected = false,
                             onClick = onPlay,
                             modifier = Modifier
@@ -862,7 +871,7 @@ private fun PickerShuffleOverlay(
                                 }
                         )
                         PickerChip(
-                            label = "Respin",
+                            label = stringResource(R.string.picker_respin),
                             selected = false,
                             onClick = onRespin,
                             modifier = Modifier
@@ -878,7 +887,7 @@ private fun PickerShuffleOverlay(
                                 }
                         )
                         PickerChip(
-                            label = "Not tonight",
+                            label = stringResource(R.string.picker_not_tonight),
                             selected = false,
                             onClick = onNotTonight,
                             modifier = Modifier
@@ -896,7 +905,7 @@ private fun PickerShuffleOverlay(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     PickerChip(
-                        label = "Close",
+                        label = stringResource(R.string.picker_close),
                         selected = false,
                         onClick = onClose,
                         modifier = Modifier

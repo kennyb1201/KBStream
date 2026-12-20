@@ -130,14 +130,14 @@ class PickerMoreResultsContractTest {
         )
         assertTrue(
             "the Shuffle chip says it holds no value",
-            screen.contains("label = \"Shuffle\"") &&
+            screen.contains("label = stringResource(R.string.picker_shuffle)") &&
                 screen.contains("selected = false,")
         )
         assertTrue(
             "and the popup's Play chip follows the same rule",
             // The chip names its D-pad edges now (focus spec 2026-12-09), so the
             // call carries more arguments than it did; the rule is the same.
-            screen.contains("label = \"Play\",") &&
+            screen.contains("label = stringResource(R.string.picker_play),") &&
                 screen.contains("selected = false,") &&
                 screen.contains("onClick = onPlay,")
         )
@@ -158,7 +158,7 @@ class PickerMoreResultsContractTest {
     fun `the count and the shuffle use the whole loaded pool`() {
         assertTrue(
             "the count is the offer's size, which grows as pages land",
-            screen.contains("\"\${offer.size} to pick from\"")
+            screen.contains("stringResource(R.string.picker_count, offer.size)")
         )
         val shuffle = viewModel.substringAfter("internal fun shuffle(respin: Boolean = false)")
             .substringBefore("/** \"Not tonight\"")

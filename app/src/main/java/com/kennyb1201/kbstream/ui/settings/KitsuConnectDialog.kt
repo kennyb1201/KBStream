@@ -16,12 +16,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.kitsu.KitsuConnectionState
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -72,31 +75,29 @@ internal fun KitsuConnectDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val connectFocusRequester = remember { FocusRequester() }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        AnimeDialogPanel(phone = phone, title = "Kitsu") {
+        AnimeDialogPanel(phone = phone, title = stringResource(R.string.kitsu_title)) {
             val connectedAs = viewerName?.trim()?.takeIf { it.isNotEmpty() }
+            val dialogCopy = when {
+                state == KitsuConnectionState.Connected && connectedAs != null ->
+                    stringResource(
+                        R.string.kitsu_dialog_connected_with_viewer,
+                        state.label,
+                        connectedAs
+                    )
+                state == KitsuConnectionState.Connected ->
+                    stringResource(R.string.kitsu_dialog_connected, state.label)
+                else ->
+                    stringResource(R.string.kitsu_dialog_disconnected, state.label)
+            }
             Text(
-                text = "Kitsu: ${state.label}" +
-                    (if (state == KitsuConnectionState.Connected && connectedAs != null) {
-                        " as $connectedAs"
-                    } else {
-                        ""
-                    }) + ". " +
-                    if (state == KitsuConnectionState.Connected) {
-                        "Connected reads your list including private, writes progress and " +
-                            "ratings, and feeds Continue Watching, Calendar and Library. " +
-                            "Disconnecting stops the writes and keeps everything local."
-                    } else {
-                        "Connect to read your own list including private and write " +
-                            "progress and ratings; a username-only entry reads a public list only. " +
-                            "Connecting stores an access token for this profile, encrypted " +
-                            "and synced - the email and password are used once and never saved."
-                    },
+                text = dialogCopy,
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -107,7 +108,7 @@ internal fun KitsuConnectDialog(
                     phone = phone,
                     value = email,
                     onValueChange = { entered -> email = entered },
-                    placeholder = "Kitsu email",
+                    placeholder = stringResource(R.string.kitsu_email_placeholder),
                     modifier = Modifier.fillMaxWidth(),
                     keyboardType = KeyboardType.Email
                 )
@@ -116,7 +117,7 @@ internal fun KitsuConnectDialog(
                     phone = phone,
                     value = password,
                     onValueChange = { entered -> password = entered },
-                    placeholder = "Kitsu password",
+                    placeholder = stringResource(R.string.kitsu_password_placeholder),
                     modifier = Modifier.fillMaxWidth(),
                     keyboardType = KeyboardType.Password,
                     // The password is never drawn on the screen it is typed on.
@@ -150,7 +151,7 @@ internal fun KitsuConnectDialog(
                         }
                     ) {
                         Text(
-                            text = "DISCONNECT",
+                            text = stringResource(R.string.action_disconnect),
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             // Never wraps: a label that fits today can starve on
@@ -176,7 +177,7 @@ internal fun KitsuConnectDialog(
                             if (busy) return@AnimeDialogButton
                             val typedEmail = email.trim()
                             if (typedEmail.isEmpty() || password.isEmpty()) {
-                                error = "Enter your Kitsu email and password"
+                                error = context.getString(R.string.kitsu_missing_credentials)
                                 return@AnimeDialogButton
                             }
                             keyboard?.hide()
@@ -200,7 +201,11 @@ internal fun KitsuConnectDialog(
                         focusRequester = connectFocusRequester
                     ) {
                         Text(
-                            text = if (busy) "CONNECTING…" else "CONNECT",
+                            text = if (busy) {
+                                stringResource(R.string.action_connecting)
+                            } else {
+                                stringResource(R.string.action_connect)
+                            },
                             color = KBTextHi,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -214,7 +219,7 @@ internal fun KitsuConnectDialog(
 
                 AnimeDialogButton(phone = phone, onClick = onDismiss) {
                     Text(
-                        text = "CANCEL",
+                        text = stringResource(R.string.action_cancel),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
@@ -226,7 +231,7 @@ internal fun KitsuConnectDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Or read a PUBLIC Kitsu profile - no account needed.",
+                text = stringResource(R.string.kitsu_public_profile_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
             )
@@ -235,7 +240,7 @@ internal fun KitsuConnectDialog(
                 phone = phone,
                 value = username,
                 onValueChange = { entered -> username = entered },
-                placeholder = "Kitsu username",
+                placeholder = stringResource(R.string.kitsu_username_placeholder),
                 modifier = Modifier.fillMaxWidth(),
                 onDone = {
                     keyboard?.hide()

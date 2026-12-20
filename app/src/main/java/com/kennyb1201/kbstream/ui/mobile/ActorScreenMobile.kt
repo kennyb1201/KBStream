@@ -33,12 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
@@ -288,7 +290,7 @@ fun ActorScreenMobile(
                         // would sit on the actor's face.
                         MobileBackButton(onBack = onBack)
                         ActorHeader(
-                            name = loaded?.name ?: "Actor",
+                            name = loaded?.name ?: stringResource(R.string.actor_fallback_name),
                             meta = loaded?.metaLine().orEmpty(),
                             // The shared title rule, so the phone's line reads
                             // exactly like the TV's - job included for a crew credit
@@ -319,8 +321,8 @@ fun ActorScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = "Error: $error",
-                            actionLabel = "TRY AGAIN",
+                            message = stringResource(R.string.error_with_detail, error.orEmpty()),
+                            actionLabel = stringResource(R.string.action_try_again),
                             onAction = { viewModel.load(actorId) }
                         )
                     }
@@ -335,7 +337,7 @@ fun ActorScreenMobile(
 
                         if (movies.isNotEmpty()) {
                             item(key = "moviesheader", span = { GridItemSpan(maxLineSpan) }) {
-                                SectionLabel("MOVIES")
+                                SectionLabel(stringResource(R.string.actor_movies))
                             }
                             itemsIndexed(
                                 items = movies,
@@ -396,7 +398,7 @@ fun ActorScreenMobile(
 
                         if (tvShows.isNotEmpty()) {
                             item(key = "tvheader", span = { GridItemSpan(maxLineSpan) }) {
-                                SectionLabel("TV SHOWS")
+                                SectionLabel(stringResource(R.string.actor_tv_shows))
                             }
                             itemsIndexed(
                                 items = tvShows,
@@ -447,7 +449,9 @@ fun ActorScreenMobile(
 
                         if (crewCredits.isNotEmpty()) {
                             item(key = "crewheader", span = { GridItemSpan(maxLineSpan) }) {
-                                SectionLabel("DIRECTING & WRITING")
+                                SectionLabel(
+                                    stringResource(R.string.actor_directing_writing)
+                                )
                             }
                             itemsIndexed(
                                 items = crewCredits,
@@ -503,7 +507,7 @@ fun ActorScreenMobile(
 
                         if (movies.isEmpty() && tvShows.isEmpty() && crewCredits.isEmpty()) {
                             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                                MobileStatus("No credits to show for this person.")
+                                MobileStatus(stringResource(R.string.actor_no_credits))
                             }
                         }
                     }
@@ -517,8 +521,8 @@ fun ActorScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = "Couldn't load this person.",
-                            actionLabel = "TRY AGAIN",
+                            message = stringResource(R.string.actor_load_failed),
+                            actionLabel = stringResource(R.string.action_try_again),
                             onAction = { viewModel.load(actorId) }
                         )
                     }
@@ -547,7 +551,9 @@ fun ActorScreenMobile(
                             viewModel.creditLookupKey(credit.id, normalizedType)
                         ],
                         tmdbId = credit.id,
-                        title = credit.title ?: credit.name ?: "Untitled",
+                        title = credit.title
+                            ?: credit.name
+                            ?: stringResource(R.string.media_untitled),
                         year = (credit.releaseDate ?: credit.firstAirDate)
                             ?.take(4)?.toIntOrNull(),
                         posterUrl = credit.posterPath
@@ -571,8 +577,8 @@ fun ActorScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
-                            label = "Go to Details",
-                            description = "Open this title's detail page"
+                            label = stringResource(R.string.action_go_to_details),
+                            description = stringResource(R.string.action_open_detail_page)
                         ) {
                             menu = null
                             // The menu opens the same Detail page a card press
@@ -688,7 +694,7 @@ private fun ActorHeader(
                 }
                 knownFor?.let { title ->
                     Text(
-                        text = "Known for $title",
+                        text = stringResource(R.string.actor_known_for, title),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
@@ -756,7 +762,11 @@ private fun BiographyBlock(biography: String) {
         )
         if (overflows) {
             KBButton(
-                label = if (expanded) "VIEW LESS" else "VIEW MORE",
+                label = if (expanded) {
+                    stringResource(R.string.actor_view_less)
+                } else {
+                    stringResource(R.string.actor_view_more)
+                },
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 expanded = !expanded
@@ -807,7 +817,7 @@ private fun CreditTile(
         // Shared caption block, so the poster-caption toggles reach a
         // filmography like they reach every other rail.
         TouchPosterCaptions(
-            title = credit.title ?: credit.name ?: "Untitled",
+            title = credit.title ?: credit.name ?: stringResource(R.string.media_untitled),
             year = (credit.releaseDate ?: credit.firstAirDate)?.take(4),
             rating = credit.voteAverage,
             // One card per title now, so the role is what the card is about;

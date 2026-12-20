@@ -62,11 +62,14 @@ class AnimeTrackerSettingsRowsContractTest {
             "and MAL's state is read from the landed auth, not a second source",
             shared.contains("MalAuth.connectionState(context)")
         )
+        val strings = resourceStrings()
         assertTrue(
             "the not-configured build says so instead of offering a dead connect",
-            malDialog.contains("not configured") &&
-                malDialog.contains("This is a build problem, not a setting.") &&
-                malDialog.contains("Nothing in Settings can add one.")
+            malDialog.contains("R.string.mal_dialog_not_configured") &&
+                malDialog.contains("R.string.mal_row_not_configured") &&
+                strings.contains("MyAnimeList is not configured in this build") &&
+                strings.contains("This is a build problem, not a setting.") &&
+                strings.contains("Nothing in Settings can add one.")
         )
     }
 
@@ -81,10 +84,13 @@ class AnimeTrackerSettingsRowsContractTest {
             malDialog.contains("KBQrCode(url = MalLinks.startLink())") &&
                 malDialog.contains("phone = phone")
         )
+        val strings = resourceStrings()
         assertTrue(
             "the state text distinguishes a dead grant from a healthy session",
-            malDialog.contains("reconnect") &&
-                malDialog.contains("Disconnecting stops the writes and keeps everything local.")
+            malDialog.contains("R.string.mal_dialog_needs_reconnect") &&
+                malDialog.contains("R.string.mal_dialog_connected") &&
+                strings.contains("Connected. Progress, status and scores") &&
+                strings.contains("Disconnecting stops the writes and keeps everything local.")
         )
         assertFalse(
             "no client id and no secret is ever typed into this dialog - it has no input at all",
@@ -92,12 +98,14 @@ class AnimeTrackerSettingsRowsContractTest {
                 malDialog.contains("KBSecretField") ||
                 malDialog.contains("MalConfig.clientId")
         )
+        val strings = resourceStrings()
         assertTrue(
             "and 'connected as' comes from MAL's own /users/@me read, cached per profile",
             shared.contains("MalApiClient.viewerName(context)") &&
-                malDialog.contains("MyAnimeList — connected as ") &&
-                malDialog.contains("MyAnimeList — reconnect needed") &&
-                malDialog.contains("MyAnimeList — not configured")
+                malDialog.contains("R.string.mal_label_connected_as") &&
+                malDialog.contains("R.string.mal_label_needs_reconnect") &&
+                malDialog.contains("R.string.mal_label_not_configured") &&
+                strings.contains("MyAnimeList — connected as ")
         )
     }
 
@@ -189,7 +197,7 @@ class AnimeTrackerSettingsRowsContractTest {
         assertTrue(
             "the unconnectable build reads as a state, per profile, not a disabled row",
             shared.contains("MalConnectionState.Connected") &&
-                malDialog.contains("MyAnimeList — connected")
+                malDialog.contains("R.string.mal_label_connected")
         )
     }
 
@@ -211,6 +219,19 @@ class AnimeTrackerSettingsRowsContractTest {
         throw AssertionError(
             "source missing: $fileName (walking up from " + System.getProperty("user.dir") + ")"
         )
+    }
+
+    private fun resourceStrings(): String {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/res/values/strings.xml")
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("strings.xml not found")
     }
 
     private fun flat(text: String): String = text.replace(Regex("\\s+"), " ").trim()

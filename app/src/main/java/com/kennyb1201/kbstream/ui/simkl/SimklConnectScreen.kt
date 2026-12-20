@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.simkl.SimklWatchedCounts
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.components.KBButton
@@ -156,10 +158,10 @@ fun SimklConnectScreen(
                 // caption, so this screen - the one place the app asks the
                 // viewer to connect an account - named itself smaller than a
                 // rail heading did.
-                KBPageTitle(text = "SIMKL CONNECT", color = KBAccent)
+                KBPageTitle(text = stringResource(R.string.simkl_title), color = KBAccent)
 
                 Text(
-                    text = "Connect your Simkl account to sync activity and continue watching data.",
+                    text = stringResource(R.string.simkl_intro),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -169,14 +171,13 @@ fun SimklConnectScreen(
                     // client id surfaced only as the code request's thrown error
                     // (trackers I2).
                     SimklStatusPanel(
-                        title = "Not available in this build",
-                        message = "This build has no Simkl client id, so Simkl cannot be " +
-                            "connected. Set SIMKL_CLIENT_ID for the build and reinstall."
+                        title = stringResource(R.string.simkl_unconfigured_title),
+                        message = stringResource(R.string.simkl_unconfigured_body)
                     )
                     // A control for the D-pad: without one this branch is a dead
                     // end with nothing to focus below the panel.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 } else if (uiState.requiresParentPin) {
                     // The gate comes BEFORE the connected branch (F1/F2): a kids
@@ -187,11 +188,15 @@ fun SimklConnectScreen(
                     // profile.
                     SimklParentPinGate(vm = vm, onBack = onBack, isConnected = uiState.isConnected)
                 } else if (uiState.isConnected) {
+                    val accountName = uiState.accountName
+                    val connectedMessage = if (accountName != null) {
+                        stringResource(R.string.simkl_connected_signed_in, accountName)
+                    } else {
+                        stringResource(R.string.simkl_connected_ready)
+                    }
                     SimklStatusPanel(
-                        title = "Account connected",
-                        message = uiState.accountName?.let {
-                            "Signed in as $it."
-                        } ?: "Your Simkl account is connected and ready."
+                        title = stringResource(R.string.simkl_connected_title),
+                        message = connectedMessage
                     )
 
                     uiState.watchedCounts?.let { counts ->
@@ -199,7 +204,7 @@ fun SimklConnectScreen(
                     }
 
                     if (uiState.isLoadingWatching) {
-                        SimklStatusLine("Fetching continue watching…")
+                        SimklStatusLine(stringResource(R.string.simkl_fetching_continue))
                     }
 
                     uiState.statusMessage?.let { message ->
@@ -216,8 +221,7 @@ fun SimklConnectScreen(
                     // without a forced sign-out.
                     if (uiState.isLegacySession) {
                         SimklStatusLine(
-                            "This device is signed in with the old Simkl sign-in. " +
-                                "Reconnect to keep syncing after Simkl retires it."
+                            stringResource(R.string.simkl_legacy_session_notice)
                         )
                     }
 
@@ -226,7 +230,10 @@ fun SimklConnectScreen(
                         // KBCard + titleMedium label: the same "REFRESH" was a
                         // size bigger and a pixel taller here than in every
                         // other panel.
-                        KBButton(label = "REFRESH", onClick = vm::refreshSimklNow)
+                        KBButton(
+                            label = stringResource(R.string.simkl_refresh),
+                            onClick = vm::refreshSimklNow
+                        )
 
                         // Legacy only: the same device flow every new sign-in
                         // uses, one button away from where the state is named.
@@ -234,10 +241,13 @@ fun SimklConnectScreen(
                         // what asks for the parent PIN, so the button and the
                         // gate cannot disagree.
                         if (uiState.isLegacySession) {
-                            KBButton(label = "RECONNECT", onClick = vm::generateCode)
+                            KBButton(
+                                label = stringResource(R.string.action_reconnect),
+                                onClick = vm::generateCode
+                            )
                         }
 
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
 
                         // The destructive one carries the danger tint: it was
                         // drawn in the same bright label as REFRESH, so the row
@@ -253,7 +263,7 @@ fun SimklConnectScreen(
                         // confirmation still comes after it - the Dialog is not
                         // a substitute for the gate.
                         KBButton(
-                            label = "DISCONNECT",
+                            label = stringResource(R.string.action_disconnect),
                             danger = true,
                             onClick = {
                                 if (kidsProfile) {
@@ -275,8 +285,8 @@ fun SimklConnectScreen(
                     }
 
                     SimklStatusPanel(
-                        title = "Device link required",
-                        message = "Generate a code, then open the verification URL on your phone or computer and enter the code."
+                        title = stringResource(R.string.simkl_device_link_title),
+                        message = stringResource(R.string.simkl_device_link_body)
                     )
 
                     // Only while linking: the connected branch above has no
@@ -325,7 +335,7 @@ fun SimklConnectScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "CODE",
+                                        text = stringResource(R.string.simkl_code_label),
                                         color = KBAccent,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
@@ -342,8 +352,11 @@ fun SimklConnectScreen(
                                     // worst state (spec F1).
                                     uiState.secondsRemaining?.let { left ->
                                         Text(
-                                            text = "expires in " +
-                                                "${left / 60}:${(left % 60).toString().padStart(2, '0')}",
+                                            text = stringResource(
+                                                R.string.simkl_expires_in,
+                                                "${left / 60}:" +
+                                                    "${(left % 60).toString().padStart(2, '0')}"
+                                            ),
                                             color = KBTextLo,
                                             style = MaterialTheme.typography.labelMedium,
                                             modifier = Modifier.padding(top = 8.dp)
@@ -367,7 +380,10 @@ fun SimklConnectScreen(
                         // first in the row: a code that is still valid, and may
                         // already be approved on the web, resumes here.
                         if (uiState.canResumePoll) {
-                            KBButton(label = "RETRY", onClick = vm::retryPoll)
+                            KBButton(
+                                label = stringResource(R.string.action_retry),
+                                onClick = vm::retryPoll
+                            )
                         }
 
                         // The same control either way: when the offer above is
@@ -376,15 +392,16 @@ fun SimklConnectScreen(
                         // exists. No second sign-in path.
                         KBButton(
                             label = when {
-                                uiState.isLoading -> "WORKING…"
+                                uiState.isLoading ->
+                                    stringResource(R.string.simkl_working)
                                 uiState.linkedElsewhereName != null ->
                                     SimklLinkOfferCopy.ACTION
-                                else -> "GENERATE CODE"
+                                else -> stringResource(R.string.action_generate_code)
                             },
                             onClick = vm::generateCode
                         )
 
-                        KBButton(label = "BACK", onClick = onBack)
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 }
             }
@@ -445,11 +462,10 @@ private fun SimklParentPinGate(
     LaunchedEffect(Unit) { landFocusOn(pinField) }
 
     SimklStatusPanel(
-        title = "Parent PIN required",
+        title = stringResource(R.string.trakt_parent_pin_title),
         // "Changing" rather than "linking": this gate now covers disconnect too
         // (F2), and the old sentence would be a lie in front of that button.
-        message = "Linking or disconnecting an account on a kids profile is " +
-            "a parent's action."
+        message = stringResource(R.string.simkl_parent_pin_kids_action)
     )
     KBTextField(
         value = pin,
@@ -457,21 +473,21 @@ private fun SimklParentPinGate(
             pin = it.filter(Char::isDigit).take(4)
             vm.clearPinError()
         },
-        placeholder = "••••",
+        placeholder = stringResource(R.string.trakt_pin_placeholder),
         focusRequester = pinField,
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation(),
         keepFocusOnDone = true
     )
     if (uiState.pinError) {
-        SimklErrorLine("Wrong PIN — try again")
+        SimklErrorLine(stringResource(R.string.trakt_wrong_pin))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "UNLOCK",
+            label = stringResource(R.string.simkl_unlock),
             onClick = { vm.submitParentPin(pin) }
         )
-        KBButton(label = "CANCEL", onClick = {
+        KBButton(label = stringResource(R.string.action_cancel), onClick = {
             vm.cancelParentPin()
             if (!isConnected) onBack()
         })
@@ -507,7 +523,7 @@ private fun SimklParentPinCreateGate(
     LaunchedEffect(Unit) { landFocusOn(newPinField) }
 
     SimklStatusPanel(
-        title = "Set a parent PIN",
+        title = stringResource(R.string.trakt_parent_pin_create_title),
         // F3: the sentence survives as the prompt's REASON, never as the whole of
         // what the screen shows.
         message = SimklParentPinCopy.MISSING
@@ -518,7 +534,7 @@ private fun SimklParentPinCreateGate(
             newPin = it.filter(Char::isDigit).take(4)
             vm.clearPinError()
         },
-        placeholder = "New PIN",
+        placeholder = stringResource(R.string.trakt_new_pin_placeholder),
         focusRequester = newPinField,
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation(),
@@ -530,7 +546,7 @@ private fun SimklParentPinCreateGate(
             confirmPin = it.filter(Char::isDigit).take(4)
             vm.clearPinError()
         },
-        placeholder = "Confirm PIN",
+        placeholder = stringResource(R.string.trakt_confirm_pin_placeholder),
         focusRequester = confirmPinField,
         keyboardType = KeyboardType.NumberPassword,
         visualTransformation = PasswordVisualTransformation(),
@@ -539,10 +555,10 @@ private fun SimklParentPinCreateGate(
     uiState.parentPinMessage?.let { message -> SimklErrorLine(message) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         KBButton(
-            label = "SET PIN",
+            label = stringResource(R.string.trakt_set_pin),
             onClick = { vm.submitParentPinCreation(newPin, confirmPin) }
         )
-        KBButton(label = "CANCEL", onClick = {
+        KBButton(label = stringResource(R.string.action_cancel), onClick = {
             vm.cancelParentPin()
             if (!isConnected) onBack()
         })
@@ -586,9 +602,13 @@ private fun DisconnectConfirmDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBButton(label = "DISCONNECT", danger = true, onClick = onConfirm)
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_disconnect),
+                    danger = true,
+                    onClick = onConfirm
+                )
+                KBButton(
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.focusRequester(cancelFocusRequester),
                     onClick = onDismiss
                 )
@@ -604,12 +624,12 @@ private fun SimklWatchedCountsRow(counts: SimklWatchedCounts) {
         modifier = Modifier.fillMaxWidth()
     ) {
         SimklWatchedCountTile(
-            label = "MOVIES WATCHED",
+            label = stringResource(R.string.simkl_movies_watched),
             value = counts.movies,
             modifier = Modifier.weight(1f)
         )
         SimklWatchedCountTile(
-            label = "SERIES WATCHED",
+            label = stringResource(R.string.simkl_series_watched),
             value = counts.series,
             modifier = Modifier.weight(1f)
         )

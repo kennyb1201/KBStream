@@ -337,7 +337,8 @@ class GuideGridCatchUpContractTest {
         assertTrue("it draws what the shared lookup returned", programCell.contains("score?.line"))
         assertTrue(
             "the reminder indicator gives the slot up while a game is on (F3m-c)",
-            programCell.contains("\"REMINDER SET\".takeIf { reminderSet }")
+            programCell.contains("reminderText.takeIf { reminderSet }") &&
+                programCell.contains("R.string.guide_grid_reminder_set")
         )
         assertTrue(
             "the cell asks the ONE lookup",

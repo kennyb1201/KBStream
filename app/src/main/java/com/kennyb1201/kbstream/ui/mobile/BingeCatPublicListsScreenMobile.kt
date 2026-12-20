@@ -21,11 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.bingecat.BingeCatImportMode
 import com.kennyb1201.kbstream.data.bingecat.BingeCatPublicCategory
 import com.kennyb1201.kbstream.data.bingecat.BingeCatPublicListCard
@@ -102,7 +104,7 @@ fun BingeCatPublicListsScreenMobile(
                         onBack = { if (uiState.canGoBack) vm.back() else onBack() }
                     )
                     Text(
-                        text = "BINGECAT PUBLIC LISTS",
+                        text = stringResource(R.string.bingecat_lists_title),
                         color = KBAccent,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -120,10 +122,7 @@ fun BingeCatPublicListsScreenMobile(
                     // Attribution is the surface's standing sentence: these are
                     // community lists, not KBStream's picks, on every level.
                     Text(
-                        text = "Community lists on BingeCat. Importing one copies it into " +
-                            "your BingeCat profile's lists, where it shows up in Library " +
-                            "like any list you made yourself - KBStream does not pick " +
-                            "these titles.",
+                        text = stringResource(R.string.bingecat_lists_attribution),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -191,15 +190,15 @@ fun BingeCatPublicListsScreenMobile(
 @Composable
 private fun GatePanelMobile(gate: BingeCatGate) {
     val (title, message) = when (gate) {
-        BingeCatGate.NOT_CONNECTED -> "BingeCat is not connected" to
-            "Connect BingeCat on the BingeCat page first: public lists are read with " +
-            "your own BingeCat session."
-        BingeCatGate.NEEDS_REAPPROVAL -> "Reconnect to browse public lists" to
-            "This connection was approved before KBStream asked to read public lists. " +
-            "Reconnect BingeCat to allow it; your profile choice and cached rows are kept."
-        BingeCatGate.NEEDS_MAPPING -> "Choose a BingeCat profile first" to
-            "Importing a list creates it in a BingeCat profile, and this KBStream profile " +
-            "has not picked one yet. Choose it on the BingeCat page, then come back."
+        BingeCatGate.NOT_CONNECTED ->
+            stringResource(R.string.bingecat_lists_not_connected_title) to
+                stringResource(R.string.bingecat_lists_not_connected_body)
+        BingeCatGate.NEEDS_REAPPROVAL ->
+            stringResource(R.string.bingecat_lists_needs_reapproval_title) to
+                stringResource(R.string.bingecat_lists_needs_reapproval_body)
+        BingeCatGate.NEEDS_MAPPING ->
+            stringResource(R.string.bingecat_lists_needs_mapping_title) to
+                stringResource(R.string.bingecat_lists_needs_mapping_body)
     }
     PanelMobile(title = title, message = message)
 }
@@ -211,15 +210,15 @@ private fun CategoriesBodyMobile(
     onOpenSearch: () -> Unit,
     onRetry: () -> Unit
 ) {
-    SectionHeaderMobile("Categories")
+    SectionHeaderMobile(stringResource(R.string.bingecat_lists_categories))
     KBButton(
-        label = "SEARCH LISTS",
+        label = stringResource(R.string.public_lists_search_lists),
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpenSearch
     )
     if (state.isLoadingCategories) {
         Text(
-            text = "Reading BingeCat's categories…",
+            text = stringResource(R.string.bingecat_lists_reading_categories),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -230,15 +229,15 @@ private fun CategoriesBodyMobile(
     if (drawable.isEmpty()) {
         Text(
             text = if (state.categoriesError != null) {
-                "No categories to show from the last read."
+                stringResource(R.string.bingecat_lists_no_categories_last_read)
             } else {
-                "BingeCat returned no categories."
+                stringResource(R.string.bingecat_lists_no_categories)
             },
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
         KBButton(
-            label = "TRY AGAIN",
+            label = stringResource(R.string.action_try_again),
             modifier = Modifier.fillMaxWidth(),
             onClick = onRetry
         )
@@ -290,7 +289,12 @@ private fun CategoryTileMobile(category: BingeCatPublicCategory, onClick: () -> 
                 Text(
                     text = listOfNotNull(
                         count,
-                        children.takeIf { it.isNotEmpty() }?.let { "${it.size} subcategories" }
+                        children.takeIf { it.isNotEmpty() }?.let {
+                            stringResource(
+                                R.string.bingecat_lists_subcategories_count,
+                                it.size
+                            )
+                        }
                     ).joinToString(" · "),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall
@@ -298,7 +302,11 @@ private fun CategoryTileMobile(category: BingeCatPublicCategory, onClick: () -> 
             }
         }
         KBButton(
-            label = if (children.isNotEmpty()) "OPEN" else "VIEW LISTS",
+            label = if (children.isNotEmpty()) {
+                stringResource(R.string.public_lists_open)
+            } else {
+                stringResource(R.string.bingecat_lists_view_lists)
+            },
             modifier = Modifier.fillMaxWidth(),
             onClick = onClick
         )
@@ -330,7 +338,7 @@ private fun ListsBodyMobile(
     SectionHeaderMobile(title)
     if (isLoading) {
         Text(
-            text = "Reading this category's lists…",
+            text = stringResource(R.string.bingecat_lists_reading_category_lists),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -340,9 +348,9 @@ private fun ListsBodyMobile(
     if (cards.isEmpty()) {
         Text(
             text = if (error != null) {
-                "Nothing to show from the last read."
+                stringResource(R.string.public_lists_nothing_last_read)
             } else {
-                "This category holds no lists yet."
+                stringResource(R.string.bingecat_lists_category_empty)
             },
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
@@ -368,16 +376,20 @@ private fun SearchBodyMobile(
     onOpenCard: (BingeCatPublicListCard) -> Unit,
     onImport: (BingeCatPublicListCard) -> Unit
 ) {
-    SectionHeaderMobile("Search public lists")
+    SectionHeaderMobile(stringResource(R.string.public_lists_search_title))
     KBTextField(
         value = state.searchQuery,
         onValueChange = onQueryChange,
-        placeholder = "List name, theme, owner…",
+        placeholder = stringResource(R.string.public_lists_search_placeholder),
         modifier = Modifier.fillMaxWidth(),
         onDone = onSearch
     )
     KBButton(
-        label = if (state.isSearching) "SEARCHING…" else "SEARCH",
+        label = if (state.isSearching) {
+            stringResource(R.string.public_lists_searching)
+        } else {
+            stringResource(R.string.public_lists_search)
+        },
         enabled = !state.isSearching && BingeCatPublicListRules.searchEnabled(state.searchQuery),
         modifier = Modifier.fillMaxWidth(),
         onClick = onSearch
@@ -395,8 +407,7 @@ private fun SearchBodyMobile(
     }
     if (!BingeCatPublicListRules.searchEnabled(state.searchQuery) && !state.isSearching) {
         Text(
-            text = "Type at least two characters. Search finds BingeCat LISTS, never " +
-                "individual titles.",
+            text = stringResource(R.string.bingecat_lists_search_hint),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -406,7 +417,7 @@ private fun SearchBodyMobile(
         BingeCatPublicListRules.searchEnabled(state.searchQuery)
     ) {
         Text(
-            text = "No public lists match that search.",
+            text = stringResource(R.string.bingecat_lists_search_no_results),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -443,7 +454,11 @@ private fun PublicListCardMobile(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = if (card.isOfficial) "${card.name} · OFFICIAL" else card.name,
+            text = if (card.isOfficial) {
+                stringResource(R.string.public_lists_official_title, card.name)
+            } else {
+                card.name
+            },
             color = KBTextHi,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -481,12 +496,16 @@ private fun PublicListCardMobile(
         PhaseLineMobile(phase)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KBButton(
-                label = "DETAILS",
+                label = stringResource(R.string.public_lists_details),
                 modifier = Modifier.weight(1f),
                 onClick = onOpen
             )
             KBButton(
-                label = if (phase is BingeCatImportPhase.Importing) "IMPORTING…" else "IMPORT",
+                label = if (phase is BingeCatImportPhase.Importing) {
+                    stringResource(R.string.bingecat_lists_importing)
+                } else {
+                    stringResource(R.string.bingecat_lists_import)
+                },
                 enabled = phase !is BingeCatImportPhase.Importing,
                 modifier = Modifier.weight(1f),
                 onClick = onImport
@@ -537,17 +556,17 @@ private fun DetailBodyMobile(
     }
     PosterStripMobile(card.coverPosters)
     KBButton(
-        label = "SAVE TO MY BINGECAT",
+        label = stringResource(R.string.bingecat_lists_save_to_bingecat),
         enabled = phase !is BingeCatImportPhase.Importing,
         modifier = Modifier.fillMaxWidth(),
         onClick = onImport
     )
     PhaseLineMobile(phase)
-    SectionHeaderMobile("Titles")
+    SectionHeaderMobile(stringResource(R.string.public_lists_titles))
 
     when (titles) {
         BingeCatTitlesState.Loading -> Text(
-            text = "Reading this list's titles…",
+            text = stringResource(R.string.public_lists_reading_titles),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -555,8 +574,7 @@ private fun DetailBodyMobile(
         // Q4b: the key is not a list ref. The screen says what is true - the
         // titles are behind the import - instead of dressing covers as a grid.
         BingeCatTitlesState.AfterImport -> Text(
-            text = "This list's titles are readable after you import it, through the " +
-                "imported list in your Library. BingeCat has no public title read for it.",
+            text = stringResource(R.string.bingecat_lists_after_import_note),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -565,14 +583,13 @@ private fun DetailBodyMobile(
 
         is BingeCatTitlesState.Titles -> {
             Text(
-                text = "This profile's rating ceiling applies to these titles; " +
-                    "BingeCat does not age-screen its public lists.",
+                text = stringResource(R.string.bingecat_lists_rating_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
             )
             if (titles.rows.isEmpty()) {
                 Text(
-                    text = "This list has no titles BingeCat can show.",
+                    text = stringResource(R.string.bingecat_lists_no_titles),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -609,13 +626,17 @@ private fun TitleRowMobile(row: BingeCatRow, onClick: () -> Unit) {
             Text(
                 text = listOfNotNull(
                     row.year?.toString(),
-                    if (row.isMovie) "MOVIE" else "SERIES"
+                    if (row.isMovie) {
+                        stringResource(R.string.public_lists_movie)
+                    } else {
+                        stringResource(R.string.public_lists_series)
+                    }
                 ).joinToString(" · "),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
             )
         }
-        KBButton(label = "OPEN", onClick = onClick)
+        KBButton(label = stringResource(R.string.public_lists_open), onClick = onClick)
     }
 }
 
@@ -636,12 +657,12 @@ private fun ImportConfirmPanelMobile(
     onCancel: () -> Unit
 ) {
     PanelMobile(
-        title = "Import “${card.name}”",
+        title = stringResource(R.string.bingecat_lists_import_confirm_title, card.name),
         message = BingeCatPublicListRules.attribution(
             owner = card.owner,
             isOfficial = card.isOfficial,
             provider = card.provider
-        ) + " · one list per import, so every result belongs to this list."
+        ) + stringResource(R.string.bingecat_lists_import_confirm_note)
     )
     modes.forEach { mode ->
         TouchChoiceChip(
@@ -658,12 +679,12 @@ private fun ImportConfirmPanelMobile(
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         KBButton(
-            label = "IMPORT",
+            label = stringResource(R.string.bingecat_lists_import),
             modifier = Modifier.weight(1f),
             onClick = onConfirm
         )
         KBButton(
-            label = "CANCEL",
+            label = stringResource(R.string.action_cancel),
             modifier = Modifier.weight(1f),
             onClick = onCancel
         )
@@ -676,7 +697,7 @@ private fun PhaseLineMobile(phase: BingeCatImportPhase?) {
     if (phase == null) return
     when (phase) {
         BingeCatImportPhase.Importing -> Text(
-            text = "Importing…",
+            text = stringResource(R.string.bingecat_lists_importing_line),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall
         )

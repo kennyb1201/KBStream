@@ -47,8 +47,8 @@ class MalQrArrivalsContractTest {
             // Re-worded by the 2026-11-18 audit (Onboarding L3): the sentence
             // now says the phone needs KBStream installed, which is the fact the
             // callback hop depends on.
-            flat.contains("1. On a phone WITH KBStream installed") &&
-                flat.contains("\$authorizeUrl")
+            flat.contains("R.string.anilist_tv_steps") &&
+                flat.contains("authorizeUrl")
         )
         assertEquals(
             "one code: a second would be a second URL to keep in step",
@@ -68,7 +68,7 @@ class MalQrArrivalsContractTest {
         val nullArm = flat.substringAfter("authorizeUrl == null ->").substringBefore("else ->")
         assertTrue(
             "the existing build-problem sentence stays",
-            nullArm.contains("no AniList app id")
+            nullArm.contains("R.string.anilist_no_app_id")
         )
         assertFalse(
             "there is no URL to encode, so a code here would encode nothing",
@@ -83,7 +83,7 @@ class MalQrArrivalsContractTest {
         val flat = flatten(malDialog)
         assertTrue(
             "the one thing the TV cannot see is which build the scanning phone runs",
-            flat.contains("The phone needs KBStream built with the MAL app id")
+            flat.contains("R.string.mal_qr_phone_needs_app_id")
         )
         assertTrue(
             "and the code still opens the app - the scheme was never the suspect",

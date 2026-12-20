@@ -27,11 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.bingecat.BingeCatConfig
 import com.kennyb1201.kbstream.data.bingecat.BingeCatProfile
 import com.kennyb1201.kbstream.data.bingecat.bingecatActivationUrlForQr
@@ -131,7 +133,7 @@ fun BingeCatConnectScreenMobile(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "BINGECAT",
+                        text = stringResource(R.string.bingecat_title),
                         color = KBAccent,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
@@ -141,10 +143,7 @@ fun BingeCatConnectScreenMobile(
                     // carries both: what KBStream sends is what the viewer is
                     // approving.
                     Text(
-                        text = "Reads your BingeCat watchlist, saved list, lists and watched " +
-                            "history for the profile you pick, and records what you watch " +
-                            "there - finished plays and the titles you mark watched or " +
-                            "unwatched. It can also save and unsave titles.",
+                        text = stringResource(R.string.bingecat_info_phone),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -152,10 +151,8 @@ fun BingeCatConnectScreenMobile(
                     when {
                         !uiState.isConfigured -> {
                             BingeCatPanelMobile(
-                                title = "Not available in this build",
-                                message = "This build has no BingeCat client id, so BingeCat " +
-                                    "cannot be connected. Set BINGECAT_CLIENT_ID for the " +
-                                    "build and reinstall."
+                                title = stringResource(R.string.bingecat_unconfigured_title),
+                                message = stringResource(R.string.bingecat_unconfigured_body)
                             )
                         }
 
@@ -163,7 +160,7 @@ fun BingeCatConnectScreenMobile(
                             BingeCatLinkingMobile(uiState = uiState)
                             uiState.errorMessage?.let { BingeCatErrorMobile(it) }
                             KBButton(
-                                label = "CANCEL",
+                                label = stringResource(R.string.action_cancel),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = vm::cancelCode
                             )
@@ -176,18 +173,24 @@ fun BingeCatConnectScreenMobile(
                                 // that: the fix is a fresh approval (the mapping
                                 // and cached rows survive it).
                                 BingeCatPanelMobile(
-                                    title = "Writing needs a reconnect",
-                                    message = "This connection was approved before KBStream " +
-                                        "asked to record plays and to save titles. " +
-                                        "Reconnect to let it record what you watch; your " +
-                                        "profile choice and cached rows are kept."
+                                    title = stringResource(R.string.bingecat_reapproval_title),
+                                    message = stringResource(
+                                        R.string.bingecat_reapproval_body_phone
+                                    )
                                 )
                             } else {
+                                val mappedProfileName = uiState.mappedProfileName
+                                val connectedMessage = if (mappedProfileName != null) {
+                                    stringResource(
+                                        R.string.bingecat_connected_profile,
+                                        mappedProfileName
+                                    )
+                                } else {
+                                    stringResource(R.string.bingecat_connected_mapped)
+                                }
                                 BingeCatPanelMobile(
-                                    title = "Account connected",
-                                    message = uiState.mappedProfileName?.let {
-                                        "Reading and recording BingeCat profile $it."
-                                    } ?: "This KBStream profile is mapped to a BingeCat profile."
+                                    title = stringResource(R.string.bingecat_connected_title),
+                                    message = connectedMessage
                                 )
                             }
                             uiState.statusMessage?.let { BingeCatLineMobile(it) }
@@ -200,9 +203,9 @@ fun BingeCatConnectScreenMobile(
                                 if (uiState.needsReapproval) {
                                     KBButton(
                                         label = if (uiState.isRequestingCode) {
-                                            "REQUESTING…"
+                                            stringResource(R.string.action_requesting)
                                         } else {
-                                            "RECONNECT"
+                                            stringResource(R.string.action_reconnect)
                                         },
                                         enabled = !uiState.isRequestingCode,
                                         modifier = Modifier.fillMaxWidth(),
@@ -210,22 +213,22 @@ fun BingeCatConnectScreenMobile(
                                     )
                                 }
                                 KBButton(
-                                    label = "CHANGE PROFILE",
+                                    label = stringResource(R.string.bingecat_change_profile),
                                     modifier = Modifier.fillMaxWidth(),
                                     // Reopening the picker is a mapping change,
                                     // not a disconnect: the grant stays.
                                     onClick = { showPicker = true }
                                 )
                                 KBButton(
-                                    label = "BROWSE PUBLIC LISTS",
+                                    label = stringResource(R.string.bingecat_browse_public_lists),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = onBrowsePublicLists
                                 )
                                 KBButton(
                                     label = if (uiState.isDisconnecting) {
-                                        "DISCONNECTING…"
+                                        stringResource(R.string.action_disconnecting)
                                     } else {
-                                        "DISCONNECT"
+                                        stringResource(R.string.action_disconnect)
                                     },
                                     enabled = !uiState.isDisconnecting,
                                     danger = true,
@@ -248,10 +251,8 @@ fun BingeCatConnectScreenMobile(
 
                         uiState.isConnected -> {
                             BingeCatPanelMobile(
-                                title = "Choose a BingeCat profile",
-                                message = "The connection is account-level. Pick the BingeCat " +
-                                    "profile this KBStream profile reads - until you do, no " +
-                                    "BingeCat data is requested."
+                                title = stringResource(R.string.bingecat_choose_profile_title),
+                                message = stringResource(R.string.bingecat_choose_profile_body)
                             )
                             BingeCatProfilePickerMobile(
                                 state = uiState,
@@ -269,20 +270,20 @@ fun BingeCatConnectScreenMobile(
                                 // Browse needs no mapping (reading public lists
                                 // takes no profile); only importing does.
                                 KBButton(
-                                    label = "BROWSE PUBLIC LISTS",
+                                    label = stringResource(R.string.bingecat_browse_public_lists),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = onBrowsePublicLists
                                 )
                                 KBButton(
-                                    label = "NOT NOW",
+                                    label = stringResource(R.string.action_not_now),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = vm::skipMapping
                                 )
                                 KBButton(
                                     label = if (uiState.isDisconnecting) {
-                                        "DISCONNECTING…"
+                                        stringResource(R.string.action_disconnecting)
                                     } else {
-                                        "DISCONNECT"
+                                        stringResource(R.string.action_disconnect)
                                     },
                                     enabled = !uiState.isDisconnecting,
                                     danger = true,
@@ -300,28 +301,23 @@ fun BingeCatConnectScreenMobile(
                             // state that must not pass for "connected" (F2).
                             BingeCatPanelMobile(
                                 title = if (uiState.needsReconnect) {
-                                    "Reconnect required"
+                                    stringResource(R.string.bingecat_reconnect_title)
                                 } else {
-                                    "Device link required"
+                                    stringResource(R.string.bingecat_device_link_title)
                                 },
                                 message = if (uiState.needsReconnect) {
-                                    "BingeCat no longer accepts this device's session, so " +
-                                        "your watchlist, saved list and lists cannot be " +
-                                        "read until you sign in again. Your profile choice " +
-                                        "and pinned rails are kept. Generate a code to " +
-                                        "reconnect."
+                                    stringResource(R.string.bingecat_reconnect_body)
                                 } else {
-                                    "Generate a code, then approve it on BingeCat's " +
-                                        "page in this phone's browser."
+                                    stringResource(R.string.bingecat_device_link_body_phone)
                                 }
                             )
                             uiState.statusMessage?.let { BingeCatLineMobile(it) }
                             uiState.errorMessage?.let { BingeCatErrorMobile(it) }
                             KBButton(
                                 label = if (uiState.isRequestingCode) {
-                                    "REQUESTING…"
+                                    stringResource(R.string.action_requesting)
                                 } else {
-                                    "GENERATE CODE"
+                                    stringResource(R.string.action_generate_code)
                                 },
                                 enabled = !uiState.isRequestingCode,
                                 modifier = Modifier.fillMaxWidth(),
@@ -337,11 +333,9 @@ fun BingeCatConnectScreenMobile(
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { showDisconnectConfirm = false }
             ) {
-                KBDialogPanel(title = "Disconnect from BingeCat?") {
+                KBDialogPanel(title = stringResource(R.string.bingecat_disconnect_title)) {
                     Text(
-                        text = "This unlinks your BingeCat account and stops reading its " +
-                            "lists. Your My List, watch history and resume rows stay on " +
-                            "this device.",
+                        text = stringResource(R.string.bingecat_disconnect_body_phone),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -352,11 +346,11 @@ fun BingeCatConnectScreenMobile(
                         // CANCEL first: on a destructive confirm the safe choice
                         // is the left-hand one, as everywhere else.
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             onClick = { showDisconnectConfirm = false }
                         )
                         KBButton(
-                            label = "DISCONNECT",
+                            label = stringResource(R.string.action_disconnect),
                             danger = true,
                             onClick = {
                                 showDisconnectConfirm = false
@@ -380,8 +374,8 @@ private fun BingeCatLinkingMobile(uiState: BingeCatUiState) {
     val code = uiState.userCode
     if (code == null) {
         BingeCatPanelMobile(
-            title = "Requesting a code",
-            message = "Asking BingeCat for a device code…"
+            title = stringResource(R.string.bingecat_requesting_code_title),
+            message = stringResource(R.string.bingecat_requesting_code_body)
         )
         return
     }
@@ -391,9 +385,8 @@ private fun BingeCatLinkingMobile(uiState: BingeCatUiState) {
     val approvalUrl = remember(url, code) { bingecatActivationUrlForQr(url, code) }
 
     BingeCatPanelMobile(
-        title = "Approve this device",
-        message = "Open BingeCat's approval page in this phone's browser - the code " +
-            "travels with the link - or scan the code from another device."
+        title = stringResource(R.string.bingecat_approve_device_title),
+        message = stringResource(R.string.bingecat_approve_device_body)
     )
     Column(
         modifier = Modifier
@@ -403,7 +396,7 @@ private fun BingeCatLinkingMobile(uiState: BingeCatUiState) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "CODE",
+            text = stringResource(R.string.bingecat_code_label),
             color = KBAccent,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold
@@ -416,7 +409,10 @@ private fun BingeCatLinkingMobile(uiState: BingeCatUiState) {
             modifier = Modifier.padding(top = 6.dp)
         )
         Text(
-            text = "Waiting for approval · ${uiState.secondsLeft.coerceAtLeast(0)}s left",
+            text = stringResource(
+                R.string.bingecat_waiting_approval,
+                uiState.secondsLeft.coerceAtLeast(0)
+            ),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp)
@@ -427,7 +423,7 @@ private fun BingeCatLinkingMobile(uiState: BingeCatUiState) {
 
     val context = LocalContext.current
     KBButton(
-        label = "OPEN APPROVAL PAGE",
+        label = stringResource(R.string.bingecat_open_approval),
         modifier = Modifier.fillMaxWidth(),
         onClick = {
             runCatching {
@@ -446,17 +442,20 @@ private fun BingeCatProfilePickerMobile(
 ) {
     val profiles = state.profiles.filter { (it.id ?: 0L) > 0L }
     if (state.isLoadingProfiles) {
-        BingeCatPanelMobile(title = "Reading profiles", message = "Asking BingeCat…")
+        BingeCatPanelMobile(
+            title = stringResource(R.string.bingecat_reading_profiles_title),
+            message = stringResource(R.string.bingecat_reading_profiles_body)
+        )
         return
     }
     if (profiles.isEmpty()) {
         BingeCatPanelMobile(
-            title = "No profiles to choose",
-            message = "BingeCat returned no profiles for this account."
+            title = stringResource(R.string.bingecat_no_profiles_title),
+            message = stringResource(R.string.bingecat_no_profiles_body)
         )
         onReload?.let { reload ->
             KBButton(
-                label = "RELOAD PROFILES",
+                label = stringResource(R.string.bingecat_reload_profiles),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = reload
             )
@@ -468,14 +467,20 @@ private fun BingeCatProfilePickerMobile(
         modifier = Modifier.fillMaxWidth()
     ) {
         profiles.forEach { profile ->
-            val name = profile.name?.takeIf { it.isNotBlank() } ?: "Profile ${profile.id}"
+            val name = profile.name?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.bingecat_profile_fallback, profile.id)
+            val label = if (profile.isMain) {
+                stringResource(R.string.bingecat_profile_main, name)
+            } else {
+                name
+            }
             val mapped = profile.id == state.mappedProfileId
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 KBButton(
-                    label = if (profile.isMain) "$name (main)" else name,
+                    label = label,
                     // The mapped row stays visible but inert: pressing it would
                     // re-select the same profile.
                     enabled = !mapped,
@@ -484,7 +489,10 @@ private fun BingeCatProfilePickerMobile(
                 )
                 if (mapped) {
                     Spacer(modifier = Modifier.width(10.dp))
-                    KBBadgePill(text = "MAPPED", contentColor = KBAccent)
+                    KBBadgePill(
+                        text = stringResource(R.string.bingecat_mapped),
+                        contentColor = KBAccent
+                    )
                 }
             }
         }

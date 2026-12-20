@@ -65,9 +65,9 @@ class BatchHFourthRoundContractTest {
     fun `onboarding anime dialog uses shared plate and pill primary`() {
         val tv = read("com/kennyb1201/kbstream/ui/onboarding/OnboardingScreen.kt")
         val phone = read("com/kennyb1201/kbstream/ui/mobile/OnboardingScreenMobile.kt")
-        assertTrue(tv.contains("\"ANIME TRACKERS\""))
+        assertTrue(tv.contains("R.string.onboarding_anime_dialog_title"))
         assertTrue(tv.contains(".kbDialogPlate(KBShapeDialog)"))
-        assertTrue(phone.contains("\"ANIME TRACKERS\""))
+        assertTrue(phone.contains("R.string.onboarding_anime_dialog_title"))
         assertTrue(phone.contains(".kbDialogPlate(KBShapeDialog)"))
         assertTrue(phone.contains("shape = KBShapePill"))
     }

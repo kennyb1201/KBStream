@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatSnapshot
 import com.kennyb1201.kbstream.data.bingecat.bingecatShelfId
@@ -218,6 +220,7 @@ fun LibraryAddToListDialog(
         "tv", "series" -> "series"
         else -> "movie"
     }
+    val watchedGlyph = "✓"
 
     // Back on the dialog (no text field focused) dismisses it, matching
     // the app's other long-press menus.
@@ -795,7 +798,7 @@ fun LibraryAddToListDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "ADD TO LIST",
+                text = stringResource(R.string.library_picker_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = KBAccentText
@@ -828,7 +831,7 @@ fun LibraryAddToListDialog(
                 if (loadingLists && rows.isEmpty()) {
                     item {
                         Text(
-                            text = "Loading lists…",
+                            text = stringResource(R.string.library_picker_loading),
                             style = MaterialTheme.typography.bodyMedium,
                             color = KBTextLo,
                             modifier = Modifier.padding(vertical = 12.dp)
@@ -845,10 +848,14 @@ fun LibraryAddToListDialog(
                     val systemRow = row.list?.source?.isTraktShelf == true ||
                         row.list?.source == LibrarySource.SIMKL_LIST
                     val trailing = when {
-                        failed -> if (systemRow && member) "COULDN'T REMOVE" else "COULDN'T ADD"
-                        justRemoved -> "REMOVED ✓"
-                        justDone -> "ADDED ✓"
-                        member -> "✓"
+                        failed -> if (systemRow && member) {
+                            stringResource(R.string.library_picker_remove_failed)
+                        } else {
+                            stringResource(R.string.library_picker_add_failed)
+                        }
+                        justRemoved -> stringResource(R.string.library_picker_removed)
+                        justDone -> stringResource(R.string.library_picker_added)
+                        member -> watchedGlyph
                         else -> null
                     }
                     if (mobile) {
@@ -902,7 +909,7 @@ fun LibraryAddToListDialog(
                 KBTextField(
                     value = newListName,
                     onValueChange = { newListName = it },
-                    placeholder = "New list name",
+                    placeholder = stringResource(R.string.library_picker_new_list_placeholder),
                     modifier = Modifier.fillMaxWidth(),
                     onDone = { createList() },
                     keepFocusOnDone = true
@@ -917,16 +924,21 @@ fun LibraryAddToListDialog(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PickerAction(label = "CREATE", enabled = newListName.isNotBlank()) { createList() }
-                    PickerAction(label = "CANCEL") {
+                    PickerAction(
+                        label = stringResource(R.string.library_picker_create),
+                        enabled = newListName.isNotBlank()
+                    ) { createList() }
+                    PickerAction(label = stringResource(R.string.action_cancel)) {
                         showCreateField = false
                         newListName = ""
                     }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PickerAction(label = "+ CREATE LIST") { showCreateField = true }
-                    PickerAction(label = "CLOSE") { onDismiss() }
+                    PickerAction(label = stringResource(R.string.library_picker_create_list)) {
+                        showCreateField = true
+                    }
+                    PickerAction(label = stringResource(R.string.action_close)) { onDismiss() }
                 }
             }
         }

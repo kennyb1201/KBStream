@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.data.addon.AddonConfigureUrl
 import com.kennyb1201.kbstream.data.addon.AddonManager
@@ -278,7 +280,7 @@ fun AddonsScreenMobile(
                 // the two answers agree - the TV page's own BACK never did.
                 MobileBackButton(onBack = onBack)
                 Text(
-                    text = "ADD-ONS",
+                    text = stringResource(R.string.addons_title),
                     color = KBAccent,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
@@ -286,9 +288,12 @@ fun AddonsScreenMobile(
                 Spacer(modifier = Modifier.weight(1f))
                 KBBadgePill(
                     text = when (addons.size) {
-                        0 -> "NONE INSTALLED"
-                        1 -> "1 INSTALLED"
-                        else -> "${addons.size} INSTALLED"
+                        0 -> stringResource(R.string.addons_none_installed)
+                        1 -> stringResource(R.string.addons_one_installed)
+                        else -> stringResource(
+                            R.string.addons_many_installed,
+                            addons.size
+                        )
                     }
                 )
             }
@@ -300,18 +305,29 @@ fun AddonsScreenMobile(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 KBButton(
-                    label = if (refreshing) "REFRESHING" else "REFRESH ALL",
+                    label = if (refreshing) {
+                        stringResource(R.string.addons_refreshing_upper)
+                    } else {
+                        stringResource(R.string.addons_refresh_all)
+                    },
                     enabled = !refreshing && !isLoading,
                     onClick = viewModel::refreshAllManifests
                 )
                 KBButton(
-                    label = if (checkingHealth) "CHECKING" else "CHECK HEALTH",
+                    label = if (checkingHealth) {
+                        stringResource(R.string.addons_checking_upper)
+                    } else {
+                        stringResource(R.string.addons_check_health)
+                    },
                     enabled = !checkingHealth && !refreshing && !isLoading,
                     onClick = viewModel::checkHealth
                 )
-                KBButton(label = "ADD", onClick = { showAddDialog = true })
                 KBButton(
-                    label = "COPY FROM PROFILE",
+                    label = stringResource(R.string.addons_add),
+                    onClick = { showAddDialog = true }
+                )
+                KBButton(
+                    label = stringResource(R.string.addons_copy_from_profile),
                     enabled = profiles.any { it.id != activeProfile?.id },
                     onClick = { showCopyDialog = true }
                 )
@@ -354,7 +370,7 @@ fun AddonsScreenMobile(
                 KBTextField(
                     value = filterQuery,
                     onValueChange = { filterQuery = it },
-                    placeholder = "Filter add-ons by name, id, or resource",
+                    placeholder = stringResource(R.string.addons_filter_placeholder),
                     leading = {
                         Icon(
                             imageVector = Icons.Filled.Search,
@@ -370,7 +386,7 @@ fun AddonsScreenMobile(
 
                 if (rows.isEmpty()) {
                     MobileStatus(
-                        message = "No add-ons match the filter",
+                        message = stringResource(R.string.addons_no_filter_matches),
                         modifier = Modifier.weight(1f),
                         centeredVertically = true
                     )
@@ -603,7 +619,7 @@ fun AddonsScreenMobile(
 
         renameLibraryPin?.let { pin ->
             RenameRailDialogMobile(
-                heading = "RENAME LIBRARY RAIL",
+                heading = stringResource(R.string.addons_rename_library_rail),
                 currentName = renameLibraryDraft,
                 // A pin's stored name IS its rail's heading, so there is no
                 // default to reset to - the RESET row is not offered.
@@ -621,7 +637,7 @@ fun AddonsScreenMobile(
 
         renameBuiltinKey?.let { builtinKey ->
             RenameRailDialogMobile(
-                heading = "RENAME RAIL",
+                heading = stringResource(R.string.addons_rename_rail),
                 currentName = renameBuiltinDraft,
                 hasCustomName = renameBuiltinHasOverride,
                 onNameChange = { renameBuiltinDraft = it },
@@ -642,7 +658,7 @@ fun AddonsScreenMobile(
 
         renameCatalogTarget?.let { target ->
             RenameRailDialogMobile(
-                heading = "RENAME CATALOG",
+                heading = stringResource(R.string.addons_rename_catalog),
                 currentName = renameCatalogDraft,
                 hasCustomName = target.catalog.customName != null,
                 onNameChange = { renameCatalogDraft = it },
@@ -708,7 +724,7 @@ private fun AddonRowMobile(
                     text = addon.resources
                         .map { it.uppercase() }
                         .joinToString(" • ")
-                        .ifBlank { "NO RESOURCES" },
+                        .ifBlank { stringResource(R.string.addons_no_resources) },
                     style = MaterialTheme.typography.labelSmall,
                     color = KBTextLo,
                     maxLines = 1,
@@ -721,18 +737,29 @@ private fun AddonRowMobile(
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
                     if (!addon.enabled) {
-                        AddonPill(text = "OFF", color = KBTextLo)
+                        AddonPill(
+                            text = stringResource(R.string.addons_off_pill),
+                            color = KBTextLo
+                        )
                     }
                     if (addon.catalogs.isNotEmpty()) {
                         AddonPill(
                             text = "${addon.catalogs.size} " +
-                                if (addon.catalogs.size == 1) "CATALOG" else "CATALOGS",
+                                if (addon.catalogs.size == 1) {
+                                    stringResource(R.string.addons_catalog_singular)
+                                } else {
+                                    stringResource(R.string.addons_detail_catalogs)
+                                },
                             color = KBAccent
                         )
                     }
                     health?.let { h ->
                         AddonPill(
-                            text = if (h.healthy) "ONLINE" else "OFFLINE",
+                            text = if (h.healthy) {
+                                stringResource(R.string.addons_online_upper)
+                            } else {
+                                stringResource(R.string.addons_offline_upper)
+                            },
                             color = if (h.healthy) KBSuccess else KBDanger
                         )
                     }
@@ -777,7 +804,7 @@ private fun LazyListScope.addonSheetItems(
                 KBPanelHeading(title = addon.displayName)
                 if (addon.customName != null) {
                     Text(
-                        text = "CUSTOM NAME",
+                        text = stringResource(R.string.addons_custom_name),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
@@ -800,29 +827,46 @@ private fun LazyListScope.addonSheetItems(
         }
     }
 
-    item(key = "detail-id") { AddonDetailLine(label = "ID", value = addon.id) }
+    item(key = "detail-id") {
+        AddonDetailLine(
+            label = stringResource(R.string.addons_detail_id),
+            value = addon.id
+        )
+    }
     item(key = "detail-version") {
-        AddonDetailLine(label = "VERSION", value = addon.version ?: "—")
+        AddonDetailLine(
+            label = stringResource(R.string.addons_detail_version),
+            value = addon.version ?: "—"
+        )
     }
     item(key = "detail-resources") {
         AddonDetailLine(
-            label = "RESOURCES",
+            label = stringResource(R.string.addons_detail_resources),
             value = addon.resources.joinToString(", ").ifBlank { "—" }
         )
     }
     item(key = "detail-types") {
-        AddonDetailLine(label = "TYPES", value = addon.types.joinToString(", ").ifBlank { "—" })
+        AddonDetailLine(
+            label = stringResource(R.string.addons_detail_types),
+            value = addon.types.joinToString(", ").ifBlank { "—" }
+        )
     }
     item(key = "detail-catalogs") {
-        AddonDetailLine(label = "CATALOGS", value = addon.catalogs.size.toString())
+        AddonDetailLine(
+            label = stringResource(R.string.addons_detail_catalogs),
+            value = addon.catalogs.size.toString()
+        )
     }
     item(key = "detail-status") {
-        AddonDetailLine(label = "STATUS", value = mobileAddonStatusLine(addon, health))
+        AddonDetailLine(
+            label = stringResource(R.string.addons_detail_status),
+            value = mobileAddonStatusLine(addon, health)
+        )
     }
 
     item(key = "manifest-label") {
         Text(
-            text = "MANIFEST",
+            text = stringResource(R.string.addons_detail_manifest),
             color = KBTextLo,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
@@ -839,17 +883,17 @@ private fun LazyListScope.addonSheetItems(
 
     item(key = "move") {
         SheetActionRow(
-            firstLabel = "MOVE UP",
+            firstLabel = stringResource(R.string.addons_move_up),
             onFirst = onMoveUp,
-            secondLabel = "MOVE DOWN",
+            secondLabel = stringResource(R.string.addons_move_down),
             onSecond = onMoveDown
         )
     }
     item(key = "rename") {
         SheetActionRow(
-            firstLabel = "RENAME",
+            firstLabel = stringResource(R.string.addons_rename),
             onFirst = onRename,
-            secondLabel = "MANIFEST",
+            secondLabel = stringResource(R.string.addons_detail_manifest),
             onSecond = onOpenManifest
         )
     }
@@ -858,7 +902,7 @@ private fun LazyListScope.addonSheetItems(
     if (configure != null) {
         item(key = "configure") {
             KBButton(
-                label = "CONFIGURE ADD-ON",
+                label = stringResource(R.string.addons_configure_addon),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = configure
             )
@@ -872,7 +916,7 @@ private fun LazyListScope.addonSheetItems(
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(
-                text = "ENABLED",
+                text = stringResource(R.string.addons_enabled),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
@@ -885,16 +929,24 @@ private fun LazyListScope.addonSheetItems(
     }
     item(key = "refresh") {
         KBSheetRow(
-            label = if (refreshing) "REFRESHING…" else "REFRESH",
+            label = if (refreshing) {
+                stringResource(R.string.addons_refreshing)
+            } else {
+                stringResource(R.string.addons_refresh)
+            },
             isEnabled = !refreshing,
-            description = if (refreshing) "Please wait for the current action to finish" else null,
+            description = if (refreshing) {
+                stringResource(R.string.addons_refresh_wait)
+            } else {
+                null
+            },
             showChevron = true,
             onClick = onRefresh
         )
     }
     item(key = "remove") {
         KBButton(
-            label = "REMOVE",
+            label = stringResource(R.string.addons_remove),
             danger = true,
             modifier = Modifier.fillMaxWidth(),
             onClick = onRemove
@@ -919,7 +971,11 @@ private fun SheetActionRow(
         KBSheetRow(
             label = secondLabel,
             isEnabled = secondEnabled,
-            description = if (!secondEnabled) "Please wait for the current action to finish" else null,
+            description = if (!secondEnabled) {
+                stringResource(R.string.addons_refresh_wait)
+            } else {
+                null
+            },
             showChevron = true,
             onClick = onSecond
         )
@@ -1012,7 +1068,7 @@ private fun MobileAddonBanner(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "DISMISS",
+                text = stringResource(R.string.addons_dismiss),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
@@ -1026,9 +1082,9 @@ private fun MobileAddonBanner(
 private fun EmptyAddonsMobile(onAdd: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         MobileStatus(
-            title = "NO ADD-ONS INSTALLED",
-            message = "Add a Stremio manifest URL to get started.",
-            actionLabel = "ADD ADD-ON",
+            title = stringResource(R.string.addons_no_installed_title),
+            message = stringResource(R.string.addons_no_installed_body),
+            actionLabel = stringResource(R.string.addons_add_addon),
             onAction = onAdd,
             tone = MobileStatusTone.Card
         )
@@ -1047,14 +1103,16 @@ private fun AddAddonDialogMobile(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "Add add-on",
-            subtitle = "Paste the add-on's manifest.json URL, or quick-add one below."
+            title = stringResource(R.string.addons_add_dialog_title),
+            subtitle = stringResource(R.string.addons_add_dialog_body_phone)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KBTextField(
                     value = url,
                     onValueChange = onUrlChange,
-                    placeholder = "https://example.com/manifest.json",
+                    placeholder = stringResource(
+                        R.string.addons_manifest_url_placeholder
+                    ),
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1062,7 +1120,7 @@ private fun AddAddonDialogMobile(
             }
 
             Text(
-                text = "QUICK-ADD",
+                text = stringResource(R.string.addons_quick_add),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -1086,13 +1144,17 @@ private fun AddAddonDialogMobile(
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 KBButton(
-                    label = if (isLoading) "ADDING…" else "ADD",
+                    label = if (isLoading) {
+                        stringResource(R.string.addons_adding)
+                    } else {
+                        stringResource(R.string.addons_add)
+                    },
                     enabled = !isLoading && url.isNotBlank(),
                     modifier = Modifier.weight(1f),
                     onClick = onAdd
                 )
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.weight(1f),
                     onClick = onDismiss
                 )
@@ -1110,26 +1172,26 @@ private fun RenameAddonDialogMobile(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "Rename add-on",
-            subtitle = "Change the name shown inside KBStream."
+            title = stringResource(R.string.addons_rename_addon_title),
+            subtitle = stringResource(R.string.addons_rename_hint)
         ) {
             KBTextField(
                 value = currentName,
                 onValueChange = onNameChange,
-                placeholder = "Add-on name"
+                placeholder = stringResource(R.string.addons_name_placeholder)
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 KBButton(
-                    label = "SAVE",
+                    label = stringResource(R.string.action_save),
                     enabled = currentName.trim().isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     onClick = onSave
                 )
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.weight(1f),
                     onClick = onDismiss
                 )
@@ -1145,9 +1207,9 @@ private fun ConfirmRemoveAddonDialogMobile(
     onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Remove add-on?") {
+        KBDialogPanel(title = stringResource(R.string.addons_remove_title_phone)) {
             Text(
-                text = "Remove $addonName from KBStream?",
+                text = stringResource(R.string.addons_remove_body, addonName),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -1158,12 +1220,12 @@ private fun ConfirmRemoveAddonDialogMobile(
                 // CANCEL first, like every other destructive confirm in the
                 // app: the safe choice is the left-hand one.
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.weight(1f),
                     onClick = onDismiss
                 )
                 KBButton(
-                    label = "REMOVE",
+                    label = stringResource(R.string.addons_remove),
                     danger = true,
                     modifier = Modifier.weight(1f),
                     onClick = onConfirm
@@ -1196,13 +1258,12 @@ private fun CopyAddonsDialogMobile(
 
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "Copy add-ons",
-            subtitle = "Pick a profile, then the add-ons to add here. " +
-                "Anything already installed is skipped."
+            title = stringResource(R.string.addons_copy_dialog_title),
+            subtitle = stringResource(R.string.addons_copy_dialog_subtitle)
         ) {
             if (profiles.isEmpty()) {
                 Text(
-                    text = "There is no other profile to copy from.",
+                    text = stringResource(R.string.addons_copy_no_other_profile),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -1222,7 +1283,7 @@ private fun CopyAddonsDialogMobile(
 
                 if (sourceAddons.isEmpty()) {
                     Text(
-                        text = "That profile has no add-ons installed.",
+                        text = stringResource(R.string.addons_copy_no_addons),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -1259,7 +1320,7 @@ private fun CopyAddonsDialogMobile(
                     modifier = Modifier.padding(top = 4.dp)
                 ) {
                     KBButton(
-                        label = "COPY SELECTED",
+                        label = stringResource(R.string.addons_copy_selected),
                         enabled = selected.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -1267,7 +1328,7 @@ private fun CopyAddonsDialogMobile(
                         }
                     )
                     KBButton(
-                        label = "CANCEL",
+                        label = stringResource(R.string.action_cancel),
                         modifier = Modifier.weight(1f),
                         onClick = onDismiss
                     )

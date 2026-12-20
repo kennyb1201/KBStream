@@ -272,7 +272,7 @@ class BingeCatTrackerContractTest {
         assertTrue(
             "the step-1 read-only sentence is now false",
             !connect.contains("Nothing is written back") &&
-                connect.contains("records what you watch there")
+                connect.contains("R.string.bingecat_info_tv")
         )
         assertTrue(
             "a read-only grant gets the reconnect prompt",

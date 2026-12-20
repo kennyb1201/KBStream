@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +54,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonConfigureUrl
 import com.kennyb1201.kbstream.data.addon.CatalogConfiguration
 import com.kennyb1201.kbstream.data.library.key
@@ -226,12 +228,15 @@ fun AddonsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(end = 16.dp)) {
-                    KBPageTitle(text = "ADD-ONS")
+                    KBPageTitle(text = stringResource(R.string.addons_title))
                     Text(
                         text = when (addons.size) {
-                            0 -> "No add-ons installed"
-                            1 -> "1 add-on installed"
-                            else -> "${addons.size} add-ons installed"
+                            0 -> stringResource(R.string.addons_count_zero)
+                            1 -> stringResource(R.string.addons_count_one)
+                            else -> stringResource(
+                                R.string.addons_count_many,
+                                addons.size
+                            )
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium,
@@ -248,24 +253,32 @@ fun AddonsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ActionButton(
-                        label = if (refreshing) "REFRESHING" else "REFRESH ALL",
+                        label = if (refreshing) {
+                        stringResource(R.string.addons_refreshing_upper)
+                    } else {
+                        stringResource(R.string.addons_refresh_all)
+                    },
                         icon = Icons.Filled.Refresh,
                         enabled = !refreshing && !isLoading,
                         onClick = viewModel::refreshAllManifests
                     )
                     ActionButton(
-                        label = if (checkingHealth) "CHECKING" else "CHECK HEALTH",
+                        label = if (checkingHealth) {
+                        stringResource(R.string.addons_checking_upper)
+                    } else {
+                        stringResource(R.string.addons_check_health)
+                    },
                         icon = Icons.Filled.CheckCircle,
                         enabled = !checkingHealth && !refreshing && !isLoading,
                         onClick = viewModel::checkHealth
                     )
                     ActionButton(
-                        label = "ADD",
+                        label = stringResource(R.string.addons_add),
                         icon = Icons.Filled.Add,
                         onClick = { showAddPanel = true }
                     )
                     ActionButton(
-                        label = "COPY FROM PROFILE",
+                        label = stringResource(R.string.addons_copy_from_profile),
                         icon = Icons.AutoMirrored.Filled.List,
                         enabled = profiles.any { it.id != activeProfile?.id },
                         onClick = { showCopyDialog = true }
@@ -334,7 +347,7 @@ fun AddonsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "No add-ons match the filter",
+                                    text = stringResource(R.string.addons_no_filter_matches),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
@@ -677,7 +690,7 @@ fun AddonsScreen(
             // A pin's stored name IS its rail's heading, so there is no default
             // to reset to - the RESET row is not offered.
             hasCustomName = false,
-            heading = "RENAME LIBRARY RAIL",
+            heading = stringResource(R.string.addons_rename_library_rail),
             onNameChange = { renameLibraryDraft = it },
             onDismiss = { renameLibraryPin = null },
             onSave = {
@@ -715,7 +728,7 @@ fun AddonsScreen(
         RenameCatalogDialog(
             currentName = renameBuiltinDraft,
             hasCustomName = renameBuiltinHasOverride,
-            heading = "RENAME RAIL",
+            heading = stringResource(R.string.addons_rename_rail),
             onNameChange = { renameBuiltinDraft = it },
             onDismiss = { renameBuiltinKey = null },
             onSave = {
@@ -829,13 +842,13 @@ private fun AddAddonDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "ADD ADD-ON",
+                text = stringResource(R.string.addons_add_addon),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Paste the add-on's manifest.json URL — or quick-add a popular one below.",
+                text = stringResource(R.string.addons_add_dialog_body_tv),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
@@ -847,7 +860,7 @@ private fun AddAddonDialog(
                 UrlField(
                     value = url,
                     onValueChange = onUrlChange,
-                    placeholder = "https://example.com/manifest.json",
+                    placeholder = stringResource(R.string.addons_manifest_url_placeholder),
                     modifier = Modifier.weight(1f),
                     focusRequester = urlFocusRequester
                 )
@@ -858,7 +871,7 @@ private fun AddAddonDialog(
             }
 
             Text(
-                text = "TIP: With the URL box in focus you can also paste from atvTools on your phone.",
+                text = stringResource(R.string.addons_paste_tip),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp)
@@ -882,16 +895,16 @@ private fun AddAddonDialog(
                             .weight(1f)
                     ) {
                         Text(
-                            text = "SEND FROM PHONE",
+                            text = stringResource(R.string.addons_send_from_phone),
                             color = KBAccent,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = if (phoneReceived) {
-                                "URL received — press ADD to install."
+                                stringResource(R.string.addons_url_received)
                             } else {
-                                "Scan the code (or open the address) on your phone, paste the manifest URL, then press Send."
+                                stringResource(R.string.addons_send_phone_hint)
                             },
                             color = if (phoneReceived) KBAccent else KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
@@ -909,14 +922,14 @@ private fun AddAddonDialog(
             } else {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Connect this TV and your phone to the same Wi-Fi to use \u201cSend from phone\u201d.",
+                    text = stringResource(R.string.addons_wifi_hint),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
 
             Text(
-                text = "QUICK-ADD",
+                text = stringResource(R.string.addons_quick_add),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -940,12 +953,19 @@ private fun AddAddonDialog(
                 modifier = Modifier.padding(top = 16.dp)
             ) {
                 ActionButton(
-                    label = if (isLoading) "ADDING…" else "ADD",
+                    label = if (isLoading) {
+                        stringResource(R.string.addons_adding)
+                    } else {
+                        stringResource(R.string.addons_add)
+                    },
                     icon = Icons.Filled.Add,
                     enabled = !isLoading && url.isNotBlank(),
                     onClick = onAdd
                 )
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss
+                )
             }
         }
     }
@@ -976,28 +996,35 @@ private fun RenameAddonDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "RENAME ADD-ON",
+                text = stringResource(R.string.addons_rename_addon),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Change the name shown inside KBStream.",
+                text = stringResource(R.string.addons_rename_hint),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
             )
-            UrlField(currentName, onNameChange, "Add-on name")
+            UrlField(
+                currentName,
+                onNameChange,
+                stringResource(R.string.addons_name_placeholder)
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 16.dp)
             ) {
                 ActionButton(
-                    label = "SAVE",
+                    label = stringResource(R.string.action_save),
                     enabled = currentName.trim().isNotEmpty(),
                     onClick = onSave
                 )
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss
+                )
             }
         }
     }
@@ -1017,13 +1044,13 @@ private fun ConfirmRemoveDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "REMOVE ADD-ON?",
+                text = stringResource(R.string.addons_remove_title),
                 color = KBAccent,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Remove $addonName from KBStream?",
+                text = stringResource(R.string.addons_remove_body, addonName),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp)
@@ -1032,8 +1059,14 @@ private fun ConfirmRemoveDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 18.dp)
             ) {
-                ActionButton(label = "REMOVE", onClick = onConfirm)
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(
+                    label = stringResource(R.string.addons_remove),
+                    onClick = onConfirm
+                )
+                ActionButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss
+                )
             }
         }
     }

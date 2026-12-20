@@ -264,7 +264,7 @@ class ProfilePickerFocusLandingTest {
         )
         assertTrue(
             "and the trailing MANAGE tile is still an action among the names",
-            picker.contains("name = \"MANAGE\",")
+            picker.contains("name = stringResource(R.string.profile_picker_manage),")
         )
     }
 

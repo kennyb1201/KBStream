@@ -486,7 +486,7 @@ fun ActorScreen(
         // failed load leaves person null, so this branch still catches it.
         error != null && loadedPerson == null ->
             KBStatusMessage(
-                message = "Error: $error",
+                message = stringResource(R.string.error_with_detail, error.orEmpty()),
                 // A failed actor load left nothing to look at, and the
                 // ViewModel's load() re-fetches from scratch.
                 onRetry = { viewModel.load(actorId) }
@@ -1448,7 +1448,7 @@ fun ActorScreen(
                                 tmdbId = credit.id,
                                 title = credit.title
                                     ?: credit.name
-                                    ?: "Untitled",
+                                    ?: stringResource(R.string.media_untitled),
                                 year = (credit.releaseDate
                                     ?: credit.firstAirDate)
                                     ?.take(4)?.toIntOrNull(),
@@ -1480,8 +1480,10 @@ fun ActorScreen(
                             ),
                             actions = listOf(
                                 PosterContextAction(
-                                    label = "Go to Details",
-                                    description = "Open this title's detail page"
+                                    label = stringResource(R.string.action_go_to_details),
+                                    description = stringResource(
+                                        R.string.action_open_detail_page
+                                    )
                                 ) {
                                     // The same place a card press records: backing
                                     // out of the Detail page this opens returns to
@@ -1555,7 +1557,7 @@ fun ActorScreen(
             // off the end here and draw NOTHING at all - a blank screen with no
             // message and no way back.
             KBStatusMessage(
-                message = "Couldn't load this person.",
+                message = stringResource(R.string.actor_load_failed),
                 onRetry = { viewModel.load(actorId) }
             )
     }
