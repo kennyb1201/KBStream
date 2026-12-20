@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.settings
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

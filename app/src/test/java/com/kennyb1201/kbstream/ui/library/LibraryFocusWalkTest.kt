@@ -26,8 +26,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasFocus
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -254,21 +254,24 @@ class LibraryFocusWalkTest {
         "library-card-${LocalLibraryStore.dedupeKey(item)}"
 
     private fun ComposeContentTestRule.press(key: Key) {
-        onRoot(useUnmergedTree = true).performKeyInput { pressKey(key) }
+        onRoot(useUnmergedTree = true).performKeyInput {
+            keyDown(key)
+            keyUp(key)
+        }
         waitForIdle()
     }
 
     private fun ComposeContentTestRule.awaitFocusedTag(tag: String) {
         waitUntil(5_000) {
-            onAllNodes(hasFocus() and hasTestTag(tag), useUnmergedTree = true)
+            onAllNodes(isFocused() and hasTestTag(tag), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         onNode(
-            hasFocus() and hasTestTag(tag) and hasClickAction(),
+            isFocused() and hasTestTag(tag) and hasClickAction(),
             useUnmergedTree = true
         ).assertIsFocused()
         // The focused target is the only focus owner and it is interactive.
-        onAllNodes(hasFocus() and hasClickAction(), useUnmergedTree = true)
+        onAllNodes(isFocused() and hasClickAction(), useUnmergedTree = true)
             .fetchSemanticsNodes()
             .also { nodes ->
                 check(nodes.isNotEmpty()) {

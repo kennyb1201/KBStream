@@ -168,7 +168,7 @@ class DetailTagsModernizeContractTest {
             "one keyword chip call site", 1,
             Regex("KeywordChip\\( name = kw\\.name").findAll(tvNormalized).count()
         )
-        val headerBlock = tvNormalized.substring(keywords, strip)
+        val headerBlock = tvNormalized.substring(keywordGate, strip)
         assertTrue(headerBlock.contains("state = keywordsRowState"))
         assertTrue(headerBlock.contains("rememberDetailRailGlide("))
         assertTrue(headerBlock.contains("rememberReturnTarget( KEYWORDS_ROW_KEY, chipKey, keywordIndex )"))
