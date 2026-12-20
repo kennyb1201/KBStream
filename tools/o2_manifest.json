@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 631,
+    "candidates": 620,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 238,
+      "AUTO": 228,
       "CANVAS": 10,
-      "FORMAT": 112,
+      "FORMAT": 111,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 6
     },
-    "files_with_candidates": 112,
-    "unique_copy_groups": 500,
-    "collapsed_duplicates": 131,
-    "duplicate_groups": 97,
+    "files_with_candidates": 111,
+    "unique_copy_groups": 497,
+    "collapsed_duplicates": 123,
+    "duplicate_groups": 93,
     "ambiguous": 58
   },
   "categories": {
@@ -109,14 +109,6 @@
         "ALLOWLIST": 1,
         "AUTO": 9,
         "FORMAT": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "count": 11,
-      "by_category": {
-        "AUTO": 10,
-        "FORMAT": 1
       }
     },
     {
@@ -1070,17 +1062,6 @@
       "proposed_key": "detail_rating_removed_value"
     },
     {
-      "id": "318461607b",
-      "literal": "Nothing to show here.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
-      ],
-      "proposed_key": "home_nothing_to_show_here"
-    },
-    {
       "id": "39864e4343",
       "literal": "Wrong timing — hide for this episode",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1189,17 +1170,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/profiles/ProfileEditScreen.kt"
       ],
       "proposed_key": "profiles_12_value_am"
-    },
-    {
-      "id": "6859af0b9a",
-      "literal": "Error: ${refreshState.error.message}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
-      ],
-      "proposed_key": "home_error_value"
     },
     {
       "id": "6909c3c553",
@@ -1778,10 +1748,9 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
@@ -1792,10 +1761,9 @@
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
@@ -1806,35 +1774,12 @@
       "id": "existing:app_every_title_here_is_hidden",
       "literal": "Every title here is hidden.",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
       ],
       "proposed_key": "app_every_title_here_is_hidden"
-    },
-    {
-      "id": "existing:detail_mark_as_unwatched",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt"
-      ],
-      "proposed_key": "detail_mark_as_unwatched"
-    },
-    {
-      "id": "existing:detail_mark_as_watched",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt"
-      ],
-      "proposed_key": "detail_mark_as_watched"
     },
     {
       "id": "existing:episode_unavailable",
@@ -1850,9 +1795,8 @@
       "id": "existing:guide_unhide_all",
       "literal": "UNHIDE ALL",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
       ],
@@ -4901,149 +4845,6 @@
       "reason": null
     },
     {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 474,
-      "function": "closeMenu",
-      "shape": "named:message",
-      "literal": "Error: ${refreshState.error.message}",
-      "category": "FORMAT",
-      "proposed_key": "home_error_value",
-      "key_status": "new",
-      "duplicate_group": "6859af0b9a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 490,
-      "function": "closeMenu",
-      "shape": "named:message",
-      "literal": "Every title here is hidden.",
-      "category": "AUTO",
-      "proposed_key": "app_every_title_here_is_hidden",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_every_title_here_is_hidden",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 492,
-      "function": "closeMenu",
-      "shape": "named:actionLabel",
-      "literal": "UNHIDE ALL",
-      "category": "AUTO",
-      "proposed_key": "guide_unhide_all",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_unhide_all",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 499,
-      "function": "closeMenu",
-      "shape": "named:message",
-      "literal": "Nothing to show here.",
-      "category": "AUTO",
-      "proposed_key": "home_nothing_to_show_here",
-      "key_status": "new",
-      "duplicate_group": "318461607b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 765,
-      "function": "closeMenu",
-      "shape": "Text",
-      "literal": "Couldn't load more - press to retry",
-      "category": "AUTO",
-      "proposed_key": "home_couldnt_load_more_press_to_retry",
-      "key_status": "new",
-      "duplicate_group": "e749123476",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 830,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 831,
-      "function": "closeMenu",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 853,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 855,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 858,
-      "function": "closeMenu",
-      "shape": "named:label",
-      "literal": "Clear watched status on this device and Simkl",
-      "category": "AUTO",
-      "proposed_key": "app_clear_watched_status_on_this_device_and",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_clear_watched_status_on_this_device_and",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-      "line": 860,
-      "function": "closeMenu",
-      "shape": "named:description",
-      "literal": "Show this title as watched",
-      "category": "AUTO",
-      "proposed_key": "home_show_this_title_as_watched",
-      "key_status": "new",
-      "duplicate_group": "65d56cf5ab",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/CwCardFingerprint.kt",
       "line": 55,
       "function": "change",
@@ -6000,7 +5801,7 @@
       "literal": "Error: ${refreshState.error.message}",
       "category": "FORMAT",
       "proposed_key": "home_error_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "6859af0b9a",
       "ambiguous": false,
       "reason": null
@@ -6026,8 +5827,8 @@
       "literal": "Nothing to show here.",
       "category": "AUTO",
       "proposed_key": "home_nothing_to_show_here",
-      "key_status": "reused-new",
-      "duplicate_group": "318461607b",
+      "key_status": "existing",
+      "duplicate_group": "existing:home_nothing_to_show_here",
       "ambiguous": false,
       "reason": null
     },

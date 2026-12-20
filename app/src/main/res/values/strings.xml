@@ -2146,4 +2146,9 @@
 
     <!-- Batch O2: BrowseSectionsMobile.kt -->
     <string name="app_load_more">LOAD MORE</string>
+
+    <!-- Batch O2: CatalogGridScreen.kt -->
+    <string name="home_couldnt_load_more_press_to_retry">Couldn\'t load more - press to retry</string>
+    <string name="home_nothing_to_show_here">Nothing to show here.</string>
+    <string name="home_show_this_title_as_watched">Show this title as watched</string>
 </resources>

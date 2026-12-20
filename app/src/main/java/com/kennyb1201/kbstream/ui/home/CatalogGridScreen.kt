@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -41,6 +42,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.filter
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import androidx.compose.animation.core.tween
@@ -471,7 +473,7 @@ fun CatalogGridScreen(
             // recovers in place instead of requiring a trip back to Home.
             refreshState is LoadState.Error && lazyItems.itemCount == 0 -> {
                 KBStatusMessage(
-                    message = "Error: ${refreshState.error.message}",
+                    message = stringResource(R.string.error_with_detail, refreshState.error.message.orEmpty()),
                     onRetry = { lazyItems.retry() }
                 )
             }
@@ -487,16 +489,16 @@ fun CatalogGridScreen(
                 val context = LocalContext.current
                 KBStatusMessage(
                     icon = KB_STATUS_ICON_EMPTY,
-                    message = "Every title here is hidden.",
+                    message = stringResource(R.string.app_every_title_here_is_hidden),
                     onRetry = { HiddenTitles.unhideAll(context) },
-                    actionLabel = "UNHIDE ALL"
+                    actionLabel = stringResource(R.string.guide_unhide_all)
                 )
             }
 
             lazyItems.itemCount == 0 -> {
                 KBStatusMessage(
                     icon = KB_STATUS_ICON_EMPTY,
-                    message = "Nothing to show here."
+                    message = stringResource(R.string.home_nothing_to_show_here)
                 )
             }
 
@@ -762,7 +764,7 @@ fun CatalogGridScreen(
                             ) {
                                 KBCard(onClick = { lazyItems.retry() }) {
                                     Text(
-                                        text = "Couldn't load more - press to retry",
+                                        text = stringResource(R.string.home_couldnt_load_more_press_to_retry),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = KBTextHi,
                                         maxLines = 1,
@@ -827,8 +829,8 @@ fun CatalogGridScreen(
             },
             actions = listOf(
                 PosterContextAction(
-                    label = "Go to Details",
-                    description = "Open this title's detail page"
+                    label = stringResource(R.string.action_go_to_details),
+                    description = stringResource(R.string.action_open_detail_page)
                 ) {
                     menuTarget = null
                     // Same detour the tile press records (see the dispose
@@ -850,14 +852,14 @@ fun CatalogGridScreen(
                 ),
                 PosterContextAction(
                     label = if (isWatched) {
-                        "Mark as Unwatched"
+                        stringResource(R.string.detail_mark_as_unwatched)
                     } else {
-                        "Mark as Watched"
+                        stringResource(R.string.detail_mark_as_watched)
                     },
                     description = if (isWatched) {
-                        "Clear watched status on this device and Simkl"
+                        stringResource(R.string.app_clear_watched_status_on_this_device_and)
                     } else {
-                        "Show this title as watched"
+                        stringResource(R.string.home_show_this_title_as_watched)
                     }
                 ) {
                     if (isWatched) {

@@ -193,6 +193,10 @@ class CatalogGridDeepDiveContractTest {
 
     @Test
     fun `both grids name hiding, and offer the one press that undoes it`() {
+        val emptyBranch = listOf(
+            tv.indexOf("message = \"Nothing to show here.\""),
+            tv.indexOf("R.string.home_nothing_to_show_here")
+        ).filter { it >= 0 }.minOrNull() ?: -1
         assertTrue(
             "the branch needs BOTH halves: the served half is true on every " +
                 "populated catalog, and only the filtered half distinguishes " +
@@ -204,14 +208,16 @@ class CatalogGridDeepDiveContractTest {
             "it comes before the empty branch it replaces, and after the error " +
                 "branch - a failed first page is still a failure, not an empty grid",
             tv.indexOf("lazyItems.itemCount == 0 && catalogGridServed ->") in
-                0 until tv.indexOf("message = \"Nothing to show here.\"") &&
+                0 until emptyBranch &&
                 tv.indexOf("refreshState is LoadState.Error && lazyItems.itemCount == 0 ->") in
                 0 until tv.indexOf("lazyItems.itemCount == 0 && catalogGridServed ->")
         )
         assertTrue(
             "the TV card says hiding is the cause and unhides in place",
-            tv.contains("message = \"Every title here is hidden.\"") &&
-                tv.contains("actionLabel = \"UNHIDE ALL\"") &&
+            (tv.contains("message = \"Every title here is hidden.\"") ||
+                tv.contains("R.string.app_every_title_here_is_hidden")) &&
+                (tv.contains("actionLabel = \"UNHIDE ALL\"") ||
+                    tv.contains("R.string.guide_unhide_all")) &&
                 tv.contains("onRetry = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(
