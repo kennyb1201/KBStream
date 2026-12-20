@@ -115,6 +115,7 @@ import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.glideLandingIndex
 import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -1038,7 +1039,7 @@ fun ActorScreen(
                                                     border = Border(
                                                         border = BorderStroke(
                                                             1.dp,
-                                                            KBTextLo.copy(alpha = 0.35f)
+                                                            KBHairline
                                                         ),
                                                         shape = KBShapeSmall
                                                     ),

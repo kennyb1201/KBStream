@@ -71,6 +71,7 @@ import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
@@ -207,8 +208,8 @@ internal fun AddonListCard(
             if (!addon.enabled) {
                 Box(
                     modifier = Modifier
-                        .background(KBTextLo.copy(alpha = 0.14f), KBShapePill)
-                        .border(1.dp, KBTextLo.copy(alpha = 0.4f), KBShapePill)
+                        .background(KBHairline, KBShapePill)
+                        .border(1.dp, KBHairline, KBShapePill)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(

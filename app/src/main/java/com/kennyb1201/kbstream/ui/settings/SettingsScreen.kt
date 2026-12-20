@@ -8488,7 +8488,7 @@ private fun KBColorSlider(
                     .background(brush, KBShapePill)
                     .border(
                         width = if (focused) 3.dp else 1.dp,
-                        color = if (focused) KBAccent else KBTextLo.copy(alpha = 0.35f),
+                        color = if (focused) KBAccentText else KBTextLo,
                         shape = KBShapePill
                     )
             )

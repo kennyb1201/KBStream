@@ -140,6 +140,86 @@ class BatchJContrastTest {
         )
     }
 
+    @Test
+    fun `remaining KBTextLo alpha uses are allowlisted decorative or disabled tokens only`() {
+        val allowlist = mapOf(
+            "MainActivity.kt" to "decorative row border",
+            "ui/addons/AddonsHomeManagerDialog.kt" to "decorative row border",
+            "ui/collection/CollectionScreen.kt" to "decorative panel border",
+            "ui/components/GenreChipRow.kt" to "decorative chip border",
+            "ui/components/KBBadgePill.kt" to "decorative badge border",
+            "ui/components/KBButton.kt" to "disabled button text and icon",
+            "ui/components/KBChoiceChip.kt" to "decorative chip border",
+            "ui/components/KBProgressBar.kt" to "decorative progress track",
+            "ui/components/KBSkeleton.kt" to "decorative skeleton border",
+            "ui/components/KBStatusMessage.kt" to "decorative status border",
+            "ui/components/KBSwitch.kt" to "decorative switch track and thumb",
+            "ui/components/KBTextField.kt" to "decorative field border and dot",
+            "ui/components/LibraryPicker.kt" to "disabled picker row and border",
+            "ui/components/VoiceSearch.kt" to "decorative voice border",
+            "ui/components/touch/KBEpisodeTouch.kt" to "unavailable badge plate",
+            "ui/components/touch/MobileChrome.kt" to "decorative chrome divider and border",
+            "ui/components/touch/MobileScrollbar.kt" to "decorative scrollbar thumb",
+            "ui/components/touch/TouchButton.kt" to "decorative button border",
+            "ui/components/touch/TouchDialog.kt" to "decorative dialog border and disabled slot",
+            "ui/components/touch/TouchTextField.kt" to "decorative field border",
+            "ui/decade/DecadeScreen.kt" to "header fan hairline border",
+            "ui/detail/DetailScreen.kt" to "decorative pill and chip borders",
+            "ui/home/HomeScreen.kt" to "decorative top bar divider and border",
+            "ui/iptv/GuideGridView.kt" to "decorative guide grid cell border and tick",
+            "ui/iptv/GuideScreen.kt" to "decorative guide border and background",
+            "ui/library/LibraryCalendarPane.kt" to "decorative calendar border",
+            "ui/library/LibraryScreen.kt" to "decorative rail fill and border",
+            "ui/mobile/GuideGridMobileView.kt" to "decorative guide ticks",
+            "ui/mobile/GuideScreenMobile.kt" to "decorative guide row border and fill",
+            "ui/mobile/HomeScreenMobile.kt" to "decorative billboard track fill",
+            "ui/mobile/MobileBottomNav.kt" to "decorative nav divider and border",
+            "ui/mobile/SportsHubScreenMobile.kt" to "decorative sports pill border",
+            "ui/onboarding/OnboardingScreen.kt" to "decorative onboarding border",
+            "ui/profiles/ProfileEditScreen.kt" to "decorative profile chip border",
+            "ui/remote/RemoteScreen.kt" to "decorative remote key border",
+            "ui/search/BrowseBrowser.kt" to "decorative browser divider and borders",
+            "ui/search/SearchScreenPart2.kt" to "decorative search border",
+            "ui/settings/TorBoxCloudListDialog.kt" to "decorative cloud row border",
+            "ui/sports/SportsHubScreen.kt" to "decorative sports borders",
+            "ui/streams/StreamsScreen.kt" to "decorative streams panel border",
+            "ui/theme/MobileTheme.kt" to "theme outline token",
+            "ui/theme/Theme.kt" to "KBHairline token definition"
+        )
+        val pattern = Regex("KBTextLo\\.copy\\(alpha")
+        val found = LinkedHashMap<String, Int>()
+        val root = findSourceRoot()
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            val rel = file.relativeTo(root).path.replace('\\\\', '/')
+            val count = pattern.findAll(file.readText()).count()
+            if (count > 0) {
+                assertTrue(
+                    "unexpected alpha-dimmed KBTextLo use in $rel - migrate it to a solid token or allowlist it with a reason",
+                    allowlist.containsKey(rel)
+                )
+                found[rel] = count
+            }
+        }
+        assertEquals("allowlist entries with no remaining site", emptySet<String>(), allowlist.keys - found.keys)
+        assertTrue("every allowlist reason must be documented", allowlist.values.all { it.isNotBlank() })
+        listOf(
+            "ui/actor/ActorScreen.kt",
+            "ui/tag/TagScreen.kt",
+            "ui/addons/AddonsComponents.kt"
+        ).forEach { migrated ->
+            val source = read(migrated)
+            assertFalse(
+                "$migrated must use the solid hairline token",
+                source.contains("KBTextLo.copy(alpha")
+            )
+            assertTrue("$migrated needs KBHairline", source.contains("KBHairline"))
+        }
+        assertTrue(
+            "SettingsScreen focused text must use the accent-as-text token",
+            read("ui/settings/SettingsScreen.kt").contains("if (focused) KBAccentText else KBTextLo")
+        )
+    }
+
     private fun read(relative: String): String {
         val file = File(findSourceRoot(), relative)
         assertTrue("source missing: $file", file.isFile)

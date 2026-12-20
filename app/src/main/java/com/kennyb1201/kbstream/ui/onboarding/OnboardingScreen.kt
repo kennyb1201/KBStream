@@ -711,7 +711,7 @@ private fun OnboardingActionButton(
             // KBCard paints its content bright in both focus states (see
             // its own comment), and a form that is not ready must not read as
             // one that is.
-            color = if (ready) KBTextHi else KBTextLo.copy(alpha = 0.6f),
+            color = if (ready) KBTextHi else KBTextLo,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
         )
     }

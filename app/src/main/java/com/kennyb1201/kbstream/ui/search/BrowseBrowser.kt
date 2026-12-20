@@ -653,7 +653,7 @@ private fun BrowseCategoryTab(
                         color = when {
                             focused -> KBTextHi.copy(alpha = 0.8f)
                             selected -> KBAccent
-                            else -> KBTextLo.copy(alpha = 0.75f)
+                            else -> KBTextLo
                         },
                         modifier = Modifier.padding(start = 7.dp)
                     )

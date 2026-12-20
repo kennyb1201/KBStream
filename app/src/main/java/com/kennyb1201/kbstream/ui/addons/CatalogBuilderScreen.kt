@@ -1479,7 +1479,7 @@ private fun CatalogIconButton(
             shape = KBShapeCard,
             colors = SurfaceDefaults.colors(
                 containerColor = KBSurface.copy(alpha = 0.50f),
-                contentColor = KBTextLo.copy(alpha = 0.50f)
+                contentColor = KBTextLo
             ),
             modifier = Modifier.size(38.dp)
         ) {
@@ -1487,7 +1487,7 @@ private fun CatalogIconButton(
                 androidx.compose.material3.Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = KBTextLo.copy(alpha = 0.55f),
+                    tint = KBTextLo,
                     modifier = Modifier.size(16.dp)
                 )
             }

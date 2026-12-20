@@ -3872,9 +3872,9 @@ private fun ChannelRowCard(
                 Text(
                     text = nowTitle,
                     color = when {
-                        guidePending && item.now == null -> KBTextLo.copy(alpha = 0.55f)
-                        isFocused -> KBTextHi.copy(alpha = 0.82f)
-                        else -> KBTextLo.copy(alpha = if (selected) 0.96f else 1f)
+                        guidePending && item.now == null -> KBTextLo
+                        isFocused -> KBTextHi
+                        else -> KBTextLo
                     },
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -3888,7 +3888,7 @@ private fun ChannelRowCard(
                     shape = KBShapeChip,
                     colors = SurfaceDefaults.colors(
                         containerColor = if (isFocused) KBVoid.copy(alpha = 0.54f) else KBVoid.copy(alpha = 0.44f),
-                        contentColor = KBTextLo.copy(alpha = if (isFocused) 0.9f else 0.78f)
+                        contentColor = KBTextLo
                     ),
                     border = Border(
                         border = BorderStroke(
@@ -5278,7 +5278,7 @@ private fun HiddenMoveButton(
             androidx.tv.material3.Icon(
                 imageVector = icon,
                 contentDescription = spoken,
-                tint = KBTextLo.copy(alpha = 0.45f)
+                tint = KBTextLo
             )
         }
     }

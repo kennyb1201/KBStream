@@ -70,6 +70,7 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusCard
@@ -721,7 +722,7 @@ internal fun SearchChip(
                 Icon(
                     imageVector = Icons.Filled.ChevronRight,
                     contentDescription = null,
-                    tint = if (focused) KBAccent else KBTextLo.copy(alpha = 0.6f),
+                    tint = if (focused) KBAccentText else KBTextLo,
                     modifier = Modifier
                         .padding(start = 6.dp, top = 1.dp)
                         .size(14.dp)

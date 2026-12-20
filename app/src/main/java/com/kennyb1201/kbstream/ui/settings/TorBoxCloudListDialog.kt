@@ -554,7 +554,7 @@ private fun TorBoxItemRow(
                             state,
                             meta
                         ),
-                        color = if (inert) KBTextLo.copy(alpha = 0.55f) else KBTextLo,
+                        color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

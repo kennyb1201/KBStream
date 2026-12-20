@@ -794,7 +794,7 @@ private fun ManagerActionMobile(
     onClick: () -> Unit
 ) {
     val tint = when {
-        !enabled -> KBTextLo.copy(alpha = 0.45f)
+        !enabled -> KBTextLo
         accent -> KBAccent
         else -> KBTextHi
     }

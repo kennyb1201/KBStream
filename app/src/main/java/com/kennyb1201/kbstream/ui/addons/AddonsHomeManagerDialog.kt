@@ -990,7 +990,7 @@ private fun CatalogIconButton(
             shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
             colors = SurfaceDefaults.colors(
                 containerColor = KBSurface.copy(alpha = 0.50f),
-                contentColor = KBTextLo.copy(alpha = 0.50f)
+                contentColor = KBTextLo
             ),
             modifier = modifier
         ) {
@@ -1001,7 +1001,7 @@ private fun CatalogIconButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = KBTextLo.copy(alpha = 0.55f),
+                    tint = KBTextLo,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -1044,7 +1044,7 @@ private fun CatalogToggle(
                         if (checked) {
                             KBAccent
                         } else {
-                            KBTextLo.copy(alpha = 0.45f)
+                            KBTextLo
                         },
                         KBShapeCard
                     )

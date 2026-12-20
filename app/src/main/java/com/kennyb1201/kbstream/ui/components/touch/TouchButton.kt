@@ -92,7 +92,7 @@ fun KBButton(
             containerColor = KBSurfaceRaised,
             contentColor = if (danger) KBDanger else KBTextHi,
             disabledContainerColor = KBSurface.copy(alpha = 0.5f),
-            disabledContentColor = KBTextLo.copy(alpha = 0.5f)
+            disabledContentColor = KBTextLo
         ),
         // The resting edge the TV surface gets from its focus ring: without it
         // a raised plate on the void is a rectangle with no outline.

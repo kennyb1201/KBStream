@@ -105,6 +105,7 @@ import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
@@ -978,7 +979,7 @@ private fun TagHeader(
                                 // in Color.White, which reads brighter and
                                 // bluer than every other hairline in the app
                                 // (see the Collection header's own fan).
-                                KBTextLo.copy(alpha = 0.25f),
+                                KBHairline,
                                 KBShapeSmall
                             )
                             .width(widths[index])

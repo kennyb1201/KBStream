@@ -109,9 +109,10 @@ class UiPolishP3ContractTest {
         listOf(DECADE, TAG).forEach { path ->
             val file = source(path)
             assertTrue(
-                "$path: KBTextLo at 25%, the app's hairline (the Collection " +
-                    "header's own fan included)",
-                file.contains("KBTextLo.copy(alpha = 0.25f)")
+                "$path: the hairline token (the Collection header's own fan " +
+                    "included) or the solid KBHairline in TagScreen",
+                file.contains("KBTextLo.copy(alpha = 0.25f)") ||
+                    file.contains("KBHairline")
             )
             assertFalse(
                 "$path: no Color.White hairline left - it read brighter and " +
