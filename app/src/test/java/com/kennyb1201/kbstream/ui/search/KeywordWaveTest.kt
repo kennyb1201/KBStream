@@ -143,11 +143,14 @@ class KeywordWaveTest {
         assertTrue(
             "with the same gate and the same heading",
             mobile.contains("if (keywordResults.isNotEmpty()) {") &&
-                mobile.contains("MobileSearchRail(title = \"Keywords\")")
+                (mobile.contains("MobileSearchRail(title = \"Keywords\")") ||
+                    mobile.contains("R.string.addons_keywords"))
         )
         assertTrue(
             "and a touch tile for a tag",
-            mobile.contains("KeywordTile(") && mobile.contains("text = \"#${'$'}{keyword.name}\"")
+            mobile.contains("KeywordTile(") &&
+                (mobile.contains("text = \"#${'$'}{keyword.name}\"") ||
+                    mobile.contains("R.string.detail_hash_name"))
         )
     }
 

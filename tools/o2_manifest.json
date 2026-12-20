@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 888,
+    "candidates": 847,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 445,
+      "AUTO": 413,
       "CANVAS": 10,
-      "FORMAT": 156,
+      "FORMAT": 148,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
-      "PLURAL": 12
+      "PLURAL": 11
     },
-    "files_with_candidates": 123,
-    "unique_copy_groups": 616,
-    "collapsed_duplicates": 272,
-    "duplicate_groups": 169,
-    "ambiguous": 80
+    "files_with_candidates": 122,
+    "unique_copy_groups": 611,
+    "collapsed_duplicates": 236,
+    "duplicate_groups": 141,
+    "ambiguous": 77
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -47,15 +47,6 @@
         "AUTO": 42,
         "FORMAT": 20,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 6
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "count": 41,
-      "by_category": {
-        "AUTO": 32,
-        "FORMAT": 8,
-        "PLURAL": 1
       }
     },
     {
@@ -984,17 +975,6 @@
       "proposed_key": "detail_set_as_detail_backdrop"
     },
     {
-      "id": "0369a35f7f",
-      "literal": "People",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_people"
-    },
-    {
       "id": "055b663141",
       "literal": "Open this movie's detail page",
       "category": "AUTO",
@@ -1199,17 +1179,6 @@
       "proposed_key": "detail_rating_removed_value"
     },
     {
-      "id": "2e80ee577e",
-      "literal": "CLEAR RECENT",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_clear_recent"
-    },
-    {
       "id": "318461607b",
       "literal": "Nothing to show here.",
       "category": "AUTO",
@@ -1230,17 +1199,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
       ],
       "proposed_key": "app_show_this_movie_as_watched"
-    },
-    {
-      "id": "3665d9b879",
-      "literal": "Nothing to browse here yet.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt"
-      ],
-      "proposed_key": "search_nothing_to_browse_here_yet"
     },
     {
       "id": "39864e4343",
@@ -1282,17 +1240,6 @@
       "proposed_key": "guide_copy"
     },
     {
-      "id": "3f32ab9909",
-      "literal": "No matches found.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_no_matches_found"
-    },
-    {
       "id": "44d9b26da3",
       "literal": "}",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1325,17 +1272,6 @@
       "proposed_key": "player_hide_this_value_segment_for_this_episode"
     },
     {
-      "id": "4f0a5049b3",
-      "literal": "BEST MATCH",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_best_match"
-    },
-    {
       "id": "513d01b8a8",
       "literal": "Resume movie",
       "category": "AUTO",
@@ -1366,17 +1302,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_move_up_one"
-    },
-    {
-      "id": "538dd218b4",
-      "literal": "1 hidden chip",
-      "category": "PLURAL",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_1_hidden_chip"
     },
     {
       "id": "54ee8f2748",
@@ -1483,28 +1408,6 @@
       "proposed_key": "app_reset_episode_numbering_for_this_show"
     },
     {
-      "id": "6abe892f23",
-      "literal": "Hide",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_hide"
-    },
-    {
-      "id": "6b34b2d7bc",
-      "literal": "Unhide all ($hiddenCount)",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_unhide_all_value"
-    },
-    {
       "id": "6b3aaad04d",
       "literal": "Set as Streams backdrop",
       "category": "AUTO",
@@ -1535,17 +1438,6 @@
       "proposed_key": "settings_torbox_cloud"
     },
     {
-      "id": "72eb878332",
-      "literal": "Collections",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_collections_2"
-    },
-    {
       "id": "733c7da806",
       "literal": "1 selected",
       "category": "PLURAL",
@@ -1571,10 +1463,9 @@
       "id": "747bb1efbf",
       "literal": "Take this chip off the $railTitle rail on Home",
       "category": "FORMAT",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "detail_take_this_chip_off_the_value_rail"
@@ -1598,17 +1489,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "settings_search_files"
-    },
-    {
-      "id": "7b0405c96f",
-      "literal": "ALL",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_all"
     },
     {
       "id": "7dacad3055",
@@ -1640,17 +1520,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaRow.kt"
       ],
       "proposed_key": "detail_set_as_player_splash"
-    },
-    {
-      "id": "8142ef1d93",
-      "literal": "Resolving ${category.label.lowercase()}…",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt"
-      ],
-      "proposed_key": "search_resolving_value"
     },
     {
       "id": "85238c2038",
@@ -1747,28 +1616,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaRow.kt"
       ],
       "proposed_key": "detail_show_this_still_on_the_loading_splash"
-    },
-    {
-      "id": "98f37e767d",
-      "literal": "Runtime, mood and source — let the app choose.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt"
-      ],
-      "proposed_key": "search_runtime_mood_and_source_let_the_app"
-    },
-    {
-      "id": "9a94d7b57f",
-      "literal": "NEWEST",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_newest"
     },
     {
       "id": "9a969e4bf5",
@@ -1891,17 +1738,6 @@
       "proposed_key": "settings_on"
     },
     {
-      "id": "aa34e83969",
-      "literal": "Recent search",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_recent_search"
-    },
-    {
       "id": "aad99dab83",
       "literal": "Games",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1980,17 +1816,6 @@
       "proposed_key": "guide_playlist_setup_2"
     },
     {
-      "id": "b8d1ad3d57",
-      "literal": "Forget this search; the other recents stay",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_forget_this_search_the_other_recents_stay"
-    },
-    {
       "id": "b98ecbc044",
       "literal": "All watched. Tap UNWATCHED to show watched titles.",
       "category": "AUTO",
@@ -2022,17 +1847,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
       ],
       "proposed_key": "player_value_value_value_value"
-    },
-    {
-      "id": "bec48c79fa",
-      "literal": "Remove this chip from the browse list",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_remove_this_chip_from_the_browse_list"
     },
     {
       "id": "bf957e4f19",
@@ -2141,17 +1955,6 @@
       "proposed_key": "detail_show_this_still_behind_the_source_list"
     },
     {
-      "id": "cdf79d1ddd",
-      "literal": "Bring every hidden chip in this category back",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_bring_every_hidden_chip_in_this_category"
-    },
-    {
       "id": "cdff2b4d7f",
       "literal": "Finding sources…",
       "category": "AUTO",
@@ -2247,17 +2050,6 @@
       "proposed_key": "home_browse"
     },
     {
-      "id": "e10aba3ca7",
-      "literal": "#${keyword.name}",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_value_2"
-    },
-    {
       "id": "e1c07d6d3a",
       "literal": "Subtitle download failed: the file had no readable subtitles",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2266,18 +2058,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
       ],
       "proposed_key": "player_subtitle_download_failed_the_file_had_no"
-    },
-    {
-      "id": "e41ead116a",
-      "literal": "Add to Home",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "detail_add_to_home"
     },
     {
       "id": "e4d4064312",
@@ -2316,17 +2096,6 @@
       "proposed_key": "search_off"
     },
     {
-      "id": "e978e6de40",
-      "literal": "Remove from recents",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_remove_from_recents"
-    },
-    {
       "id": "eb2d900965",
       "literal": "Rank $rank",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2350,17 +2119,6 @@
       "proposed_key": "app_clear_watched_status_on_this_device_and"
     },
     {
-      "id": "eece184426",
-      "literal": "A-Z",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_a_z"
-    },
-    {
       "id": "existing:action_close",
       "literal": "CLOSE",
       "category": "AUTO",
@@ -2374,7 +2132,7 @@
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 13,
+      "count": 12,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
@@ -2385,7 +2143,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
@@ -2396,7 +2153,7 @@
       "id": "existing:action_open_detail_page",
       "literal": "Open this title's detail page",
       "category": "AUTO",
-      "count": 11,
+      "count": 10,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
@@ -2405,7 +2162,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
@@ -2416,35 +2172,12 @@
       "id": "existing:action_try_again",
       "literal": "TRY AGAIN",
       "category": "AUTO",
-      "count": 4,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "action_try_again"
-    },
-    {
-      "id": "existing:actor_movies",
-      "literal": "MOVIES",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "actor_movies"
-    },
-    {
-      "id": "existing:addons_keywords",
-      "literal": "Keywords",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "addons_keywords"
     },
     {
       "id": "existing:addons_refresh",
@@ -2456,17 +2189,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "addons_refresh"
-    },
-    {
-      "id": "existing:addons_studios",
-      "literal": "Studios",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "addons_studios"
     },
     {
       "id": "existing:app_get_a_notification_on_the_day_a",
@@ -2635,17 +2357,6 @@
       "proposed_key": "guide_unhide_all"
     },
     {
-      "id": "existing:library_browse_chip",
-      "literal": "Browse chip",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "library_browse_chip"
-    },
-    {
       "id": "existing:library_loading",
       "literal": "Loading…",
       "category": "AUTO",
@@ -2660,10 +2371,9 @@
       "id": "existing:library_remove_from_home",
       "literal": "Remove from Home",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "library_remove_from_home"
@@ -2699,39 +2409,6 @@
       "proposed_key": "library_watched_hidden"
     },
     {
-      "id": "existing:picker_title",
-      "literal": "Pick something",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt"
-      ],
-      "proposed_key": "picker_title"
-    },
-    {
-      "id": "existing:public_lists_series",
-      "literal": "SERIES",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "public_lists_series"
-    },
-    {
-      "id": "existing:public_lists_titles",
-      "literal": "Titles",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "public_lists_titles"
-    },
-    {
       "id": "existing:rating_cancel",
       "literal": "Cancel",
       "category": "AUTO",
@@ -2740,6 +2417,17 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "rating_cancel"
+    },
+    {
+      "id": "existing:search_add_to_home",
+      "literal": "Add to Home",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
+      ],
+      "proposed_key": "search_add_to_home"
     },
     {
       "id": "existing:settings_couldnt_save_your_rating",
@@ -2785,24 +2473,12 @@
       "proposed_key": "app_no_sources_found"
     },
     {
-      "id": "f17fa98c95",
-      "literal": "$hiddenCount hidden chips",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
-      ],
-      "proposed_key": "search_value_hidden_chips"
-    },
-    {
       "id": "f51ef3a828",
       "literal": "Keep this chip on Home, in the $railTitle rail",
       "category": "FORMAT",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "detail_keep_this_chip_on_home_in_the"
@@ -6562,9 +6238,9 @@
       "shape": "named:label",
       "literal": "Add to Home",
       "category": "AUTO",
-      "proposed_key": "detail_add_to_home",
-      "key_status": "new",
-      "duplicate_group": "e41ead116a",
+      "proposed_key": "search_add_to_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_add_to_home",
       "ambiguous": false,
       "reason": null
     },
@@ -9076,539 +8752,6 @@
       "duplicate_group": "66a8a90b8f",
       "ambiguous": false,
       "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 583,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "CLEAR RECENT",
-      "category": "AUTO",
-      "proposed_key": "search_clear_recent",
-      "key_status": "new",
-      "duplicate_group": "2e80ee577e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 611,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Pick something",
-      "category": "AUTO",
-      "proposed_key": "picker_title",
-      "key_status": "existing",
-      "duplicate_group": "existing:picker_title",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 617,
-      "function": "gained",
-      "shape": "Text",
-      "literal": "Runtime, mood and source — let the app choose.",
-      "category": "AUTO",
-      "proposed_key": "search_runtime_mood_and_source_let_the_app",
-      "key_status": "new",
-      "duplicate_group": "98f37e767d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 703,
-      "function": "gained",
-      "shape": "named:placeholder",
-      "literal": "Filter ",
-      "category": "FORMAT",
-      "proposed_key": "search_filter",
-      "key_status": "new",
-      "duplicate_group": "2ce683748b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 711,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "SURPRISE ME",
-      "category": "AUTO",
-      "proposed_key": "search_surprise_me",
-      "key_status": "new",
-      "duplicate_group": "137a1b4eae",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 713,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "CLEAR",
-      "category": "AUTO",
-      "proposed_key": "addons_clear",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_clear",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 737,
-      "function": "gained",
-      "shape": "Text",
-      "literal": "Resolving ${category.label.lowercase()}…",
-      "category": "FORMAT",
-      "proposed_key": "search_resolving_value",
-      "key_status": "new",
-      "duplicate_group": "8142ef1d93",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 748,
-      "function": "gained",
-      "shape": "Text",
-      "literal": "Nothing to browse here yet.",
-      "category": "AUTO",
-      "proposed_key": "search_nothing_to_browse_here_yet",
-      "key_status": "new",
-      "duplicate_group": "3665d9b879",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 759,
-      "function": "gained",
-      "shape": "Text",
-      "literal": "No ",
-      "category": "FORMAT",
-      "proposed_key": "search_no",
-      "key_status": "new",
-      "duplicate_group": "66d911be12",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 845,
-      "function": "gained",
-      "shape": "named:actionLabel",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 855,
-      "function": "gained",
-      "shape": "named:message",
-      "literal": "No matches found.",
-      "category": "AUTO",
-      "proposed_key": "search_no_matches_found",
-      "key_status": "new",
-      "duplicate_group": "3f32ab9909",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 879,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "ALL",
-      "category": "AUTO",
-      "proposed_key": "search_all",
-      "key_status": "new",
-      "duplicate_group": "7b0405c96f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 888,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "MOVIES",
-      "category": "AUTO",
-      "proposed_key": "actor_movies",
-      "key_status": "existing",
-      "duplicate_group": "existing:actor_movies",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 897,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "SERIES",
-      "category": "AUTO",
-      "proposed_key": "public_lists_series",
-      "key_status": "existing",
-      "duplicate_group": "existing:public_lists_series",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 906,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "BEST MATCH",
-      "category": "AUTO",
-      "proposed_key": "search_best_match",
-      "key_status": "new",
-      "duplicate_group": "4f0a5049b3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 915,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "NEWEST",
-      "category": "AUTO",
-      "proposed_key": "search_newest",
-      "key_status": "new",
-      "duplicate_group": "9a94d7b57f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 924,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "A-Z",
-      "category": "AUTO",
-      "proposed_key": "search_a_z",
-      "key_status": "new",
-      "duplicate_group": "eece184426",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 950,
-      "function": "gained",
-      "shape": "named:title",
-      "literal": "Titles",
-      "category": "AUTO",
-      "proposed_key": "public_lists_titles",
-      "key_status": "existing",
-      "duplicate_group": "existing:public_lists_titles",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1118,
-      "function": "gained",
-      "shape": "named:title",
-      "literal": "Collections",
-      "category": "AUTO",
-      "proposed_key": "search_collections_2",
-      "key_status": "new",
-      "duplicate_group": "72eb878332",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1148,
-      "function": "gained",
-      "shape": "named:title",
-      "literal": "Keywords",
-      "category": "AUTO",
-      "proposed_key": "addons_keywords",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_keywords",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1168,
-      "function": "gained",
-      "shape": "named:title",
-      "literal": "People",
-      "category": "AUTO",
-      "proposed_key": "search_people",
-      "key_status": "new",
-      "duplicate_group": "0369a35f7f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1201,
-      "function": "gained",
-      "shape": "named:title",
-      "literal": "Studios",
-      "category": "AUTO",
-      "proposed_key": "addons_studios",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_studios",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1266,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1267,
-      "function": "gained",
-      "shape": "named:description",
-      "literal": "Open this title's detail page",
-      "category": "AUTO",
-      "proposed_key": "action_open_detail_page",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_open_detail_page",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1313,
-      "function": "gained",
-      "shape": "named:subtitle",
-      "literal": "Recent search",
-      "category": "AUTO",
-      "proposed_key": "search_recent_search",
-      "key_status": "new",
-      "duplicate_group": "aa34e83969",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1316,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Remove from recents",
-      "category": "AUTO",
-      "proposed_key": "search_remove_from_recents",
-      "key_status": "new",
-      "duplicate_group": "e978e6de40",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1317,
-      "function": "gained",
-      "shape": "named:description",
-      "literal": "Forget this search; the other recents stay",
-      "category": "AUTO",
-      "proposed_key": "search_forget_this_search_the_other_recents_stay",
-      "key_status": "new",
-      "duplicate_group": "b8d1ad3d57",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1343,
-      "function": "gained",
-      "shape": "named:subtitle",
-      "literal": "Browse chip",
-      "category": "AUTO",
-      "proposed_key": "library_browse_chip",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_browse_chip",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1346,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Remove from Home",
-      "category": "AUTO",
-      "proposed_key": "library_remove_from_home",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_remove_from_home",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1346,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Add to Home",
-      "category": "AUTO",
-      "proposed_key": "search_add_to_home",
-      "key_status": "new",
-      "duplicate_group": "e41ead116a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1348,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Take this chip off the $railTitle rail on Home",
-      "category": "FORMAT",
-      "proposed_key": "search_take_this_chip_off_the_value_rail",
-      "key_status": "new",
-      "duplicate_group": "747bb1efbf",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1350,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Keep this chip on Home, in the $railTitle rail",
-      "category": "FORMAT",
-      "proposed_key": "search_keep_this_chip_on_home_in_the",
-      "key_status": "new",
-      "duplicate_group": "f51ef3a828",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1362,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Hide",
-      "category": "AUTO",
-      "proposed_key": "search_hide",
-      "key_status": "new",
-      "duplicate_group": "6abe892f23",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1363,
-      "function": "gained",
-      "shape": "named:description",
-      "literal": "Remove this chip from the browse list",
-      "category": "AUTO",
-      "proposed_key": "search_remove_this_chip_from_the_browse_list",
-      "key_status": "new",
-      "duplicate_group": "bec48c79fa",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1383,
-      "function": "gained",
-      "shape": "named:subtitle",
-      "literal": "1 hidden chip",
-      "category": "PLURAL",
-      "proposed_key": "search_1_hidden_chip",
-      "key_status": "new",
-      "duplicate_group": "538dd218b4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1385,
-      "function": "gained",
-      "shape": "named:subtitle",
-      "literal": "$hiddenCount hidden chips",
-      "category": "FORMAT",
-      "proposed_key": "search_value_hidden_chips",
-      "key_status": "new",
-      "duplicate_group": "f17fa98c95",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1389,
-      "function": "gained",
-      "shape": "named:label",
-      "literal": "Unhide all ($hiddenCount)",
-      "category": "FORMAT",
-      "proposed_key": "search_unhide_all_value",
-      "key_status": "new",
-      "duplicate_group": "6b34b2d7bc",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1390,
-      "function": "gained",
-      "shape": "named:description",
-      "literal": "Bring every hidden chip in this category back",
-      "category": "AUTO",
-      "proposed_key": "search_bring_every_hidden_chip_in_this_category",
-      "key_status": "new",
-      "duplicate_group": "cdf79d1ddd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1502,
-      "function": "MobileSearchRailTail",
-      "shape": "Text",
-      "literal": "TRY AGAIN",
-      "category": "AUTO",
-      "proposed_key": "action_try_again",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_try_again",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1513,
-      "function": "MobileSearchRailTail",
-      "shape": "Text",
-      "literal": "Loading more…",
-      "category": "AUTO",
-      "proposed_key": "search_loading_more",
-      "key_status": "existing",
-      "duplicate_group": "existing:search_loading_more",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
-      "line": 1734,
-      "function": "KeywordTile",
-      "shape": "Text",
-      "literal": "#${keyword.name}",
-      "category": "FORMAT",
-      "proposed_key": "search_value_2",
-      "key_status": "new",
-      "duplicate_group": "e10aba3ca7",
-      "ambiguous": false,
-      "reason": null
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt",
@@ -12387,8 +11530,8 @@
       "literal": "Runtime, mood and source — let the app choose.",
       "category": "AUTO",
       "proposed_key": "search_runtime_mood_and_source_let_the_app",
-      "key_status": "reused-new",
-      "duplicate_group": "98f37e767d",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_runtime_mood_and_source_let_the_app",
       "ambiguous": false,
       "reason": null
     },
@@ -12439,7 +11582,7 @@
       "literal": "Resolving ${category.label.lowercase()}…",
       "category": "FORMAT",
       "proposed_key": "search_resolving_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "8142ef1d93",
       "ambiguous": false,
       "reason": null
@@ -12452,8 +11595,8 @@
       "literal": "Nothing to browse here yet.",
       "category": "AUTO",
       "proposed_key": "search_nothing_to_browse_here_yet",
-      "key_status": "reused-new",
-      "duplicate_group": "3665d9b879",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_nothing_to_browse_here_yet",
       "ambiguous": false,
       "reason": null
     },
@@ -12517,8 +11660,8 @@
       "literal": "CLEAR RECENT",
       "category": "AUTO",
       "proposed_key": "search_clear_recent",
-      "key_status": "reused-new",
-      "duplicate_group": "2e80ee577e",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_clear_recent",
       "ambiguous": false,
       "reason": null
     },
@@ -12543,8 +11686,8 @@
       "literal": "No matches found.",
       "category": "AUTO",
       "proposed_key": "search_no_matches_found",
-      "key_status": "reused-new",
-      "duplicate_group": "3f32ab9909",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_no_matches_found",
       "ambiguous": false,
       "reason": null
     },
@@ -12569,8 +11712,8 @@
       "literal": "ALL",
       "category": "AUTO",
       "proposed_key": "search_all",
-      "key_status": "reused-new",
-      "duplicate_group": "7b0405c96f",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_all",
       "ambiguous": false,
       "reason": null
     },
@@ -12608,8 +11751,8 @@
       "literal": "BEST MATCH",
       "category": "AUTO",
       "proposed_key": "search_best_match",
-      "key_status": "reused-new",
-      "duplicate_group": "4f0a5049b3",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_best_match",
       "ambiguous": false,
       "reason": null
     },
@@ -12621,8 +11764,8 @@
       "literal": "NEWEST",
       "category": "AUTO",
       "proposed_key": "search_newest",
-      "key_status": "reused-new",
-      "duplicate_group": "9a94d7b57f",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_newest",
       "ambiguous": false,
       "reason": null
     },
@@ -12634,8 +11777,8 @@
       "literal": "A-Z",
       "category": "AUTO",
       "proposed_key": "search_a_z",
-      "key_status": "reused-new",
-      "duplicate_group": "eece184426",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_a_z",
       "ambiguous": false,
       "reason": null
     },
@@ -12647,8 +11790,8 @@
       "literal": "Collections",
       "category": "AUTO",
       "proposed_key": "search_collections_2",
-      "key_status": "new",
-      "duplicate_group": "72eb878332",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_collections_2",
       "ambiguous": false,
       "reason": null
     },
@@ -12686,8 +11829,8 @@
       "literal": "People",
       "category": "AUTO",
       "proposed_key": "search_people",
-      "key_status": "reused-new",
-      "duplicate_group": "0369a35f7f",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_people",
       "ambiguous": false,
       "reason": null
     },
@@ -12712,8 +11855,8 @@
       "literal": "Recent search",
       "category": "AUTO",
       "proposed_key": "search_recent_search",
-      "key_status": "reused-new",
-      "duplicate_group": "aa34e83969",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_recent_search",
       "ambiguous": false,
       "reason": null
     },
@@ -12725,8 +11868,8 @@
       "literal": "Remove from recents",
       "category": "AUTO",
       "proposed_key": "search_remove_from_recents",
-      "key_status": "reused-new",
-      "duplicate_group": "e978e6de40",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_remove_from_recents",
       "ambiguous": false,
       "reason": null
     },
@@ -12738,8 +11881,8 @@
       "literal": "Forget this search; the other recents stay",
       "category": "AUTO",
       "proposed_key": "search_forget_this_search_the_other_recents_stay",
-      "key_status": "reused-new",
-      "duplicate_group": "b8d1ad3d57",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_forget_this_search_the_other_recents_stay",
       "ambiguous": false,
       "reason": null
     },
@@ -12803,8 +11946,8 @@
       "literal": "Add to Home",
       "category": "AUTO",
       "proposed_key": "search_add_to_home",
-      "key_status": "reused-new",
-      "duplicate_group": "e41ead116a",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_add_to_home",
       "ambiguous": false,
       "reason": null
     },
@@ -12816,7 +11959,7 @@
       "literal": "Take this chip off the $railTitle rail on Home",
       "category": "FORMAT",
       "proposed_key": "search_take_this_chip_off_the_value_rail",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "747bb1efbf",
       "ambiguous": false,
       "reason": null
@@ -12829,7 +11972,7 @@
       "literal": "Keep this chip on Home, in the $railTitle rail",
       "category": "FORMAT",
       "proposed_key": "search_keep_this_chip_on_home_in_the",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "f51ef3a828",
       "ambiguous": false,
       "reason": null
@@ -12842,8 +11985,8 @@
       "literal": "Hide",
       "category": "AUTO",
       "proposed_key": "search_hide",
-      "key_status": "reused-new",
-      "duplicate_group": "6abe892f23",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_hide",
       "ambiguous": false,
       "reason": null
     },
@@ -12855,8 +11998,8 @@
       "literal": "Remove this chip from the browse list",
       "category": "AUTO",
       "proposed_key": "search_remove_this_chip_from_the_browse_list",
-      "key_status": "reused-new",
-      "duplicate_group": "bec48c79fa",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_remove_this_chip_from_the_browse_list",
       "ambiguous": false,
       "reason": null
     },
@@ -12868,7 +12011,7 @@
       "literal": "1 hidden chip",
       "category": "PLURAL",
       "proposed_key": "search_1_hidden_chip",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "538dd218b4",
       "ambiguous": false,
       "reason": null
@@ -12881,7 +12024,7 @@
       "literal": "$hiddenCount hidden chips",
       "category": "FORMAT",
       "proposed_key": "search_value_hidden_chips",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "f17fa98c95",
       "ambiguous": false,
       "reason": null
@@ -12894,7 +12037,7 @@
       "literal": "Unhide all ($hiddenCount)",
       "category": "FORMAT",
       "proposed_key": "search_unhide_all_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "6b34b2d7bc",
       "ambiguous": false,
       "reason": null
@@ -12907,8 +12050,8 @@
       "literal": "Bring every hidden chip in this category back",
       "category": "AUTO",
       "proposed_key": "search_bring_every_hidden_chip_in_this_category",
-      "key_status": "reused-new",
-      "duplicate_group": "cdf79d1ddd",
+      "key_status": "existing",
+      "duplicate_group": "existing:search_bring_every_hidden_chip_in_this_category",
       "ambiguous": false,
       "reason": null
     },

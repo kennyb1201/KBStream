@@ -108,7 +108,10 @@ class TitleFilterSortContractTest {
             // the anchor is matched on whitespace-flattened text - the RULE is
             // the one that matters, the chips are drawn above the rail.
             val flat = src.replace(Regex("\\s+"), " ")
-            val azAt = flat.indexOf("label = \"A-Z\",")
+            val azAt = listOf(
+                flat.indexOf("label = \"A-Z\","),
+                flat.indexOf("R.string.search_a_z")
+            ).filter { it >= 0 }.minOrNull() ?: -1
             val railAt =
                 listOf(
                     "MobileSearchRail( title = \"Titles\"",

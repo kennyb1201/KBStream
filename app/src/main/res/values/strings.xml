@@ -2024,4 +2024,36 @@
     <string name="poster_reminder_off">Reminder off: %1$s</string>
     <string name="poster_hidden_title">Hidden: %1$s</string>
     <string name="poster_rated_title">Rated %1$d/10: %2$s</string>
+
+    <!-- Batch O2: SearchScreenMobile.kt -->
+    <string name="search_a_z">A-Z</string>
+    <string name="search_add_to_home">Add to Home</string>
+    <string name="search_all">ALL</string>
+    <string name="search_best_match">BEST MATCH</string>
+    <string name="search_bring_every_hidden_chip_in_this_category">Bring every hidden chip in this category back</string>
+    <string name="search_clear_recent">CLEAR RECENT</string>
+    <string name="search_collections_2">Collections</string>
+    <string name="search_forget_this_search_the_other_recents_stay">Forget this search; the other recents stay</string>
+    <string name="search_hide">Hide</string>
+    <string name="search_newest">NEWEST</string>
+    <string name="search_no_matches_found">No matches found.</string>
+    <string name="search_nothing_to_browse_here_yet">Nothing to browse here yet.</string>
+    <string name="search_people">People</string>
+    <string name="search_recent_search">Recent search</string>
+    <string name="search_remove_from_recents">Remove from recents</string>
+    <string name="search_remove_this_chip_from_the_browse_list">Remove this chip from the browse list</string>
+    <string name="search_runtime_mood_and_source_let_the_app">Runtime, mood and source — let the app choose.</string>
+    <string name="search_surprise_me">SURPRISE ME</string>
+
+    <!-- Batch O2: SearchScreenMobile.kt manuals -->
+    <string name="search_filter_placeholder">Filter %1$s</string>
+    <string name="search_resolving_category">Resolving %1$s…</string>
+    <string name="search_no_match_filter">No %1$s match \"%2$s\"</string>
+    <string name="search_take_chip_off_rail_home">Take this chip off the %1$s rail on Home</string>
+    <string name="search_keep_chip_on_home_rail">Keep this chip on Home, in the %1$s rail</string>
+    <string name="search_unhide_all_count">Unhide all (%1$d)</string>
+    <plurals name="search_hidden_chips_count">
+        <item quantity="one">%1$d hidden chip</item>
+        <item quantity="other">%1$d hidden chips</item>
+    </plurals>
 </resources>

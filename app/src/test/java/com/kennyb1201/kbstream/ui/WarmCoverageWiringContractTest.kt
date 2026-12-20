@@ -123,10 +123,15 @@ class WarmCoverageWiringContractTest {
             "Titles, add-on and Collections rails pass it",
             mobileSearch.split("com.kennyb1201.kbstream.ui.search.RailWarm(").size - 1 >= 3
         )
-        listOf("People", "Studios", "Keywords").forEach { title ->
+        listOf(
+            "People" to "search_people",
+            "Studios" to "addons_studios",
+            "Keywords" to "addons_keywords"
+        ).forEach { (title, key) ->
             assertTrue(
                 "$title: cold, for the same reason the TV rail is",
-                mobileSearch.contains("MobileSearchRail(title = \"$title\") {")
+                mobileSearch.contains("MobileSearchRail(title = \"$title\") {") ||
+                    mobileSearch.contains("MobileSearchRail(title = stringResource(R.string.$key))")
             )
         }
     }

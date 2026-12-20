@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -580,7 +581,7 @@ fun SearchScreenMobile(
                                 }
                                 item(key = "clear_recent") {
                                     TouchChoiceChip(
-                                        label = "CLEAR RECENT",
+                                        label = stringResource(R.string.search_clear_recent),
                                         selected = false,
                                         onClick = viewModel::clearRecentSearches
                                     )
@@ -608,13 +609,13 @@ fun SearchScreenMobile(
                             modifier = Modifier.padding(horizontal = 16.dp)
                         ) {
                             TouchChoiceChip(
-                                label = "Pick something",
+                                label = stringResource(R.string.picker_title),
                                 selected = false,
                                 onClick = { pickerOpen = true }
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Runtime, mood and source — let the app choose.",
+                                text = stringResource(R.string.search_runtime_mood_and_source_let_the_app),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2,
@@ -700,17 +701,19 @@ fun SearchScreenMobile(
                                         KBTextField(
                                             value = browseFilter,
                                             onValueChange = { browseFilter = it },
-                                            placeholder = "Filter " +
-                                                browseCategoryNounPlural(category.key),
+                                            placeholder = stringResource(
+                                                R.string.search_filter_placeholder,
+                                                browseCategoryNounPlural(category.key)
+                                            ),
                                             semanticsLabel = stringResource(R.string.filter_titles_label),
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
                                     TouchChoiceChip(
                                         label = if (browseFilter.isBlank()) {
-                                            "SURPRISE ME"
+                                            stringResource(R.string.search_surprise_me)
                                         } else {
-                                            "CLEAR"
+                                            stringResource(R.string.addons_clear)
                                         },
                                         selected = false,
                                         onClick = {
@@ -734,7 +737,10 @@ fun SearchScreenMobile(
                             browseSubmenuLoading && category.entries.isEmpty() -> {
                                 item(key = "browse_loading") {
                                     Text(
-                                        text = "Resolving ${category.label.lowercase()}…",
+                                        text = stringResource(
+                                            R.string.search_resolving_category,
+                                            category.label.lowercase()
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = KBTextLo,
                                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -745,7 +751,7 @@ fun SearchScreenMobile(
                             category.entries.isEmpty() -> {
                                 item(key = "browse_empty") {
                                     Text(
-                                        text = "Nothing to browse here yet.",
+                                        text = stringResource(R.string.search_nothing_to_browse_here_yet),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = KBTextLo,
                                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -756,9 +762,11 @@ fun SearchScreenMobile(
                             visibleEntries.isEmpty() -> {
                                 item(key = "browse_no_match") {
                                     Text(
-                                        text = "No " +
-                                            browseCategoryNounPlural(category.key) +
-                                            " match \"${browseFilter.trim()}\"",
+                                        text = stringResource(
+                                            R.string.search_no_match_filter,
+                                            browseCategoryNounPlural(category.key),
+                                            browseFilter.trim()
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = KBTextLo,
                                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -842,7 +850,7 @@ fun SearchScreenMobile(
                     item(key = "search_error") {
                         MobileStatus(
                             message = error,
-                            actionLabel = "TRY AGAIN",
+                            actionLabel = stringResource(R.string.action_try_again),
                             onAction = { viewModel.search(query) },
                             modifier = Modifier.then(kbAnimateItem())
                         )
@@ -852,7 +860,7 @@ fun SearchScreenMobile(
                 if (!isLoading && searchError == null && query.isNotBlank() && totalCount == 0) {
                     item(key = "no_results") {
                         MobileStatus(
-                            message = "No matches found.",
+                            message = stringResource(R.string.search_no_matches_found),
                             modifier = Modifier.then(kbAnimateItem())
                         )
                     }
@@ -876,7 +884,7 @@ fun SearchScreenMobile(
                         ) {
                             item(key = "titles_filter_all") {
                                 TouchChoiceChip(
-                                    label = "ALL",
+                                    label = stringResource(R.string.search_all),
                                     selected = titleTypeFilter == TitleTypeFilter.ALL,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.ALL)
@@ -885,7 +893,7 @@ fun SearchScreenMobile(
                             }
                             item(key = "titles_filter_movies") {
                                 TouchChoiceChip(
-                                    label = "MOVIES",
+                                    label = stringResource(R.string.actor_movies),
                                     selected = titleTypeFilter == TitleTypeFilter.MOVIES,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.MOVIES)
@@ -894,7 +902,7 @@ fun SearchScreenMobile(
                             }
                             item(key = "titles_filter_series") {
                                 TouchChoiceChip(
-                                    label = "SERIES",
+                                    label = stringResource(R.string.public_lists_series),
                                     selected = titleTypeFilter == TitleTypeFilter.SERIES,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.SERIES)
@@ -903,7 +911,7 @@ fun SearchScreenMobile(
                             }
                             item(key = "titles_sort_best") {
                                 TouchChoiceChip(
-                                    label = "BEST MATCH",
+                                    label = stringResource(R.string.search_best_match),
                                     selected = titleSort == TitleSort.BEST_MATCH,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.BEST_MATCH)
@@ -912,7 +920,7 @@ fun SearchScreenMobile(
                             }
                             item(key = "titles_sort_newest") {
                                 TouchChoiceChip(
-                                    label = "NEWEST",
+                                    label = stringResource(R.string.search_newest),
                                     selected = titleSort == TitleSort.NEWEST,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.NEWEST)
@@ -921,7 +929,7 @@ fun SearchScreenMobile(
                             }
                             item(key = "titles_sort_az") {
                                 TouchChoiceChip(
-                                    label = "A-Z",
+                                    label = stringResource(R.string.search_a_z),
                                     selected = titleSort == TitleSort.AZ,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.AZ)
@@ -947,7 +955,7 @@ fun SearchScreenMobile(
                             onLoadMore = viewModel::loadMoreTitles
                         )
                         MobileSearchRail(
-                            title = "Titles",
+                            title = stringResource(R.string.public_lists_titles),
                             state = titlesRailState,
                             warm = com.kennyb1201.kbstream.ui.search.RailWarm(results.size) { index ->
                                 results.getOrNull(index)?.poster
@@ -1115,7 +1123,7 @@ fun SearchScreenMobile(
                 if (collectionResults.isNotEmpty()) {
                     item(key = "collections_rail") {
                         MobileSearchRail(
-                            title = "Collections",
+                            title = stringResource(R.string.search_collections_2),
                             warm = com.kennyb1201.kbstream.ui.search.RailWarm(
                                 collectionResults.size
                             ) { index ->
@@ -1145,7 +1153,7 @@ fun SearchScreenMobile(
 
                 if (keywordResults.isNotEmpty()) {
                     item(key = "keywords_rail") {
-                        MobileSearchRail(title = "Keywords") {
+                        MobileSearchRail(title = stringResource(R.string.addons_keywords)) {
                             items(
                                 keywordResults,
                                 key = { keyword: TmdbSearchKeywordResult ->
@@ -1165,7 +1173,7 @@ fun SearchScreenMobile(
 
                 if (actorResults.isNotEmpty()) {
                     item(key = "actors_rail") {
-                        MobileSearchRail(title = "People") {
+                        MobileSearchRail(title = stringResource(R.string.search_people)) {
                             items(
                                 actorResults,
                                 key = { person: TmdbSearchPersonResult -> "actor:${person.id}" },
@@ -1198,7 +1206,7 @@ fun SearchScreenMobile(
 
                 if (studioResults.isNotEmpty()) {
                     item(key = "studios_rail") {
-                        MobileSearchRail(title = "Studios") {
+                        MobileSearchRail(title = stringResource(R.string.addons_studios)) {
                             items(
                                 studioResults,
                                 // Kind + id: company and network ids are
@@ -1263,8 +1271,8 @@ fun SearchScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
-                            label = "Go to Details",
-                            description = "Open this title's detail page"
+                            label = stringResource(R.string.action_go_to_details),
+                            description = stringResource(R.string.action_open_detail_page)
                         ) {
                             val selected = result
                             menuResult = null
@@ -1310,11 +1318,11 @@ fun SearchScreenMobile(
             recentMenu?.let { recent ->
                 PosterContextMenu(
                     title = recent,
-                    subtitle = "Recent search",
+                    subtitle = stringResource(R.string.search_recent_search),
                     actions = listOf(
                         PosterContextAction(
-                            label = "Remove from recents",
-                            description = "Forget this search; the other recents stay",
+                            label = stringResource(R.string.search_remove_from_recents),
+                            description = stringResource(R.string.search_forget_this_search_the_other_recents_stay),
                             isDestructive = true
                         ) {
                             viewModel.removeRecentSearch(recent)
@@ -1340,14 +1348,20 @@ fun SearchScreenMobile(
                         ?: "Browse"
                 PosterContextMenu(
                     title = entry.name,
-                    subtitle = "Browse chip",
+                    subtitle = stringResource(R.string.library_browse_chip),
                     actions = listOf(
                         PosterContextAction(
-                            label = if (onHome) "Remove from Home" else "Add to Home",
+                            label = if (onHome) stringResource(R.string.library_remove_from_home) else stringResource(R.string.search_add_to_home),
                             description = if (onHome) {
-                                "Take this chip off the $railTitle rail on Home"
+                                stringResource(
+                                    R.string.search_take_chip_off_rail_home,
+                                    railTitle
+                                )
                             } else {
-                                "Keep this chip on Home, in the $railTitle rail"
+                                stringResource(
+                                    R.string.search_keep_chip_on_home_rail,
+                                    railTitle
+                                )
                             },
                             isDestructive = onHome
                         ) {
@@ -1359,8 +1373,8 @@ fun SearchScreenMobile(
                             chipMenu = null
                         },
                         PosterContextAction(
-                            label = "Hide",
-                            description = "Remove this chip from the browse list",
+                            label = stringResource(R.string.search_hide),
+                            description = stringResource(R.string.search_remove_this_chip_from_the_browse_list),
                             isDestructive = true
                         ) {
                             viewModel.hideBrowseChip(categoryKey, entry)
@@ -1379,15 +1393,15 @@ fun SearchScreenMobile(
                 )
                 PosterContextMenu(
                     title = category.label,
-                    subtitle = if (hiddenCount == 1) {
-                        "1 hidden chip"
-                    } else {
-                        "$hiddenCount hidden chips"
-                    },
+                    subtitle = pluralStringResource(
+                        R.plurals.search_hidden_chips_count,
+                        hiddenCount,
+                        hiddenCount
+                    ),
                     actions = listOf(
                         PosterContextAction(
-                            label = "Unhide all ($hiddenCount)",
-                            description = "Bring every hidden chip in this category back"
+                            label = stringResource(R.string.search_unhide_all_count, hiddenCount),
+                            description = stringResource(R.string.search_bring_every_hidden_chip_in_this_category)
                         ) {
                             viewModel.unhideAllBrowseChips(category.key)
                             categoryMenu = null
@@ -1499,7 +1513,7 @@ private fun MobileSearchRailTail(
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                text = "TRY AGAIN",
+                text = stringResource(R.string.action_try_again),
                 color = KBAccent,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
@@ -1510,7 +1524,7 @@ private fun MobileSearchRailTail(
         }
 
         loading -> Text(
-            text = "Loading more…",
+            text = stringResource(R.string.search_loading_more),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 24.dp)
@@ -1731,7 +1745,7 @@ private fun KeywordTile(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "#${keyword.name}",
+            text = stringResource(R.string.detail_hash_name, keyword.name),
             color = KBTextHi,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,

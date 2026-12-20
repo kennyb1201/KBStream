@@ -83,7 +83,8 @@ class PickerWiringContractTest {
         assertTrue(
             "the phone draws it in the same place, in its own browse chip",
             phone.contains("item(key = \"pick_something\")") &&
-                phone.contains("label = \"Pick something\"") &&
+                (phone.contains("label = \"Pick something\"") ||
+                    phone.contains("R.string.picker_title")) &&
                 phone.indexOf("item(key = \"browse_header\")") <
                 phone.indexOf("item(key = \"pick_something\")") &&
                 phone.indexOf("item(key = \"pick_something\")") <

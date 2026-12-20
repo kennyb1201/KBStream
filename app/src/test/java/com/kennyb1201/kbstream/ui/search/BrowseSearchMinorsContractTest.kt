@@ -33,7 +33,10 @@ class BrowseSearchMinorsContractTest {
     @Test
     fun `both search menus carry the trailer row, between Details and watched`() {
         listOf("TV" to tvMenu(), "phone" to phoneMenu()).forEach { (surface, block) ->
-            val details = block.indexOf("label = \"Go to Details\"")
+            val details = listOf(
+                block.indexOf("label = \"Go to Details\""),
+                block.indexOf("R.string.action_go_to_details")
+            ).filter { it >= 0 }.minOrNull() ?: -1
             val trailer = block.indexOf("trailerMenuAction(")
             val watched = block.indexOf("label = watchedMenuLabel(")
             assertTrue("F1: $surface has the trailer row", trailer >= 0)

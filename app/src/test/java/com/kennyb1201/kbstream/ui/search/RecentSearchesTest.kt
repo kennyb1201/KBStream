@@ -127,7 +127,8 @@ class RecentSearchesTest {
             )
             assertTrue(
                 "$path must offer exactly the recents action",
-                screen.contains("label = \"Remove from recents\"")
+                screen.contains("label = \"Remove from recents\"") ||
+                    screen.contains("R.string.search_remove_from_recents")
             )
             assertTrue(
                 "$path must call the model's single-item delete",
@@ -143,7 +144,8 @@ class RecentSearchesTest {
         )
         assertTrue(
             "the phone uses the touch sheet",
-            source(MOBILE).contains("subtitle = \"Recent search\"")
+            source(MOBILE).contains("subtitle = \"Recent search\"") ||
+                source(MOBILE).contains("R.string.search_recent_search")
         )
     }
 
