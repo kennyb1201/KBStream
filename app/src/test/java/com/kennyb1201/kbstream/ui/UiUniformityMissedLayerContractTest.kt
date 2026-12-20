@@ -74,7 +74,15 @@ class UiUniformityMissedLayerContractTest {
     @Test
     fun `L shared sheet tokens and rows are in place`() {
         val touchDialog = src("com/kennyb1201/kbstream/ui/components/touch/TouchDialog.kt")
-        assertTrue(touchDialog.contains("val KBSheetShape = RoundedCornerShape(28.dp)"))
+        assertTrue(
+            "the sheet alias points at the theme scale token",
+            touchDialog.contains("val KBSheetShape = KBShapeSheet")
+        )
+        assertTrue(
+            "the sheet token is declared once in the theme corner scale",
+            src("com/kennyb1201/kbstream/ui/theme/Theme.kt")
+                .contains("val KBShapeSheet = RoundedCornerShape(28.dp)")
+        )
         assertTrue(touchDialog.contains("fun KBSheetRow("))
         assertTrue(touchDialog.contains("width(48.dp)"))
         assertTrue(touchDialog.contains("height(4.dp)"))

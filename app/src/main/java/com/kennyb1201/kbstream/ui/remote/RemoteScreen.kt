@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
@@ -391,12 +390,12 @@ private fun RemoteKey(
             .height(KEY_SIZE)
             .background(
                 if (accent) KBAccent.copy(alpha = 0.22f) else KBSurfaceRaised,
-                RoundedCornerShape(14.dp)
+                KBShapeCard
             )
             .border(
                 1.dp,
                 if (accent) KBAccent else KBTextLo.copy(alpha = 0.28f),
-                RoundedCornerShape(14.dp)
+                KBShapeCard
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

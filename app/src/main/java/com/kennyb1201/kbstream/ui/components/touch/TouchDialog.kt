@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
@@ -46,6 +45,7 @@ import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBShapeSheet
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -118,8 +118,8 @@ fun KBDialogPanel(
  * [ColumnScope] and is expected to start with a heading; see
  * [com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading].
  */
-/** The one floating bottom-sheet shape: 28dp all corners, inset 12dp. */
-val KBSheetShape = RoundedCornerShape(28.dp)
+/** The one floating bottom-sheet shape: the theme's 28dp sheet token, inset 12dp. */
+val KBSheetShape = KBShapeSheet
 
 /**
  * The one floating sheet host for phone long-press menus.

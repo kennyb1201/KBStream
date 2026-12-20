@@ -901,4 +901,82 @@ class ShapeFamilyContractTest {
             catchupRowRegex.containsMatchIn(guidePhoneSource)
         )
     }
+
+    @Test
+    fun `corner literals are tokenized and the TV theme carries the shape scale`() {
+        val literal = Regex("RoundedCornerShape\\(")
+        val remaining = uiFiles()
+            .filter {
+                val path = it.relativeTo(uiDir).invariantSeparatorsPath
+                path != "components/KBProgressBar.kt" && !path.startsWith("theme/")
+            }
+            .filter { literal.containsMatchIn(it.readText()) }
+            .map { it.relativeTo(uiDir).invariantSeparatorsPath }
+        assertTrue(
+            "only the documented 2dp progress hairline may use RoundedCornerShape outside ui/theme/:\n" +
+                remaining.joinToString("\n"),
+            remaining.isEmpty()
+        )
+
+        val theme = File(uiDir, "theme/Theme.kt").readText()
+        assertTrue(
+            "the sheet token lives in the theme corner scale",
+            theme.contains("val KBShapeSheet = RoundedCornerShape(28.dp)")
+        )
+        assertTrue(
+            "the TV theme passes the app's shape scale to MaterialTheme",
+            theme.contains("shapes = KBStreamShapes,") &&
+                theme.contains("import androidx.tv.material3.Shapes") &&
+                theme.contains("extraSmall = KBShapeSmall,") &&
+                theme.contains("small = KBShapeCard,") &&
+                theme.contains("medium = KBShapeCard,") &&
+                theme.contains("large = KBShapePanel,") &&
+                theme.contains("extraLarge = KBShapePanel,")
+        )
+        val mobileTheme = File(uiDir, "theme/MobileTheme.kt").readText()
+        assertTrue(
+            "the TV standard shape slots mirror the phone theme's standard slots",
+            mobileTheme.contains("extraSmall = KBShapeSmall,") &&
+                mobileTheme.contains("small = KBShapeCard,") &&
+                mobileTheme.contains("medium = KBShapeCard,") &&
+                mobileTheme.contains("large = KBShapePanel,") &&
+                mobileTheme.contains("extraLarge = KBShapePanel,")
+        )
+
+        val expectedTokens = mapOf(
+            "mobile/GuideScreenMobile.kt" to listOf(
+                ".clip(KBShapeRow)",
+                ".border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)"
+            ),
+            "remote/RemoteScreen.kt" to listOf(
+                "KBAccent.copy(alpha = 0.22f) else KBSurfaceRaised,\n                KBShapeCard",
+                "KBAccent else KBTextLo.copy(alpha = 0.28f),\n                KBShapeCard"
+            ),
+            "library/LibraryCalendarPane.kt" to listOf(
+                ".shadow(12.dp, KBShapePanel, clip = false)"
+            ),
+            "components/KBStatusMessage.kt" to listOf(
+                "if (message.length > 32) KBShapePanel else KBShapePill"
+            ),
+            "components/touch/MobileChrome.kt" to listOf(
+                "if (message.length > 32) KBShapePanel else KBShapePill"
+            ),
+            "components/touch/TouchTextField.kt" to listOf(
+                "if (multiline) KBShapePanel else KBShapePill"
+            ),
+            "iptv/GuideGridView.kt" to listOf(".clip(KBShapePanel)"),
+            "components/touch/TouchDialog.kt" to listOf("val KBSheetShape = KBShapeSheet")
+        )
+        expectedTokens.forEach { (path, markers) ->
+            val source = File(uiDir, path).readText()
+            markers.forEach { marker ->
+                assertTrue("$path must use $marker", source.contains(marker))
+            }
+        }
+        val progress = File(uiDir, "components/KBProgressBar.kt").readText()
+        assertTrue(
+            "the 2dp progress hairline literal stays documented in its component",
+            progress.contains("private val PROGRESS_SHAPE = RoundedCornerShape(2.dp)")
+        )
+    }
 }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -1419,9 +1418,9 @@ private fun MobileGuideChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(KBShapeRow)
             .background(KBSurfaceRaised.copy(alpha = 0.82f))
-            .border(1.dp, KBTextLo.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
             .combinedClickable(
                 enabled = onClick != null || onLongClick != null,
                 onClick = { onClick?.invoke() },

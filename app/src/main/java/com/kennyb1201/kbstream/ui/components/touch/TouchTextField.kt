@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.MULTILINE_FIELD_MAX_LINES
 import com.kennyb1201.kbstream.ui.components.readClipboardText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -146,7 +146,7 @@ fun KBTextField(
                 onDone?.invoke()
             }
         ),
-        shape = if (multiline) RoundedCornerShape(20.dp) else KBShapePill,
+        shape = if (multiline) KBShapePanel else KBShapePill,
         isError = isError,
         supportingText = errorText?.takeIf { it.isNotBlank() }?.let { caption ->
             { Text(text = caption, color = KBDanger) }

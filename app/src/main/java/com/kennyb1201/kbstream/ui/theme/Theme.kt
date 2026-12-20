@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Shapes
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import com.kennyb1201.kbstream.R
@@ -484,6 +485,7 @@ val CardShape = RoundedCornerShape(KBCornerCardDp)
 // of a few-dp-tall bar genuinely does depend on the exact value.
 val KBShapePanel = RoundedCornerShape(18.dp) // dialogs, panels, hero cards
 val KBShapeDialog = RoundedCornerShape(24.dp) // one floating dialog/menu plate
+val KBShapeSheet = RoundedCornerShape(28.dp) // phone bottom-sheet plate (sheet family)
 val KBShapeRow = RoundedCornerShape(16.dp) // menu and settings rows
 val KBShapeCard = CardShape // cards, tiles, inner rows, list rows
 val KBShapeChip = RoundedCornerShape(10.dp) // rating / badge chips
@@ -796,6 +798,18 @@ object KBType {
     )
 }
 
+/**
+ * Material 3's five shape slots on the app's own radii, mirroring the phone
+ * theme's standard slots. The phone-only increased slots stay in MobileTheme.
+ */
+private val KBStreamShapes = Shapes(
+    extraSmall = KBShapeSmall,
+    small = KBShapeCard,
+    medium = KBShapeCard,
+    large = KBShapePanel,
+    extraLarge = KBShapePanel,
+)
+
 @Composable
 fun KBStreamTheme(content: @Composable () -> Unit) {
     // darkColorScheme() builds a fresh ColorScheme. It is the provider value of
@@ -804,6 +818,7 @@ fun KBStreamTheme(content: @Composable () -> Unit) {
     val colorScheme = remember(KBAccent, KBVoid, KBSurface) { KBStreamColorScheme }
     MaterialTheme(
         colorScheme = colorScheme,
+        shapes = KBStreamShapes,
         typography = KBStreamTypography,
         content = content
     )

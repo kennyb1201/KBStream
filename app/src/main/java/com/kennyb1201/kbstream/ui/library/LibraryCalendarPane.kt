@@ -71,6 +71,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -635,15 +636,15 @@ private fun CalendarGrid(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(12.dp, androidx.compose.foundation.shape.RoundedCornerShape(20.dp), clip = false)
+            .shadow(12.dp, KBShapePanel, clip = false)
             .background(
                 KBSurfaceRaised.copy(alpha = 0.82f),
-                androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+                KBShapePanel
             )
             .border(
                 1.dp,
                 KBTextLo.copy(alpha = 0.18f),
-                androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+                KBShapePanel
             )
             .padding(8.dp)
     ) {

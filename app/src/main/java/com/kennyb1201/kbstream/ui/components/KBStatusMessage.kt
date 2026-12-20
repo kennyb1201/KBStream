@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
@@ -35,6 +34,7 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -93,7 +93,7 @@ fun KBStatusMessage(
 ) {
     val retryRequester = remember { FocusRequester() }
     val isError = !loading && icon == KB_STATUS_ICON_ERROR
-    val plateShape = if (message.length > 32) RoundedCornerShape(22.dp) else KBShapePill
+    val plateShape = if (message.length > 32) KBShapePanel else KBShapePill
 
     /*
      * The card fades up where it will sit, once, on first composition.
