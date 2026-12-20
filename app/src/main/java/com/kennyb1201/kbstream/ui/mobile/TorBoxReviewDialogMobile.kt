@@ -39,6 +39,7 @@ import com.kennyb1201.kbstream.ui.settings.filedCountLine
 import com.kennyb1201.kbstream.ui.settings.isSeries
 import com.kennyb1201.kbstream.ui.settings.isSyncMark
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -124,6 +125,7 @@ internal fun TorBoxReviewDialogMobile(
                                         selected + row.key
                                     }
                                 },
+                                shape = KBShapeRow,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -131,7 +133,7 @@ internal fun TorBoxReviewDialogMobile(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(KBSurfaceRaised, KBShapeSmall)
+                                        .background(KBSurfaceRaised, KBShapeRow)
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Box(
@@ -187,7 +189,7 @@ internal fun TorBoxReviewDialogMobile(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(KBSurface, KBShapeSmall)
+                            .background(KBSurface, KBShapeRow)
                             .padding(top = 10.dp)
                     ) {
                         Text(

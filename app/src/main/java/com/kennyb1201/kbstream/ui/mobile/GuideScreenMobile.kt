@@ -125,6 +125,7 @@ import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -1975,9 +1976,9 @@ private fun MobileGuideSetup(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(KBShapePill)
+                                .clip(KBShapeRow)
                                 .background(KBSurfaceRaised.copy(alpha = 0.82f))
-                                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
+                                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2395,7 +2396,7 @@ private fun MobileCatchupDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(KBShapeCard)
+                                .clip(KBShapeRow)
                                 .clickable { onPlay(program) }
                                 .background(KBSurfaceRaised.copy(alpha = 0.7f))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)

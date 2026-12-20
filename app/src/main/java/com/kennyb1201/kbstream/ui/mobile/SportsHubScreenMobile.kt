@@ -131,6 +131,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -2100,7 +2101,7 @@ private fun StandingRowMobile(
     KBCard(
         onClick = onOpenSeason,
         onLongClick = onToggleFollow,
-        shape = KBShapeCard,
+        shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -2226,7 +2227,7 @@ private fun MobileReminderToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapePill)
+            .clip(KBShapeRow)
             .background(KBSurfaceRaised)
             .clickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2488,7 +2489,7 @@ private fun StatsSectionMobile(game: SportsGame, summary: EspnGameSummary) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised.copy(alpha = 0.45f), KBShapePill)
+                    .background(KBSurfaceRaised.copy(alpha = 0.45f), KBShapeRow)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2732,12 +2733,13 @@ private fun FavoriteTeamsDialogMobile(
                 val followed = team.favoriteKey in favoriteKeys
                 KBCard(
                     onClick = { onToggle(team, !followed) },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapePill)
+                            .background(KBSurfaceRaised, KBShapeRow)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -2888,11 +2890,11 @@ private fun LazyListScope.teamScheduleGroupMobile(
 /** One fixture in a season: when, who, and what happened. */
 @Composable
 private fun TeamScheduleRowMobile(game: SportsGame, onClick: () -> Unit) {
-    KBCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    KBCard(onClick = onClick, shape = KBShapeRow, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapePill)
+                .background(KBSurfaceRaised, KBShapeRow)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(
@@ -2980,12 +2982,13 @@ private fun LeaguesPanelMobile(
                 )
                 KBCard(
                     onClick = { onToggleReminders(!reminders) },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapePill)
+                            .background(KBSurfaceRaised, KBShapeRow)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -3033,11 +3036,15 @@ private fun LeagueToggleRowMobile(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        KBCard(onClick = { onToggle(!checked) }, modifier = Modifier.weight(1f)) {
+        KBCard(
+            onClick = { onToggle(!checked) },
+            shape = KBShapeRow,
+            modifier = Modifier.weight(1f)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapePill)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -3086,12 +3093,13 @@ private fun ClearMemoryRowMobile(onClear: () -> Unit) {
             onClear()
             cleared = true
         },
+        shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapePill)
+                .background(KBSurfaceRaised, KBShapeRow)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically

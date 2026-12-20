@@ -3772,11 +3772,12 @@ private fun ChannelRowCard(
     // dim and the animated accent bar were removed - a static 3% dim put every
     // channel row in a graphics layer for no visible gain, and the bar only
     // needs the final focused/selected tint.
-    val rowShape = KBShapeCard
+    val rowShape = KBShapeRow
 
     KBCard(
     onClick = onClick,
     onLongClick = onLongClick,
+    shape = rowShape,
     // Horizontal inset keeps the focused border + glow from clipping
     // against the channel list's viewport edges (LazyColumn clips
     // children to its bounds; the glow paints outside the card bounds).
@@ -4424,7 +4425,7 @@ private fun CatchupDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     programs.forEach { program ->
-                        KBCard(onClick = { onPlay(program) }, modifier = Modifier.fillMaxWidth()) {
+                        KBCard(onClick = { onPlay(program) }, shape = KBShapeRow, modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier

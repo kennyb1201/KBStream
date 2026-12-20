@@ -19,7 +19,9 @@ import org.junit.Test
  * bars and dots without fillMaxWidth are the badge family and pass. Variable
  * shapes (posterEdgeShape(), tileShape, rowShape, dialogShape, shape) pass only
  * when the same variable paints inside or the card is named in the variable
- * allowlist with a reason.
+ * allowlist with a reason. Batch D also moved SportsHub, TorBox review and
+ * Guide rows (TV and phone) into KBShapeRow; those sites are named in the
+ * batch D assertions below.
  */
 class ShapeFamilyContractTest {
 
@@ -49,109 +51,6 @@ class ShapeFamilyContractTest {
         val marker: String,
         val batch: String,
         val reason: String
-    )
-
-    /**
-     * Full-width row plates that still paint another shape token.
-     *
-     * Batch A moved Settings rows to KBShapeRow. Batch C moves the six dialog
-     * rows (a PillChip inside a full-width card) to the row-variant chip; that
-     * list is separate below. Batch D moves the SportsHub and TorBox review rows
-     * and the Guide channel row; until it lands, each site is named here with
-     * the reason it is pending so a new mismatch cannot hide among them.
-     */
-    private val pendingFullWidthRows = listOf(
-        PendingSite(
-            "iptv/GuideScreen.kt",
-            "Guide channel row",
-            ".clip(rowShape)",
-            "D",
-            "channel row still clips to local rowShape (KBShapeCard); Batch D moves the row to KBShapeRow"
-        ),
-        PendingSite(
-            "mobile/SportsHubScreenMobile.kt",
-            "SportsHub phone: followed team row",
-            "onToggle(team, !followed)",
-            "D",
-            "full-width plate is KBShapePill; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "mobile/SportsHubScreenMobile.kt",
-            "SportsHub phone: team schedule row",
-            "matchupLine(game)",
-            "D",
-            "full-width plate is KBShapePill; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "mobile/SportsHubScreenMobile.kt",
-            "SportsHub phone: game reminders row",
-            "onToggleReminders(!reminders)",
-            "D",
-            "full-width plate is KBShapePill; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "mobile/SportsHubScreenMobile.kt",
-            "SportsHub phone: league toggle row",
-            "league.label",
-            "D",
-            "full-width plate is KBShapePill; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "mobile/SportsHubScreenMobile.kt",
-            "SportsHub phone: clear memory row",
-            "sports_forget_learned_channel_picks",
-            "D",
-            "full-width plate is KBShapePill; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "sports/SportsHubScreen.kt",
-            "SportsHub TV: followed team row",
-            "onToggle(!followed)",
-            "D",
-            "full-width plate is KBShapeChip; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "sports/SportsHubScreen.kt",
-            "SportsHub TV: league toggle row",
-            "league.label",
-            "D",
-            "full-width plate is KBShapeChip; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "sports/SportsHubScreen.kt",
-            "SportsHub TV: reminders row",
-            "sports_notify_me_when_followed_teams_play",
-            "D",
-            "full-width plate is KBShapeChip; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "sports/SportsHubScreen.kt",
-            "SportsHub TV: per-game reminder row",
-            "sports_remind_me_when_this_game_starts",
-            "D",
-            "full-width plate is KBShapeChip; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "sports/SportsHubScreen.kt",
-            "SportsHub TV: clear memory row",
-            "sports_forget_learned_channel_picks",
-            "D",
-            "full-width plate is KBShapeChip; Batch D moves it to KBShapeRow"
-        ),
-        PendingSite(
-            "settings/TorBoxReviewDialog.kt",
-            "TorBox review dialog row (TV)",
-            "selected + row.key",
-            "D",
-            "full-width plate is KBShapeSmall; Batch D moves the row plate to KBShapeRow and keeps the checkbox square Small"
-        ),
-        PendingSite(
-            "mobile/TorBoxReviewDialogMobile.kt",
-            "TorBox review dialog row (phone)",
-            "selected + row.key",
-            "D",
-            "full-width plate is KBShapeSmall; Batch D moves the row plate to KBShapeRow and keeps the checkbox square Small"
-        )
     )
 
     /**
@@ -549,38 +448,6 @@ class ShapeFamilyContractTest {
         return String(out)
     }
 
-    private fun filterPending(
-        cards: List<CardCall>,
-        violation: (CardCall) -> String?,
-        allowlist: List<PendingSite>
-    ): List<String> {
-        val matched = mutableListOf<String>()
-        val unclassified = mutableListOf<String>()
-        cards.forEach { card ->
-            val problem = violation(card) ?: return@forEach
-            val entry = allowlist.firstOrNull {
-                it.file == card.file &&
-                    (card.header + "\n" + card.content).contains(it.marker)
-            }
-            if (entry == null) {
-                unclassified += "$problem (${card.file}:${card.line})"
-            } else {
-                matched += entry.label
-            }
-        }
-        assertTrue(
-            "unclassified shape mismatches (classify per shape family or fix):\n" +
-                unclassified.joinToString("\n"),
-            unclassified.isEmpty()
-        )
-        assertEquals(
-            "allowlist entries must match actual sites exactly; remove an entry once its batch lands",
-            allowlist.map { it.label }.sorted(),
-            matched.distinct().sorted()
-        )
-        return matched
-    }
-
     @Test
     fun `full-width inner paint matches the wrapper shape family`() {
         val cards = allCards()
@@ -592,17 +459,19 @@ class ShapeFamilyContractTest {
                 cards.any { it.file == "mobile/SportsHubScreenMobile.kt" } &&
                 cards.any { it.file == "iptv/GuideScreen.kt" }
         )
-        filterPending(
-            cards,
-            violation = { card ->
-                val wrong = card.paints.firstOrNull {
-                    it.chainHasFillMaxWidth && it.shape != card.wrapperShape
-                }
-                wrong?.let {
-                    "full-width ${it.kind} paints ${it.shape} under wrapper ${card.wrapperShape} (line ${it.line})"
-                }
-            },
-            allowlist = pendingFullWidthRows
+        val violations = cards.mapNotNull { card ->
+            val wrong = card.paints.firstOrNull {
+                it.chainHasFillMaxWidth && it.shape != card.wrapperShape
+            }
+            wrong?.let {
+                "${card.file}:${card.line} full-width ${it.kind} paints ${it.shape} " +
+                    "under wrapper ${card.wrapperShape} (paint line ${it.line})"
+            }
+        }
+        assertTrue(
+            "full-width inner paint must use the wrapper shape family:\n" +
+                violations.joinToString("\n"),
+            violations.isEmpty()
         )
     }
 
@@ -797,6 +666,239 @@ class ShapeFamilyContractTest {
         assertTrue(
             "SettingsRowContent (shared ToggleRow/NavigationRow plate) must paint KBShapeRow",
             rowContent.contains("KBShapeRow") && !rowContent.contains("KBShapeCard")
+        )
+    }
+
+    @Test
+    fun `SportsHub TorBox and Guide rows use the row family`() {
+        fun functionBody(source: String, signature: String): String =
+            source.substringAfter(signature).substringBefore("\n@Composable")
+
+        val sportsTvSource = File(uiDir, "sports/SportsHubScreen.kt").readText()
+        val sportsTvCards = cardsIn(File(uiDir, "sports/SportsHubScreen.kt"))
+        val sportsPhoneSource = File(uiDir, "mobile/SportsHubScreenMobile.kt").readText()
+        val sportsPhoneCards = cardsIn(File(uiDir, "mobile/SportsHubScreenMobile.kt"))
+
+        fun requireRowCard(
+            cards: List<CardCall>,
+            label: String,
+            headerMarker: String? = null,
+            contentMarker: String? = null,
+            requireInnerRow: Boolean = true
+        ) {
+            val card = cards.firstOrNull { card ->
+                (headerMarker == null || card.header.contains(headerMarker)) &&
+                    (contentMarker == null || card.content.contains(contentMarker))
+            }
+            assertTrue("$label card must be found", card != null)
+            card!!
+            assertEquals("$label wrapper must be KBShapeRow", "KBShapeRow", card.wrapperShape)
+            if (requireInnerRow) {
+                assertTrue(
+                    "$label inner plate must paint KBShapeRow",
+                    card.content.contains("KBShapeRow") &&
+                        !card.content.contains("KBShapeChip") &&
+                        !card.content.contains("background(KBSurfaceRaised, KBShapePill)") &&
+                        !card.content.contains("background(KBSurfaceRaised, KBShapeSmall)")
+                )
+            }
+        }
+
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV followed team row",
+            headerMarker = "onToggle(!followed)",
+            contentMarker = "sports_following"
+        )
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV league toggle row",
+            headerMarker = "onToggle(!checked)",
+            contentMarker = "league.label"
+        )
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV reminders row",
+            headerMarker = "onToggle(!checked)",
+            contentMarker = "sports_notify_me_when_followed_teams_play"
+        )
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV per-game reminder row",
+            headerMarker = "onClick = onToggle",
+            contentMarker = "sports_remind_me_when_this_game_starts"
+        )
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV clear memory row",
+            contentMarker = "sports_forget_learned_channel_picks"
+        )
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV team schedule row",
+            headerMarker = "modifier = modifier.fillMaxWidth()",
+            contentMarker = "SportsTeamScheduleRules.dateLine(game",
+            requireInnerRow = false
+        )
+        requireRowCard(
+            sportsTvCards,
+            "SportsHub TV standings row",
+            headerMarker = "onLongClick = onToggleFollow",
+            requireInnerRow = false
+        )
+
+        val backupRows = sportsTvCards.filter {
+            it.content.contains("BackupChannelLabel(channel = backup)")
+        }
+        assertEquals("SportsHub TV backup feed rows must be found", 2, backupRows.size)
+        backupRows.forEach { card ->
+            assertEquals(
+                "SportsHub TV backup feed row wrapper must be KBShapeRow",
+                "KBShapeRow",
+                card.wrapperShape
+            )
+        }
+        val watchCards = sportsTvCards.filter { it.content.contains("WatchButtonLabel(") }
+        assertTrue("SportsHub TV watch action cards must be found", watchCards.isNotEmpty())
+        watchCards.forEach { card ->
+            assertEquals(
+                "SportsHub TV watch action button must stay KBShapePill",
+                "KBShapePill",
+                card.wrapperShape
+            )
+        }
+
+        val statRow = functionBody(sportsTvSource, "private fun StatCompareRow(")
+        assertTrue(
+            "SportsHub TV stat row clip must use KBShapeRow",
+            statRow.contains(".clip(KBShapeRow)") && !statRow.contains(".clip(KBShapeChip)")
+        )
+        val backupLabel = functionBody(sportsTvSource, "private fun BackupChannelLabel(")
+        assertTrue(
+            "SportsHub TV backup label plate must paint KBShapeRow",
+            backupLabel.contains(".background(KBSurfaceRaised, KBShapeRow)") &&
+                !backupLabel.contains("KBShapePill")
+        )
+        val watchLabel = functionBody(sportsTvSource, "private fun WatchButtonLabel(")
+        assertTrue(
+            "SportsHub TV watch button label must stay a pill",
+            watchLabel.contains("KBShapePill") && !watchLabel.contains("KBShapeRow")
+        )
+
+        requireRowCard(
+            sportsPhoneCards,
+            "SportsHub phone followed team row",
+            headerMarker = "onToggle(team, !followed)",
+            contentMarker = "sports_following"
+        )
+        requireRowCard(
+            sportsPhoneCards,
+            "SportsHub phone team schedule row",
+            contentMarker = "matchupLine(game)"
+        )
+        requireRowCard(
+            sportsPhoneCards,
+            "SportsHub phone reminders row",
+            headerMarker = "onToggleReminders(!reminders)"
+        )
+        requireRowCard(
+            sportsPhoneCards,
+            "SportsHub phone league toggle row",
+            headerMarker = "onToggle(!checked)",
+            contentMarker = "league.label"
+        )
+        requireRowCard(
+            sportsPhoneCards,
+            "SportsHub phone clear memory row",
+            contentMarker = "sports_forget_learned_channel_picks"
+        )
+        requireRowCard(
+            sportsPhoneCards,
+            "SportsHub phone standings row",
+            headerMarker = "onLongClick = onToggleFollow",
+            requireInnerRow = false
+        )
+
+        val reminderRow = functionBody(sportsPhoneSource, "private fun MobileReminderToggleRow(")
+        assertTrue(
+            "SportsHub phone reminder toggle row clip must use KBShapeRow",
+            reminderRow.contains(".clip(KBShapeRow)") && !reminderRow.contains(".clip(KBShapePill)")
+        )
+        val statsRow = functionBody(sportsPhoneSource, "private fun StatsSectionMobile(")
+        assertTrue(
+            "SportsHub phone stat row plate must paint KBShapeRow",
+            statsRow.contains("KBSurfaceRaised.copy(alpha = 0.45f), KBShapeRow)") &&
+                !statsRow.contains("KBSurfaceRaised.copy(alpha = 0.45f), KBShapePill)")
+        )
+
+        listOf(
+            "settings/TorBoxReviewDialog.kt" to "TorBox review dialog (TV)",
+            "mobile/TorBoxReviewDialogMobile.kt" to "TorBox review dialog (phone)"
+        ).forEach { (path, label) ->
+            val source = File(uiDir, path).readText()
+            val row = cardsIn(File(uiDir, path)).firstOrNull { card ->
+                (card.header + "\n" + card.content).contains("selected + row.key")
+            }
+            assertTrue("$label row must be found", row != null)
+            row!!
+            assertEquals("$label row wrapper must be KBShapeRow", "KBShapeRow", row.wrapperShape)
+            assertTrue(
+                "$label row plate must paint KBShapeRow",
+                row.content.contains("background(KBSurfaceRaised, KBShapeRow)") &&
+                    !row.content.contains("background(KBSurfaceRaised, KBShapeSmall)")
+            )
+            assertEquals(
+                "$label checkbox square must stay KBShapeSmall for its border and fill",
+                2,
+                Regex("(?<![A-Za-z0-9_])KBShapeSmall(?![A-Za-z0-9_])").findAll(row.content).count()
+            )
+            assertTrue(
+                "$label pinned footer bar must use KBShapeRow",
+                source.contains(".background(KBSurface, KBShapeRow)") &&
+                    !source.contains(".background(KBSurface, KBShapeSmall)")
+            )
+        }
+
+        val guideTvSource = File(uiDir, "iptv/GuideScreen.kt").readText()
+        val guideTvCards = cardsIn(File(uiDir, "iptv/GuideScreen.kt"))
+        val channelRow = guideTvCards.firstOrNull { it.content.contains(".clip(rowShape)") }
+        assertTrue("Guide TV channel row must be found", channelRow != null)
+        channelRow!!
+        assertEquals(
+            "Guide TV channel row wrapper must paint the same rowShape variable",
+            "rowShape",
+            channelRow.wrapperShape
+        )
+        assertTrue(
+            "Guide TV channel rowShape must be KBShapeRow",
+            guideTvSource.contains("val rowShape = KBShapeRow") &&
+                !guideTvSource.contains("val rowShape = KBShapeCard")
+        )
+        val catchupRow = guideTvCards.firstOrNull { it.header.contains("onPlay(program)") }
+        assertTrue("Guide TV catchup program row must be found", catchupRow != null)
+        assertEquals(
+            "Guide TV catchup program row wrapper must be KBShapeRow",
+            "KBShapeRow",
+            catchupRow!!.wrapperShape
+        )
+
+        val guidePhoneSource = File(uiDir, "mobile/GuideScreenMobile.kt").readText()
+        val setupRowRegex = Regex(
+            "\\.clip\\(KBShapeRow\\)\\s*" +
+                "\\.background\\(KBSurfaceRaised\\.copy\\(alpha = 0\\.82f\\)\\)\\s*" +
+                "\\.border\\(1\\.dp, KBTextLo\\.copy\\(alpha = 0\\.18f\\), KBShapeRow\\)"
+        )
+        assertTrue(
+            "Guide phone playlist source rows must clip and border on KBShapeRow",
+            setupRowRegex.containsMatchIn(guidePhoneSource) &&
+                !guidePhoneSource.contains(".border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)")
+        )
+        val catchupRowRegex = Regex(
+            "\\.clip\\(KBShapeRow\\)\\s*\\.clickable \\{ onPlay\\(program\\) \\}"
+        )
+        assertTrue(
+            "Guide phone catchup program rows must clip to KBShapeRow",
+            catchupRowRegex.containsMatchIn(guidePhoneSource)
         )
     }
 }

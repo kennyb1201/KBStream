@@ -38,6 +38,7 @@ import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -165,6 +166,7 @@ internal fun TorBoxReviewDialog(
                                         selected + row.key
                                     }
                                 },
+                                shape = KBShapeRow,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -172,7 +174,7 @@ internal fun TorBoxReviewDialog(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(KBSurfaceRaised, KBShapeSmall)
+                                        .background(KBSurfaceRaised, KBShapeRow)
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Box(
@@ -227,7 +229,7 @@ internal fun TorBoxReviewDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurface, KBShapeSmall)
+                        .background(KBSurface, KBShapeRow)
                         .padding(top = 10.dp)
                 ) {
                     Text(

@@ -161,6 +161,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -3570,6 +3571,7 @@ private fun FavoriteTeamRow(
 ) {
     KBCard(
         onClick = { onToggle(!followed) },
+        shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -3580,7 +3582,7 @@ private fun FavoriteTeamRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeChip)
+                .background(KBSurfaceRaised, KBShapeRow)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -4173,7 +4175,7 @@ private fun StandingsRow(
         onClick = onOpenSeason,
         onLongClick = onToggleFollow,
         focusedScale = KBFocusRow,
-        shape = KBShapeCard,
+        shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -4482,7 +4484,7 @@ private fun TournamentDetailSheet(
                                     onPlay(listOf(backup) + channels.filter { it.id != backup.id })
                                 },
                                 focusedScale = KBFocusRow,
-                                shape = KBShapePill,
+                                shape = KBShapeRow,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(backupButtons[index])
@@ -5152,7 +5154,7 @@ private fun TeamScheduleRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    KBCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    KBCard(onClick = onClick, shape = KBShapeRow, modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -5399,7 +5401,7 @@ private fun ColumnScope.DetailSheetBody(
                         onPlay(listOf(backup) + channels.filter { it.id != backup.id })
                     },
                     focusedScale = KBFocusRow,
-                    shape = KBShapePill,
+                    shape = KBShapeRow,
                     // Pill to pill, in the order they are drawn; the last one
                     // keeps the platform's own search below it. The FIRST one
                     // additionally names the body's top anchor as the stop above
@@ -5557,7 +5559,7 @@ private fun StatCompareRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(KBShapeChip)
+            .clip(KBShapeRow)
             .background(if (focused) KBSurfaceRaised else Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
             .focusRequester(focusRequester)
@@ -5615,7 +5617,7 @@ private fun teamBarColor(colorHex: String?, fallback: Color): Color {
     return Color(red, green, blue)
 }
 
-/** One backup feed's row: the channel's own name, on the same pill as Watch. */
+/** One backup feed's row: the channel's own name, on the row family plate. */
 @Composable
 private fun BackupChannelLabel(channel: IptvChannel) {
     Text(
@@ -5627,7 +5629,7 @@ private fun BackupChannelLabel(channel: IptvChannel) {
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .background(KBSurfaceRaised, KBShapePill)
+            .background(KBSurfaceRaised, KBShapeRow)
             .padding(vertical = 12.dp)
     )
 }
@@ -5915,6 +5917,7 @@ private fun LeagueToggleRow(
         // target, which is what focus on open lands on.
         KBCard(
             onClick = { onToggle(!checked) },
+            shape = KBShapeRow,
             modifier = Modifier
                 .weight(1f)
                 .then(
@@ -5925,7 +5928,7 @@ private fun LeagueToggleRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeChip)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -6031,11 +6034,11 @@ private fun ReminderToggleRow(
     checked: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
-    KBCard(onClick = { onToggle(!checked) }, modifier = Modifier.fillMaxWidth()) {
+    KBCard(onClick = { onToggle(!checked) }, shape = KBShapeRow, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeChip)
+                .background(KBSurfaceRaised, KBShapeRow)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -6090,11 +6093,11 @@ private fun GameReminderRow(
         )
         return
     }
-    KBCard(onClick = onToggle, focusedScale = KBFocusRow, modifier = Modifier.fillMaxWidth()) {
+    KBCard(onClick = onToggle, focusedScale = KBFocusRow, shape = KBShapeRow, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeChip)
+                .background(KBSurfaceRaised, KBShapeRow)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -6136,12 +6139,13 @@ private fun ClearMemoryRow(onClear: () -> Unit) {
             onClear()
             cleared = true
         },
+        shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KBSurfaceRaised, KBShapeChip)
+                .background(KBSurfaceRaised, KBShapeRow)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
