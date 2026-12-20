@@ -87,7 +87,7 @@ class SportsTournamentCardDetailContractTest {
         )
         assertTrue(
             "and the line's own loading wording is the shared one",
-            hub.contains("!matchingDone -> \"Finding channel…\"")
+            hub.contains("!matchingDone -> stringResource(R.string.sports_finding_channel)")
         )
     }
 
@@ -154,7 +154,7 @@ class SportsTournamentCardDetailContractTest {
         assertTrue(
             "the other feeds the playlist holds are the sheet's own rows",
             sheet.contains("val backups = channels.drop(1)") &&
-                sheet.contains("text = \"BACKUP CHANNELS\"")
+                sheet.contains("text = stringResource(R.string.sports_backup_channels)")
         )
         assertTrue(
             "and a tap on one reports the viewer's choice, then plays it first",

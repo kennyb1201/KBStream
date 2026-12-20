@@ -113,7 +113,8 @@ class BatchO2StringsContractTest {
             "ui/mobile/AddonsScreenMobile.kt",
             "ui/settings/SettingsScreen.kt",
             "ui/mobile/SettingsScreenMobile.kt",
-            "ui/mobile/SportsHubScreenMobile.kt"
+            "ui/mobile/SportsHubScreenMobile.kt",
+            "ui/sports/SportsHubScreen.kt"
         ).forEach { relative ->
             val source = File(main, relative).readText()
             val allowed = when (relative) {
@@ -121,7 +122,8 @@ class BatchO2StringsContractTest {
                     "FRAME RATE DIAGNOSTICS",
                     "A TV only blanks the screen to change rate"
                 )
-                "ui/mobile/SportsHubScreenMobile.kt" -> listOf(
+                "ui/mobile/SportsHubScreenMobile.kt",
+                "ui/sports/SportsHubScreen.kt" -> listOf(
                     "text = \"@\"",
                     "text = \"-\""
                 )

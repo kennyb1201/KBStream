@@ -61,7 +61,7 @@ class SportsLeaguesPanelContractTest {
             panel.contains(".weight(1f)")
         )
         val list = panel.indexOf(".weight(1f)")
-        val done = panel.indexOf("KBButton(label = \"DONE\"")
+        val done = panel.indexOf("KBButton(label = stringResource(R.string.action_done)")
         assertTrue("DONE must still be drawn", done >= 0)
         assertTrue(
             "DONE must follow the list, inside the plate, so it is laid out after the list takes the slack",

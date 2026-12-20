@@ -230,11 +230,11 @@ class SportsHubLayoutContractTest {
     fun `every section heading counts its contents`() {
         assertTrue(
             "UPCOMING says how many",
-            flat.contains("SportsSectionHeader(title = \"UPCOMING\", count = upcoming.size)")
+            flat.contains("SportsSectionHeader(title = stringResource(R.string.sports_upcoming), count = upcoming.size)")
         )
         assertTrue(
             "and so does FINAL",
-            flat.contains("SportsSectionHeader(title = \"FINAL\", count = final.size)")
+            flat.contains("SportsSectionHeader(title = stringResource(R.string.sports_final), count = final.size)")
         )
     }
 
@@ -282,7 +282,7 @@ class SportsHubLayoutContractTest {
         // in this file already call it the hub.
         assertTrue(
             "the page title is the hub's own name",
-            flat.contains("KBPageTitle(text = \"SPORTS HUB\")")
+            flat.contains("KBPageTitle(text = stringResource(R.string.sports_sports_hub))")
         )
         assertFalse(
             "and the bare section word is gone from the title",

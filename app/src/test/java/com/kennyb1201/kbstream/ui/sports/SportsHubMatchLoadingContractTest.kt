@@ -73,16 +73,16 @@ class SportsHubMatchLoadingContractTest {
         val line = slice(hub, "private fun ChannelLine(", "private fun TournamentCard(")
         assertTrue(
             "with matching unfinished the line says it is looking",
-            line.contains("!matchingDone -> \"Finding channel…\"")
+            line.contains("!matchingDone -> stringResource(R.string.sports_finding_channel)")
         )
         assertTrue(
             "and only once it is done do the two settled facts appear, the missing lineup first",
-            line.contains("lineupMissing -> \"Lineup not loaded\"") &&
-                line.contains("else -> \"Not in your playlist\"")
+            line.contains("lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)") &&
+                line.contains("else -> stringResource(R.string.sports_not_in_your_playlist)")
         )
         assertTrue(
             "the loading branch is tested before the no-match ones, or the claim would show first",
-            line.indexOf("!matchingDone") < line.indexOf("else -> \"Not in your playlist\"")
+            line.indexOf("!matchingDone") < line.indexOf("R.string.sports_not_in_your_playlist")
         )
     }
 

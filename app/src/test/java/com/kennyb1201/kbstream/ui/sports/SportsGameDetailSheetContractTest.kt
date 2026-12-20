@@ -171,7 +171,7 @@ class SportsGameDetailSheetContractTest {
         assertTrue(
             "under a heading drawn only when there is something under it",
             sheet.contains("if (backups.isNotEmpty()) {") &&
-                sheet.contains("text = \"BACKUP CHANNELS\"")
+                sheet.contains("text = stringResource(R.string.sports_backup_channels)")
         )
         assertTrue(
             "each row switches to that feed and keeps the others behind it",
@@ -192,12 +192,12 @@ class SportsGameDetailSheetContractTest {
     fun `a hub with no lineup says so instead of accusing every game`() {
         assertTrue(
             "the card's line says it is still looking before it claims a no-match",
-            hub.contains("!matchingDone -> \"Finding channel…\"")
+            hub.contains("!matchingDone -> stringResource(R.string.sports_finding_channel)")
         )
         assertTrue(
             "and then distinguishes the two settled facts",
-            hub.contains("lineupMissing -> \"Lineup not loaded\"") &&
-                hub.contains("else -> \"Not in your playlist\"")
+            hub.contains("lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)") &&
+                hub.contains("else -> stringResource(R.string.sports_not_in_your_playlist)")
         )
         assertTrue(
             "driven by the hub's own status rather than by the game",
@@ -211,7 +211,8 @@ class SportsGameDetailSheetContractTest {
         )
         assertTrue(
             "and the notice is a pressable card with the retry on it",
-            hub.contains("onClick = onRetry") && hub.contains("text = \"LOAD LINEUP\"")
+            hub.contains("onClick = onRetry") &&
+                hub.contains("R.string.sports_load_lineup")
         )
     }
 

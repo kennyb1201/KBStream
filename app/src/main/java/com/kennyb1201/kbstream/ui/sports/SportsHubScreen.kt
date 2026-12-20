@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.sports
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -70,6 +71,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -741,10 +744,10 @@ fun SportsHubScreen(
 
             if (leagues.isEmpty()) {
                 KBStatusMessage(
-                    title = "No leagues enabled",
-                    message = "Turn on a league to see its games and the channel carrying them.",
+                    title = stringResource(R.string.sports_no_leagues_enabled),
+                    message = stringResource(R.string.sports_turn_on_a_league_to_see_its),
                     icon = KB_STATUS_ICON_EMPTY,
-                    actionLabel = "CHOOSE LEAGUES",
+                    actionLabel = stringResource(R.string.sports_choose_leagues),
                     onRetry = { showLeagues = true },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -866,7 +869,7 @@ fun SportsHubScreen(
                         // the no-results sentence for the length of the load
                         // (audit finding 12, 2026-12-01).
                         KBStatusMessage(
-                            message = "Loading scores…",
+                            message = stringResource(R.string.sports_loading_scores_2),
                             loading = true,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -876,7 +879,7 @@ fun SportsHubScreen(
                         // "on the loaded schedule" read as a failure when the
                         // game was simply tomorrow.
                         KBStatusMessage(
-                            title = "No games found",
+                            title = stringResource(R.string.sports_no_games_found),
                             message = SportsDayRules.searchEmptyMessage(selectedDay, searchQuery),
                             icon = KB_STATUS_ICON_EMPTY,
                             modifier = Modifier.fillMaxSize()
@@ -967,7 +970,7 @@ fun SportsHubScreen(
 
             when {
                 section == null -> KBStatusMessage(
-                    message = "Loading scores…",
+                    message = stringResource(R.string.sports_loading_scores_2),
                     loading = true,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -976,8 +979,8 @@ fun SportsHubScreen(
                 // are different questions: "you have not picked anyone" is a
                 // how-to, and "nobody you follow is on" is a schedule.
                 favoritesTab && favoriteKeys.isEmpty() -> KBStatusMessage(
-                    title = "No favorite teams yet",
-                    message = "Long-press a game on any league tab and pick the teams you follow.",
+                    title = stringResource(R.string.sports_no_favorite_teams_yet),
+                    message = stringResource(R.string.sports_long_press_a_game_on_any_league),
                     icon = KB_STATUS_ICON_EMPTY,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -988,7 +991,7 @@ fun SportsHubScreen(
                     // so without this it would announce "none of your teams are
                     // playing tomorrow" for the length of the load (Sports M2).
                     isLoading && section.games.isEmpty() -> KBStatusMessage(
-                        message = "Loading scores…",
+                        message = stringResource(R.string.sports_loading_scores_2),
                         loading = true,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1016,8 +1019,8 @@ fun SportsHubScreen(
                     // section) could never apply to this tab. The sections it
                     // was built from are right here, so ask them.
                     sections.any { it.failed } -> KBStatusMessage(
-                        title = "Couldn't reach ESPN",
-                        message = "Scores are unavailable right now.",
+                        title = stringResource(R.string.sports_couldnt_reach_espn),
+                        message = stringResource(R.string.sports_scores_are_unavailable_right_now),
                         onRetry = { viewModel.refresh() },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1027,7 +1030,7 @@ fun SportsHubScreen(
                     // slate the viewer asked for tomorrow read as a broken tab.
                     else -> KBStatusMessage(
                         title = if (selectedDay == SportsDayRules.TODAY) {
-                            "Nothing on"
+                            stringResource(R.string.sports_nothing_on)
                         } else {
                             SportsDayRules.label(selectedDay)
                         },
@@ -1043,8 +1046,11 @@ fun SportsHubScreen(
                 // unreachable.
                 section.failed && section.games.isEmpty() && section.tournaments.isEmpty() ->
                     KBStatusMessage(
-                        title = "Couldn't reach ESPN",
-                        message = "Scores for ${section.league.label} are unavailable right now.",
+                        title = stringResource(R.string.sports_couldnt_reach_espn),
+                        message = stringResource(
+                            R.string.sports_scores_for_league_unavailable,
+                            section.league.label
+                        ),
                         onRetry = { viewModel.refresh() },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1055,7 +1061,7 @@ fun SportsHubScreen(
                     // reads "on the schedule right now" cannot tell whether the
                     // day is empty or the hub is stale.
                     title = if (selectedDay == SportsDayRules.TODAY) {
-                        "Nothing on"
+                        stringResource(R.string.sports_nothing_on)
                     } else {
                         SportsDayRules.label(selectedDay)
                     },
@@ -1083,8 +1089,8 @@ fun SportsHubScreen(
 
         if (isLoading && sections.isEmpty()) {
             KBStatusMessage(
-                title = "Loading sports",
-                message = "Fetching today's games…",
+                title = stringResource(R.string.sports_loading_sports),
+                message = stringResource(R.string.sports_fetching_todays_games),
                 loading = true,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1242,9 +1248,9 @@ private fun SportsHeader(
         verticalAlignment = Alignment.Top
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            KBPageTitle(text = "SPORTS HUB")
+            KBPageTitle(text = stringResource(R.string.sports_sports_hub))
             Text(
-                text = "Live scores • tap to watch • long-press a game to follow its teams",
+                text = stringResource(R.string.sports_live_scores_tap_to_watch_long_press),
                 style = MaterialTheme.typography.bodyMedium,
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 2.dp)
@@ -1505,7 +1511,7 @@ private fun SportsSearchField(
     KBTextField(
         value = query,
         onValueChange = onQueryChanged,
-        placeholder = "Search teams or events…",
+        placeholder = stringResource(R.string.sports_search_teams_or_events),
         modifier = modifier.width(SEARCH_FIELD_WIDTH_DP.dp),
         focusRequester = focusRequester,
         openKeyboardOnFocus = false,
@@ -1527,8 +1533,11 @@ private fun SportsSearchField(
 private fun SearchResultsLine(games: Int, events: Int, leagues: Int) {
     val total = games + events
     Text(
-        text = "$total RESULT${if (total == 1) "" else "S"} · " +
-            "$leagues LEAGUE${if (leagues == 1) "" else "S"}",
+        text = stringResource(
+            R.string.sports_search_results_summary,
+            pluralStringResource(R.plurals.sports_search_results_count, total, total),
+            pluralStringResource(R.plurals.sports_search_leagues_count, leagues, leagues)
+        ),
         style = MaterialTheme.typography.labelSmall,
         color = KBTextLo
     )
@@ -2173,7 +2182,7 @@ private fun LeagueBody(
         }
         if (live.isNotEmpty()) {
             item(key = "header-live", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                SportsSectionHeader(title = "LIVE NOW", accent = true, count = live.size)
+                SportsSectionHeader(title = stringResource(R.string.sports_live_now), accent = true, count = live.size)
             }
             // Live games keep a row to themselves: the clock, the badge and the
             // score are why they are at the top, and half a row cannot carry
@@ -2198,7 +2207,7 @@ private fun LeagueBody(
         if (section.tournaments.isNotEmpty()) {
             item(key = "header-tournaments", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 SportsSectionHeader(
-                    title = "TOURNAMENTS",
+                    title = stringResource(R.string.sports_tournaments),
                     accent = section.tournaments.any { it.state == GameState.LIVE },
                     count = section.tournaments.size
                 )
@@ -2227,7 +2236,7 @@ private fun LeagueBody(
 
         if (upcoming.isNotEmpty()) {
             item(key = "header-upcoming", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                SportsSectionHeader(title = "UPCOMING", count = upcoming.size)
+                SportsSectionHeader(title = stringResource(R.string.sports_upcoming), count = upcoming.size)
             }
             gameItems(
                 games = upcoming,
@@ -2244,7 +2253,7 @@ private fun LeagueBody(
 
         if (final.isNotEmpty()) {
             item(key = "header-final", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                SportsSectionHeader(title = "FINAL", count = final.size)
+                SportsSectionHeader(title = stringResource(R.string.sports_final), count = final.size)
             }
             gameItems(
                 games = final,
@@ -2434,21 +2443,20 @@ private fun LineupMissingNotice(
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
-                    text = "NO LINEUP LOADED",
+                    text = stringResource(R.string.sports_no_lineup_loaded),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = KBAccent
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Your playlist could not be read, so no game can be matched to a " +
-                        "channel yet. Open Live TV once to load it, or press here to try again.",
+                    text = stringResource(R.string.sports_your_playlist_could_not_be_read_so),
                     style = MaterialTheme.typography.bodySmall,
                     color = KBTextHi
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "LOAD LINEUP",
+                    text = stringResource(R.string.sports_load_lineup),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = KBAccent
@@ -2477,9 +2485,9 @@ private fun LineupMissingNotice(
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
                     text = when {
-                        freeInstalling -> "INSTALLING FREE TV…"
-                        freeInstalled -> "RETRY FREE TV"
-                        else -> "WATCH FREE CHANNELS"
+                        freeInstalling -> stringResource(R.string.sports_installing_free_tv)
+                        freeInstalled -> stringResource(R.string.sports_retry_free_tv)
+                        else -> stringResource(R.string.sports_watch_free_channels)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -2488,13 +2496,9 @@ private fun LineupMissingNotice(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (freeInstalled) {
-                        "The built-in free lineup did not load. Press here to try it " +
-                            "again, or add your own playlist in Live TV."
+                        stringResource(R.string.sports_the_built_in_free_lineup_did_not)
                     } else {
-                        "No playlist yet? Start with the built-in free lineup - news, " +
-                            "local stations and free sports channels. Your own playlist " +
-                            "can be added any time; cable and regional sports channels " +
-                            "need it."
+                        stringResource(R.string.sports_no_playlist_yet_start_with_the_built)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = KBTextHi
@@ -2502,7 +2506,7 @@ private fun LineupMissingNotice(
                 if (freeFailed) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "The free lineup didn't load. Check the connection.",
+                        text = stringResource(R.string.sports_the_free_lineup_didnt_load_check_the),
                         style = MaterialTheme.typography.bodySmall,
                         color = KBDanger
                     )
@@ -3090,7 +3094,7 @@ private fun GameStatusLine(
                 overflow = TextOverflow.Ellipsis
             )
             GameState.FINAL -> Text(
-                text = "Final",
+                text = stringResource(R.string.sports_final_2),
                 style = MaterialTheme.typography.bodySmall,
                 color = KBTextLo,
                 maxLines = 1,
@@ -3130,12 +3134,12 @@ private fun rememberLivePulse(pulseEnabled: Boolean = true): State<Float> {
     val held = remember { mutableStateOf(1f) }
     val reducedMotion = rememberReducedMotion()
     if (reducedMotion || !pulseEnabled) return held
-    val transition = rememberInfiniteTransition(label = "sportsLive")
+    val transition = rememberInfiniteTransition(label = stringResource(R.string.sports_sportslive))
     return transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1000), RepeatMode.Reverse),
-        label = "sportsLivePulse"
+        label = stringResource(R.string.sports_sportslivepulse)
     )
 }
 
@@ -3274,9 +3278,9 @@ private fun ChannelLine(
         // rather than unloaded.
         Text(
             text = when {
-                !matchingDone -> "Finding channel…"
-                lineupMissing -> "Lineup not loaded"
-                else -> "Not in your playlist"
+                !matchingDone -> stringResource(R.string.sports_finding_channel)
+                lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)
+                else -> stringResource(R.string.sports_not_in_your_playlist)
             },
             style = MaterialTheme.typography.labelSmall,
             color = KBTextLo,
@@ -3442,7 +3446,7 @@ private fun Leaderboard(leaders: List<Leader>) {
             ) {
                 LeaderFlag(leader = leader)
                 Text(
-                    text = "${index + 1}. ${leader.name}",
+                    text = stringResource(R.string.sports_ranked_name, index + 1, leader.name),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (index == 0) KBTextHi else KBTextLo,
                     maxLines = 1,
@@ -3511,7 +3515,7 @@ private fun FavoriteTeamsDialog(
     val firstRow = remember { FocusRequester() }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        KBDialogPanel(title = "Follow teams", width = 460.dp) {
+        KBDialogPanel(title = stringResource(R.string.sports_follow_teams), width = 460.dp) {
             // The first row is only focusable once the dialog has laid it out,
             // which is a frame or more after this effect starts: the return
             // value is the success test (an unattached requester answers false
@@ -3547,12 +3551,12 @@ private fun FavoriteTeamsDialog(
             }
 
             Text(
-                text = "Your teams get a FAVORITES tab of their own.",
+                text = stringResource(R.string.sports_your_teams_get_a_favorites_tab_of),
                 style = MaterialTheme.typography.labelSmall,
                 color = KBTextLo
             )
 
-            KBButton(label = "DONE", onClick = onClose)
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
     }
 }
@@ -3595,7 +3599,7 @@ private fun FavoriteTeamRow(
                 )
             }
             Text(
-                text = if (followed) "FOLLOWING" else "FOLLOW",
+                text = if (followed) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (followed) KBVoid else KBTextLo,
                 modifier = Modifier
@@ -3755,7 +3759,7 @@ private fun StandingsBody(
     when {
         groups == null && loading -> StandingsSplitStatus(league, split, onSelectSplit) {
             KBStatusMessage(
-                message = "Loading standings…",
+                message = stringResource(R.string.sports_loading_standings_2),
                 loading = true,
                 modifier = Modifier.fillMaxSize()
             )
@@ -3763,8 +3767,8 @@ private fun StandingsBody(
 
         groups == null && failed -> StandingsSplitStatus(league, split, onSelectSplit) {
             KBStatusMessage(
-                title = "Couldn't reach ESPN",
-                message = "Standings for ${league.label} are unavailable right now.",
+                title = stringResource(R.string.sports_couldnt_reach_espn),
+                message = stringResource(R.string.sports_standings_for_league_unavailable, league.label),
                 onRetry = onRetry,
                 modifier = Modifier.fillMaxSize()
             )
@@ -3772,8 +3776,8 @@ private fun StandingsBody(
 
         groups.isNullOrEmpty() -> StandingsSplitStatus(league, split, onSelectSplit) {
             KBStatusMessage(
-                title = "No standings",
-                message = "No standings for ${league.label} right now.",
+                title = stringResource(R.string.sports_no_standings),
+                message = stringResource(R.string.sports_no_standings_for_league, league.label),
                 icon = KB_STATUS_ICON_EMPTY,
                 modifier = Modifier.fillMaxSize()
             )
@@ -4127,14 +4131,14 @@ private fun StandingsColumnHeader(
         Spacer(modifier = Modifier.width(10.dp))
         Spacer(modifier = Modifier.width(STANDINGS_ABBREV_WIDTH))
         Text(
-            text = "TEAM",
+            text = stringResource(R.string.sports_team),
             style = MaterialTheme.typography.labelSmall,
             color = KBTextLo,
             modifier = Modifier.weight(1f)
         )
         val labels = when {
             points -> columns.map { it.label }
-            ties -> listOf("W", "L", "T", "PCT", "GB", "STRK")
+            ties -> listOf(stringResource(R.string.sports_w), stringResource(R.string.sports_l), stringResource(R.string.sports_t), stringResource(R.string.sports_pct), stringResource(R.string.sports_gb), stringResource(R.string.sports_strk))
             else -> listOf("W", "L", "PCT", "GB", "STRK")
         }
         labels.forEach { label ->
@@ -4185,7 +4189,11 @@ private fun StandingsRow(
                 // row was wired to follow/unfollow and then drew nothing for the
                 // state, so OK looked like it had done nothing at all (the game
                 // cards signal a followed team exactly this way).
-                text = if (followed) "★ ${entry.abbreviation}" else entry.abbreviation,
+                text = if (followed) {
+                    stringResource(R.string.sports_favorite_star_prefix, entry.abbreviation)
+                } else {
+                    entry.abbreviation
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = if (followed) KBAccent else KBTextHi,
@@ -4368,7 +4376,7 @@ private fun TournamentDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "TOURNAMENT",
+                    text = stringResource(R.string.sports_tournament),
                     color = KBAccent,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
@@ -4430,7 +4438,7 @@ private fun TournamentDetailSheet(
 
                     if (event.leaders.isNotEmpty()) {
                         Text(
-                            text = "LEADERS",
+                            text = stringResource(R.string.sports_leaders),
                             style = MaterialTheme.typography.labelSmall,
                             color = KBTextLo,
                             modifier = Modifier.padding(top = 4.dp)
@@ -4444,7 +4452,7 @@ private fun TournamentDetailSheet(
                     // line the card compresses, and the whole reason a sheet
                     // exists for a tournament with no feed.
                     Text(
-                        text = "CHANNEL",
+                        text = stringResource(R.string.sports_channel),
                         style = MaterialTheme.typography.labelSmall,
                         color = KBTextLo
                     )
@@ -4462,7 +4470,7 @@ private fun TournamentDetailSheet(
                     // choice it does not have.
                     if (backups.isNotEmpty()) {
                         Text(
-                            text = "BACKUP CHANNELS",
+                            text = stringResource(R.string.sports_backup_channels),
                             style = MaterialTheme.typography.labelSmall,
                             color = KBTextLo,
                             modifier = Modifier.padding(top = 4.dp)
@@ -4697,7 +4705,7 @@ private fun GameDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "MATCHUP",
+                    text = stringResource(R.string.sports_matchup),
                     color = KBAccent,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
@@ -4886,7 +4894,7 @@ private fun GameDetailSheet(
                         )
                     }
                     KBButton(
-                        label = "CLOSE",
+                        label = stringResource(R.string.action_close),
                         modifier = Modifier
                             .padding(top = 8.dp)
                             .focusRequester(closeButton)
@@ -5020,7 +5028,7 @@ private fun TeamScheduleSheet(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     KBButton(
-                        label = if (favorite) "FOLLOWING" else "FOLLOW",
+                        label = if (favorite) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
                         // Disabled while the season is still reading is wrong -
                         // following is a local pref and needs no feed - so it is
                         // always live.
@@ -5028,7 +5036,7 @@ private fun TeamScheduleSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     KBButton(
-                        label = "CLOSE",
+                        label = stringResource(R.string.action_close),
                         modifier = Modifier.focusRequester(closeButton),
                         onClick = onClose
                     )
@@ -5038,14 +5046,14 @@ private fun TeamScheduleSheet(
 
                 when {
                     state.loading -> KBStatusMessage(
-                        message = "Loading the season…",
+                        message = stringResource(R.string.sports_loading_the_season_2),
                         loading = true,
                         modifier = Modifier.fillMaxSize()
                     )
 
                     state.failed -> KBStatusMessage(
-                        title = "Couldn't reach ESPN",
-                        message = "This team's season didn't load.",
+                        title = stringResource(R.string.sports_couldnt_reach_espn),
+                        message = stringResource(R.string.sports_this_teams_season_didnt_load),
                         // The button is the instruction now: close-and-reopen was
                         // the only way back before, and it was the one hub
                         // failure state with no action (spec 2026-11-30, G2).
@@ -5174,7 +5182,11 @@ private fun TeamScheduleRow(
                 text = if (game.state == GameState.UPCOMING) {
                     SportsDetailRules.statusLine(game, rememberUse24HourClock())
                 } else {
-                    "${SportsDetailRules.statusLine(game, rememberUse24HourClock())}  •  ${SportsDetailRules.scoreLine(game)}"
+                    stringResource(
+                        R.string.sports_detail_status_line_tv,
+                        SportsDetailRules.statusLine(game, rememberUse24HourClock()),
+                        SportsDetailRules.scoreLine(game)
+                    )
                 },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -5343,7 +5355,7 @@ private fun ColumnScope.DetailSheetBody(
         val leaderLines = SportsDetailRules.leaderLines(game)
         if (leaderLines.isNotEmpty()) {
             Text(
-                text = "LEADERS",
+                text = stringResource(R.string.sports_leaders),
                 style = MaterialTheme.typography.labelSmall,
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 4.dp)
@@ -5372,7 +5384,7 @@ private fun ColumnScope.DetailSheetBody(
         // over an empty list would promise a choice that does not exist.
         if (backups.isNotEmpty()) {
             Text(
-                text = "BACKUP CHANNELS",
+                text = stringResource(R.string.sports_backup_channels),
                 style = MaterialTheme.typography.labelSmall,
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 4.dp)
@@ -5466,7 +5478,7 @@ private fun StatsSection(
 
         summary.lastPlay?.takeIf { it.isNotBlank() }?.let { play ->
             Text(
-                text = "Last: $play",
+                text = stringResource(R.string.sports_last_play, play),
                 style = MaterialTheme.typography.bodySmall,
                 fontStyle = FontStyle.Italic,
                 color = KBTextLo,
@@ -5515,8 +5527,11 @@ private fun WinProbabilityBar(game: SportsGame, homePercent: Int) {
         }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "${game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()} " +
-                "$homePercent%",
+            text = stringResource(
+                R.string.sports_home_percent,
+                game.home.abbreviation.ifBlank { game.home.displayName }.uppercase(),
+                homePercent
+            ),
             style = MaterialTheme.typography.labelSmall,
             color = KBTextHi
         )
@@ -5727,7 +5742,7 @@ private fun LeagueTogglesPanel(
     //    DONE is on it whatever the screen height is.
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         KBDialogPanel(
-            title = "Leagues",
+            title = stringResource(R.string.sports_leagues),
             width = 620.dp,
             modifier = Modifier.fillMaxHeight(0.88f)
         ) {
@@ -5785,8 +5800,7 @@ private fun LeagueTogglesPanel(
             }
 
             Text(
-                text = "Only enabled leagues are fetched and shown. " +
-                    "Use ▲ ▼ to set the tab order.",
+                text = stringResource(R.string.sports_only_enabled_leagues_are_fetched_and_shown),
                 style = MaterialTheme.typography.bodySmall,
                 color = KBTextLo
             )
@@ -5854,7 +5868,7 @@ private fun LeagueTogglesPanel(
             // is a preference about the hub, and this is the hub's one settings
             // panel. Following a team is the opt-in, so this is on by default.
             Text(
-                text = "GAME REMINDERS",
+                text = stringResource(R.string.sports_game_reminders),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = KBTextLo
@@ -5866,14 +5880,14 @@ private fun LeagueTogglesPanel(
             // about the hub. One row, and it is the visible counterpart to the
             // memory the matcher now keeps (see [SportsChannelMemory]).
             Text(
-                text = "CHANNEL MEMORY",
+                text = stringResource(R.string.sports_channel_memory),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = KBTextLo
             )
             ClearMemoryRow(onClear = onClearMemory)
 
-            KBButton(label = "DONE", onClick = onClose)
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
     }
 }
@@ -6027,7 +6041,7 @@ private fun ReminderToggleRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Notify me when followed teams play",
+                text = stringResource(R.string.sports_notify_me_when_followed_teams_play),
                 style = MaterialTheme.typography.bodyMedium,
                 color = KBTextHi,
                 maxLines = 1,
@@ -6065,9 +6079,9 @@ private fun GameReminderRow(
         // does nothing is worse than a line of text saying so.
         Text(
             text = if (requested) {
-                "Reminder set \u2014 this game has started."
+                stringResource(R.string.sports_reminder_set_this_game_has_started)
             } else {
-                "Reminders are for games that have not started yet."
+                stringResource(R.string.sports_reminders_are_for_games_that_have_not)
             },
             style = MaterialTheme.typography.bodySmall,
             color = KBTextLo,
@@ -6086,7 +6100,7 @@ private fun GameReminderRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Remind me when this game starts",
+                text = stringResource(R.string.sports_remind_me_when_this_game_starts),
                 style = MaterialTheme.typography.bodyMedium,
                 color = KBTextHi,
                 maxLines = 1,
@@ -6133,7 +6147,7 @@ private fun ClearMemoryRow(onClear: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Forget learned channel picks",
+                text = stringResource(R.string.sports_forget_learned_channel_picks),
                 style = MaterialTheme.typography.bodyMedium,
                 color = KBTextHi,
                 maxLines = 1,
@@ -6141,7 +6155,7 @@ private fun ClearMemoryRow(onClear: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = if (cleared) "CLEARED" else "CLEAR",
+                text = if (cleared) stringResource(R.string.sports_cleared) else stringResource(R.string.addons_clear),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (cleared) KBVoid else KBTextLo,
                 modifier = Modifier

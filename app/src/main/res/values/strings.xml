@@ -1596,4 +1596,20 @@
     <string name="sports_home_percent">%1$s %2$d%%</string>
     <string name="sports_fetching_team_schedule">Fetching %1$s\'s schedule…</string>
     <string name="sports_detail_status_line">%1$s • %2$s</string>
+
+    <!-- Batch O2: SportsHubScreen.kt -->
+    <string name="sports_gb">GB</string>
+    <string name="sports_l">L</string>
+    <string name="sports_loading_scores_2">Loading scores…</string>
+    <string name="sports_loading_standings_2">Loading standings…</string>
+    <string name="sports_loading_the_season_2">Loading the season…</string>
+    <string name="sports_pct">PCT</string>
+    <string name="sports_reminders_are_for_games_that_have_not">Reminders are for games that have not started yet.</string>
+    <string name="sports_sportslive">sportsLive</string>
+    <string name="sports_sportslivepulse">sportsLivePulse</string>
+    <string name="sports_strk">STRK</string>
+    <string name="sports_t">T</string>
+    <string name="sports_team">TEAM</string>
+    <string name="sports_w">W</string>
+    <string name="sports_detail_status_line_tv">%1$s  •  %2$s</string>
 </resources>

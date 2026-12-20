@@ -86,7 +86,7 @@ class SportsLiveStatsContractTest {
         val scoreLine = sheet.indexOf("SportsDetailRules.scoreLine(game)")
         val stats = sheet.indexOf("StatsSection(")
         val detailRows = sheet.indexOf("SportsDetailRules.detailRows(game).forEach")
-        val backups = sheet.indexOf("text = \"BACKUP CHANNELS\"")
+        val backups = sheet.indexOf("R.string.sports_backup_channels")
 
         assertTrue("the score header is in the sheet", scoreLine >= 0)
         assertTrue("the stats section is in the sheet", stats >= 0)

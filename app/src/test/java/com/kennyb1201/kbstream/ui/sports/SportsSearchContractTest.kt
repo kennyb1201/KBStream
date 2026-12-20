@@ -147,7 +147,7 @@ class SportsSearchContractTest {
         )
         assertTrue(
             "the same field, placeholder and width as before - only its visibility changed",
-            hub.contains("placeholder = \"Search teams or events…\"") &&
+            hub.contains("placeholder = stringResource(R.string.sports_search_teams_or_events)") &&
                 hub.contains("private fun SportsSearchField(")
         )
     }
@@ -156,7 +156,7 @@ class SportsSearchContractTest {
     fun `no results is a sentence, not a blank screen`() {
         assertTrue(
             "the empty state names itself",
-            hub.contains("No games found")
+            hub.contains("R.string.sports_no_games_found")
         )
         assertTrue(
             "and it names the day it searched, from the day rules - the query is still in it, so it " +
@@ -179,12 +179,12 @@ class SportsSearchContractTest {
         val miss = branch.indexOf("if (results == null) {")
         assertTrue("the miss has its own branch", miss >= 0)
         val guard = branch.indexOf("if (isLoading && sections.isEmpty()) {", miss)
-        val empty = branch.indexOf("No games found", miss)
+        val empty = branch.indexOf("R.string.sports_no_games_found", miss)
         assertTrue("the loading guard sits inside that branch", guard > miss)
         assertTrue("and it comes before the empty state", guard < empty)
         assertTrue(
             "the wait is the screen's own loading status, not a second spinner",
-            branch.contains("message = \"Loading scores\u2026\", loading = true,")
+            branch.contains("message = stringResource(R.string.sports_loading_scores_2), loading = true,")
         )
     }
 
@@ -193,10 +193,10 @@ class SportsSearchContractTest {
         assertEquals(
             "one empty-state site serves both tabs - the Favorites tab is day-scoped too",
             1,
-            Regex("title = \"No games found\"").findAll(hub).count()
+            Regex("title = stringResource\\(R\\.string\\.sports_no_games_found\\)").findAll(hub).count()
         )
         val split = hub.indexOf("val searchSections = if (favoritesTab)")
-        val empty = hub.indexOf("title = \"No games found\"")
+        val empty = hub.indexOf("title = stringResource(R.string.sports_no_games_found)")
         assertTrue("the split comes first", split >= 0)
         assertTrue("and the one empty state follows it", empty > split)
     }
@@ -206,7 +206,8 @@ class SportsSearchContractTest {
         val line = slice(hub, "private fun SearchResultsLine(", "private fun LeagueTab(")
         assertTrue(
             "results and leagues, exactly as before - the day chip already names the day",
-            line.contains("RESULT\${") && line.contains("LEAGUE\${")
+            line.contains("R.plurals.sports_search_results_count") &&
+                line.contains("R.plurals.sports_search_leagues_count")
         )
         assertFalse(
             "and nothing about the day crept into it",

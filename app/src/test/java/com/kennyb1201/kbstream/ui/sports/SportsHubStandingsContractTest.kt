@@ -99,10 +99,16 @@ class SportsHubStandingsContractTest {
                     "ties = ties, columns = columns) }"
             )
         )
-        assertTrue(
-            "the labels are the spec's, in order",
-            hub.contains("listOf(\"W\", \"L\", \"T\", \"PCT\", \"GB\", \"STRK\")")
-        )
+        val headerKeys = listOf(
+            "sports_w",
+            "sports_l",
+            "sports_t",
+            "sports_pct",
+            "sports_gb",
+            "sports_strk"
+        ).map { hub.indexOf("R.string.$it") }
+        assertTrue("the labels are the spec's, in order", headerKeys.all { it >= 0 })
+        assertEquals(headerKeys.sorted(), headerKeys)
         assertTrue(
             "and a POINTS table labels the columns the LEAGUE declares - soccer is read on points, " +
                 "and the feed publishes neither a win percentage nor games behind for it",
@@ -312,7 +318,8 @@ class SportsHubStandingsContractTest {
         )
         assertTrue(
             "the header drops T for a league that cannot tie",
-            hub.contains("ties -> listOf(\"W\", \"L\", \"T\", \"PCT\", \"GB\", \"STRK\")") &&
+            hub.contains("ties -> listOf(stringResource(R.string.sports_w)") &&
+                hub.contains("R.string.sports_strk") &&
                 hub.contains("else -> listOf(\"W\", \"L\", \"PCT\", \"GB\", \"STRK\")")
         )
         assertTrue(

@@ -135,7 +135,8 @@ class SportsGameReminderContractTest {
         assertTrue(
             "and the hub's panel carries the switch",
             hub.contains("ReminderToggleRow(checked = reminders, onToggle = onToggleReminders)") &&
-                hub.contains("\"Notify me when followed teams play\"")
+                (hub.contains("\"Notify me when followed teams play\"") ||
+                    hub.contains("R.string.sports_notify_me_when_followed_teams_play"))
         )
         assertTrue(
             "the switch sits in the leagues panel",
