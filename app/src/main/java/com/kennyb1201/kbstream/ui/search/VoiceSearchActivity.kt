@@ -50,6 +50,12 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class VoiceSearchActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(newBase)
+        )
+    }
+
     /**
      * Injected rather than fetched: this activity resolves a spoken title on a
      * background dispatcher before any screen exists, so it has no view model

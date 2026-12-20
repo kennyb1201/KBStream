@@ -4,7 +4,6 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -56,8 +55,18 @@ private const val EXPIRING_MS = 7 * DAY_MS
 internal object TorBoxAccountRules {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
-    private val timeFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
+    private val dateFormatter:
+        DateTimeFormatter
+        get() = DateTimeFormatter.ofPattern(
+            "MMM d, yyyy",
+            com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale()
+        )
+    private val timeFormatter:
+        DateTimeFormatter
+        get() = DateTimeFormatter.ofPattern(
+            "MMM d, h:mm a",
+            com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale()
+        )
 
     /** Reads the documented envelope, or null when `data` is not an account object. */
     fun parse(body: String): TorBoxAccount? {

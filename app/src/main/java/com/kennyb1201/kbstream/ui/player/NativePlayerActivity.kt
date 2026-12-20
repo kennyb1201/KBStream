@@ -518,6 +518,12 @@ private const val CHANNEL_GUIDE_LONG_PRESS_MS = 600L
 @AndroidEntryPoint
 class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(newBase)
+        )
+    }
+
     // ── The graph's singletons ───────────────────────────────────────────────
     // Spec 2026-11-22, item 3. The engine has no view model, so it is its own
     // injection point: the trackers, TMDB and the addon list are the same

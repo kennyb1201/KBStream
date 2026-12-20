@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1250,6 +1251,19 @@ fun SettingsScreen(
     // The pane that opens has no press of its own either: the rail's RIGHT
     // landed on the row before this pane composed.
     LaunchedEffect(Unit) { settingsWalkStep++ }
+    LaunchedEffect(selectedPane) {
+        if (selectedPane == SettingsPane.LANGUAGE &&
+            AppLanguage.consumeFocusAfterRecreate("language.app")
+        ) {
+            var landed = false
+            var attempts = 0
+            while (!landed && attempts < 30) {
+                awaitFrame()
+                landed = runCatching { appLanguageRowFocus.requestFocus() }.isSuccess
+                attempts++
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalSettingsModalGate provides settingsModalGate) {
     BackHandler { onBack() }
@@ -5578,14 +5592,20 @@ fun SettingsScreen(
         AppLanguagePickerDialog(
             selected = appLanguage,
             onSelect = { code ->
+                val previous = appLanguage
                 appLanguage = code
                 AppPreferences.setAppLanguage(context, code)
                 preferredAudioLang = AppPreferences.getPreferredAudioLanguage(context)
                 preferredSubtitleLang = AppPreferences.getPreferredSubtitleLanguage(context)
                 showAppLanguagePicker = false
-                appLanguageScope.launch {
-                    awaitFrame()
-                    runCatching { appLanguageRowFocus.requestFocus() }
+                if (AppLanguage.languageChangesLocale(previous, code)) {
+                    AppLanguage.requestFocusAfterRecreate("language.app")
+                    (context as? Activity)?.recreate()
+                } else {
+                    appLanguageScope.launch {
+                        awaitFrame()
+                        runCatching { appLanguageRowFocus.requestFocus() }
+                    }
                 }
             },
             onDismiss = {

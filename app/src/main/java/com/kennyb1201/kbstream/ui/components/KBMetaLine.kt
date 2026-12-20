@@ -1,13 +1,13 @@
 package com.kennyb1201.kbstream.ui.components
 
-import java.util.Locale
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 
-/** One rating spelling everywhere: a star and one Locale.US decimal. */
+/** One rating spelling everywhere: a star and one display decimal (US under Auto/English). */
 fun formatMetaRating(raw: String?): String? {
     val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val number = value.toDoubleOrNull()
     val formatted = if (number != null) {
-        String.format(Locale.US, "%.1f", number)
+        String.format(AppLanguage.currentDisplayLocale(), "%.1f", number)
     } else {
         value
     }
@@ -17,7 +17,7 @@ fun formatMetaRating(raw: String?): String? {
 /** Rating formatter for a numeric rating (shared by TV and phone captions). */
 fun formatMetaRating(rating: Double?): String? =
     rating?.takeIf { it > 0.0 }
-        ?.let { formatMetaRating(String.format(Locale.US, "%.1f", it)) }
+        ?.let { formatMetaRating(String.format(AppLanguage.currentDisplayLocale(), "%.1f", it)) }
 
 /**
  * One hero meta line, assembled once for every hero surface (modernize third

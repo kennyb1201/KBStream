@@ -1091,6 +1091,12 @@ private suspend fun recoveredEpisodeAlreadyWatched(
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(newBase)
+        )
+    }
+
     // A Hilt field, not an accessor: the activity is an injection point already
     // (spec 2026-11-22, item 3), so the foreground refresh trigger reaches the
     // same AddonManager the screens are handed. Filled in before onCreate, and

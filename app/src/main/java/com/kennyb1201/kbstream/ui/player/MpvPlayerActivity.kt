@@ -157,6 +157,12 @@ private const val MAX_ADDON_SUBTITLE_BYTES = 8 * 1024 * 1024
 @AndroidEntryPoint
 class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(newBase)
+        )
+    }
+
     // ── The graph's singletons ───────────────────────────────────────────────
     // Spec 2026-11-22, item 3: the activity is its own injection point, so the
     // trackers and the addon list it reaches for are the same instances every

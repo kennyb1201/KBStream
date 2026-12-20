@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.settings
 
 import android.content.Context
+import android.content.res.Configuration
 import java.util.Locale
 
 /**
@@ -19,6 +20,17 @@ import java.util.Locale
  */
 object AppLanguage {
     const val AUTO = ""
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var pendingFocusKey: String? = null
+
+    /** Configured once by MainApplication for display-format helpers. */
+    fun configure(context: Context) {
+        appContext = context.applicationContext
+    }
 
     enum class UiCoverage { FULL, PARTIAL, ENGLISH_FALLBACK }
 
@@ -160,4 +172,64 @@ object AppLanguage {
      * explicit, "en" for Auto/English, null when the switch is off.
      */
     fun browseFilter(context: Context): String? = resolved(context).browseFilter
+
+    /**
+     * Locale for display dates/numbers. Auto and explicit English keep the
+     * shipped US patterns; an explicit language follows that language.
+     */
+    fun displayLocale(code: String?): Locale {
+        val normalized = normalize(code)
+        return if (normalized.isEmpty() || normalized == "en") {
+            Locale.US
+        } else {
+            Locale.forLanguageTag(normalized)
+        }
+    }
+
+    fun displayLocale(context: Context): Locale = displayLocale(selected(context))
+
+    fun currentDisplayLocale(): Locale =
+        appContext?.let { displayLocale(it) } ?: Locale.US
+
+    /** Locale-aware clocks keep the device locale under Auto/English (today's behaviour). */
+    fun clockLocale(context: Context): Locale {
+        val code = selected(context)
+        return if (code.isEmpty() || code == "en") Locale.getDefault() else Locale.forLanguageTag(code)
+    }
+
+    fun currentClockLocale(): Locale =
+        appContext?.let { clockLocale(it) } ?: Locale.getDefault()
+
+    /**
+     * Applies the selected UI locale to an Activity base context. Auto and
+     * explicit English force English resources so a Spanish device does not
+     * receive untranslated-until-picked Spanish UI; every other explicit pick
+     * gets its locale's resources with per-string English fallback.
+     */
+    fun localizedContext(base: Context): Context {
+        val code = selected(base)
+        val locale = if (code.isEmpty() || code == "en") {
+            Locale.ENGLISH
+        } else {
+            Locale.forLanguageTag(code)
+        }
+        val configuration = Configuration(base.resources.configuration)
+        configuration.setLocale(locale)
+        configuration.setLayoutDirection(locale)
+        return base.createConfigurationContext(configuration)
+    }
+
+    fun languageChangesLocale(before: String?, after: String?): Boolean =
+        normalize(before) != normalize(after)
+
+    /** Remembers the selector row to refocus after the locale recreate. */
+    fun requestFocusAfterRecreate(key: String) {
+        pendingFocusKey = key
+    }
+
+    fun consumeFocusAfterRecreate(key: String): Boolean {
+        if (pendingFocusKey != key) return false
+        pendingFocusKey = null
+        return true
+    }
 }

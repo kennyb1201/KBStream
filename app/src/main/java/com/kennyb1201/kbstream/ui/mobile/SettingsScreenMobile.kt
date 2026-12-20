@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
@@ -3317,10 +3318,14 @@ private fun LanguagePaneMobile() {
                     AppLanguage.PICKER_OPTIONS.forEach { (label, code) ->
                         KBCard(
                             onClick = {
+                                val previous = appLanguage
                                 appLanguage = code
                                 AppPreferences.setAppLanguage(context, code)
                                 audioLang = AppPreferences.getPreferredAudioLanguage(context)
                                 showAppLanguagePicker = false
+                                if (AppLanguage.languageChangesLocale(previous, code)) {
+                                    (context as? Activity)?.recreate()
+                                }
                             },
                             shape = KBShapeRow,
                             modifier = Modifier.fillMaxWidth()

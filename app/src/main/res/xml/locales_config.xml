@@ -4,6 +4,7 @@
      scaffolded locale folders for future translations. -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
+    <locale android:name="es" />
     <locale android:name="de" />
     <locale android:name="ar" />
     <locale android:name="ja" />

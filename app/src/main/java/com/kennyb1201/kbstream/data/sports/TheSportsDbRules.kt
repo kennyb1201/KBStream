@@ -220,7 +220,10 @@ internal fun theSportsDbStatusText(
     GameState.LIVE -> status?.trim()?.uppercase()
         ?.takeIf { it.isNotEmpty() && it != "LIVE" } ?: "LIVE"
     GameState.UPCOMING ->
-        DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+        DateTimeFormatter.ofPattern(
+            "h:mm a",
+            com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale()
+        )
             .withZone(zone)
             .format(Instant.ofEpochMilli(startMs))
 }

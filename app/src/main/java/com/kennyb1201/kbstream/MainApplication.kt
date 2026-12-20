@@ -101,6 +101,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // the app now goes through one shim whose first touch is a disk read;
         // this pays for the two stores the launch path is about to read.
         com.kennyb1201.kbstream.data.settings.AppPreferences.warm(this)
+        com.kennyb1201.kbstream.data.settings.AppLanguage.configure(this)
         com.kennyb1201.kbstream.data.youtube.YouTubeClients.configure(this)
         // Crash-report consent is read synchronously before Sentry starts; warm
         // its DataStore first so that read is not the first disk touch.

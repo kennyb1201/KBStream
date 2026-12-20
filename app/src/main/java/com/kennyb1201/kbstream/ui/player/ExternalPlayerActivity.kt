@@ -106,6 +106,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 @AndroidEntryPoint
 class ExternalPlayerActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(newBase)
+        )
+    }
+
     // ── The graph's singletons ───────────────────────────────────────────────
     //
     // Spec 2026-11-22, item 3. An activity has no view model to hoist these

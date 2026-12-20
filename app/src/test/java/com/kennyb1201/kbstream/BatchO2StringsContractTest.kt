@@ -1025,22 +1025,28 @@ class BatchO2StringsContractTest {
         val res = findResRoot()
         val locales = File(res, "xml/locales_config.xml").readText()
         assertTrue(locales.contains("android:name=\"en\""))
+        assertTrue(locales.contains("android:name=\"es\""))
         assertTrue(locales.contains("android:name=\"de\""))
         assertTrue(locales.contains("android:name=\"ar\""))
         assertTrue(locales.contains("android:name=\"ja\""))
-        listOf("values-de", "values-ar", "values-ja").forEach { dir ->
-            assertTrue("missing locale scaffold $dir", File(res, dir).isDirectory)
+        listOf("values-es", "values-de", "values-ar", "values-ja").forEach { dir ->
+            assertTrue("missing locale folder $dir", File(res, dir).isDirectory)
         }
         val manifest = findManifest().readText()
         assertTrue(manifest.contains("android:localeConfig=\"@xml/locales_config\""))
         assertTrue(manifest.contains("android:supportsRtl=\"true\""))
         assertEquals(
-            "English remains the only resource translation folder with strings",
-            listOf("values", "values-v31"),
+            "Shipped UI translations plus the two base folders",
+            listOf("values", "values-de", "values-es", "values-ja", "values-v31"),
             res.listFiles { file ->
                 file.isDirectory && file.name.startsWith("values") &&
                     file.listFiles()?.any { it.name.endsWith(".xml") } == true
             }?.map { it.name }?.sorted()
+        )
+        assertEquals(
+            "Arabic/RTL waits for its dedicated pass",
+            null,
+            File(res, "values-ar").listFiles { file -> file.name.endsWith(".xml") }
         )
     }
 

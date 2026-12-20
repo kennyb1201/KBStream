@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.format
 
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import java.time.Instant
 import java.time.ZoneId
 import java.time.chrono.IsoChronology
@@ -24,22 +25,28 @@ import java.util.Locale
  * and the old code had to say so in a comment each time. A `DateTimeFormatter`
  * is safe to hold in a `val` and call from anywhere.
  *
- * Locale is `Locale.US` for the fixed patterns on purpose - a stored or logged
- * date must not change shape with the device locale - and [Locale.getDefault]
- * only for the two formats the viewer reads as a clock, where a local day/month
- * name is what they expect.
+ * Locale is `Locale.US` for the fixed internal/storage patterns on purpose - a
+ * stored or logged date must not change shape with the device locale. Display
+ * patterns follow the App language setting (Auto/English keep today's US
+ * patterns); clocks keep the device locale under Auto/English and follow an
+ * explicit App language otherwise.
  */
 object DateFormats {
 
     private fun us(pattern: String): DateTimeFormatter =
         DateTimeFormatter.ofPattern(pattern, Locale.US)
 
+    private fun display(pattern: String): DateTimeFormatter =
+        DateTimeFormatter.ofPattern(pattern, AppLanguage.currentDisplayLocale())
+
     // ── Date-only labels ────────────────────────────────────────────────
     /** `Tue, Sep 30` - an air date on an up-next or upcoming rail. */
-    val AIR_DATE: DateTimeFormatter = us("EEE, MMM d")
+    val AIR_DATE: DateTimeFormatter
+        get() = display("EEE, MMM d")
 
     /** `Sep 30, 2026` - a birth/death day, or a release date. */
-    val MONTH_DAY_YEAR: DateTimeFormatter = us("MMM d, yyyy")
+    val MONTH_DAY_YEAR: DateTimeFormatter
+        get() = display("MMM d, yyyy")
 
     /**
      * Locale-aware short numeric date used inside detail rows (Batch O).
@@ -48,7 +55,7 @@ object DateFormats {
     val DISPLAY_DATE: DateTimeFormatter
         get() = displayDate()
 
-    fun displayDate(locale: Locale = Locale.getDefault()): DateTimeFormatter {
+    fun displayDate(locale: Locale = AppLanguage.currentDisplayLocale()): DateTimeFormatter {
         val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
             FormatStyle.SHORT,
             null,
@@ -65,7 +72,8 @@ object DateFormats {
     val FILE_STAMP: DateTimeFormatter = us("yyyy-MM-dd_HHmmss")
 
     /** `Tue` - a bare weekday name. */
-    val WEEKDAY: DateTimeFormatter = us("EEE")
+    val WEEKDAY: DateTimeFormatter
+        get() = display("EEE")
 
     // ── Times and timestamps ────────────────────────────────────────────
     /** `14:05:12` - a log line time, always 24-hour. */
@@ -75,13 +83,16 @@ object DateFormats {
     val DATE_TIME_SECONDS: DateTimeFormatter = us("yyyy-MM-dd HH:mm:ss")
 
     /** `2:05 PM` - the 12-hour half of [clock]'s pair (guide program times). */
-    val CLOCK_12H: DateTimeFormatter = us("h:mm a")
+    val CLOCK_12H: DateTimeFormatter
+        get() = display("h:mm a")
 
     /** `14:05` - the 24-hour half of [clock]'s pair. */
-    val CLOCK_24H: DateTimeFormatter = us("HH:mm")
+    val CLOCK_24H: DateTimeFormatter
+        get() = display("HH:mm")
 
     /** `Tue, 2:05 PM` - the guide's clock label. */
-    val WEEKDAY_CLOCK_12H: DateTimeFormatter = us("EEE, h:mm a")
+    val WEEKDAY_CLOCK_12H: DateTimeFormatter
+        get() = display("EEE, h:mm a")
 
     /**
      * `Tue, Sep 30 · 2:05 PM` - a header clock that names the day and the date.
@@ -92,7 +103,8 @@ object DateFormats {
      * the other, and a second comma made `Tue, Sep 30, 2:05 PM` read like a
      * sentence that had lost its verb.
      */
-    val WEEKDAY_DATE_CLOCK_12H: DateTimeFormatter = us("EEE, MMM d · h:mm a")
+    val WEEKDAY_DATE_CLOCK_12H: DateTimeFormatter
+        get() = display("EEE, MMM d · h:mm a")
 
     /** `Oct 20, 6:30 PM` - when a schedule stopped, in a diagnostics/status line. */
     val MONTH_DAY_CLOCK_12H: DateTimeFormatter = us("MMM d, h:mm a")
@@ -101,10 +113,10 @@ object DateFormats {
     // The viewer's own clock, so a locale's own day/month names apply. Kept as
     // factories because the pattern must be rebuilt per locale; callers hold
     // the result (e.g. in `remember`) rather than calling these per frame.
-    fun clock12h(locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun clock12h(locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         DateTimeFormatter.ofPattern("h:mm a", locale)
 
-    fun clock24h(locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun clock24h(locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm", locale)
 
     /**
@@ -118,21 +130,21 @@ object DateFormats {
      * value the layout already has rather than a global a pure rule has to
      * reach for.
      */
-    fun clock(use24Hour: Boolean, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun clock(use24Hour: Boolean, locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         if (use24Hour) clock24h(locale) else clock12h(locale)
 
     /** `Tue, 14:05` / `Tue, 2:05 PM` - a weekday in front of the clock. */
-    fun weekdayClock(use24Hour: Boolean, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun weekdayClock(use24Hour: Boolean, locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         DateTimeFormatter.ofPattern(if (use24Hour) "EEE, HH:mm" else "EEE, h:mm a", locale)
 
     /** `Tue, Sep 30 · 14:05` / `Tue, Sep 30 · 2:05 PM`. */
-    fun dayClock(use24Hour: Boolean, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun dayClock(use24Hour: Boolean, locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         if (use24Hour) dayClock24h(locale) else dayClock12h(locale)
 
     /** `Oct 20, 18:30` / `Oct 20, 6:30 PM` - a month and day in front of the clock. */
     fun monthDayClock(
         use24Hour: Boolean,
-        locale: Locale = Locale.getDefault()
+        locale: Locale = AppLanguage.currentClockLocale()
     ): DateTimeFormatter =
         DateTimeFormatter.ofPattern(if (use24Hour) "MMM d, HH:mm" else "MMM d, h:mm a", locale)
 
@@ -141,13 +153,13 @@ object DateFormats {
      * convention - the sports hub's header reads the app's 12/24-hour toggle, so
      * it needs both shapes (see [WEEKDAY_DATE_CLOCK_12H] for the fixed one).
      */
-    fun dayClock12h(locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun dayClock12h(locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a", locale)
 
-    fun dayClock24h(locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun dayClock24h(locale: Locale = AppLanguage.currentClockLocale()): DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm", locale)
 
-    fun longDate(locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    fun longDate(locale: Locale = AppLanguage.currentDisplayLocale()): DateTimeFormatter =
         DateTimeFormatter.ofPattern("MMMM d, yyyy", locale)
 
     // ── Formatting helpers ──────────────────────────────────────────────
