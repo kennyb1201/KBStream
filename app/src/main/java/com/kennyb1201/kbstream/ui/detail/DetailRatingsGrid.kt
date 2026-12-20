@@ -63,10 +63,11 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 
-private val RATINGS_CELL_WIDTH = 72.dp
-private val RATINGS_CELL_HEIGHT = 42.dp
-private val RATINGS_CELL_GAP = 8.dp
-private val RATINGS_GUTTER_WIDTH = 48.dp
+private val RATINGS_CELL_WIDTH = 64.dp
+private val RATINGS_CELL_HEIGHT = 38.dp
+private val RATINGS_CELL_GAP = 6.dp
+private val RATINGS_GUTTER_WIDTH = 44.dp
+private val RATINGS_SEASON_HEADER_HEIGHT = 28.dp
 private val RATINGS_PANEL_STILL_HEIGHT = 96.dp
 private const val RATINGS_PANEL_WIDTH_DP = 304
 
@@ -401,7 +402,7 @@ internal fun DetailRatingsTab(
                             Box(
                                 modifier = Modifier
                                     .width(RATINGS_CELL_WIDTH)
-                                    .height(32.dp),
+                                    .height(RATINGS_SEASON_HEADER_HEIGHT),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
