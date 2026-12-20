@@ -84,6 +84,7 @@ import com.kennyb1201.kbstream.data.tvdb.tvdbArtLanguage
 import com.kennyb1201.kbstream.data.tvdb.tvdbBingeLabelFor
 import com.kennyb1201.kbstream.data.tvdb.tvdbDetailScore
 import com.kennyb1201.kbstream.data.tvdb.tvdbStrictestRating
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
@@ -2809,7 +2810,10 @@ class DetailViewModel @Inject constructor(
                 val gatedDetail = tmdbDetailResult.getOrNull()
                 if (ceiling != null) {
                     val isSeriesType = normalizedType == "series"
-                    val tmdbCert = gatedDetail?.certificationUsOnly(isMovie = !isSeriesType)
+                    val tmdbCert = gatedDetail?.certificationUsOnly(
+                        isMovie = !isSeriesType,
+                        region = AppRegion.selected(app)
+                    )
                     // F7 (spec 2026-12-14): TVDB's content rating fills the
                     // kids gate when TMDB/BingeCat have none, and the strictest
                     // known rating wins. Lazy: only a kids profile asks.
@@ -4171,7 +4175,8 @@ for ((metaAddon, response, error) in probeResults) {
                 detail = current,
                 extras = extras,
                 language = language,
-                isMovie = mediaType == "movie"
+                isMovie = mediaType == "movie",
+                region = AppRegion.selected(app)
             )
             if (filled != current) _tmdbDetail.value = filled
             if (filled != current) refreshGenreTags(filled, _meta.value)

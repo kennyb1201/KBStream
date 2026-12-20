@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.tmdb.episodeCountForSeason
 import com.kennyb1201.kbstream.data.trakt.TraktIdKeys
@@ -1594,7 +1595,10 @@ class LibraryCalendarViewModel @Inject constructor(
         val kidsCeiling = tmdbRepository.kidsMaxAge()
         if (
             kidsCeiling != null &&
-            !KidsMode.allowed(kidsCeiling, detail.certificationUsOnly(isMovie = false))
+            !KidsMode.allowed(
+                kidsCeiling,
+                detail.certificationUsOnly(isMovie = false, region = AppRegion.selected(appContext))
+            )
         ) {
             return Result.success(null)
         }

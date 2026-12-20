@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.addon.MetaPreview
-import com.kennyb1201.kbstream.data.catalogs.CATALOG_DEFAULT_REGION
 import com.kennyb1201.kbstream.data.catalogs.CATALOG_MEDIA_MOVIE
 import com.kennyb1201.kbstream.data.catalogs.MAX_CUSTOM_CATALOGS
 import com.kennyb1201.kbstream.data.catalogs.CustomCatalog
@@ -18,6 +17,7 @@ import com.kennyb1201.kbstream.data.catalogs.newCatalogId
 import com.kennyb1201.kbstream.data.catalogs.normalizedFilters
 import com.kennyb1201.kbstream.data.catalogs.yearFilterValue
 import com.kennyb1201.kbstream.data.kb.KBFilters
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -165,7 +165,7 @@ class CatalogBuilderViewModel @Inject constructor(
             id = newCatalogId(System.currentTimeMillis(), existing),
             name = "",
             mediaType = CATALOG_MEDIA_MOVIE,
-            filters = KBFilters(watchRegion = CATALOG_DEFAULT_REGION)
+            filters = KBFilters(watchRegion = AppRegion.selected(getApplication()))
         )
         _isNewDraft.value = true
         resetPreview()
@@ -595,7 +595,7 @@ class CatalogBuilderViewModel @Inject constructor(
                     // A provider rule without a region resolves to nothing, so
                     // the first provider pick seeds the region.
                     watchRegion = filters.watchRegion
-                        ?: CATALOG_DEFAULT_REGION
+                        ?: AppRegion.selected(getApplication())
                 )
             } else {
                 filters.copy(

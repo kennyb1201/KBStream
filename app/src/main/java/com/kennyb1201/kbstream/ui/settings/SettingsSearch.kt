@@ -576,7 +576,13 @@ internal object SettingsSearchIndex {
             "language.app",
             SettingsPane.LANGUAGE,
             "App Language",
-            "app language interface translation locale metadata rails region",
+            "app language interface translation locale metadata rails",
+        ),
+        SettingSearchEntry(
+            "language.region",
+            SettingsPane.LANGUAGE,
+            "Region",
+            "region country watch providers certification catalog builder",
         ),
         SettingSearchEntry(
             "language.audio",

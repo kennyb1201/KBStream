@@ -152,6 +152,7 @@ object AppPreferences {
     private const val KEY_DEFAULT_ASPECT_RATIO = "default_aspect_ratio"     // 0=fit, 1=zoom, 2=fill
     private const val KEY_APP_LANGUAGE = "app_language" // "" = Auto, else supported 2-letter code
     private const val KEY_APP_LANGUAGE_SEEDED = "app_language_defaults_seeded" // one-time audio/sub seed flag
+    private const val KEY_APP_REGION = "app_region" // ISO country code, default US
     private const val KEY_PREFERRED_AUDIO_LANG = "preferred_audio_language"   // BCP-47 tag or "" for auto
     private const val KEY_PREFER_DESCRIPTIVE_AUDIO = "prefer_descriptive_audio" // prefer AD track when present
     private const val KEY_PREFERRED_SUBTITLE_LANG = "preferred_subtitle_language" // BCP-47 tag or "" for auto
@@ -3344,6 +3345,15 @@ object AppPreferences {
 
     fun getAppLanguageDefaultsSeeded(context: Context): Boolean =
         prefs(context).getBoolean(KEY_APP_LANGUAGE_SEEDED, false)
+
+    // ── Region (per profile, synced, default US) ─────────────────────
+    fun getAppRegion(context: Context): String =
+        AppRegion.normalize(prefs(context).getString(KEY_APP_REGION, AppRegion.DEFAULT))
+
+    fun setAppRegion(context: Context, region: String) {
+        prefs(context).edit().putString(KEY_APP_REGION, AppRegion.normalize(region)).apply()
+        syncDisplayPrefsBlob(context)
+    }
 
     fun setAppLanguage(context: Context, language: String) {
         val after = AppLanguage.normalize(language)

@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
@@ -452,6 +453,9 @@ class TmdbRepository private constructor(context: Context) :
 
     internal val apiKey = BuildConfig.TMDB_API_KEY
     private val appContext = context.applicationContext
+
+    /** Active profile's Region setting (default US keeps legacy behaviour). */
+    private fun selectedRegion(): String = AppRegion.selected(appContext)
 
     // Caps parallel TMDB availability lookups for the digital-release filter.
     private val availabilitySemaphore = Semaphore(permits = 6)
@@ -3769,7 +3773,7 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun watchProviders(
         mediaType: String,
         tmdbId: Int,
-        region: String = deviceWatchRegion()
+        region: String = selectedRegion()
     ): WatchProviders? {
         if (!AppPreferences.getWatchProvidersEnabled(appContext)) {
             WatchProvidersTelemetry.noteOff()
@@ -5313,7 +5317,7 @@ class TmdbRepository private constructor(context: Context) :
             },
             releaseDateLte = today,
             withWatchProviders = if (base.kind == "provider") base.id.toString() else null,
-            watchRegion = if (base.kind == "provider") "US" else null,
+            watchRegion = if (base.kind == "provider") selectedRegion() else null,
             withCompanies = when {
                 // The chip's primary id widens to the brand's full union, or
                 // picking a genre on the DC page would re-narrow to 9993 and
@@ -6116,8 +6120,9 @@ class TmdbRepository private constructor(context: Context) :
         isSeries: Boolean,
         detail: TmdbDetail?
     ): String? {
-        val gate = detail?.certificationUsOnly(isMovie = !isSeries)
-        val display = detail?.certification(isMovie = !isSeries)
+        val region = selectedRegion()
+        val gate = detail?.certificationUsOnly(isMovie = !isSeries, region = region)
+        val display = detail?.certification(isMovie = !isSeries, region = region)
         val line = kidsCertGateLine(id, mediaType, gate, display)
         KidsCertTrace.record(line)
         if (gate.isNullOrBlank()) Log.i(TAG, line)
@@ -6737,7 +6742,7 @@ class TmdbRepository private constructor(context: Context) :
         } else {
             base.copy(
                 withWatchProviders = providerId?.toString(),
-                watchRegion = "US",
+                watchRegion = selectedRegion(),
                 // Same released-content cap as the genre/keyword/company rails:
                 // a floor of 5 doesn't stop a heavily-anticipated unreleased
                 // blockbuster (thousands of pre-release votes) from topping RECENT.
@@ -7049,8 +7054,8 @@ class TmdbRepository private constructor(context: Context) :
      * artwork of its own; see [watchProviderLogoUrl]. Null until the registry
      * is fetched successfully, which is once per process.
      */
-    @Volatile
-    private var watchProviderLogos: Map<Int, String>? = null
+    private val watchProviderLogosByRegion =
+        ConcurrentHashMap<String, Map<Int, String>>()
 
     /**
      * Every transparent clear-logo the header may draw for a studio, network
@@ -7474,7 +7479,7 @@ class TmdbRepository private constructor(context: Context) :
                 withNetworks = withNetworks,
                 withWatchProviders =
                     providerId?.toString().takeIf { categoryKey == "services" },
-                watchRegion = "US".takeIf { categoryKey == "services" },
+                watchRegion = selectedRegion().takeIf { categoryKey == "services" },
                 primaryReleaseDateGte =
                     "$entryId-01-01".takeIf { categoryKey == "decades" },
                 primaryReleaseDateLte =
@@ -7685,14 +7690,15 @@ class TmdbRepository private constructor(context: Context) :
         providerId: Int,
         attempt: EntityLogoAttempt? = null
     ): String? {
-        watchProviderLogos?.let { cached ->
+        val region = selectedRegion()
+        watchProviderLogosByRegion[region]?.let { cached ->
             return cached[providerId]?.let { LOGO_BASE + it }
         }
         val byId = mutableMapOf<Int, String>()
         listOf(true, false).forEach { movie ->
             val results = runCatchingCancellable {
-                if (movie) api.getWatchProvidersMovie("US", apiKey).results
-                else api.getWatchProvidersTv("US", apiKey).results
+                if (movie) api.getWatchProvidersMovie(region, apiKey).results
+                else api.getWatchProvidersTv(region, apiKey).results
             }
                 .onFailure { attempt?.failed = true }
                 .getOrDefault(emptyList())
@@ -7702,7 +7708,7 @@ class TmdbRepository private constructor(context: Context) :
                 }
             }
         }
-        if (byId.isNotEmpty()) watchProviderLogos = byId
+        if (byId.isNotEmpty()) watchProviderLogosByRegion[region] = byId
         return byId[providerId]?.let { LOGO_BASE + it }
     }
 

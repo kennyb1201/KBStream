@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.data.youtube
 
+import android.content.Context
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import org.json.JSONObject
 
 /**
@@ -93,8 +96,15 @@ internal data class YouTubeClient(
      * beside it. A fresh object per call, so a caller can never mutate the
      * table.
      */
-    fun contextFor(videoId: String): JSONObject {
-        val out = JSONObject().put("client", JSONObject(context.toString()))
+    fun contextFor(
+        videoId: String,
+        hl: String = "en",
+        gl: String = "US"
+    ): JSONObject {
+        val clientObj = JSONObject(context.toString())
+            .put("hl", hl)
+            .put("gl", gl)
+        val out = JSONObject().put("client", clientObj)
         if (kind == ClientKind.WEB_EMBEDDED) {
             out.put("thirdParty", JSONObject().put("embedUrl", youtubeEmbedUrl(videoId)))
         }
@@ -126,6 +136,20 @@ internal data class YouTubeClient(
  * SABR-only streams.
  */
 internal object YouTubeClients {
+
+    @Volatile
+    private var appContext: Context? = null
+
+    /** Configured once by MainApplication so trailer requests follow profile prefs. */
+    fun configure(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    internal fun currentHl(): String =
+        appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en"
+
+    internal fun currentGl(): String =
+        appContext?.let { AppRegion.selected(it) } ?: AppRegion.DEFAULT
 
     /**
      * Desktop Chrome UA. It is the UA for every config fetch - the embed page

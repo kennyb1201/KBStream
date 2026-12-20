@@ -712,25 +712,34 @@ fun TmdbDetail.bestReleaseDate(): String? {
  * A US entry that exists but carries a blank rating is "no US answer", NOT a
  * reason to fall through to another country's rating.
  */
-fun TmdbDetail.certificationUsOnly(isMovie: Boolean): String? =
+fun TmdbDetail.certificationUsOnly(
+    isMovie: Boolean,
+    region: String = "US"
+): String? =
     if (isMovie) {
+        val country = region.trim().uppercase()
         releaseDates?.results
-            ?.firstOrNull { it.iso31661 == "US" }
+            ?.firstOrNull { it.iso31661.equals(country, ignoreCase = true) }
             ?.releaseDates
             ?.firstOrNull { !it.certification.isNullOrBlank() }
             ?.certification
             ?.takeIf { it.isNotBlank() }
     } else {
+        val country = region.trim().uppercase()
         contentRatings?.results
-            ?.firstOrNull { it.iso31661 == "US" }
+            ?.firstOrNull { it.iso31661.equals(country, ignoreCase = true) }
             ?.rating
             ?.takeIf { it.isNotBlank() }
     }
 
-fun TmdbDetail.certification(isMovie: Boolean): String? {
+fun TmdbDetail.certification(
+    isMovie: Boolean,
+    region: String = "US"
+): String? {
+    val country = region.trim().uppercase()
     return if (isMovie) {
         releaseDates?.results
-            ?.firstOrNull { it.iso31661 == "US" }
+            ?.firstOrNull { it.iso31661.equals(country, ignoreCase = true) }
             ?.releaseDates
             ?.firstOrNull { !it.certification.isNullOrBlank() }
             ?.certification
@@ -742,7 +751,7 @@ fun TmdbDetail.certification(isMovie: Boolean): String? {
                 ?.firstOrNull()
     } else {
         contentRatings?.results
-            ?.firstOrNull { it.iso31661 == "US" }
+            ?.firstOrNull { it.iso31661.equals(country, ignoreCase = true) }
             ?.rating
             ?.takeIf { it.isNotBlank() }
             ?: contentRatings?.results

@@ -15,6 +15,7 @@ import com.kennyb1201.kbstream.data.tmdb.TasteProfile
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.affinityEvidenceKey
 import com.kennyb1201.kbstream.data.tmdb.buildTasteProfile
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -304,7 +305,10 @@ object TasteProfileStore {
                         ceiling,
                         // US-only, like every ceiling decision (spec 2026-11-30):
                         // evidence must not be weighed by another country's rating.
-                        detail.certificationUsOnly(isMovie = title.mediaType != "series")
+                        detail.certificationUsOnly(
+                            isMovie = title.mediaType != "series",
+                            region = AppRegion.selected(context)
+                        )
                     )
                     if (allowed) title.copy(detail = detail) else title
                 }

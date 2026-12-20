@@ -98,6 +98,7 @@ import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.settings.apiKeyValueRejection
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
@@ -3174,6 +3175,10 @@ private fun LanguagePaneMobile() {
         mutableStateOf(AppPreferences.getAppLanguage(context))
     }
     var showAppLanguagePicker by rememberSaveable { mutableStateOf(false) }
+    var appRegion by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAppRegion(context))
+    }
+    var showAppRegionPicker by rememberSaveable { mutableStateOf(false) }
     var audioLang by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPreferredAudioLanguage(context))
     }
@@ -3200,6 +3205,20 @@ private fun LanguagePaneMobile() {
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
         )
+        SettingsSectionMobile("Region")
+        SettingsNavRowMobile(
+            label = stringResource(R.string.settings_region),
+            description = AppRegion.label(appRegion) + " · " +
+                stringResource(R.string.settings_region_description),
+            onClick = { showAppRegionPicker = true },
+            searchKey = "language.region"
+        )
+        Text(
+            text = stringResource(R.string.settings_region_auto_note),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+        )
         SettingsSectionMobile("Audio Language")
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_preferred_audio_language_2),
@@ -3214,6 +3233,75 @@ private fun LanguagePaneMobile() {
         // The subtitle language left this pane (settings reorg §7.1, M1): it is
         // a subtitle setting, and it now opens the Subtitles pane. The pane
         // keeps its name and its rail position, and is audio-only now.
+    }
+
+    if (showAppRegionPicker) {
+        Dialog(onDismissRequest = { showAppRegionPicker = false }) {
+            KBDialogPanel(title = stringResource(R.string.settings_region)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AppRegion.pickerOptions().forEach { (label, code) ->
+                        KBCard(
+                            onClick = {
+                                appRegion = code
+                                AppPreferences.setAppRegion(context, code)
+                                showAppRegionPicker = false
+                            },
+                            shape = KBShapeRow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (code == appRegion) KBAccent.copy(alpha = 0.18f)
+                                        else Color.Transparent,
+                                        KBShapeRow
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (code == appRegion) KBAccent.copy(alpha = 0.35f)
+                                        else Color.Transparent,
+                                        KBShapeRow
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "$label ($code)",
+                                    color = if (code == appRegion) KBAccent else KBTextHi,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_region_auto_note),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    KBButton(
+                        label = stringResource(R.string.action_close),
+                        onClick = { showAppRegionPicker = false }
+                    )
+                }
+            }
+        }
     }
 
     if (showAppLanguagePicker) {

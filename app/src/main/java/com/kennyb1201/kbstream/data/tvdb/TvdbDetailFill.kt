@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbTvContentRating
 import com.kennyb1201.kbstream.data.tmdb.TmdbTvContentRatings
 import com.kennyb1201.kbstream.data.tmdb.TmdbVideo
 import com.kennyb1201.kbstream.data.tmdb.TmdbVideos
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 
 /**
@@ -27,7 +28,8 @@ internal fun applyTvdbExtrasToDetail(
     detail: TmdbDetail,
     extras: TvdbSeriesExtras?,
     language: String?,
-    isMovie: Boolean
+    isMovie: Boolean,
+    region: String = AppRegion.DEFAULT
 ): TmdbDetail {
     if (extras == null) return detail
 
@@ -109,7 +111,7 @@ internal fun applyTvdbExtrasToDetail(
     // F7: the strictest known US rating wins; TVDB adds or replaces the US
     // entry only where its rating is stricter than the existing one.
     val rating = tvdbStrictestRating(
-        detail.certificationUsOnly(isMovie = isMovie),
+        detail.certificationUsOnly(isMovie = isMovie, region = region),
         extras.contentRatings
     )
     var contentRatings = detail.contentRatings

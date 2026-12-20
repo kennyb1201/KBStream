@@ -1275,7 +1275,11 @@ object InnerTubeExtractor {
             "context",
             // Per video: the embedded client declares this video's embed
             // page as its thirdParty context (see YouTubeClient.contextFor).
-            client.contextFor(videoId)
+            client.contextFor(
+                videoId = videoId,
+                hl = YouTubeClients.currentHl(),
+                gl = YouTubeClients.currentGl()
+            )
         )
         put(
             "playbackContext",

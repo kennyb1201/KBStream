@@ -2166,6 +2166,9 @@
     <string name="settings_app_language_description">Interface, metadata, rails and ranking for this profile</string>
     <string name="settings_app_language_coverage_auto">Auto keeps today\'s English interface and existing metadata language behaviour.</string>
     <string name="settings_app_language_coverage_note">%1$s: metadata, rails and ranking follow this language. Interface text falls back to English where a translation is missing.</string>
+    <string name="settings_region">Region</string>
+    <string name="settings_region_description">Watch providers, age ratings and catalog defaults</string>
+    <string name="settings_region_auto_note">United States keeps today\'s provider and certification defaults.</string>
     <string name="settings_only_show_language_titles">Only show %1$s titles</string>
     <string name="settings_limit_browse_chips_to_language_catalogs">Limit browse chips to %1$s-language catalogs.</string>
 

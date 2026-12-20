@@ -149,6 +149,7 @@ import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.simkl.SIMKL_DATA_CREDIT
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
@@ -819,6 +820,9 @@ fun SettingsScreen(
     var showAppLanguagePicker by remember { mutableStateOf(false) }
     val appLanguageRowFocus = remember { FocusRequester() }
     val appLanguageScope = rememberCoroutineScope()
+    var showAppRegionPicker by remember { mutableStateOf(false) }
+    val appRegionRowFocus = remember { FocusRequester() }
+    val appRegionScope = rememberCoroutineScope()
     var showExternalPlayerPicker by remember { mutableStateOf(false) }
     // Set by the "choose custom app" row. The list behind it is a full package
     // query, so it is read when that dialog opens rather than here, where this
@@ -841,6 +845,9 @@ fun SettingsScreen(
     }
     var appLanguage by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAppLanguage(context))
+    }
+    var appRegion by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAppRegion(context))
     }
     var preferredAudioLang by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPreferredAudioLanguage(context))
@@ -1199,6 +1206,7 @@ fun SettingsScreen(
         pool = screensaverPool,
         blocked = settingsModalGate.blocked ||
             showAppLanguagePicker ||
+            showAppRegionPicker ||
             showExternalPlayerPicker ||
             showCustomPlayerPicker ||
             pendingImportUri != null ||
@@ -5276,6 +5284,22 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
+                SettingsSectionHeader("Region")
+                NavigationRow(
+                    label = stringResource(R.string.settings_region),
+                    description = AppRegion.label(appRegion) + " · " +
+                        stringResource(R.string.settings_region_description),
+                    onClick = { showAppRegionPicker = true },
+                    focusRequester = appRegionRowFocus
+                )
+                Text(
+                    text = stringResource(R.string.settings_region_auto_note),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // "Audio Language", not "Audio": the PLAYBACK pane already has a
                 // section headed AUDIO (decoder, output, downmix, boost), and two
                 // identically-headed sections in different panes is a search
@@ -5569,6 +5593,28 @@ fun SettingsScreen(
                 appLanguageScope.launch {
                     awaitFrame()
                     runCatching { appLanguageRowFocus.requestFocus() }
+                }
+            }
+        )
+    }
+
+    if (showAppRegionPicker) {
+        AppRegionPickerDialog(
+            selected = appRegion,
+            onSelect = { code ->
+                appRegion = code
+                AppPreferences.setAppRegion(context, code)
+                showAppRegionPicker = false
+                appRegionScope.launch {
+                    awaitFrame()
+                    runCatching { appRegionRowFocus.requestFocus() }
+                }
+            },
+            onDismiss = {
+                showAppRegionPicker = false
+                appRegionScope.launch {
+                    awaitFrame()
+                    runCatching { appRegionRowFocus.requestFocus() }
                 }
             }
         )
@@ -8050,6 +8096,67 @@ private fun AppLanguagePickerDialog(
                         AppLanguage.label(selected)
                     )
                 },
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRegionPickerDialog(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val selectedFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < 12) {
+            awaitFrame()
+            landed = runCatching { selectedFocus.requestFocus() }.getOrDefault(false)
+            attempts++
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        SettingsModalHold()
+        KBDialogPanel(title = stringResource(R.string.settings_region), width = 560.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppRegion.pickerOptions().forEach { (label, code) ->
+                    KBCard(
+                        onClick = { onSelect(code) },
+                        shape = KBShapeRow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (code == selected) Modifier.focusRequester(selectedFocus)
+                                else Modifier
+                            )
+                    ) {
+                        KBChoiceChip(
+                            label = "$label ($code)",
+                            selected = code == selected,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = KBShapeRow
+                        )
+                    }
+                }
+            }
+            Text(
+                text = stringResource(R.string.settings_region_auto_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
