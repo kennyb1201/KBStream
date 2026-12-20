@@ -468,7 +468,7 @@ private fun BingeCatProfilePickerMobile(
     ) {
         profiles.forEach { profile ->
             val name = profile.name?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.bingecat_profile_fallback, profile.id)
+                ?: stringResource(R.string.bingecat_profile_fallback, profile.id.toString())
             val label = if (profile.isMain) {
                 stringResource(R.string.bingecat_profile_main, name)
             } else {

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.remote.RemoteClientProvider
 import com.kennyb1201.kbstream.data.remote.RemoteClientState
 import com.kennyb1201.kbstream.data.remote.RemoteDevice

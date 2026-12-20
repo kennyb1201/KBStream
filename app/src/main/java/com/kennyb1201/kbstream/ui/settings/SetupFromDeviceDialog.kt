@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.backup.setup.SetupPairingRules
 import com.kennyb1201.kbstream.data.backup.setup.SetupSession
 import com.kennyb1201.kbstream.data.backup.setup.SetupTransfer
