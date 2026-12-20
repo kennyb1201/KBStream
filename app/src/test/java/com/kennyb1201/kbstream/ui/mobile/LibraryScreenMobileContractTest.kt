@@ -174,7 +174,8 @@ class LibraryScreenMobileContractTest {
         )
         assertTrue(
             "UNWATCHED toggles watched rows out of the grid",
-            mobile.contains("WATCHED HIDDEN") &&
+            (mobile.contains("WATCHED HIDDEN") ||
+                mobile.contains("R.string.library_watched_hidden")) &&
                 mobile.contains("viewModel.toggleHideWatched()")
         )
         assertTrue(
@@ -250,7 +251,7 @@ class LibraryScreenMobileContractTest {
     fun `the phone create field picks its destination, as the rail does`() {
         val mobile = mobileLibrary()
         val field = mobile.substringAfter("if (showCreateField) {")
-            .substringBefore("label = \"+ NEW LIST\"")
+            .substringBefore("R.string.library_new_list")
 
         // The TV rail's four destinations, in its order, behind its gates: local
         // always, a tracker only when it is connected, BingeCat only when it is
@@ -332,12 +333,14 @@ class LibraryScreenMobileContractTest {
         assertTrue(
             "removal is the view model's, and it is destructive",
             mobile.contains("viewModel.removeItem(selected)") &&
-                mobile.contains("Remove from this list")
+                (mobile.contains("Remove from this list") ||
+                    mobile.contains("R.string.library_remove_from_this_list"))
         )
         assertTrue(
             "Simkl rows link back to their own page, as its attribution rules ask",
             mobile.contains("simklItemUrl(") &&
-                mobile.contains("\"View on Simkl\"")
+                (mobile.contains("\"View on Simkl\"") ||
+                    mobile.contains("R.string.detail_view_on_simkl"))
         )
         // The watchlist's removal is the TV's real one. The old "Managed on
         // Simkl" row promised a removal and only dismissed the menu, and the
@@ -345,7 +348,8 @@ class LibraryScreenMobileContractTest {
         // watchlist and no row at all for a SIMKL_LIST entry.
         assertTrue(
             "the Simkl watchlist can be removed from here, as on the TV",
-            mobile.contains("\"Remove from Simkl\"") &&
+            (mobile.contains("\"Remove from Simkl\"") ||
+                mobile.contains("R.string.library_remove_from_simkl")) &&
                 mobile.contains("viewModel.removeItem(selected)")
         )
         assertFalse(
@@ -406,8 +410,10 @@ class LibraryScreenMobileContractTest {
         )
         assertTrue(
             "the LIBRARY title keeps its own line at the left edge",
-            header.contains("text = \"LIBRARY\", color = KBAccent") &&
-                header.indexOf("text = \"LIBRARY\"") < header.indexOf("add(\"LOCAL\")")
+            (header.contains("text = \"LIBRARY\", color = KBAccent") ||
+                (header.contains("text = stringResource(R.string.addons_library)") &&
+                    header.contains("color = KBAccent"))) &&
+                header.indexOf("R.string.addons_library") < header.indexOf("add(\"LOCAL\")")
         )
     }
 

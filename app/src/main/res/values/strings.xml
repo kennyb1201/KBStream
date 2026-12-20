@@ -1936,4 +1936,11 @@
     <string name="library_unwatched">UNWATCHED</string>
     <string name="library_watched_hidden">WATCHED HIDDEN</string>
     <string name="library_your_list_is_empty_long_press_any">Your list is empty. Long-press any poster on a detail page and choose \"Add to Library\".</string>
+
+    <!-- Batch O2: LibraryScreenMobile.kt -->
+    <string name="library_delete_list">DELETE LIST</string>
+    <string name="library_mdblist">MDBLIST</string>
+    <string name="library_rename_list_2">RENAME LIST</string>
+    <string name="library_simkl">SIMKL</string>
+    <string name="library_trakt">TRAKT</string>
 </resources>

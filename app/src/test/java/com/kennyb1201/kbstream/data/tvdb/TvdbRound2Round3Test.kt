@@ -506,7 +506,8 @@ class TvdbRound2Round3Test {
                 (libraryScreen.contains("IMPORT TVDB LIST") ||
                     libraryScreen.contains("R.string.library_import_tvdb_list")) &&
                 libraryScreen.contains("onImportTvdbList") &&
-                libraryMobile.contains("IMPORT TVDB LIST") &&
+                (libraryMobile.contains("IMPORT TVDB LIST") ||
+                    libraryMobile.contains("R.string.library_import_tvdb_list")) &&
                 libraryMobile.contains("importTvdbList")
         )
         assertTrue(

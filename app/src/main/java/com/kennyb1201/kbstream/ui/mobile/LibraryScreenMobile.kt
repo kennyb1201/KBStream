@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
@@ -328,9 +330,7 @@ fun LibraryScreenMobile(
             } else if (typeEmptyText != null) {
                 typeEmptyText
             } else {
-                "Nothing here yet. Long-press any poster and choose " +
-                    "\"Add to list…\" — My List, watchlists and personal lists " +
-                    "all land in this merged view."
+                stringResource(R.string.library_nothing_here_yet_long_press_any_poster)
             }
 
             LibraryFilter.MY_LIST -> if (state.loading) {
@@ -469,7 +469,7 @@ fun LibraryScreenMobile(
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "LIBRARY",
+                            text = stringResource(R.string.addons_library),
                             color = KBAccent,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold
@@ -494,9 +494,9 @@ fun LibraryScreenMobile(
                         Text(
                             text = buildList {
                                 add("LOCAL")
-                                if (state.traktConnected) add("TRAKT")
-                                if (state.simklConnected) add("SIMKL")
-                                if (state.mdbListConfigured) add("MDBLIST")
+                                if (state.traktConnected) add(stringResource(R.string.library_trakt))
+                                if (state.simklConnected) add(stringResource(R.string.library_simkl))
+                                if (state.mdbListConfigured) add(stringResource(R.string.library_mdblist))
                                 // Connected AND mapped, matching the
                                 // Library section's own rule: an unmapped
                                 // BingeCat has no rows to offer.
@@ -513,8 +513,7 @@ fun LibraryScreenMobile(
                         // leaving an empty shelf to explain itself.
                         if (state.bingecatNeedsReconnect) {
                             Text(
-                                text = "BINGECAT NEEDS RECONNECTING - Settings > BingeCat. " +
-                                    "Your profile choice and pinned rails are kept.",
+                                text = stringResource(R.string.library_bingecat_needs_reconnecting_settings_bingecat_your_profi),
                                 color = KBAccent,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.fillMaxWidth()
@@ -554,9 +553,9 @@ fun LibraryScreenMobile(
                                 item(key = "unwatched") {
                                     TouchChoiceChip(
                                         label = if (state.hideWatched) {
-                                            "WATCHED HIDDEN"
+                                            stringResource(R.string.library_watched_hidden)
                                         } else {
-                                            "UNWATCHED"
+                                            stringResource(R.string.library_unwatched)
                                         },
                                         selected = state.hideWatched,
                                         onClick = { viewModel.toggleHideWatched() }
@@ -607,7 +606,11 @@ fun LibraryScreenMobile(
                                     val selected = state.sort == sort
                                     TouchChoiceChip(
                                         label = if (selected) {
-                                            "${sort.label} ${if (state.sortAscending) "▲" else "▼"}"
+                                            stringResource(
+                                                R.string.settings_status_with_result,
+                                                sort.label,
+                                                if (state.sortAscending) "▲" else "▼"
+                                            )
                                         } else {
                                             sort.label
                                         },
@@ -707,7 +710,7 @@ fun LibraryScreenMobile(
                                     KBTextField(
                                         value = newListName,
                                         onValueChange = { newListName = it },
-                                        placeholder = "New list name",
+                                        placeholder = stringResource(R.string.library_picker_new_list_placeholder),
                                         modifier = Modifier.fillMaxWidth(),
                                         onDone = {
                                             if (newListName.isNotBlank()) {
@@ -718,7 +721,7 @@ fun LibraryScreenMobile(
                                         }
                                     )
                                     KBButton(
-                                        label = "CREATE",
+                                        label = stringResource(R.string.library_picker_create),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         if (newListName.isNotBlank()) {
@@ -730,7 +733,7 @@ fun LibraryScreenMobile(
                                 }
                             } else {
                                 KBButton(
-                                    label = "+ NEW LIST",
+                                    label = stringResource(R.string.library_new_list),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     showCreateField = true
@@ -744,7 +747,7 @@ fun LibraryScreenMobile(
                                     onValueChange = { value ->
                                         tvdbListId = value.filter { it.isDigit() }
                                     },
-                                    placeholder = "TVDB list ID",
+                                    placeholder = stringResource(R.string.library_tvdb_list_id),
                                     modifier = Modifier.fillMaxWidth(),
                                     onDone = {
                                         tvdbListId.toIntOrNull()?.let(viewModel::importTvdbList)
@@ -753,7 +756,7 @@ fun LibraryScreenMobile(
                                     }
                                 )
                                 KBButton(
-                                    label = "IMPORT",
+                                    label = stringResource(R.string.action_import),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     tvdbListId.toIntOrNull()?.let(viewModel::importTvdbList)
@@ -762,7 +765,7 @@ fun LibraryScreenMobile(
                                 }
                             } else {
                                 KBButton(
-                                    label = "IMPORT TVDB LIST",
+                                    label = stringResource(R.string.library_import_tvdb_list),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     showTvdbField = true
@@ -884,8 +887,8 @@ fun LibraryScreenMobile(
                         item.navigationId?.let { navigationId ->
                             add(
                                 PosterContextAction(
-                                    label = "Go to Details",
-                                    description = "Open this title's detail page"
+                                    label = stringResource(R.string.action_go_to_details),
+                                    description = stringResource(R.string.action_open_detail_page)
                                 ) {
                                     val selected = item
                                     menuItem = null
@@ -909,9 +912,9 @@ fun LibraryScreenMobile(
                             // phone's menu offers it like the TV's.
                             LibrarySource.BINGECAT_WATCHLIST -> add(
                                 PosterContextAction(
-                                    label = "Remove from Library",
+                                    label = stringResource(R.string.library_remove_from_library),
                                     description =
-                                        "Remove it here and on every connected tracker",
+                                        stringResource(R.string.library_remove_it_here_and_on_every_connected),
                                     isDestructive = true
                                 ) {
                                     val selected = item
@@ -928,7 +931,7 @@ fun LibraryScreenMobile(
                             LibrarySource.SIMKL_LIST,
                             LibrarySource.BINGECAT_LIST -> add(
                                 PosterContextAction(
-                                    label = "Remove from this list",
+                                    label = stringResource(R.string.library_remove_from_this_list),
                                     description = item.listName?.let {
                                         "Take it out of \"$it\""
                                     },
@@ -952,9 +955,9 @@ fun LibraryScreenMobile(
                             // closed the menu.
                             LibrarySource.SIMKL_WATCHLIST -> add(
                                 PosterContextAction(
-                                    label = "Remove from Simkl",
+                                    label = stringResource(R.string.library_remove_from_simkl),
                                     description =
-                                        "Take it off your Simkl watchlist",
+                                        stringResource(R.string.library_take_it_off_your_simkl_watchlist),
                                     isDestructive = true
                                 ) {
                                     val selected = item
@@ -969,15 +972,15 @@ fun LibraryScreenMobile(
                             LibrarySource.SIMKL_ON_HOLD,
                             LibrarySource.SIMKL_DROPPED -> add(
                                 PosterContextAction(
-                                    label = if (item.mediaType.equals("movie", ignoreCase = true)) {
-                                        "Move to Watchlist"
+                                    label = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
+                                        stringResource(R.string.library_move_to_watchlist)
                                     } else {
-                                        "Resume watching"
+                                        stringResource(R.string.library_resume_watching)
                                     },
-                                    description = if (item.mediaType.equals("movie", ignoreCase = true)) {
-                                        "Return to your Simkl watchlist"
+                                    description = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
+                                        stringResource(R.string.library_return_to_your_simkl_watchlist)
                                     } else {
-                                        "Return to Continue Watching on Simkl"
+                                        stringResource(R.string.library_return_to_continue_watching_on_simkl)
                                     }
                                 ) {
                                     val selected = item
@@ -1013,9 +1016,9 @@ fun LibraryScreenMobile(
                             )?.let { url ->
                                 add(
                                     PosterContextAction(
-                                        label = "View on Simkl",
+                                        label = stringResource(R.string.detail_view_on_simkl),
                                         description =
-                                            "Open this title's page on simkl.com"
+                                            stringResource(R.string.detail_open_this_titles_page_on_simkl_com)
                                     ) {
                                         try {
                                             context.startActivity(
@@ -1073,7 +1076,7 @@ fun LibraryScreenMobile(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (list.source.canManageList && !list.liked) {
                                 KBButton(
-                                    label = "RENAME LIST",
+                                    label = stringResource(R.string.library_rename_list_2),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     renameListDraft = list.name
@@ -1084,7 +1087,7 @@ fun LibraryScreenMobile(
                             if (pin != null) {
                                 KBButton(
                                     // The TV's own wording: one pin, two states.
-                                    label = if (onHome) "HIDE FROM HOME" else "SHOW ON HOME",
+                                    label = if (onHome) stringResource(R.string.addons_hide_from_home) else stringResource(R.string.addons_show_on_home),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     if (onHome) {
@@ -1110,7 +1113,7 @@ fun LibraryScreenMobile(
                             // still not ours to delete - it leaves by UNLIKING.
                             if (list.source.canManageList && !list.liked) {
                                 KBButton(
-                                    label = "DELETE LIST",
+                                    label = stringResource(R.string.library_delete_list),
                                     danger = true,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -1143,7 +1146,7 @@ fun LibraryScreenMobile(
                                 )
                             }
                             KBButton(
-                                label = "CANCEL",
+                                label = stringResource(R.string.action_cancel),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 listMenu = null
@@ -1159,13 +1162,13 @@ fun LibraryScreenMobile(
             listPendingRename?.let { list ->
                 Dialog(onDismissRequest = { listPendingRename = null }) {
                     KBDialogPanel(
-                        title = "Rename list",
+                        title = stringResource(R.string.library_rename_list),
                         subtitle = list.locationLabel
                     ) {
                         KBTextField(
                             value = renameListDraft,
                             onValueChange = { renameListDraft = it },
-                            placeholder = "List name",
+                            placeholder = stringResource(R.string.library_list_name),
                             modifier = Modifier.fillMaxWidth(),
                             // F5: an unchanged name is not a rename. The TV's
                             // dialog refuses it and stays open, and SAVE without
@@ -1186,13 +1189,13 @@ fun LibraryScreenMobile(
                             modifier = Modifier.padding(top = 8.dp)
                         ) {
                             KBButton(
-                                label = "CANCEL",
+                                label = stringResource(R.string.action_cancel),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 listPendingRename = null
                             }
                             KBButton(
-                                label = "SAVE",
+                                label = stringResource(R.string.action_save),
                                 enabled = renameListDraft.isNotBlank(),
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -1228,7 +1231,7 @@ fun LibraryScreenMobile(
                             modifier = Modifier.padding(top = 8.dp)
                         ) {
                             KBButton(
-                                label = "CANCEL",
+                                label = stringResource(R.string.action_cancel),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 listPendingDelete = null

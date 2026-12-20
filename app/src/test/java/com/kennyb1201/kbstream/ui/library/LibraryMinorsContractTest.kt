@@ -38,7 +38,8 @@ class LibraryMinorsContractTest {
             "F1: the watchlist is a real Remove row wired to the ViewModel's removal - " +
                 "the TV branch, mirrored",
             mobile.contains("LibrarySource.SIMKL_WATCHLIST -> add(") &&
-                mobile.contains("label = \"Remove from Simkl\"") &&
+                (mobile.contains("label = \"Remove from Simkl\"") ||
+                    mobile.contains("R.string.library_remove_from_simkl")) &&
                 mobile.contains("viewModel.removeItem(selected)")
         )
         val remove = mobile
@@ -46,7 +47,8 @@ class LibraryMinorsContractTest {
             .substringBefore("// The list bucket")
         assertTrue(
             "F1: the row names what it does and it is destructive",
-            remove.contains("\"Take it off your Simkl watchlist\"") &&
+            (remove.contains("\"Take it off your Simkl watchlist\"") ||
+                remove.contains("R.string.library_take_it_off_your_simkl_watchlist")) &&
                 remove.contains("isDestructive = true")
         )
         assertFalse(
