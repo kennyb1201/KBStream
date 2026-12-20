@@ -126,6 +126,7 @@ class BatchO2StringsContractTest {
             "ui/home/HomeScreen.kt",
             "ui/mobile/HomeScreenMobile.kt",
             "ui/components/PosterContextMenu.kt",
+            "ui/components/touch/TouchContextMenu.kt",
             "ui/search/SearchScreen.kt",
             "ui/mobile/SearchScreenMobile.kt",
             "ui/settings/TorBoxCloudListDialog.kt"

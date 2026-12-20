@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 778,
+    "candidates": 752,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 357,
+      "AUTO": 338,
       "CANVAS": 10,
-      "FORMAT": 136,
+      "FORMAT": 129,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 10
     },
-    "files_with_candidates": 120,
-    "unique_copy_groups": 567,
-    "collapsed_duplicates": 211,
-    "duplicate_groups": 124,
+    "files_with_candidates": 119,
+    "unique_copy_groups": 548,
+    "collapsed_duplicates": 204,
+    "duplicate_groups": 121,
     "ambiguous": 72
   },
   "categories": {
@@ -55,14 +55,6 @@
       "by_category": {
         "AUTO": 33,
         "FORMAT": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "count": 26,
-      "by_category": {
-        "AUTO": 19,
-        "FORMAT": 7
       }
     },
     {
@@ -2049,39 +2041,6 @@
       "proposed_key": "action_open_detail_page"
     },
     {
-      "id": "existing:app_get_a_notification_on_the_day_a",
-      "literal": "Get a notification on the day a new episode airs",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt"
-      ],
-      "proposed_key": "app_get_a_notification_on_the_day_a"
-    },
-    {
-      "id": "existing:app_pick_a_source_instead_of_auto_selecting",
-      "literal": "Pick a source instead of auto-selecting",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "app_pick_a_source_instead_of_auto_selecting"
-    },
-    {
-      "id": "existing:app_start_this_title_over_ignoring_saved_progress",
-      "literal": "Start this title over, ignoring saved progress",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "app_start_this_title_over_ignoring_saved_progress"
-    },
-    {
       "id": "existing:detail_clear_every_season_on_this_device_and",
       "literal": "Clear every season on this device and your trackers",
       "category": "AUTO",
@@ -2157,9 +2116,8 @@
       "id": "existing:detail_play_from_beginning",
       "literal": "Play from Beginning",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
       ],
@@ -2169,9 +2127,8 @@
       "id": "existing:detail_play_manually",
       "literal": "Play Manually",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
       ],
@@ -2259,9 +2216,8 @@
       "id": "existing:settings_couldnt_save_your_rating",
       "literal": "Couldn't save your rating",
       "category": "AUTO",
-      "count": 5,
+      "count": 3,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
       ],
       "proposed_key": "settings_couldnt_save_your_rating"
@@ -4252,344 +4208,6 @@
       "proposed_key": "app_all",
       "key_status": "reused-new",
       "duplicate_group": "e4d4064312",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 115,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "In Library ✓",
-      "category": "AUTO",
-      "proposed_key": "app_in_library_2",
-      "key_status": "new",
-      "duplicate_group": "c9cf627729",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 115,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Add to Library",
-      "category": "AUTO",
-      "proposed_key": "app_add_to_library",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_add_to_library",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 117,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Already on this profile's My List",
-      "category": "AUTO",
-      "proposed_key": "app_already_on_this_profiles_my_list",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_already_on_this_profiles_my_list",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 119,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Save to My List",
-      "category": "FORMAT",
-      "proposed_key": "poster_save_to_my_list",
-      "key_status": "existing",
-      "duplicate_group": "existing:poster_save_to_my_list",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 125,
-      "function": "PosterContextMenu",
-      "shape": "named:text",
-      "literal": "Added to My List: ${target.title}",
-      "category": "FORMAT",
-      "proposed_key": "app_added_to_my_list_value",
-      "key_status": "new",
-      "duplicate_group": "3fd0cd01ec",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 127,
-      "function": "PosterContextMenu",
-      "shape": "named:text",
-      "literal": "Couldn't add ${target.title}",
-      "category": "FORMAT",
-      "proposed_key": "app_couldnt_add_value",
-      "key_status": "new",
-      "duplicate_group": "3050e48d60",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 137,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Add to list…",
-      "category": "AUTO",
-      "proposed_key": "app_add_to_list",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_add_to_list",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 138,
-      "function": "PosterContextMenu",
-      "shape": "named:description",
-      "literal": "Pick a personal list or watchlist",
-      "category": "AUTO",
-      "proposed_key": "app_pick_a_personal_list_or_watchlist",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_pick_a_personal_list_or_watchlist",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 160,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Reminder on ✓",
-      "category": "AUTO",
-      "proposed_key": "app_reminder_on_2",
-      "key_status": "new",
-      "duplicate_group": "0861a04333",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 160,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Remind me when it airs",
-      "category": "AUTO",
-      "proposed_key": "app_remind_me_when_it_airs",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_remind_me_when_it_airs",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 162,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "You'll be alerted on the day a new episode airs",
-      "category": "AUTO",
-      "proposed_key": "app_youll_be_alerted_on_the_day_a",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_youll_be_alerted_on_the_day_a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 164,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Get a notification on the day a new episode airs",
-      "category": "AUTO",
-      "proposed_key": "app_get_a_notification_on_the_day_a",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_get_a_notification_on_the_day_a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 174,
-      "function": "PosterContextMenu",
-      "shape": "named:text",
-      "literal": "Reminder on: ${libraryTarget.title}",
-      "category": "FORMAT",
-      "proposed_key": "app_reminder_on_value",
-      "key_status": "new",
-      "duplicate_group": "1516c77260",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 176,
-      "function": "PosterContextMenu",
-      "shape": "named:text",
-      "literal": "Reminder off: ${libraryTarget.title}",
-      "category": "FORMAT",
-      "proposed_key": "app_reminder_off_value",
-      "key_status": "new",
-      "duplicate_group": "873b2fec40",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 191,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "proposed_key": "detail_play_manually",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_play_manually",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 192,
-      "function": "PosterContextMenu",
-      "shape": "named:description",
-      "literal": "Pick a source instead of auto-selecting",
-      "category": "AUTO",
-      "proposed_key": "app_pick_a_source_instead_of_auto_selecting",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_pick_a_source_instead_of_auto_selecting",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 201,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_play_from_beginning",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_play_from_beginning",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 202,
-      "function": "PosterContextMenu",
-      "shape": "named:description",
-      "literal": "Start this title over, ignoring saved progress",
-      "category": "AUTO",
-      "proposed_key": "app_start_this_title_over_ignoring_saved_progress",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_start_this_title_over_ignoring_saved_progress",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 215,
-      "function": "PosterContextMenu",
-      "shape": "named:label",
-      "literal": "Hide everywhere",
-      "category": "AUTO",
-      "proposed_key": "app_hide_everywhere",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_hide_everywhere",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 216,
-      "function": "PosterContextMenu",
-      "shape": "named:description",
-      "literal": "Remove this title from every screen",
-      "category": "AUTO",
-      "proposed_key": "app_remove_this_title_from_every_screen",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_remove_this_title_from_every_screen",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 231,
-      "function": "PosterContextMenu",
-      "shape": "named:text",
-      "literal": "Hidden: ${target.title}",
-      "category": "FORMAT",
-      "proposed_key": "app_hidden_value",
-      "key_status": "new",
-      "duplicate_group": "1fea575608",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 232,
-      "function": "PosterContextMenu",
-      "shape": "named:actionLabel",
-      "literal": "UNDO",
-      "category": "AUTO",
-      "proposed_key": "app_undo",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_undo",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 333,
-      "function": "close",
-      "shape": "named:text",
-      "literal": "Rated $number/10",
-      "category": "FORMAT",
-      "proposed_key": "app_rated_value_10",
-      "key_status": "new",
-      "duplicate_group": "7f1a08bcc0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 335,
-      "function": "close",
-      "shape": "named:text",
-      "literal": "Couldn't save your rating",
-      "category": "AUTO",
-      "proposed_key": "settings_couldnt_save_your_rating",
-      "key_status": "existing",
-      "duplicate_group": "existing:settings_couldnt_save_your_rating",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 350,
-      "function": "close",
-      "shape": "named:text",
-      "literal": "Rating removed",
-      "category": "AUTO",
-      "proposed_key": "app_rating_removed",
-      "key_status": "new",
-      "duplicate_group": "84588b2904",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt",
-      "line": 350,
-      "function": "close",
-      "shape": "named:text",
-      "literal": "Couldn't save your rating",
-      "category": "AUTO",
-      "proposed_key": "settings_couldnt_save_your_rating",
-      "key_status": "existing",
-      "duplicate_group": "existing:settings_couldnt_save_your_rating",
       "ambiguous": false,
       "reason": null
     },

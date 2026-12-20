@@ -13,9 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
@@ -112,19 +114,26 @@ fun PosterContextMenu(
         libraryTarget?.let { target ->
             add(
                 PosterContextAction(
-                    label = if (librarySaved) "In Library ✓" else "Add to Library",
+                    label = if (librarySaved) stringResource(R.string.app_in_library_2) else stringResource(R.string.app_add_to_library),
                     description = if (librarySaved) {
-                        "Already on this profile's My List"
+                        stringResource(R.string.app_already_on_this_profiles_my_list)
                     } else {
-                        "Save to My List" + LibraryAdds.mirrorSuffix(context)
+                        stringResource(R.string.poster_save_to_my_list) +
+                            LibraryAdds.mirrorSuffix(context)
                     }
                 ) {
                     LibraryAdds.add(context, target) { added ->
                         feedback.show(
                             text = if (added) {
-                                "Added to My List: ${target.title}"
+                                context.getString(
+                                    R.string.poster_added_to_my_list,
+                                    target.title
+                                )
                             } else {
-                                "Couldn't add ${target.title}"
+                                context.getString(
+                                    R.string.poster_couldnt_add_title,
+                                    target.title
+                                )
                             },
                             isError = !added
                         )
@@ -134,8 +143,8 @@ fun PosterContextMenu(
             )
             add(
                 PosterContextAction(
-                    label = "Add to list…",
-                    description = "Pick a personal list or watchlist"
+                    label = stringResource(R.string.app_add_to_list),
+                    description = stringResource(R.string.app_pick_a_personal_list_or_watchlist)
                 ) {
                     libraryPickTarget = target
                 }
@@ -157,11 +166,11 @@ fun PosterContextMenu(
         if (reminderShowId != null) {
             add(
                 PosterContextAction(
-                    label = if (reminderOn) "Reminder on ✓" else "Remind me when it airs",
+                    label = if (reminderOn) stringResource(R.string.app_reminder_on_2) else stringResource(R.string.app_remind_me_when_it_airs),
                     description = if (reminderOn) {
-                        "You'll be alerted on the day a new episode airs"
+                        stringResource(R.string.app_youll_be_alerted_on_the_day_a)
                     } else {
-                        "Get a notification on the day a new episode airs"
+                        stringResource(R.string.app_get_a_notification_on_the_day_a)
                     }
                 ) {
                     val nowOn = AirReminderStore(context).toggle(reminderShowId)
@@ -171,9 +180,15 @@ fun PosterContextMenu(
                     }
                     feedback.show(
                         text = if (nowOn) {
-                            "Reminder on: ${libraryTarget.title}"
+                            context.getString(
+                                R.string.poster_reminder_on,
+                                libraryTarget.title
+                            )
                         } else {
-                            "Reminder off: ${libraryTarget.title}"
+                            context.getString(
+                                R.string.poster_reminder_off,
+                                libraryTarget.title
+                            )
                         }
                     )
                 }
@@ -188,8 +203,8 @@ fun PosterContextMenu(
                 if (!alreadyOffered) {
                     add(
                         PosterContextAction(
-                            label = "Play Manually",
-                            description = "Pick a source instead of auto-selecting"
+                            label = stringResource(R.string.detail_play_manually),
+                            description = stringResource(R.string.app_pick_a_source_instead_of_auto_selecting)
                         ) {
                             action.onClick()
                         }
@@ -198,8 +213,8 @@ fun PosterContextMenu(
                 if (!alreadyOfferedFromBeginning) {
                     add(
                         PosterContextAction(
-                            label = "Play from Beginning",
-                            description = "Start this title over, ignoring saved progress"
+                            label = stringResource(R.string.detail_play_from_beginning),
+                            description = stringResource(R.string.app_start_this_title_over_ignoring_saved_progress)
                         ) {
                             PlayFromBeginningSelection.request()
                             action.onClick()
@@ -212,8 +227,8 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             add(
                 PosterContextAction(
-                    label = "Hide everywhere",
-                    description = "Remove this title from every screen",
+                    label = stringResource(R.string.app_hide_everywhere),
+                    description = stringResource(R.string.app_remove_this_title_from_every_screen),
                     isDestructive = true
                 ) {
                     onBeforeHide?.invoke()
@@ -228,8 +243,11 @@ fun PosterContextMenu(
                     )
                     if (stored) {
                         feedback.show(
-                            text = "Hidden: ${target.title}",
-                            actionLabel = "UNDO",
+                            text = context.getString(
+                                R.string.poster_hidden_title,
+                                target.title
+                            ),
+                            actionLabel = context.getString(R.string.app_undo),
                             onAction = { HiddenTitles.unhide(context, hiddenKeys) }
                         )
                     }
@@ -330,9 +348,9 @@ fun PosterContextMenu(
                 close()
                 feedback.show(
                     text = if (stored) {
-                        "Rated $number/10"
+                        context.getString(R.string.poster_rated_score, number)
                     } else {
-                        "Couldn't save your rating"
+                        context.getString(R.string.settings_couldnt_save_your_rating)
                     },
                     isError = !stored
                 )
@@ -347,7 +365,7 @@ fun PosterContextMenu(
                 )
                 close()
                 feedback.show(
-                    text = if (cleared) "Rating removed" else "Couldn't save your rating",
+                    text = if (cleared) context.getString(R.string.app_rating_removed) else context.getString(R.string.settings_couldnt_save_your_rating),
                     isError = !cleared
                 )
             },

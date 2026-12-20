@@ -2080,4 +2080,12 @@
     <!-- Batch O2: SearchScreen.kt -->
     <string name="search_recent_searches">Recent searches</string>
     <string name="search_suggestions">Suggestions</string>
+
+    <!-- Batch O2: TouchContextMenu.kt -->
+    <string name="app_in_library_2">In Library ✓</string>
+    <string name="app_rating_removed">Rating removed</string>
+    <string name="app_reminder_on_2">Reminder on ✓</string>
+
+    <!-- Batch O2: TouchContextMenu.kt manuals -->
+    <string name="poster_rated_score">Rated %1$d/10</string>
 </resources>
