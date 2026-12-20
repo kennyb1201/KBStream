@@ -451,7 +451,7 @@ class SportsHubViewModel @Inject constructor(
         detailJob?.cancel()
         _detailSummary.value = null
         if (!EspnSummaryRules.shouldFetch(game.state)) return
-        detailJob = viewModelScope.launch { loadDetailSummary() }
+        detailJob = viewModelScope.launch { loadDetailSummary(force = true) }
     }
 
     /** The sheet closed: nothing left for the live tick to keep fresh. */
@@ -462,7 +462,7 @@ class SportsHubViewModel @Inject constructor(
         _detailSummary.value = null
     }
 
-    private suspend fun loadDetailSummary() {
+    private suspend fun loadDetailSummary(force: Boolean = false) {
         val (leaguePath, eventId) = detailRequest ?: return
         // A TheSportsDB league has no ESPN path to summarise and no free summary
         // of its own, so the sheet draws the card it already has rather than
@@ -473,7 +473,7 @@ class SportsHubViewModel @Inject constructor(
         // parses the summary JSON on its caller - so fetching on IO and parsing
         // back on Main was the other half of the per-beat parse cost.
         _detailSummary.value = withContext(Dispatchers.IO) {
-            espn.gameSummary(leaguePath, eventId)
+            espn.gameSummary(leaguePath, eventId, force = force)
         }
     }
 
@@ -1364,9 +1364,12 @@ class SportsHubViewModel @Inject constructor(
             adoptLegacyFavoriteKeys(fetched)
             _isLoading.value = false
             resolveMatches(fetched)
+            if (force) refreshDetailSummary(force = true)
             // The selection's live set may have moved with this refresh, so the
-            // tick is re-aimed from the fresh sections.
-            syncLivePoll()
+            // tick is re-aimed from the fresh sections. A forced refresh's first
+            // beat is immediate so a failed or racing round trip is corrected
+            // in seconds, not after delay-plus-TTL.
+            syncLivePoll(immediateFirstBeat = force)
         }
     }
 
@@ -1398,7 +1401,7 @@ class SportsHubViewModel @Inject constructor(
      * there is never more than one loop in flight and a tab with nothing in play
      * is never polled at all.
      */
-    private fun syncLivePoll() {
+    private fun syncLivePoll(immediateFirstBeat: Boolean = false) {
         livePollJob?.cancel()
         livePollJob = null
         // Everything below is a reason NOT to poll, so the paste starts from
@@ -1429,8 +1432,12 @@ class SportsHubViewModel @Inject constructor(
         if (paths.isEmpty()) return
         PollerRegistry.start(POLLER)
         livePollJob = viewModelScope.launch {
+            var firstBeatImmediate = immediateFirstBeat
             while (isActive) {
-                delay(SportsLivePollRules.POLL_INTERVAL_MS)
+                if (!firstBeatImmediate) {
+                    delay(SportsLivePollRules.POLL_INTERVAL_MS)
+                }
+                firstBeatImmediate = false
                 // A beat nobody can see costs a request and buys nothing (spec
                 // 2026-12-08). With the app in the background or a film playing
                 // the tick parks: no fetch, and the diagnostics paste says
@@ -1601,10 +1608,10 @@ class SportsHubViewModel @Inject constructor(
      * this does nothing at all when no sheet is open - [detailRequest] is null
      * the rest of the time.
      */
-    private fun refreshDetailSummary() {
+    private fun refreshDetailSummary(force: Boolean = false) {
         if (detailRequest == null) return
         detailJob?.cancel()
-        detailJob = viewModelScope.launch { loadDetailSummary() }
+        detailJob = viewModelScope.launch { loadDetailSummary(force = force) }
     }
 
     override fun onCleared() {

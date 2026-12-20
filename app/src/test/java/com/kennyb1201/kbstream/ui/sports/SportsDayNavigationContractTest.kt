@@ -133,7 +133,7 @@ class SportsDayNavigationContractTest {
             fetch.contains("day != SportsDayRules.TODAY -> {")
         )
 
-        val poll = vm.substringAfter("private fun syncLivePoll()")
+        val poll = vm.substringAfter("private fun syncLivePoll(")
             .substringBefore("private suspend fun refreshLeagues(")
         assertTrue(
             "a day that cannot have a game in play arms no live tick",

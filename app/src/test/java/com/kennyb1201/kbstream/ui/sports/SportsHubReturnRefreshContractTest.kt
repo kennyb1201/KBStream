@@ -92,7 +92,39 @@ class SportsHubReturnRefreshContractTest {
             "and the tick is aimed at the fresh sections when it finishes, so a game that came back " +
                 "FINAL leaves the poll set",
             refresh.contains("resolveMatches(fetched)") &&
-                refresh.indexOf("resolveMatches(fetched)") < refresh.indexOf("syncLivePoll()")
+                refresh.indexOf("resolveMatches(fetched)") < refresh.indexOf("syncLivePoll(")
+        )
+        assertTrue(
+            "the forced refresh re-reads an open sheet and starts the tick with one immediate beat",
+            refresh.contains("if (force) refreshDetailSummary(force = true)") &&
+                refresh.contains("syncLivePoll(immediateFirstBeat = force)")
+        )
+    }
+
+    @Test
+    fun `a forced refresh skips the 30s delay once and keeps the presence guard`() {
+        val sync = slice("private fun syncLivePoll(", "private suspend fun refreshLeagues(")
+        assertTrue(
+            "the sync path takes the immediate-first-beat flag",
+            sync.contains("private fun syncLivePoll(immediateFirstBeat: Boolean = false)")
+        )
+        val skipDelay = sync.indexOf("if (!firstBeatImmediate) {")
+        assertTrue(
+            "the first beat skips the interval delay and every later beat delays first",
+            skipDelay >= 0 &&
+                sync.contains("var firstBeatImmediate = immediateFirstBeat") &&
+                sync.indexOf("delay(SportsLivePollRules.POLL_INTERVAL_MS)") > skipDelay &&
+                sync.indexOf("firstBeatImmediate = false") > skipDelay
+        )
+        assertTrue(
+            "the presence guard still runs before the immediate beat fetches",
+            sync.indexOf("firstBeatImmediate = false") <
+                sync.indexOf("AppPresence.isForeground") &&
+                sync.contains("PlaybackPresence.isActive")
+        )
+        assertFalse(
+            "nothing passes an unconditional immediate beat",
+            viewModel.contains("syncLivePoll(immediateFirstBeat = true)")
         )
     }
 

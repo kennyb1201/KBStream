@@ -40,7 +40,7 @@ class SportsLiveStatsContractTest {
     private val openDetail: String by lazy { slice(model, "fun openDetail(game: SportsGame) {", "fun closeDetail()") }
 
     private val refresh: String by lazy {
-        slice(model, "private fun refreshDetailSummary() {", "override fun onCleared()")
+        slice(model, "private fun refreshDetailSummary(", "override fun onCleared()")
     }
 
     private val tick: String by lazy {
@@ -237,8 +237,8 @@ class SportsLiveStatsContractTest {
             openDetail.contains("if (!EspnSummaryRules.shouldFetch(game.state)) return")
         )
         assertTrue(
-            "the request is fired lazily, from the open, and no earlier",
-            openDetail.contains("detailJob = viewModelScope.launch { loadDetailSummary() }")
+            "the request is fired lazily, from the open, forced so a reopened sheet is fresh",
+            openDetail.contains("detailJob = viewModelScope.launch { loadDetailSummary(force = true) }")
         )
         assertFalse(
             "a card tap is not a fetch: nothing outside openDetail asks for a summary",
@@ -277,6 +277,28 @@ class SportsLiveStatsContractTest {
         assertTrue(
             "the beat itself is unchanged, so nothing here can shorten it",
             model.contains("SportsLivePollRules.POLL_INTERVAL_MS")
+        )
+    }
+
+    @Test
+    fun `opening a sheet and a forced refresh revalidate the summary while poll beats stay cached`() {
+        assertTrue(
+            "the open sheet asks the repository for a forced summary",
+            openDetail.contains("loadDetailSummary(force = true)")
+        )
+        assertTrue(
+            "and loadDetailSummary threads force to gameSummary",
+            model.contains("private suspend fun loadDetailSummary(force: Boolean = false)") &&
+                model.contains("espn.gameSummary(leaguePath, eventId, force = force)")
+        )
+        assertTrue(
+            "the forced refresh re-reads the open sheet's summary after publishing sections",
+            model.contains("if (force) refreshDetailSummary(force = true)")
+        )
+        assertTrue(
+            "the ordinary 30s beat still calls refreshDetailSummary unforced",
+            tick.contains("refreshDetailSummary()") &&
+                !tick.contains("refreshDetailSummary(force = true)")
         )
     }
 

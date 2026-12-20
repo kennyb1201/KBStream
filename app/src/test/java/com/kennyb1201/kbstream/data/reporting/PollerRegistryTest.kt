@@ -167,7 +167,7 @@ class PollerRegistryTest {
 
     @Test
     fun `the sports hub's tick parks on background and playback, and fires when it polls`() {
-        val sync = bodyOf(hub, "private fun syncLivePoll()", "private suspend fun refreshLeagues(")
+        val sync = bodyOf(hub, "private fun syncLivePoll(", "private suspend fun refreshLeagues(")
         assertTrue(
             "nothing is reported running until a loop is armed",
             sync.contains("PollerRegistry.stop(POLLER)") &&
