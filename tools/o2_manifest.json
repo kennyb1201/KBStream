@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 715,
+    "candidates": 698,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 308,
+      "AUTO": 295,
       "CANVAS": 10,
-      "FORMAT": 124,
+      "FORMAT": 120,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 8
     },
-    "files_with_candidates": 118,
-    "unique_copy_groups": 528,
-    "collapsed_duplicates": 187,
-    "duplicate_groups": 114,
+    "files_with_candidates": 117,
+    "unique_copy_groups": 520,
+    "collapsed_duplicates": 178,
+    "duplicate_groups": 107,
     "ambiguous": 59
   },
   "categories": {
@@ -55,14 +55,6 @@
       "by_category": {
         "AUTO": 33,
         "FORMAT": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "count": 17,
-      "by_category": {
-        "AUTO": 13,
-        "FORMAT": 4
       }
     },
     {
@@ -1951,34 +1943,11 @@
       "proposed_key": "app_tap_unwatched_to_show_watched_titles"
     },
     {
-      "id": "existing:detail_clear_every_season_on_this_device_and",
-      "literal": "Clear every season on this device and your trackers",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "detail_clear_every_season_on_this_device_and"
-    },
-    {
-      "id": "existing:detail_every_season_at_once_not_just_this",
-      "literal": "Every season at once, not just this one",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "detail_every_season_at_once_not_just_this"
-    },
-    {
       "id": "existing:detail_mark_as_unwatched",
       "literal": "Mark as Unwatched",
       "category": "AUTO",
-      "count": 4,
+      "count": 3,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
@@ -1989,58 +1958,13 @@
       "id": "existing:detail_mark_as_watched",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "count": 4,
+      "count": 3,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
       ],
       "proposed_key": "detail_mark_as_watched"
-    },
-    {
-      "id": "existing:detail_mark_entire_series_as_unwatched",
-      "literal": "Mark Entire Series as Unwatched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "detail_mark_entire_series_as_unwatched"
-    },
-    {
-      "id": "existing:detail_mark_entire_series_as_watched",
-      "literal": "Mark Entire Series as Watched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "detail_mark_entire_series_as_watched"
-    },
-    {
-      "id": "existing:detail_play_from_beginning",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "detail_play_from_beginning"
-    },
-    {
-      "id": "existing:detail_play_manually",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
-      ],
-      "proposed_key": "detail_play_manually"
     },
     {
       "id": "existing:episode_unavailable",
@@ -2158,16 +2082,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt"
       ],
       "proposed_key": "app_no_sources_found"
-    },
-    {
-      "id": "f8a8048f29",
-      "literal": "$displayName S${selected.season} E${selected.episode}$epSuffix",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt"
-      ],
-      "proposed_key": "detail_value_s_value_e_value_value"
     },
     {
       "id": "f8e2416f69",
@@ -3831,227 +3745,6 @@
       "reason": null
     },
     {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 72,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 74,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 103,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark Previous as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_previous_as_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_previous_as_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 105,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark Previous as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_previous_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_previous_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 129,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark Season as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_season_as_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_season_as_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 131,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark Season as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_season_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_season_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 154,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark Entire Series as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_entire_series_as_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_entire_series_as_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 156,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Mark Entire Series as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_entire_series_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_entire_series_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 159,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Clear every season on this device and your trackers",
-      "category": "AUTO",
-      "proposed_key": "detail_clear_every_season_on_this_device_and",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_clear_every_season_on_this_device_and",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 161,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:description",
-      "literal": "Every season at once, not just this one",
-      "category": "AUTO",
-      "proposed_key": "detail_every_season_at_once_not_just_this",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_every_season_at_once_not_just_this",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 178,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Play from Beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_play_from_beginning",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_play_from_beginning",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 180,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:description",
-      "literal": "Start this episode over from the beginning",
-      "category": "AUTO",
-      "proposed_key": "detail_start_this_episode_over_from_the_beginning",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_start_this_episode_over_from_the_beginning",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 200,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:title",
-      "literal": "$displayName S${selected.season} E${selected.episode}$epSuffix",
-      "category": "FORMAT",
-      "proposed_key": "detail_value_s_value_e_value_value",
-      "key_status": "new",
-      "duplicate_group": "f8a8048f29",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 230,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:label",
-      "literal": "Play Manually",
-      "category": "AUTO",
-      "proposed_key": "detail_play_manually",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_play_manually",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 261,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:title",
-      "literal": "$displayName S${selected.season} E${selected.episode}$epSuffix",
-      "category": "FORMAT",
-      "proposed_key": "detail_value_s_value_e_value_value",
-      "key_status": "reused-new",
-      "duplicate_group": "f8a8048f29",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 324,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:title",
-      "literal": "Episode ${target.episode}",
-      "category": "FORMAT",
-      "proposed_key": "detail_episode_value",
-      "key_status": "new",
-      "duplicate_group": "ec17d89517",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
-      "line": 326,
-      "function": "DetailEpisodeMenuOverlay",
-      "shape": "named:subtitle",
-      "literal": "S${target.season.toString().padStart(2, '0')} · E${target.episode.toString().padStart(2, '0')}",
-      "category": "FORMAT",
-      "proposed_key": "detail_s_value_e_value",
-      "key_status": "new",
-      "duplicate_group": "1dccc81ee3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
       "line": 105,
       "function": "backdrops",
@@ -4604,7 +4297,7 @@
       "shape": "named:title",
       "literal": "$displayName S$season E${episode.episodeNumber}$epSuffix",
       "category": "FORMAT",
-      "proposed_key": "detail_value_s_value_e_value_value_2",
+      "proposed_key": "detail_value_s_value_e_value_value",
       "key_status": "new",
       "duplicate_group": "28c55ac5ca",
       "ambiguous": false,
@@ -4747,7 +4440,7 @@
       "shape": "named:title",
       "literal": "$displayName S$targetSeason E$targetEpisode$episodeSuffix",
       "category": "FORMAT",
-      "proposed_key": "detail_value_s_value_e_value_value_3",
+      "proposed_key": "detail_value_s_value_e_value_value_2",
       "key_status": "new",
       "duplicate_group": "feb8554df6",
       "ambiguous": false,
@@ -5345,7 +5038,7 @@
       "shape": "Text",
       "literal": "EPISODE ${ep.shownEpisode(listedSeason)}",
       "category": "FORMAT",
-      "proposed_key": "detail_episode_value_2",
+      "proposed_key": "detail_episode_value",
       "key_status": "new",
       "duplicate_group": "6b4ab50416",
       "ambiguous": false,

@@ -1,6 +1,10 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
@@ -46,6 +50,7 @@ internal fun DetailEpisodeMenuOverlay(
     onDismiss: () -> Unit,
     onHandFocusBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val seasonWatchedSet =
         WatchedEpisodeState
             .effectiveWatchedEpisodesForSeason(
@@ -69,9 +74,9 @@ internal fun DetailEpisodeMenuOverlay(
             add(
                 PosterContextAction(
                     label = if (isEpisodeWatched) {
-                        "Mark as Unwatched"
+                        stringResource(R.string.detail_mark_as_unwatched)
                     } else {
-                        "Mark as Watched"
+                        stringResource(R.string.detail_mark_as_watched)
                     }
                 ) {
                     val selected = target
@@ -100,9 +105,9 @@ internal fun DetailEpisodeMenuOverlay(
                 add(
                     PosterContextAction(
                         label = if (isEpisodeWatched) {
-                            "Mark Previous as Unwatched"
+                            stringResource(R.string.detail_mark_previous_as_unwatched)
                         } else {
-                            "Mark Previous as Watched"
+                            stringResource(R.string.detail_mark_previous_as_watched)
                         }
                     ) {
                         val selected = target
@@ -126,9 +131,9 @@ internal fun DetailEpisodeMenuOverlay(
             add(
                 PosterContextAction(
                     label = if (isSeasonWatched) {
-                        "Mark Season as Unwatched"
+                        stringResource(R.string.detail_mark_season_as_unwatched)
                     } else {
-                        "Mark Season as Watched"
+                        stringResource(R.string.detail_mark_season_as_watched)
                     }
                 ) {
                     val selected = target
@@ -151,14 +156,14 @@ internal fun DetailEpisodeMenuOverlay(
             add(
                 PosterContextAction(
                     label = if (wholeSeriesWatched) {
-                        "Mark Entire Series as Unwatched"
+                        stringResource(R.string.detail_mark_entire_series_as_unwatched)
                     } else {
-                        "Mark Entire Series as Watched"
+                        stringResource(R.string.detail_mark_entire_series_as_watched)
                     },
                     description = if (wholeSeriesWatched) {
-                        "Clear every season on this device and your trackers"
+                        stringResource(R.string.detail_clear_every_season_on_this_device_and)
                     } else {
-                        "Every season at once, not just this one"
+                        stringResource(R.string.detail_every_season_at_once_not_just_this)
                     }
                 ) {
                     onClose()
@@ -175,9 +180,9 @@ internal fun DetailEpisodeMenuOverlay(
 
             add(
                 PosterContextAction(
-                    label = "Play from Beginning",
+                    label = stringResource(R.string.detail_play_from_beginning),
                     description =
-                        "Start this episode over from the beginning"
+                        stringResource(R.string.detail_start_this_episode_over_from_the_beginning)
                 ) {
                     val selected = target
                     onClose()
@@ -197,7 +202,12 @@ internal fun DetailEpisodeMenuOverlay(
                             streamId =
                                 selected.streamId,
                             title =
-                                "$displayName S${selected.season} E${selected.episode}$epSuffix",
+                                context.getString(
+                                    R.string.app_series_episode_title,
+                                    displayName,
+                                    selected.season,
+                                    selected.episode
+                                ) + epSuffix,
                             displayName =
                                 displayName,
                             season =
@@ -227,7 +237,7 @@ internal fun DetailEpisodeMenuOverlay(
 
             add(
                 PosterContextAction(
-                    label = "Play Manually"
+                    label = stringResource(R.string.detail_play_manually)
                 ) {
                     val selected = target
                     onClose()
@@ -258,7 +268,12 @@ internal fun DetailEpisodeMenuOverlay(
                             streamId =
                                 selected.streamId,
                             title =
-                                "$displayName S${selected.season} E${selected.episode}$epSuffix",
+                                context.getString(
+                                    R.string.app_series_episode_title,
+                                    displayName,
+                                    selected.season,
+                                    selected.episode
+                                ) + epSuffix,
                             displayName =
                                 displayName,
                             season =
@@ -321,9 +336,16 @@ internal fun DetailEpisodeMenuOverlay(
         } else {
             target.episodeTitle
                 ?.ifBlank { null }
-                ?: "Episode ${target.episode}"
+                ?: stringResource(
+                    R.string.ratings_grid_episode_fallback,
+                    target.episode
+                )
         },
-        subtitle = "S${target.season.toString().padStart(2, '0')} · E${target.episode.toString().padStart(2, '0')}",
+        subtitle = stringResource(
+            R.string.detail_season_episode_padded,
+            target.season.toString().padStart(2, '0'),
+            target.episode.toString().padStart(2, '0')
+        ),
         actions = menuActions,
         onDismiss = {
             onDismiss()
