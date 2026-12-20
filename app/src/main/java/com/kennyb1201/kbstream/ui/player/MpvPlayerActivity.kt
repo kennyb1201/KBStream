@@ -3102,6 +3102,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val resumeAt = positionMs.coerceAtLeast(0L)
         surface?.setPaused(true)
         saveProgress(reason = "actor")
+        BywHandoff.clear(this)
         // The actor ticket, on disk before this activity finishes - the same
         // handoff the main player writes on its cast tap, and persisted first
         // for the same reason (see ActorHandoff and NextEpisodeResult).
@@ -6646,6 +6647,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         imdbId: String
     ) {
         surface?.setPaused(true)
+        NextEpisodeResult.clear(this)
+        ActorHandoff.clear(this)
+        BywHandoff.persist(
+            this,
+            BywHandoff.PendingByw(
+                action = action,
+                type = pick.type,
+                id = imdbId,
+                name = pick.name,
+                posterUrl = pick.posterUrl,
+                backdropUrl = bywUi?.backdropFor(pick) ?: pick.backdropUrl,
+                clearLogoUrl = bywUi?.clearLogoFor(pick)
+            )
+        )
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: byw persisted action=$action byw_id=$imdbId"
+        )
         setResult(
             RESULT_OK,
             Intent().apply {

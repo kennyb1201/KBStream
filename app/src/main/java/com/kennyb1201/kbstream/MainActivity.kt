@@ -193,6 +193,7 @@ import com.kennyb1201.kbstream.ui.onboarding.OnboardingScreen
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.ui.player.ActorHandoff
+import com.kennyb1201.kbstream.ui.player.BywHandoff
 import com.kennyb1201.kbstream.data.cast.CastLauncher
 import com.kennyb1201.kbstream.data.cast.CastWatchSession
 import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
@@ -2331,6 +2332,94 @@ fun AppRoot(
 
     val handoffStages = remember { NextEpisodeHandoffStageTracker() }
 
+    // Shared destination builder for an explicit Because-You-Watched press,
+    // whether its identity came from the result extras or the persisted
+    // [BywHandoff] ticket after a recreated shell lost the callback. One copy,
+    // so the fast path and the recovery path cannot drift.
+    fun routeBywPending(pending: BywHandoff.PendingByw, returnTo: Screen) {
+        val bywType = pending.type.ifBlank { "movie" }
+        val bywId = pending.id
+        val bywName = pending.name
+        val bywPoster = pending.posterUrl
+        val bywBackdrop = pending.backdropUrl
+        val bywClearLogo = pending.clearLogoUrl
+        if (pending.action == "play_now") {
+                // A recommendation card names a SHOW, never one of its
+                // episodes, so a series pick carries no season/episode.
+                // Building a season-less stream target here asked the resolver
+                // to play an unspecified episode. A series has no single
+                // playable target: open its Detail page, which is exactly
+                // where PLAY resolves the next-unwatched or resume episode.
+                // Movies are self-contained and still follow the auto-select
+                // rule below.
+                val bywIsSeries =
+                    bywType.equals("series", ignoreCase = true) ||
+                        bywType.equals("show", ignoreCase = true) ||
+                        bywType.equals("tv", ignoreCase = true)
+                if (bywIsSeries) {
+                    screen = Screen.Detail(
+                        bywType,
+                        bywId,
+                        itemPoster = bywPoster,
+                        itemBackdrop = bywBackdrop,
+                        itemOverview = null,
+                        returnTo = returnTo
+                    )
+                } else {
+                    val bywTarget = StreamsTarget(
+                        contentType = bywType,
+                        streamId = bywId,
+                        title = bywName,
+                        displayName = bywName.ifBlank { bywId },
+                        season = null,
+                        episode = null,
+                        resumePositionMs = 0L
+                    )
+                    if (AppPreferences.getAutoSelectStream(context)) {
+                        val handoffPending = PendingPlay(
+                            target = bywTarget,
+                            parentId = bywId,
+                            parentType = bywType,
+                            itemPoster = bywPoster,
+                            backdropUrl = bywBackdrop,
+                            // Was hardcoded null, so a pick whose strip showed
+                            // a clearlogo still reached the player with none.
+                            clearLogoUrl = bywClearLogo,
+                            overview = null,
+                            cast = emptyList(),
+                            returnTo = returnTo
+                        )
+                        pendingAutoPlay = handoffPending
+                        handoffStages.begin(handoffPending, handoffPendingSetLine(handoffPending))
+                    } else {
+                        // With auto-select off the pick goes on to the source
+                        // list, so the clearlogo rides along and both the list's
+                        // header and the player the list launches show what the
+                        // strip showed - the same way the picker is opened from
+                        // every other screen.
+                        screen = Screen.Streams(
+                            target = bywTarget,
+                            parentId = bywId,
+                            returnTo = returnTo,
+                            parentType = bywType,
+                            itemPoster = bywPoster,
+                            backdropUrl = bywBackdrop,
+                            clearLogoUrl = bywClearLogo
+                        )
+                    }
+                }
+        } else if (pending.action == "go_details") {
+            screen = Screen.Detail(
+                bywType,
+                bywId,
+                itemPoster = bywPoster,
+                itemBackdrop = bywBackdrop,
+                itemOverview = null,
+                returnTo = returnTo
+            )
+        }
+    }
+
     // Shared drop navigation for both handoff callback branches (persisted
     // ticket and external-engine extras), so the twins cannot drift.
     fun routeDroppedNextEpisodeHandoff(pendingStreamId: String, current: Screen.Player) {
@@ -2433,42 +2522,71 @@ fun AppRoot(
                 if (!firstResumeSeen) {
                     firstResumeSeen = true
                 } else {
-                    val peek = NextEpisodeResult.peekPersisted(context)
+                    val nextPeek = NextEpisodeResult.peekPersisted(context)
+                    val bywPeek = BywHandoff.peekPersisted(context)
                     val decision = NextEpisodeHandoffRules.resumeRouteDecision(
-                        persistedHandoff = peek != null,
+                        persistedHandoff = nextPeek != null,
                         profilePickerOnScreen = screen is Screen.ProfilePicker,
                         pendingAutoPlaySet = pendingAutoPlay != null,
                         livePlayerSession = PlaybackPresence.isActive,
                         deliberateDestination =
                             screen !is Screen.Player &&
                                 screen !is Screen.Home &&
-                                screen !is Screen.ProfilePicker
+                                screen !is Screen.ProfilePicker,
+                        pendingByw = bywPeek != null
                     )
                     when (decision) {
                         NextEpisodeHandoffRules.ResumeRouteDecision.ROUTE -> {
-                            // Consume synchronously before the already-watched
-                            // check can yield, so two rapid resumes cannot route
-                            // the same handoff.
-                            val pending = NextEpisodeResult.restoreIfDropped(context)
-                            if (pending != null) {
-                                nextEpisodeResumeScope.launch {
-                                    routeRecoveredNextEpisodeHandoff(pending, "resume")
+                            if (bywPeek != null) {
+                                // A BYW press owns this exit; retire the
+                                // next-episode ticket instead of routing it.
+                                val byw = BywHandoff.restoreIfDropped(context)
+                                ActorHandoff.clear(context)
+                                NextEpisodeResult.clear(context)
+                                if (byw != null) {
+                                    routeBywPending(byw, stableBackDestination(screen))
+                                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                        "handoff: byw routed source=resume " +
+                                            "action=${byw.action} byw_id=${byw.id}"
+                                    )
+                                }
+                            } else {
+                                // Consume synchronously before the
+                                // already-watched check can yield, so two rapid
+                                // resumes cannot route the same handoff.
+                                val pending = NextEpisodeResult.restoreIfDropped(context)
+                                if (pending != null) {
+                                    nextEpisodeResumeScope.launch {
+                                        routeRecoveredNextEpisodeHandoff(pending, "resume")
+                                    }
                                 }
                             }
                         }
                         NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_PICKER -> {
+                            BywHandoff.clear(context)
                             NextEpisodeResult.clear(context)
                             com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                                 "handoff: recovery retired-picker source=resume"
                             )
+                            if (bywPeek != null) {
+                                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                    "handoff: byw retired-picker source=resume"
+                                )
+                            }
                         }
                         NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_LIVE_PLAYER -> Unit
                         NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_PENDING_AUTOPLAY -> Unit
                         NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_DELIBERATE_NAV -> {
+                            BywHandoff.clear(context)
                             NextEpisodeResult.clear(context)
                             com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                                 "handoff: recovery retired-deliberate-nav source=resume"
                             )
+                            if (bywPeek != null) {
+                                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                    "handoff: byw retired-deliberate-nav source=resume"
+                                )
+                            }
                         }
                         NextEpisodeHandoffRules.ResumeRouteDecision.NONE -> Unit
                     }
@@ -3663,7 +3781,32 @@ fun AppRoot(
         // instead of silently landing on Home. The pending Detail.target routes
         // through the same one-shot Continue Watching autoplay path. Skipped
         // when a launcher deep link is present - that launch intent wins.
-        if (!handledByExtras) {
+        if (handledByExtras) {
+            // A launcher deep link wins this launch; retire a BYW ticket from
+            // the player exit it superseded so it cannot replay on resume.
+            BywHandoff.clear(context)
+        } else {
+            val pickerOnColdLaunch = profilesExist && coldLaunch && showProfilePicker
+            // The BYW ticket is the viewer's explicit last press, so it is
+            // checked before actor and next-episode recovery. Never route one
+            // profile's press past Who's Watching.
+            if (pickerOnColdLaunch) {
+                BywHandoff.clear(context)
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "handoff: byw retired-picker source=cold"
+                )
+            } else {
+                BywHandoff.restoreIfDropped(context)?.let { pending ->
+                    ActorHandoff.clear(context)
+                    NextEpisodeResult.clear(context)
+                    routeBywPending(pending, stableBackDestination(screen))
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: byw routed source=cold " +
+                            "action=${pending.action} byw_id=${pending.id}"
+                    )
+                    return@LaunchedEffect
+                }
+            }
             // The actor ticket's own safety net, beside the next-episode one
             // below. A cast tap finishes the player with a result whose
             // callback lives in the composition that is being torn down with
@@ -3672,7 +3815,7 @@ fun AppRoot(
             // the restored screen mid-film. Resurfacing it here puts them on
             // the person page they tapped, with the paused playback behind it -
             // the same destination the callback builds from the same ticket.
-            if (profilesExist && coldLaunch && showProfilePicker) {
+            if (pickerOnColdLaunch) {
                 // ...but NOT past Who's Watching. This launch opens on the
                 // identity picker, so the playback the ticket names belonged to
                 // the profile that was active when the player was up - and the
@@ -3688,7 +3831,7 @@ fun AppRoot(
                     return@LaunchedEffect
                 }
             }
-            if (profilesExist && coldLaunch && showProfilePicker) {
+            if (pickerOnColdLaunch) {
                 // ...nor past Who's Watching for a next-episode handoff: the
                 // profile about to be chosen may not be the one that played,
                 // so retire it exactly like the actor ticket above.
@@ -5663,8 +5806,27 @@ fun AppRoot(
                     ActorHandoff.clear(context)
                     null
                 }
+                // A BYW press is an explicit destination too, and its ticket is
+                // the copy that survives a recreated shell that never runs this
+                // callback. Consume it on a BYW action (the ticket identity wins
+                // over extras) or when extras were lost; clear it on any other
+                // result so it can never replay on a later exit.
+                val bywResultAction = resultAction == "go_details" || resultAction == "play_now"
+                val bywPending = if (bywResultAction || resultAction == null) {
+                    BywHandoff.consumePersisted(context)
+                } else {
+                    BywHandoff.clear(context)
+                    null
+                }
+                if (bywPending != null) {
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: byw consumed source=callback " +
+                            "action=${bywPending.action} byw_id=${bywPending.id}"
+                    )
+                }
                 val explicitExit =
-                    NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction)
+                    NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction) ||
+                        bywPending != null
                 val nextConsumed = if (explicitExit) {
                     // An explicit press owns the exit: retire any stale
                     // next-episode ticket instead of letting it preempt the
@@ -5809,8 +5971,23 @@ fun AppRoot(
                         )
                     }
                 } else {
-                    val data = result.data
-                    val action = data?.getStringExtra("player_result_action")
+                    // Feed the same branches from the persisted ticket when one
+                    // exists: its identity is the press's truth, while result
+                    // extras remain the fast path for a shell that survived.
+                    val data: Intent = if (bywPending != null) {
+                        Intent().apply {
+                            putExtra("player_result_action", bywPending.action)
+                            putExtra("byw_type", bywPending.type)
+                            putExtra("byw_id", bywPending.id)
+                            putExtra("byw_name", bywPending.name)
+                            putExtra("byw_poster", bywPending.posterUrl)
+                            putExtra("byw_backdrop", bywPending.backdropUrl)
+                            putExtra("byw_clearlogo", bywPending.clearLogoUrl)
+                        }
+                    } else {
+                        result.data ?: Intent()
+                    }
+                    val action = data.getStringExtra("player_result_action")
                     when (action) {
                         "next_episode" -> {
                             val nextEpisode = data.getIntExtra("next_episode", -1).takeIf { it >= 0 }
@@ -5915,11 +6092,7 @@ fun AppRoot(
                             // PLAY on a recommendation follows the same rule as
                             // PLAY anywhere else (the detail page, the Up Next
                             // card): auto-select on resolves and plays the best
-                            // source, off opens the source list. It used to hand
-                            // over the one stream the panel had already
-                            // resolved whatever the setting said - and with
-                            // auto-select off there was no way to reach the
-                            // other sources at all.
+                            // source, off opens the source list.
                             val bywType = data.getStringExtra("byw_type") ?: "movie"
                             val bywId = data.getStringExtra("byw_id").orEmpty()
                             val bywName = data.getStringExtra("byw_name").orEmpty()
@@ -5929,71 +6102,18 @@ fun AppRoot(
                             // this pick. Null when the pick had no TMDB logo,
                             // which the launch below already treats as "no logo".
                             val bywClearLogo = data.getStringExtra("byw_clearlogo")
-                            // A recommendation card names a SHOW, never one of
-                            // its episodes, so a series pick carries no
-                            // season/episode. Building a season-less stream
-                            // target here asked the resolver to play an
-                            // unspecified episode. A series has no single
-                            // playable target: open its Detail page, which is
-                            // exactly where PLAY resolves the next-unwatched or
-                            // resume episode. Movies are self-contained and
-                            // still follow the auto-select rule below.
-                            val bywIsSeries =
-                                bywType.equals("series", ignoreCase = true) ||
-                                    bywType.equals("show", ignoreCase = true) ||
-                                    bywType.equals("tv", ignoreCase = true)
-                            if (bywIsSeries) {
-                                screen = Screen.Detail(
-                                    bywType,
-                                    bywId,
-                                    itemPoster = bywPoster,
-                                    itemBackdrop = bywBackdrop,
-                                    itemOverview = null,
-                                    returnTo = stableBackDestination(current.returnTo)
-                                )
-                            } else {
-                                val bywTarget = StreamsTarget(
-                                    contentType = bywType,
-                                    streamId = bywId,
-                                    title = bywName,
-                                    displayName = bywName.ifBlank { bywId },
-                                    season = null,
-                                    episode = null,
-                                    resumePositionMs = 0L
-                                )
-                                if (AppPreferences.getAutoSelectStream(context)) {
-                                    pendingAutoPlay = PendingPlay(
-                                        target = bywTarget,
-                                        parentId = bywId,
-                                        parentType = bywType,
-                                        itemPoster = bywPoster,
-                                        backdropUrl = bywBackdrop,
-                                        // Was hardcoded null, so a pick whose
-                                        // strip showed a clearlogo still reached
-                                        // the player with none.
-                                        clearLogoUrl = bywClearLogo,
-                                        overview = null,
-                                        cast = emptyList(),
-                                        returnTo = stableBackDestination(current.returnTo)
-                                    )
-                                } else {
-                                    // With auto-select off the pick goes on to
-                                    // the source list, so the clearlogo rides
-                                    // along and both the list's header and the
-                                    // player the list launches show what the
-                                    // strip showed - the same way the picker is
-                                    // opened from every other screen.
-                                    screen = Screen.Streams(
-                                        target = bywTarget,
-                                        parentId = bywId,
-                                        returnTo = stableBackDestination(current.returnTo),
-                                        parentType = bywType,
-                                        itemPoster = bywPoster,
-                                        backdropUrl = bywBackdrop,
-                                        clearLogoUrl = bywClearLogo
-                                    )
-                                }
-                            }
+                            routeBywPending(
+                                BywHandoff.PendingByw(
+                                    action = "play_now",
+                                    type = bywType,
+                                    id = bywId,
+                                    name = bywName,
+                                    posterUrl = bywPoster,
+                                    backdropUrl = bywBackdrop,
+                                    clearLogoUrl = bywClearLogo
+                                ),
+                                returnTo = stableBackDestination(current.returnTo)
+                            )
                         }
 
                         "go_details" -> {
@@ -6002,12 +6122,15 @@ fun AppRoot(
                             val bywName = data.getStringExtra("byw_name").orEmpty()
                             val bywPoster = data.getStringExtra("byw_poster")
                             val bywBackdrop = data.getStringExtra("byw_backdrop")
-                            screen = Screen.Detail(
-                                bywType,
-                                bywId,
-                                itemPoster = bywPoster,
-                                itemBackdrop = bywBackdrop,
-                                itemOverview = null,
+                            routeBywPending(
+                                BywHandoff.PendingByw(
+                                    action = "go_details",
+                                    type = bywType,
+                                    id = bywId,
+                                    name = bywName,
+                                    posterUrl = bywPoster,
+                                    backdropUrl = bywBackdrop
+                                ),
                                 returnTo = stableBackDestination(current.returnTo)
                             )
                         }

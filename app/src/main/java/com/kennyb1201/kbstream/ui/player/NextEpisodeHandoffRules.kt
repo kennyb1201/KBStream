@@ -79,16 +79,20 @@ internal object NextEpisodeHandoffRules {
     /**
      * The ON_RESUME guard matrix for a persisted handoff with no live player.
      * Picker entry retires it (never route past Who's Watching); a live player
-     * or an already-pending resolve leaves it for its own path.
+     * or an already-pending resolve leaves it for its own path. [pendingByw]
+     * feeds the same matrix: a BYW ticket's own resurrection path must obey the
+     * same picker/live-player/pending/deliberate guards as the next-episode
+     * ticket.
      */
     fun resumeRouteDecision(
         persistedHandoff: Boolean,
         profilePickerOnScreen: Boolean,
         pendingAutoPlaySet: Boolean,
         livePlayerSession: Boolean,
-        deliberateDestination: Boolean
+        deliberateDestination: Boolean,
+        pendingByw: Boolean = false
     ): ResumeRouteDecision = when {
-        !persistedHandoff -> ResumeRouteDecision.NONE
+        !persistedHandoff && !pendingByw -> ResumeRouteDecision.NONE
         profilePickerOnScreen -> ResumeRouteDecision.RETIRE_PICKER
         livePlayerSession -> ResumeRouteDecision.SKIP_LIVE_PLAYER
         pendingAutoPlaySet -> ResumeRouteDecision.SKIP_PENDING_AUTOPLAY

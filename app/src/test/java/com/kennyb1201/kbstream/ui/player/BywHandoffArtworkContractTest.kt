@@ -119,6 +119,12 @@ class BywHandoffArtworkContractTest {
         val playNow = main
             .substringAfter(PLAY_NOW_BRANCH)
             .substringBefore(GO_DETAILS_BRANCH)
+        val helper = main
+            .substringAfter("fun routeBywPending(")
+            .substringBefore("// Shared drop navigation")
+        val helperPlayNow = helper
+            .substringAfter("if (pending.action == \"play_now\") {")
+            .substringBefore("} else if (pending.action == \"go_details\") {")
 
         assertTrue(
             "the clearlogo must be read off the result Intent",
@@ -126,15 +132,15 @@ class BywHandoffArtworkContractTest {
         )
         assertTrue(
             "the pending play must carry it - it used to be hardcoded null",
-            playNow.contains("clearLogoUrl = bywClearLogo,")
+            helperPlayNow.contains("clearLogoUrl = bywClearLogo,")
         )
         // Auto-select off: the pick opens the source list, and the player that
         // list launches is only given the clearlogo if the list was given it.
         assertTrue(
             "both the pending play and the source-list branch must carry it",
-            Regex("clearLogoUrl = bywClearLogo").findAll(playNow).count() == 2
+            Regex("clearLogoUrl = bywClearLogo").findAll(helperPlayNow).count() == 2
         )
-        assertFalse(playNow.contains("clearLogoUrl = null"))
+        assertFalse(helperPlayNow.contains("clearLogoUrl = null"))
     }
 
     @Test
@@ -143,11 +149,17 @@ class BywHandoffArtworkContractTest {
         val goDetails = main
             .substringAfter(GO_DETAILS_BRANCH)
             .substringBefore(NAVIGATE_ACTOR_BRANCH)
+        val helper = main
+            .substringAfter("fun routeBywPending(")
+            .substringBefore("// Shared drop navigation")
+        val helperGoDetails = helper
+            .substringAfter("} else if (pending.action == \"go_details\") {")
 
-        assertTrue(goDetails.contains("itemBackdrop = bywBackdrop"))
+        assertTrue(goDetails.contains("backdropUrl = bywBackdrop"))
+        assertTrue(helperGoDetails.contains("itemBackdrop = bywBackdrop"))
         assertFalse(
             "Detail resolves its own clearlogo; the backdrop fallback is all it needs",
-            goDetails.contains("byw_clearlogo")
+            goDetails.contains("byw_clearlogo") || helperGoDetails.contains("byw_clearlogo")
         )
     }
 

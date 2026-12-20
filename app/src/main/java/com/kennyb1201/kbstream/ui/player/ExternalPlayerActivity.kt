@@ -2140,6 +2140,23 @@ class ExternalPlayerActivity : ComponentActivity() {
     ) {
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         if (!concluded) concluded = true
+        NextEpisodeResult.clear(this)
+        ActorHandoff.clear(this)
+        BywHandoff.persist(
+            this,
+            BywHandoff.PendingByw(
+                action = action,
+                type = pick.type,
+                id = imdbId,
+                name = pick.name,
+                posterUrl = pick.posterUrl,
+                backdropUrl = bywUi?.backdropFor(pick) ?: pick.backdropUrl,
+                clearLogoUrl = bywUi?.clearLogoFor(pick)
+            )
+        )
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: byw persisted action=$action byw_id=$imdbId"
+        )
         setResult(
             RESULT_OK,
             Intent().apply {

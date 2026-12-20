@@ -17018,6 +17018,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         pick: BywPick,
         imdbId: String
     ) {
+        NextEpisodeResult.clear(this)
+        ActorHandoff.clear(this)
+        BywHandoff.persist(
+            this,
+            BywHandoff.PendingByw(
+                action = action,
+                type = pick.type,
+                id = imdbId,
+                name = pick.name,
+                posterUrl = pick.posterUrl,
+                backdropUrl = bywUi.backdropFor(pick),
+                clearLogoUrl = bywUi.clearLogoFor(pick)
+            )
+        )
+        PlaybackSessionTrace.note(
+            "handoff: byw persisted action=$action byw_id=$imdbId"
+        )
         setResult(
             RESULT_OK,
             Intent().apply {
@@ -20177,6 +20194,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun navigateToActor(member: PlayerCastMember) {
         // Save current position before navigating away
         val currentPosition = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
+        BywHandoff.clear(this)
         ActorHandoff.persist(
             this,
             ActorHandoff.PendingActor(
