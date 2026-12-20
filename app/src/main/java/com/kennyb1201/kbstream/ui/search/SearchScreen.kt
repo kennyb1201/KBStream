@@ -441,6 +441,7 @@ fun SearchScreen(
         // browse chip menu decides between "Add to Home" and "Remove from
         // Home" from that list.
         viewModel.refreshBrowseHomeShortcuts()
+        viewModel.refreshBrowseLanguage()
         viewModel.onOpenTagScreen = onOpenTagScreen
         viewModel.onOpenStudioScreen = onOpenStudioScreen
         viewModel.onOpenCollectionScreen = onOpenCollectionScreen

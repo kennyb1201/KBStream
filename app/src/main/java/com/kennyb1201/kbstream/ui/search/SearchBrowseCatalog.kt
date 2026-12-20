@@ -55,8 +55,20 @@ data class BrowseEntry(
     val networkOrCompanyId: Int? = null,
     val networkIsCompany: Boolean = false,
     /** Extra originals rail: the brand's production company (movies+TV). */
-    val originalsCompanyId: Int? = null
-)
+    val originalsCompanyId: Int? = null,
+    /**
+     * Stable English/canonical identity for runtime-id lookups and caches.
+     * Localized display copy changes [name] only, never this key, so a
+     * localized chip keeps its resolved TMDB id and never re-resolves by a
+     * translated name.
+     */
+    val canonicalName: String = name
+) {
+    fun withLocalizedLabel(label: String): BrowseEntry {
+        val clean = label.ifBlank { canonicalName }
+        return if (name == clean) this else copy(name = clean)
+    }
+}
 
 /**
  * A streaming service with both a watch-provider id (everything "On Now"

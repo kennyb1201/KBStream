@@ -106,6 +106,7 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.data.network.TmdbLane
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.alternatePosterPath
@@ -3716,7 +3717,9 @@ Log.d(
      */
     fun loadBillboardTrendingDay(force: Boolean = false) {
         val profile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
-        val forProfile = "${profile?.id}:${profile?.kidsMaxAge}"
+        val forProfile =
+            "${profile?.id}:${profile?.kidsMaxAge}:" +
+                AppLanguage.preferredContentLanguage(getApplication())
         if (!force &&
             _billboardTrendingDay.value.isNotEmpty() &&
             billboardTrendingFor == forProfile
@@ -18744,7 +18747,8 @@ private suspend fun calculateEpisodesRemaining(
                 HomePinnedSnapshot.scopeOf(
                     profileId = profileIdAtStart.orEmpty(),
                     kidsCeiling = tmdbRepository.kidsMaxAge() != null,
-                    ceiling = tmdbRepository.kidsMaxAge()
+                    ceiling = tmdbRepository.kidsMaxAge(),
+                    languageTag = AppLanguage.preferredContentLanguage(getApplication())
                 )
             val cachedPinnedRails =
                 withContext(Dispatchers.Default) {
@@ -18857,7 +18861,7 @@ private suspend fun calculateEpisodesRemaining(
 
                             if (
                                 "catalog" !in addon.resources ||
-                                addon.manifestUrl == PinnedRailsSpec.MANIFEST_URL
+                                PinnedRailsSpec.isPinnedManifestUrl(addon.manifestUrl)
                             ) {
                                 return@mapNotNull null
                             }
@@ -20375,7 +20379,12 @@ private suspend fun calculateEpisodesRemaining(
         )
         if (epoch != railBuildEpoch) return
         publishKidsTargetedInPlace(built, outcomes, epoch)
-        val scope = HomePinnedSnapshot.scopeOf(profileId, kidsCeiling = true, ceiling = ceiling)
+        val scope = HomePinnedSnapshot.scopeOf(
+            profileId,
+            kidsCeiling = true,
+            ceiling = ceiling,
+            languageTag = AppLanguage.preferredContentLanguage(app)
+        )
         val touchedRailKeys = outcomes
             .mapNotNull { outcome -> kidsRailKeyForBuiltinKey(outcome.key) }
             .toSet()
@@ -21572,7 +21581,13 @@ private suspend fun calculateEpisodesRemaining(
         skipped: MutableList<String>
     ) {
 
-        val baseUrl = PinnedRailsSpec.baseUrl
+        // Language-partitioned feed base URL; Auto/English resolve to the
+        // original English URL byte-for-byte. A failed/empty localized feed
+        // falls back to the English base URL below so rails are never blank.
+        val feedBaseUrl = PinnedRailsSpec.baseUrlFor(
+            AppLanguage.selected(getApplication())
+        )
+        val fallbackBaseUrl = PinnedRailsSpec.baseUrl
 
         // A hidden row is skipped before the catalog fetch (spec 2026-11-29), so
         // it costs no request AND registers no [PinnedVerdictsBehind]: nothing is
@@ -21606,14 +21621,29 @@ private suspend fun calculateEpisodesRemaining(
 
                         try {
 
-                            val metas =
+                            var activeBaseUrl = feedBaseUrl
+                            var metas =
                                 fetchCatalogThrottled(
-                                    baseUrl = baseUrl,
+                                    baseUrl = activeBaseUrl,
                                     type = type,
                                     catalogId = catalogId,
                                     skip = 0,
                                     pinned = true
                                 )
+
+                            if (
+                                metas.isEmpty() &&
+                                activeBaseUrl != fallbackBaseUrl
+                            ) {
+                                activeBaseUrl = fallbackBaseUrl
+                                metas = fetchCatalogThrottled(
+                                    baseUrl = activeBaseUrl,
+                                    type = type,
+                                    catalogId = catalogId,
+                                    skip = 0,
+                                    pinned = true
+                                )
+                            }
 
                             if (
                                 metas.isEmpty()
@@ -21676,7 +21706,7 @@ private suspend fun calculateEpisodesRemaining(
                                     type = type,
                                     items = visible,
                                     catalogId = catalogId,
-                                    baseUrl = baseUrl,
+                                    baseUrl = activeBaseUrl,
                                     landscapeArt = previousLandscapeArt[
                                         railKeyOf(PinnedRailsSpec.ADDON_NAME, catalogId, type)
                                     ] ?: emptyMap(),
@@ -21692,7 +21722,7 @@ private suspend fun calculateEpisodesRemaining(
                                     catalogId = catalogId,
                                     catalogType = type,
                                     catalogRawName = catalogName,
-                                    baseUrl = baseUrl,
+                                    baseUrl = activeBaseUrl,
                                     hideUpcoming = hideUpcoming,
                                     landscapeCards = landscapeCards,
                                     pinned = true

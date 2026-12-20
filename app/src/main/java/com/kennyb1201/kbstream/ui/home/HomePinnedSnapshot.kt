@@ -63,8 +63,17 @@ internal object HomePinnedSnapshot {
      * C3 (kids-rails self-heal, 2026-12-18): the numeric kids ceiling joins the
      * key so a PG-13 snapshot is never held under a strict PG profile.
      */
-    fun scopeOf(profileId: String, kidsCeiling: Boolean, ceiling: Int? = null): String =
-        "$profileId|kids=$kidsCeiling|ceil=${if (kidsCeiling) ceiling ?: 0 else 0}|v$BLOB_VERSION"
+    fun scopeOf(
+        profileId: String,
+        kidsCeiling: Boolean,
+        ceiling: Int? = null,
+        languageTag: String = "en"
+    ): String {
+        val base = "$profileId|kids=$kidsCeiling|ceil=${if (kidsCeiling) ceiling ?: 0 else 0}"
+        val language = languageTag.trim().lowercase().ifBlank { "en" }
+        return if (language == "en") "$base|v$BLOB_VERSION"
+        else "$base|lang=$language|v$BLOB_VERSION"
+    }
 
     /** The rails last written for [scope], or empty when there is none. */
     fun load(context: Context, scope: String): List<Rail> {

@@ -210,7 +210,8 @@ interface TmdbApiService {
     @GET("tv/on_the_air")
     suspend fun getTvOnTheAir(
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     /**
@@ -221,13 +222,15 @@ interface TmdbApiService {
     @GET("trending/movie/week")
     suspend fun getTrendingMoviesDiscover(
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     @GET("trending/tv/week")
     suspend fun getTrendingTvDiscover(
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     /**
@@ -241,13 +244,15 @@ interface TmdbApiService {
     @GET("trending/movie/day")
     suspend fun getTrendingMoviesDayDiscover(
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     @GET("trending/tv/day")
     suspend fun getTrendingTvDayDiscover(
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     @GET("discover/movie")
@@ -436,12 +441,14 @@ suspend fun searchCollection(
 
     @GET("genre/movie/list")
     suspend fun getMovieGenreList(
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null
     ): TmdbGenreListResponse
 
     @GET("genre/tv/list")
     suspend fun getTvGenreList(
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null
     ): TmdbGenreListResponse
 
     // ---- KB collections: generic discover with the full filter set ----

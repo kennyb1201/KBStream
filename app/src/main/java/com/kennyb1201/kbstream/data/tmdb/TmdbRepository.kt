@@ -5162,6 +5162,42 @@ class TmdbRepository private constructor(context: Context) :
     @Volatile
     private var browseGenreCache: List<TmdbGenre>? = null
 
+    /** Localized genre-list cache, partitioned by explicit App language tag. */
+    private val localizedBrowseGenreCache =
+        ConcurrentHashMap<String, List<TmdbGenre>>()
+
+    /**
+     * Localized Browse genre names for an explicit App language. Returns null
+     * when either TMDB genre-list leg fails, or when no explicit non-English
+     * language is active, so callers keep the curated English literals as the
+     * fallback instead of rendering blank chips. Results are cached per
+     * language tag, so switching language never serves another language's
+     * names.
+     */
+    suspend fun getLocalizedBrowseGenres(languageTag: String): List<TmdbGenre>? {
+        val tag = languageTag.trim().lowercase()
+        if (tag.isEmpty() || tag == "en") return null
+        localizedBrowseGenreCache[tag]?.let { return it }
+        val movie = runCatchingCancellable {
+            api.getMovieGenreList(apiKey, language = tag).genres
+        }.getOrNull()
+        val tv = runCatchingCancellable {
+            api.getTvGenreList(apiKey, language = tag).genres
+        }.getOrNull()
+        if (movie == null || tv == null) {
+            Log.w(
+                "TMDB_REPO",
+                "localized browse genres ($tag): movie=${movie?.size ?: -1} " +
+                    "tv=${tv?.size ?: -1}; keeping English fallback"
+            )
+            return null
+        }
+        val merged = (movie + tv.filter { tvGenre -> movie.none { it.id == tvGenre.id } })
+            .sortedBy { it.name }
+        if (merged.isNotEmpty()) localizedBrowseGenreCache[tag] = merged
+        return merged.ifEmpty { null }
+    }
+
     suspend fun getBrowseGenres(): List<TmdbGenre> {
         browseGenreCache?.let { return it }
         // Each leg is checked on its OWN, and only a complete pair is cached.

@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.data.home
 
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+
 /**
  * The pinned "Top ... Today" rails' feed, in one place (spec 2026-11-15, Home
  * cold start).
@@ -21,6 +23,33 @@ object PinnedRailsSpec {
 
     /** The add-on name the pinned rows are published under. */
     const val ADDON_NAME: String = "TMDB Top Today"
+
+    /** Feed language for this profile: Auto/English keep today's English feed. */
+    fun feedLanguage(appLanguage: String?): String =
+        AppLanguage.normalize(appLanguage).ifEmpty { "en" }
+
+    /**
+     * The manifest URL for an explicit App language. Auto and English return
+     * [MANIFEST_URL] byte-for-byte; other supported languages swap both
+     * `posterLang` and `listLang` so titles and poster logos localize together.
+     */
+    fun manifestUrlFor(appLanguage: String?): String {
+        val language = feedLanguage(appLanguage)
+        if (language == "en") return MANIFEST_URL
+        return MANIFEST_URL
+            .replace("|posterLang=en|", "|posterLang=$language|")
+            .replace("|listLang=en/", "|listLang=$language/")
+    }
+
+    fun baseUrlFor(appLanguage: String?): String =
+        manifestUrlFor(appLanguage).substringBefore("/manifest.json").removeSuffix("/")
+
+    /** True for the English manifest and every localized manifest variant. */
+    fun isPinnedManifestUrl(url: String): Boolean =
+        url == MANIFEST_URL ||
+            AppLanguage.OPTIONS.any { option ->
+                option.code.isNotEmpty() && url == manifestUrlFor(option.code)
+            }
 
     /** The feed's base URL (the manifest URL without its document). */
     val baseUrl: String

@@ -61,7 +61,12 @@ internal object HomePinnedWarm {
         addonRepository: AddonRepository
     ) = coroutineScope {
         val repository = addonRepository
-        val baseUrl = PinnedRailsSpec.baseUrl
+        // Language-partitioned: the feed base URL is the add-on repository's
+        // cache key, so Auto/English and every explicit language keep separate
+        // warm/build entries and a language switch never serves old rows.
+        val baseUrl = PinnedRailsSpec.baseUrlFor(
+            com.kennyb1201.kbstream.data.settings.AppLanguage.selected(context)
+        )
         PinnedRailsSpec.catalogs.forEach { (catalogId, type, _) ->
             launch {
                 runCatchingCancellable {

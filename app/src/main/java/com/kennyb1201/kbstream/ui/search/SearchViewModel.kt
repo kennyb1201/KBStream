@@ -59,6 +59,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReferenceArray
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -3029,6 +3030,11 @@ class SearchViewModel @Inject constructor(
      */
     private var rawBrowseCategories: List<BrowseCategory> = BROWSE_CATEGORIES
 
+    /** Localized TMDB genre names for the active explicit App language. */
+    private var localizedGenreNames: Map<Int, String> = emptyMap()
+    private var localizedGenresFor: String = "en"
+    private var localizedGenresLoading: String? = null
+
     private fun loadHiddenBrowseChips() {
         _hiddenBrowseChips.value = BrowseChipVisibility.hiddenKeys(app)
     }
@@ -3202,7 +3208,55 @@ class SearchViewModel @Inject constructor(
             .orEmpty()
 
     private fun baseBrowseCategories(): List<BrowseCategory> =
-        if (isKidsMode) kidsBrowseCategories() else BROWSE_CATEGORIES
+        localizeGenres(if (isKidsMode) kidsBrowseCategories() else BROWSE_CATEGORIES)
+
+    /**
+     * Applies localized TMDB genre names by id. Ids stay pinned to the curated
+     * BROWSE_GENRES / KIDS_GENRES entries (order and filter untouched); when
+     * the genre-list fetch fails [localizedGenreNames] is empty and the
+     * curated English literals render, so chips are never blank.
+     */
+    private fun localizeGenres(categories: List<BrowseCategory>): List<BrowseCategory> =
+        categories.map { category ->
+            if (category.key != "genres") category
+            else category.copy(
+                entries = category.entries.map { entry ->
+                    entry.withLocalizedLabel(localizedGenreNames[entry.id] ?: entry.canonicalName)
+                }
+            )
+        }
+
+    /**
+     * Loads localized genre chips for the profile's explicit App language.
+     * Auto/English keep the curated English literals byte-identical. Called
+     * when Search opens and when the active profile changes.
+     */
+    fun refreshBrowseLanguage() {
+        val language = AppLanguage.uiLanguageTag(app)
+        if (language == "en") {
+            if (localizedGenresFor != "en" || localizedGenreNames.isNotEmpty()) {
+                localizedGenresFor = "en"
+                localizedGenreNames = emptyMap()
+                publishBrowseCategories(localizeGenres(rawBrowseCategories))
+            }
+            return
+        }
+        if (language == localizedGenresFor && localizedGenreNames.isNotEmpty()) return
+        if (language == localizedGenresLoading) return
+        localizedGenresLoading = language
+        viewModelScope.launch {
+            try {
+                val genres = tmdbRepository.getLocalizedBrowseGenres(language)
+                val names = genres?.associate { it.id to it.name }.orEmpty()
+                localizedGenresFor = language
+                // Empty map on failure: fall back to English categories.
+                localizedGenreNames = names
+                publishBrowseCategories(localizeGenres(rawBrowseCategories))
+            } finally {
+                if (localizedGenresLoading == language) localizedGenresLoading = null
+            }
+        }
+    }
 
     /**
      * Kids sidebar with the overflow additions merged in (see
@@ -3391,6 +3445,7 @@ class SearchViewModel @Inject constructor(
         // browse submenu renders instantly; a background refresh then only
         // repairs gaps after the TTL.
         loadBrowseCatalogCache()
+        refreshBrowseLanguage()
 
         // Kids Mode follows the ACTIVE profile: on every switch the browse
         // browser swaps to (or from) the kid-focused chip set and any adult
@@ -3418,6 +3473,7 @@ class SearchViewModel @Inject constructor(
                     resetSearchState()
                 }
                 refreshKidsMode()
+                refreshBrowseLanguage()
             }
             .launchIn(viewModelScope)
 

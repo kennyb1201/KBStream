@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.tmdb
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.Locale
 
@@ -67,6 +68,18 @@ object TmdbLanguage {
         if (preferred.isNotEmpty()) return preferred
         return deviceTag?.trim().orEmpty().ifBlank { "en" }
     }
+
+    /**
+     * Language query for rails/feeds whose old behaviour omitted TMDB's
+     * `language` query parameter. Auto keeps returning null so Retrofit omits
+     * the parameter and the response stays byte-identical to the pre-selector
+     * app; explicit English sends "en"; other explicit languages send their
+     * code.
+     */
+    fun railLanguageTag(): String? =
+        appContext
+            ?.let { AppLanguage.selected(it) }
+            ?.takeIf { it.isNotEmpty() }
 
     fun currentLanguageTag(): String = resolveLanguageTag(
         explicitAppLanguage = appContext?.let { AppPreferences.getAppLanguage(it) },
