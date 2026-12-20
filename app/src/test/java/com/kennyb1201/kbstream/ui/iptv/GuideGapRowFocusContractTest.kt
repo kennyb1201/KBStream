@@ -119,12 +119,15 @@ class GuideGapRowFocusContractTest {
             right.contains("val first = row.cells.firstOrNull { !it.isGap } ?: return true")
         )
         assertTrue(
-            "a row with no programs falls through to its GAP cells instead...",
-            right.contains("?: row.cells.firstOrNull { nowMs >= it.startUtcMillis")
+            "Batch F: a row enters the cell covering now first - the gap cell under now " +
+                "when the row has no program airing",
+            right.contains("val first = row.cells.firstOrNull {") &&
+                right.contains("nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis")
         )
         assertTrue(
-            "...choosing the one under now when there is one",
-            right.contains("nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis")
+            "...falling back to the first non-gap program only when nothing covers now",
+            right.contains("} ?: row.cells.firstOrNull { !it.isGap }") &&
+                right.indexOf("nowMs >= it.startUtcMillis") in 0 until right.indexOf("!it.isGap")
         )
         assertTrue(
             "...else the row's first cell - a channel with no EPG has one gap " +

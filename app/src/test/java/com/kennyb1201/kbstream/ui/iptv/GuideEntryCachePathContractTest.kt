@@ -128,9 +128,9 @@ class GuideEntryCachePathContractTest {
                 grid.contains("pressOwnsLanding -> \"viewerPress\"")
         )
         assertTrue(
-            "the landing closes the interactive leg",
+            "the landing closes the interactive leg (Batch F overlay lands channel-side, not a cell)",
             grid.contains("GuideEntryTrace.markFocusLanded(") &&
-                grid.contains("overlayCellId != null -> \"cell\"") &&
+                !grid.contains("overlayCellId") &&
                 grid.contains("groupKey != null -> \"sidebar\"") &&
                 grid.contains("else -> \"channel\"")
         )

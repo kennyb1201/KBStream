@@ -214,11 +214,14 @@ fun GuideScreen(
      */
     playerActive: Boolean = false,
     /**
-     * F3 (2026-12-16): hosted as the transparent full-guide overlay inside the
-     * player. Forces the grid, hides setup/sports/playlist editing and the
-     * corner preview, and lands on the playing channel's now-cell with the
-     * sidebar collapsed. The phone player shares NativePlayerActivity's chrome,
-     * so overlay mode uses this same grid on phone too.
+     * F3 (2026-12-16, amended by guide instant-load Batch F 2026-12-19): hosted
+     * as the transparent full-guide overlay inside the player (TV/ExoPlayer
+     * overlay only; no MPV or phone overlay parity surface). Forces the grid,
+     * hides setup/sports/playlist editing and the corner preview, and lands on
+     * the playing channel's CHANNEL COLUMN with the sidebar collapsed and the
+     * time axis anchored at now in the first painted frame. The phone player
+     * shares NativePlayerActivity's chrome, so overlay mode uses this same grid
+     * on phone too.
      */
     overlayMode: Boolean = false,
     /** The playing channel's key, for the overlay entry landing. */
@@ -1018,8 +1021,11 @@ fun GuideScreen(
     var selectedChannelId by remember(overlayMode, overlayPlayingItem) {
         mutableStateOf(if (overlayMode) overlayPlayingItem?.channel?.id else null)
     }
-    // F3: the overlay is an entry on every open and follows a zap behind it:
-    // land in the playing channel's group, on its now-cell, sidebar collapsed.
+    // F3 (amended Batch F 2026-12-19): the overlay is an entry on every open
+    // and follows a zap behind it: land in the playing channel's group, on its
+    // CHANNEL COLUMN (not a program cell), sidebar collapsed, viewport anchored
+    // at now by GuideGridView's entry effect. Re-arming here after a zap makes
+    // the same entry rule run again on the new playing channel.
     LaunchedEffect(overlayMode, overlayPlayingChannelKey, overlayPlayingItem?.channel?.id) {
         if (!overlayMode) return@LaunchedEffect
         val item = overlayPlayingItem

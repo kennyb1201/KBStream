@@ -328,9 +328,15 @@ internal fun GuideGridView(
      */
     playerActive: Boolean = false,
     /**
-     * F3 (2026-12-16): the grid is hosted as the transparent full-guide
-     * overlay inside the player. Entry lands on the playing channel's now-cell
-     * with the sidebar collapsed instead of the standalone sidebar-first rule.
+     * F3 (2026-12-16, amended by the guide instant-load Batch F 2026-12-19):
+     * the grid is hosted as the transparent full-guide overlay inside the
+     * player (TV/ExoPlayer overlay only; MPV and the phone touch grid have no
+     * overlay twin). Entry lands on the playing channel's CHANNEL COLUMN with
+     * the sidebar collapsed and the time axis anchored at now, instead of the
+     * standalone sidebar-first rule. Right from that column enters the cell
+     * airing now; Left from the channel column is a defined no-op in overlay
+     * mode (kept on the channel column) and Back closes the overlay in the
+     * host, unchanged.
      */
     overlayMode: Boolean = false,
     /** The playing channel's key, for the overlay entry landing. */
@@ -1307,31 +1313,36 @@ internal fun GuideGridView(
         // Right, and the first cell was still noon.
         pagedByViewer = false
         refreshAxisOnEntry(if (overlayMode) "overlay-entry" else "guide-entry", "live")
+        if (overlayMode) {
+            // Batch F (2026-12-19): the overlay is anchored at NOW in its first
+            // painted frame. refreshAxisOnEntry reopens the window at the live
+            // hour; scrollTo(0) is that window's left edge, so the now-line /
+            // current program is already on screen before focus lands. Cancel
+            // the posted refresh scroll first so there is no second move and no
+            // visible slide after the landing. This is TV/ExoPlayer overlay
+            // only (no MPV or phone overlay parity).
+            axisScrollJob?.cancel()
+            timeScroll.scrollTo(0)
+        }
 
-        // F3 (2026-12-16): the overlay is the one entry-focus exception to the
-        // sidebar-first rule. The viewer came from a playing channel, so the
-        // grid lands on that channel's now-cell with the sidebar collapsed.
+        // F3 (2026-12-16, amended Batch F 2026-12-19): the overlay is the one
+        // entry-focus exception to the sidebar-first rule. The viewer came from
+        // a playing channel, so the grid lands on that channel's CHANNEL COLUMN
+        // with the sidebar collapsed - not in its now-cell. The cell airing now
+        // is the target of Right from that column (onChannelKey), not of entry.
         val overlayRowIndex = if (overlayMode && overlayLandingChannelKey != null) {
             rows.indexOfFirst { it.channelKey == overlayLandingChannelKey }
         } else {
             -1
         }
         val overlayRow = rows.getOrNull(overlayRowIndex)
-        val overlayCell = overlayRow?.cells?.firstOrNull {
-            !it.isGap && nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis
-        } ?: overlayRow?.cells?.firstOrNull { !it.isGap }
-            ?: overlayRow?.cells?.firstOrNull()
-        val overlayCellId = overlayCell?.id
         if (overlayRow != null) {
             // The playing channel can be far down the lineup; bring its row into
-            // the lazy column before asking for its cell requester.
+            // the lazy column before asking for its channel requester. The time
+            // scroll is not touched here: the now anchor above is the first-frame
+            // position, including when the row has no current program or no EPG.
             rowListState.scrollToItem(overlayRowIndex)
             awaitFrame()
-            if (overlayCell != null) {
-                axisScrollJob?.cancel()
-                timeScroll.scrollTo(0)
-                scrollTimeTo(overlayRow, overlayCell, animate = false)
-            }
         }
 
         // A hidden sidebar or an empty group list has no row to hold focus, so
@@ -1345,22 +1356,18 @@ internal fun GuideGridView(
         val firstRow = rows.first()
         var groupKey = sidebarTarget
         var home = when {
-            overlayRow != null && overlayCellId != null -> "cell"
             overlayRow != null -> "channel"
             groupKey != null -> "sidebar"
             else -> "channel"
         }
         var target = when {
-            overlayRow != null && overlayCellId != null ->
-                "cell row=$overlayRowIndex cell=$overlayCellId"
             overlayRow != null ->
-                "channel row=$overlayRowIndex key=${overlayRow.channelKey}"
+                "channel home=channel row=$overlayRowIndex key=${overlayRow.channelKey}"
             groupKey != null -> "sidebar group=$groupKey"
             else -> "channel row=0 key=${firstRow.channelKey}"
         }
 
         fun requesterFor(): FocusRequester? = when {
-            overlayCellId != null -> cellRequesters[overlayCellId]
             overlayRow != null -> channelRequesters[overlayRow.channelKey]
             groupKey != null -> sidebarRequesters[groupKey]
             else -> channelRequesters[firstRow.channelKey]
@@ -1410,22 +1417,20 @@ internal fun GuideGridView(
 
         if (landed) {
             focusedRow = if (overlayRow != null) overlayRowIndex else 0
-            focusedCellId = overlayCellId
+            focusedCellId = null
             focusHome = when {
-                overlayCellId != null -> GridFocusHome.CELL
                 groupKey != null -> GridFocusHome.SIDEBAR
                 else -> GridFocusHome.CHANNEL
             }
             pendingSidebarFocus = false
             val guideLine = "grid entry-focus landed=$target attempts=$attempts " +
-                "sidebar=$sidebarVisible overlay=$overlayMode"
+                "sidebar=$sidebarVisible overlay=$overlayMode" + " home=$home"
             Log.i("GUIDE", guideLine)
             GuideTrace.note(guideLine)
             // F7: the other half of `guide.entry interactive` - head rows are
             // marked by the window read; whoever lands second closes the line.
             GuideEntryTrace.markFocusLanded(
                 when {
-                    overlayCellId != null -> "cell"
                     groupKey != null -> "sidebar"
                     else -> "channel"
                 }
@@ -1842,6 +1847,16 @@ internal fun GuideGridView(
 
     fun onChannelKey(rowIndex: Int, key: Key): Boolean = when (key) {
         Key.DirectionLeft -> {
+            // Batch F (2026-12-19): in the TV/ExoPlayer overlay Left from the
+            // channel column is a defined NO-OP. The overlay opens with the
+            // sidebar collapsed and the playing channel's group already chosen;
+            // leaving focus on the channel column avoids stranding focus in a
+            // sidebar that overlay mode deliberately hides. Standalone entry
+            // and the rest of the grid keep the sidebar-return rule below.
+            if (overlayMode) {
+                GuideTrace.note("grid handoff channel-left overlay-noop row=$rowIndex")
+                return true
+            }
             // F1b: the sidebar comes back and takes focus, on the current group.
             //
             // GUIDE-LEFT F2: direct only when the row is ALREADY composed. A row
@@ -1886,11 +1901,18 @@ internal fun GuideGridView(
             // F3 (2026-11-12): a row with NO programs still ENTERS the grid. It
             // used to return here, so RIGHT on an empty channel's name was a
             // dead press - the one path that could not reach the empty row the
-            // viewer was looking at. The gap cell under "now" is the landing
-            // point when there is one, else the row's first cell (a channel with
-            // no EPG has one gap covering the whole window).
-            val first = row.cells.firstOrNull { !it.isGap }
-                ?: row.cells.firstOrNull { nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis }
+            // viewer was looking at.
+            //
+            // Batch F (2026-12-19): Right from the channel column enters the
+            // cell COVERING NOW, not the row's earliest program (which could be
+            // hours stale). The gap cell under now is that cell when the row has
+            // no program airing (empty-row rule); first non-gap is only the
+            // fallback when nothing covers now, then the first cell (a channel
+            // with no EPG has one gap covering the whole window). Same handler
+            // for the standalone guide's channel column and the player overlay.
+            val first = row.cells.firstOrNull {
+                nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis
+            } ?: row.cells.firstOrNull { !it.isGap }
                 ?: row.cells.firstOrNull()
                 ?: return true
             handoffFocus(rowIndex, first, "channel-right")

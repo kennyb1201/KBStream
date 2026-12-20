@@ -149,11 +149,17 @@ class GuideGridEntryFocusContractTest {
                 grab.contains("\"grid entry-focus exhausted home=\$home attempts=\$attempts\"")
         )
         assertTrue(
-            "F7: the landing closes the interactive leg beside the window read",
+            "F7/Batch F: the landing closes the interactive leg beside the window read, channel-side for the overlay",
             grab.contains("GuideEntryTrace.markFocusLanded(") &&
-                grab.contains("overlayCellId != null -> \"cell\"") &&
+                !grab.contains("overlayCellId") &&
                 grab.contains("groupKey != null -> \"sidebar\"") &&
                 grab.contains("else -> \"channel\"")
+        )
+        assertTrue(
+            "Batch F: the overlay lands the playing row's channel column and traces home=channel",
+            grab.contains("channel home=channel row=\$overlayRowIndex key=\${overlayRow.channelKey}") &&
+                grab.contains("channelRequesters[overlayRow.channelKey]") &&
+                grab.contains("focusedCellId = null")
         )
     }
 

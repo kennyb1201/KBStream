@@ -192,10 +192,21 @@ class PlayerGuideOverlayContractTest {
                 screen.contains("showPreviewToggle = !overlayMode")
         )
         assertTrue(
-            "the overlay entry lands on the playing channel's now-cell",
+            "Batch F: the overlay entry lands on the playing channel's CHANNEL COLUMN, not its now-cell, and anchors the time axis at now",
             grid.contains("refreshAxisOnEntry(if (overlayMode) \"overlay-entry\" else \"guide-entry\", \"live\")") &&
                 grid.contains("rows.indexOfFirst { it.channelKey == overlayLandingChannelKey }") &&
-                grid.contains("rowListState.scrollToItem(overlayRowIndex)")
+                grid.contains("rowListState.scrollToItem(overlayRowIndex)") &&
+                grid.contains("axisScrollJob?.cancel()") &&
+                grid.contains("timeScroll.scrollTo(0)") &&
+                grid.contains("channelRequesters[overlayRow.channelKey]") &&
+                grid.contains("channel home=channel row=\$overlayRowIndex key=\${overlayRow.channelKey}") &&
+                !grid.contains("overlayCellId") &&
+                !grid.contains("scrollTimeTo(overlayRow")
+        )
+        assertTrue(
+            "Batch F: the entry-focus trace home is channel for the playing row",
+            grid.contains("grid entry-focus landed=\$target attempts=\$attempts ") &&
+                grid.contains("else -> \"channel\"")
         )
         assertTrue(
             "the overlay effect selects the playing channel's group and arms entry focus",
@@ -206,6 +217,73 @@ class PlayerGuideOverlayContractTest {
         assertTrue(
             "BackHandler is enabled in overlay mode",
             screen.contains("BackHandler(enabled = overlayMode || showSearch || showSetup || playlist == null)")
+        )
+    }
+
+    @Test
+    fun `Batch F right from the channel column enters the current program in overlay and standalone`() {
+        val channelHandler = grid.slice("fun onChannelKey(rowIndex: Int, key: Key)", "fun onSidebarKey(")
+        val right = channelHandler.slice("Key.DirectionRight -> {", "Key.DirectionUp -> {")
+        assertTrue(
+            "the cell covering now is chosen first, before any earliest-program fallback",
+            right.contains("val first = row.cells.firstOrNull {") &&
+                right.contains("nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis") &&
+                right.contains("} ?: row.cells.firstOrNull { !it.isGap }") &&
+                right.indexOf("nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis") in
+                0 until right.indexOf("!it.isGap")
+        )
+        assertTrue(
+            "the current-program landing is the same handler for overlay and standalone (no overlay branch in Right)",
+            right.contains("handoffFocus(rowIndex, first, \"channel-right\")") &&
+                !right.contains("overlayMode")
+        )
+    }
+
+    @Test
+    fun `Batch F overlay left from the channel column is a defined no-op and left from cells is unchanged`() {
+        val channelHandler = grid.slice("fun onChannelKey(rowIndex: Int, key: Key)", "fun onSidebarKey(")
+        val left = channelHandler.slice("Key.DirectionLeft -> {", "Key.DirectionRight -> {")
+        assertTrue(
+            "the overlay channel-column Left is pinned as a no-op that keeps focus on the channel column",
+            left.contains("if (overlayMode) {") &&
+                left.contains("grid handoff channel-left overlay-noop row=\$rowIndex") &&
+                left.indexOf("if (overlayMode) {") in
+                0 until left.indexOf("onSidebarVisibleChange(true)")
+        )
+        assertTrue(
+            "standalone Left still brings the sidebar back on the selected group",
+            left.contains("onSidebarVisibleChange(true)") &&
+                left.contains("pendingSidebarFocus = true")
+        )
+        val cellHandler = grid.slice("fun onCellKey(", "fun onChannelKey(")
+        assertTrue(
+            "Left from cells keeps the axis-page then channel-column-at-past-edge chain in overlay too",
+            cellHandler.contains("handoffFocus(rowIndex, target, \"cell-left\")") &&
+                cellHandler.contains("pendingFocus = GridPendingFocus(") &&
+                cellHandler.contains("handoffFocus(rowIndex, null, \"cell-left-to-channel\")")
+        )
+    }
+
+    @Test
+    fun `Batch F zap behind the overlay re-arms the channel-side entry at now`() {
+        assertTrue(
+            "a zap updates the playing key the overlay entry effect follows",
+            activity.contains("if (isGuideOverlayShowing) guideOverlayPlayingKey.value = channel.channelId")
+        )
+        assertTrue(
+            "the overlay effect re-selects the group, collapses the sidebar and re-arms the same entry grab",
+            screen.contains("LaunchedEffect(overlayMode, overlayPlayingChannelKey, overlayPlayingItem?.channel?.id)") &&
+                screen.contains("gridSidebarVisible = false") &&
+                screen.contains("gridEntryFocusArmed = true")
+        )
+        val grab = grid.slice("LaunchedEffect(entryFocusArmed, rows)", "// F1.4 (spec 2026-12-17)")
+        assertTrue(
+            "the re-armed grab refreshes the axis at now before landing on the new playing channel column",
+            grab.indexOf("refreshAxisOnEntry(if (overlayMode) \"overlay-entry\" else \"guide-entry\", \"live\")") in
+                0 until grab.indexOf("rows.indexOfFirst { it.channelKey == overlayLandingChannelKey }") &&
+                grab.contains("timeScroll.scrollTo(0)") &&
+                grab.contains("channelRequesters[overlayRow.channelKey]") &&
+                !grab.contains("scrollTimeTo(")
         )
     }
 
@@ -248,6 +326,14 @@ class PlayerGuideOverlayContractTest {
         val file = File(mainRoot(), "java/$relative")
         assertTrue("source missing: $file", file.isFile)
         return file.readText()
+    }
+
+    private fun String.slice(startMarker: String, endMarker: String): String {
+        val start = indexOf(startMarker)
+        assertTrue("$startMarker is missing", start >= 0)
+        val end = indexOf(endMarker, start)
+        assertTrue("$endMarker must follow $startMarker", end > start)
+        return substring(start, end)
     }
 
     private fun resource(relative: String): String {
