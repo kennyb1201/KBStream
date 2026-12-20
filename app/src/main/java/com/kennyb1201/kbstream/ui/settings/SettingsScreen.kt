@@ -200,6 +200,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -2892,6 +2893,7 @@ fun SettingsScreen(
                             com.kennyb1201.kbstream.work.TorBoxLibraryWorker.resyncNow(context)
                         }
                     },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -2899,7 +2901,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .background(
                                 if (torboxResyncReady) KBSurfaceRaised else KBSurface,
-                                KBShapeCard
+                                KBShapeRow
                             )
                             .alpha(if (torboxResyncReady) 1f else 0.45f)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -2929,12 +2931,13 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     KBCard(
                         onClick = { torboxReviewOpen = true },
+                        shape = KBShapeRow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(KBSurfaceRaised, KBShapeCard)
+                                .background(KBSurfaceRaised, KBShapeRow)
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
@@ -3766,6 +3769,7 @@ fun SettingsScreen(
                 // bar than every neighbour.
                 KBCard(
                     onClick = { autoplayAddonsOpen = true },
+                    shape = KBShapeRow,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(autoplayAddonsRowFocus)
@@ -4158,12 +4162,13 @@ fun SettingsScreen(
                 }
                 KBCard(
                     onClick = { badgeFocusRequester.requestFocus() },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeCard)
+                            .background(KBSurfaceRaised, KBShapeRow)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -5136,12 +5141,13 @@ fun SettingsScreen(
                         enableTunneling = !enableTunneling
                         AppPreferences.setEnableTunneling(context, enableTunneling)
                     },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(KBSurfaceRaised, KBShapeCard)
+                            .background(KBSurfaceRaised, KBShapeRow)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -5191,12 +5197,13 @@ fun SettingsScreen(
                             enablePip = !enablePip
                             AppPreferences.setEnablePip(context, enablePip)
                         },
+                        shape = KBShapeRow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(KBSurfaceRaised, KBShapeCard)
+                                .background(KBSurfaceRaised, KBShapeRow)
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -5821,6 +5828,7 @@ private fun SettingsNavRail(
             val selectedHere = pane == selected
             KBCard(
                 onClick = { onSelect(pane) },
+                shape = KBShapeRow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
@@ -5862,12 +5870,12 @@ private fun SettingsNavRail(
                                 selectedHere -> KBAccent.copy(alpha = 0.18f)
                                 else -> androidx.compose.ui.graphics.Color.Transparent
                             },
-                            KBShapePill
+                            KBShapeRow
                         )
                         .border(
                             width = if (selectedHere) 1.dp else 0.dp,
                             color = if (selectedHere) KBAccent.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color.Transparent,
-                            shape = KBShapePill
+                            shape = KBShapeRow
                         )
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -6131,12 +6139,13 @@ private fun SettingsSearchResults(
         }
         KBCard(
             onClick = { onPick(entry) },
+            shape = KBShapeRow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeCard)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -6712,12 +6721,13 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     sync.forceFullResync(context) { outcome -> resyncStatus = outcome }
                 }
             },
+            shape = KBShapeRow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeCard)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6765,12 +6775,13 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     }
                 }
             },
+            shape = KBShapeRow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeCard)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6804,12 +6815,13 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     crashReportsOn
                 )
             },
+            shape = KBShapeRow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeCard)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -6850,12 +6862,13 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     clearBadgesStatus = null
                 }
             },
+            shape = KBShapeRow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeCard)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -7036,6 +7049,7 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
                     else -> AppUpdater.checkForUpdate(context)
                 }
             },
+            shape = KBShapeRow,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
@@ -7045,7 +7059,7 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeCard)
+                    .background(KBSurfaceRaised, KBShapeRow)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -7637,6 +7651,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
         }
         KBCard(
             onClick = { if (billboardOn) catalogsOpen = true },
+            shape = KBShapeRow,
             modifier = Modifier
                 .fillMaxWidth()
                 // The search entry points at the row that replaced the chips.
@@ -8325,7 +8340,7 @@ private fun SettingsRowContent(
             .fillMaxWidth()
             .background(
                 if (flashing) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
-                KBShapeCard
+                KBShapeRow
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -8521,6 +8536,7 @@ private fun ToggleRow(
     val flashing = isFlashingSetting(searchEntry)
     KBCard(
         onClick = { if (enabled) onToggle(!checked) },
+        shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
             .searchAnchor(searchEntry)
@@ -8669,6 +8685,7 @@ private fun NavigationRow(
     val flashing = isFlashingSetting(searchEntry)
     KBCard(
         onClick = { if (enabled) onClick() },
+        shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
@@ -8685,7 +8702,7 @@ private fun NavigationRow(
                 .fillMaxWidth()
                 .background(
                     if (flashing) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
-                    KBShapeCard
+                    KBShapeRow
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -8786,12 +8803,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
         ) { entry ->
             KBCard(
                 onClick = { HiddenTitles.unhide(context, entry.keys) },
+                shape = KBShapeRow,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeCard)
+                        .background(KBSurfaceRaised, KBShapeRow)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -9082,12 +9100,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         isError = !removed
                     )
                 },
+                shape = KBShapeRow,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeCard)
+                        .background(KBSurfaceRaised, KBShapeRow)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -9156,12 +9175,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         clearStatus = null
                     }
                 },
+                shape = KBShapeRow,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(KBSurfaceRaised, KBShapeCard)
+                        .background(KBSurfaceRaised, KBShapeRow)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(

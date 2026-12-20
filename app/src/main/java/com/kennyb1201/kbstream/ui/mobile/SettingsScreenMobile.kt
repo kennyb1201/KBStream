@@ -179,6 +179,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -749,6 +750,7 @@ private fun SettingsHomeRowMobile(
 ) {
     KBCard(
         onClick = onClick,
+        shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -919,7 +921,7 @@ internal fun SettingsToggleMobile(
             )
             .background(
                 if (isFlashing) KBAccent.copy(alpha = 0.16f) else Color.Transparent,
-                KBShapeCard
+                KBShapeRow
             )
             .toggleable(
                 value = checked,
@@ -982,6 +984,7 @@ private fun SettingsNavRowMobile(
     val isFlashing = searchEntry != null && flash === searchEntry
     KBCard(
         onClick = onClick,
+        shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -996,7 +999,7 @@ private fun SettingsNavRowMobile(
             modifier = Modifier
                 .background(
                     if (isFlashing) KBAccent.copy(alpha = 0.16f) else Color.Transparent,
-                    KBShapeCard
+                    KBShapeRow
                 )
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding)
         ) {
@@ -1814,6 +1817,7 @@ private fun HiddenTitlesPaneMobile() {
             ) { entry ->
                 KBCard(
                     onClick = { HiddenTitles.unhide(context, entry.keys) },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1944,6 +1948,7 @@ private fun RatedTitlesPaneMobile() {
                             if (removed) "Rating removed" else "Couldn't save your rating"
                         )
                     },
+                    shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -5464,6 +5469,7 @@ private fun AboutPaneMobile() {
                         else -> AppUpdater.checkForUpdate(context)
                     }
                 },
+                shape = KBShapeRow,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -5604,6 +5610,7 @@ private fun PlayUpdateCardMobile() {
                 else -> PlayUpdater.checkForUpdate(context)
             }
         },
+        shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
