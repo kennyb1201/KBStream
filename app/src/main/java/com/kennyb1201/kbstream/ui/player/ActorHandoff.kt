@@ -117,6 +117,15 @@ object ActorHandoff {
     }
 
     /**
+     * Read-only look at whether a ticket is waiting, without consuming it.
+     * Used by the suspended next-episode recovery fence to see whether a newer
+     * actor intent owns the screen now.
+     */
+    fun peekPersisted(context: Context): PendingActor? = synchronized(this) {
+        pendingActor ?: decode(prefs(context).getString(KEY_PENDING, null))
+    }
+
+    /**
      * Startup safety net, the same one [NextEpisodeResult.restoreIfDropped] is:
      * when the shell was rebuilt while the player was up, the result callback
      * lives in the composition that no longer exists, so nothing consumes the

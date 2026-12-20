@@ -2462,7 +2462,29 @@ fun AppRoot(
         val showId = pending.streamId
             .substringBeforeLast(':')
             .substringBeforeLast(':')
-        if (recoveredEpisodeAlreadyWatched(context, showId, pending)) {
+        // Capture the destination identity and nav generation before the
+        // already-watched lookup can yield. A callback or newer explicit press
+        // that lands meanwhile owns the screen; this recovery must not write
+        // over it.
+        val startScreen = screen
+        val startGeneration = navSeam.generation
+        val alreadyWatched = recoveredEpisodeAlreadyWatched(context, showId, pending)
+        if (NextEpisodeHandoffRules.recoverySuperseded(
+                startScreen = startScreen,
+                currentScreen = screen,
+                startGeneration = startGeneration,
+                currentGeneration = navSeam.generation,
+                pendingByw = BywHandoff.peekPersisted(context) != null,
+                pendingActor = ActorHandoff.peekPersisted(context) != null,
+                pendingAutoPlaySet = pendingAutoPlay != null
+            )
+        ) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: recovery aborted-superseded source=$source id=${pending.streamId}"
+            )
+            return true
+        }
+        if (alreadyWatched) {
             // A stale handoff naming an already-watched episode: open the
             // show instead of replaying it.
             val retiredLine = if (source == "resume") {

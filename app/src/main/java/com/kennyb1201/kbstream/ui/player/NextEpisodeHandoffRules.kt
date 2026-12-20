@@ -99,4 +99,24 @@ internal object NextEpisodeHandoffRules {
         deliberateDestination -> ResumeRouteDecision.RETIRE_DELIBERATE_NAV
         else -> ResumeRouteDecision.ROUTE
     }
+
+    /**
+     * Whether a suspended next-episode recovery has been superseded by a newer
+     * destination or a fresh explicit intent while it yielded. Screen identity
+     * is reference identity: a recreated shell or callback destination is a new
+     * instance, while the generation catches any write even to an equal value.
+     */
+    fun recoverySuperseded(
+        startScreen: Any?,
+        currentScreen: Any?,
+        startGeneration: Long,
+        currentGeneration: Long,
+        pendingByw: Boolean,
+        pendingActor: Boolean,
+        pendingAutoPlaySet: Boolean
+    ): Boolean = currentScreen !== startScreen ||
+        currentGeneration != startGeneration ||
+        pendingByw ||
+        pendingActor ||
+        pendingAutoPlaySet
 }

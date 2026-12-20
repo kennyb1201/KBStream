@@ -87,11 +87,20 @@ internal class NavSeam(
     /** The graph destination only, without substituting the player overlay. */
     val mirrorDestination: Screen get() = mirror.value
 
+    /**
+     * Monotonic count of destination writes through this seam. Recovery paths
+     * that suspend capture it before yielding and abort if a newer explicit
+     * destination landed while they waited.
+     */
+    var generation: Long = 0L
+        private set
+
     /** The one navigation entry point: every `screen = …` in the shell lands here. */
     operator fun setValue(thisRef: Any?, property: KProperty<*>, value: Screen) =
         navigateTo(value)
 
     fun navigateTo(value: Screen) {
+        generation += 1
         // Only the navigation being made right now can carry an intent: anything
         // else that happens between this call and the page's first frame means
         // the viewer has moved on, and a stale instruction must not survive to
