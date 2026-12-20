@@ -81,12 +81,22 @@ class BatchHIMNPQFifthSweepContractTest {
     }
 
     @Test
-    fun `batch N states Expanded coverage and posture rules`() {
-        val rules = read("app/src/main/java/com/kennyb1201/kbstream/ui/mobile/ExpandedSurfaceRules.kt")
-        assertTrue(rules.contains("enum class MobileSurface"))
-        assertTrue(rules.contains("splitAtHinge"))
-        listOf("Home", "Detail", "Search", "Library", "Settings", "Guide", "Addons", "Downloads", "Profile")
-            .forEach { surface -> assertTrue(rules.contains("$surface(")) }
+    fun `batch N deleted unused Expanded rules because MobileWindowSize owns width classes`() {
+        assertFalse(
+            "ExpandedSurfaceRules must have no third state",
+            File("src/main/java/com/kennyb1201/kbstream/ui/mobile/ExpandedSurfaceRules.kt").exists() ||
+                File("app/src/main/java/com/kennyb1201/kbstream/ui/mobile/ExpandedSurfaceRules.kt").exists()
+        )
+        val window = read("app/src/main/java/com/kennyb1201/kbstream/ui/mobile/MobileWindowSize.kt")
+        assertTrue(window.contains("calculateWindowSizeClass"))
+        assertTrue(window.contains("enum class MobileWidthClass"))
+        listOf(
+            "homeContentMaxWidthDp",
+            "searchContentMaxWidthDp",
+            "detailTwoPaneApplies",
+            "settingsTwoPaneApplies",
+            "navigationRailApplies"
+        ).forEach { rule -> assertTrue("missing width-class rule $rule", window.contains(rule)) }
     }
 
     @Test
