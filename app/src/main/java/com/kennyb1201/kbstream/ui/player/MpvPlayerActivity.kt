@@ -5017,7 +5017,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         KbViewMotion.slideFadeOut(settingsContainer)
         KbViewMotion.slideFadeOut(pickerContainer)
         setControlsVisible(View.VISIBLE)
-        playPauseButton?.requestFocus()
+        if (bywUi?.isVisible == true) bywUi?.focusFirst() else playPauseButton?.requestFocus()
         keepControlsVisible()
     }
 
@@ -5075,7 +5075,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
         KbViewMotion.slideFadeOut(infoPanel)
         setControlsVisible(View.VISIBLE)
-        playPauseButton?.requestFocus()
+        if (bywUi?.isVisible == true) bywUi?.focusFirst() else playPauseButton?.requestFocus()
         keepControlsVisible()
     }
 
@@ -6583,8 +6583,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 setControlsVisible(View.GONE)
                 enterCreditsMode()
                 // Filled in the same turn as the raise, so there is no frame in
-                // which the panel is up with an empty row.
+                // which the panel is up with an empty row. Park focus inside the
+                // panel immediately, like the External engine: build()'s posted
+                // first-card focus can lose the race to overlay/skip-prompt focus
+                // moves, and this is what makes the first OK hit the focused pill.
                 ui.build(picks)
+                ui.focusFirst()
             }
         }
     }
@@ -10612,6 +10616,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * chrome fall through to play/pause as before.
      */
     override fun chromeFocusPrimary(): Boolean = chrome?.focusSkipIntro() == true
+
+    /**
+     * The credits panel owns the D-pad while it is foreground: raising or
+     * auto-hiding the controls overlay must not take focus onto the seek bar or
+     * the play/pause target underneath the picks.
+     */
+    override fun chromeMayTakeFocus(): Boolean = bywUi?.isVisible != true
 
     /**
      * UP from the control row: the skip prompt while it is up, else the scrub

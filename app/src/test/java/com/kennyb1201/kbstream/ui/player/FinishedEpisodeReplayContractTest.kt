@@ -123,19 +123,21 @@ class FinishedEpisodeReplayContractTest {
                         "return true"
                 ).containsMatchIn(block)
         )
-        // The one press the panel must keep its hands off: a SKIP CREDITS prompt
-        // is raised over these very recommendations, and it owns OK while the
-        // chrome is down. The panel block runs ahead of the prompt branch now,
-        // so it has to stand aside for exactly that press.
+        // The one confirm clause the panel still reads: a visible skip prompt
+        // no longer owns OK once the credits panel is foreground (the focused
+        // pill fires). The panel block runs ahead of the prompt branch, so the
+        // exclusion is what makes that first OK land on the pill.
         assertTrue(
-            "a visible skip prompt must keep its OK",
+            "the panel block still reads the skip-prompt clause",
             block.contains("(isConfirmKey(event.keyCode) && !skipPromptOwnsConfirm)")
         )
         assertTrue(
-            "...and the prompt case is the chrome being down with the prompt up",
+            "the prompt case is the chrome being down with the prompt up, minus the credits panel",
             block.contains(
                 "val skipPromptOwnsConfirm =\n" +
-                    "btnSkipIntro.visibility == View.VISIBLE && !controlsVisible"
+                    "btnSkipIntro.visibility == View.VISIBLE &&\n" +
+                    "!controlsVisible &&\n" +
+                    "!creditsPanelForeground()"
             )
         )
     }

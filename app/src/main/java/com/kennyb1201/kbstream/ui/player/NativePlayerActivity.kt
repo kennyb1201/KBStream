@@ -4290,13 +4290,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * True while the credits "Because you watched" panel owns the screen.
      *
      * Deliberately NOT folded into [plainPlaybackForeground]: that predicate
-     * also decides whether OK activates a skip prompt, and a "Skip Credits"
-     * prompt appearing over the recommendations must keep that press. What the
-     * panel does own is LEFT/RIGHT - its picks take focus precisely so the user
-     * can step between them - so [handleSurfaceScrubKey], the one function every
-     * direct scrub goes through, asks this before seeking the credits playing
-     * in the corner, and [dispatchKeyEvent] asks it before letting the press
-     * fall through to the view tree.
+     * also decides whether OK activates a skip prompt when the panel is not up.
+     * Over the panel OK belongs to the focused pick pill (the skip prompt no
+     * longer owns it there - see skipPromptOwnsConfirm), and LEFT/RIGHT belong
+     * to the picks: [handleSurfaceScrubKey], the one function every direct
+     * scrub goes through, asks this before seeking the credits playing in the
+     * corner, and [dispatchKeyEvent] asks it before letting the press fall
+     * through to the view tree.
      */
     private fun creditsPanelForeground(): Boolean =
         ::becauseYouWatchedPanel.isInitialized &&
@@ -4432,14 +4432,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (scrubDirection != 0) stopSurfaceScrub()
             return true
         }
-        // The one confirm press the panel does NOT take: a visible skip prompt
-        // owns OK while the chrome is down, and a SKIP CREDITS prompt appears
-        // over these recommendations by design ([creditsPanelForeground] is
-        // deliberately not folded into [plainPlaybackForeground], and the prompt
-        // branch below is what keeps that press). Everything else the panel
-        // answers for itself.
+        // A visible skip prompt owns OK only while the chrome is down AND the
+        // credits panel is not foreground: a SKIP CREDITS prompt can appear over
+        // these recommendations, and once the panel is up OK belongs to the
+        // focused pill, not to the prompt behind/over it. Everywhere else the
+        // prompt keeps the press byte-identically.
         val skipPromptOwnsConfirm =
-            btnSkipIntro.visibility == View.VISIBLE && !controlsVisible
+            btnSkipIntro.visibility == View.VISIBLE &&
+                !controlsVisible &&
+                !creditsPanelForeground()
         if (creditsPanelForeground() && event.action == KeyEvent.ACTION_DOWN &&
             (horizontal ||
                 isOverlayRaisingKey(event.keyCode) ||
@@ -6276,8 +6277,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // one of the ways the settings panel loses focus. When it does move
             // it, it moves it to the overlay's primary control rather than to
             // the container, so the press that follows always has a button it
-            // can actually see under it.
-            if (hasFocus && controlsVisible && !showSettingsPanel && !isPickerShowing) {
+            // can actually see under it. While the credits panel is foreground,
+            // a surface focus hand-back (controls hiding, end of stream) is
+            // pulled straight back into the panel instead.
+            if (hasFocus && creditsPanelForeground()) {
+                if (::bywUi.isInitialized) bywUi.focusFirst()
+            } else if (hasFocus && controlsVisible && !showSettingsPanel && !isPickerShowing) {
                 focusControlsPrimary()
             }
         }
@@ -6410,10 +6415,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             // A visible skip prompt beats the overlay: send
                             // the first D-pad press straight to the button so
                             // it can actually be reached and confirmed with OK.
-                            if (btnSkipIntro.visibility == View.VISIBLE) {
-                                btnSkipIntro.requestFocus()
-                            } else {
-                                controlsOverlay.requestFocus()
+                            // Not while the credits panel owns the screen: its
+                            // pills keep the D-pad.
+                            if (!creditsPanelForeground()) {
+                                if (btnSkipIntro.visibility == View.VISIBLE) {
+                                    btnSkipIntro.requestFocus()
+                                } else {
+                                    controlsOverlay.requestFocus()
+                                }
                             }
                         }
                     }
@@ -6446,10 +6455,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         // overlay's own scrub target). Seeking straight off the
                         // surface belongs to the overlay-down case below.
                         showControls()
-                        if (btnSkipIntro.visibility == View.VISIBLE) {
-                            btnSkipIntro.requestFocus()
-                        } else {
-                            controlsOverlay.requestFocus()
+                        if (!creditsPanelForeground()) {
+                            if (btnSkipIntro.visibility == View.VISIBLE) {
+                                btnSkipIntro.requestFocus()
+                            } else {
+                                controlsOverlay.requestFocus()
+                            }
                         }
                         true
                     } else {
@@ -12718,6 +12729,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * chromeFocusPrimary).
      */
     private fun focusControlsPrimary() {
+        if (creditsPanelForeground()) return
         if (btnSkipIntro.visibility == View.VISIBLE) {
             btnSkipIntro.requestFocus()
         } else if (isLiveChannel && btnChannelUp?.visibility == View.VISIBLE) {
@@ -12738,6 +12750,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun restoreControlsFocus() {
         if (!controlsVisible || showSettingsPanel || isPickerShowing) return
         if (infoPanel.visibility == View.VISIBLE) return
+        if (creditsPanelForeground()) return
         focusControlsPrimary()
     }
 
@@ -16987,8 +17000,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // picks own the screen while the credits keep playing.
                 enterCreditsMode()
                 // Filled in the same turn as the raise, so there is no frame in
-                // which the panel is up with an empty row.
+                // which the panel is up with an empty row. Park focus inside the
+                // panel immediately, like the External engine: build()'s posted
+                // first-card focus can lose the race to overlay/skip-prompt focus
+                // moves, and this is what makes the first OK hit the focused pill.
                 bywUi.build(picks)
+                bywUi.focusFirst()
             }
         }
     }
@@ -20258,7 +20275,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoPanel.visibility != View.VISIBLE &&
             !showSettingsPanel &&
             !isPickerShowing &&
-            !isGuideOverlayShowing
+            !isGuideOverlayShowing &&
+            !creditsPanelForeground()
 
     override fun chromeSeekBarScrubbable(): Boolean = !isLiveChannel
 
