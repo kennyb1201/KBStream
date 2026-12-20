@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +40,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.catalogs.CATALOG_MEDIA_TV
 import com.kennyb1201.kbstream.data.catalogs.CustomCatalog
 import com.kennyb1201.kbstream.data.catalogs.MAX_CUSTOM_CATALOGS
@@ -142,17 +144,20 @@ fun CatalogBuilderScreenMobile(
             Column(modifier = Modifier.fillMaxSize()) {
                 BuilderHeaderMobile(
                     title = when {
-                        draft == null -> "CATALOGS"
-                        isNewDraft -> "NEW CATALOG"
-                        else -> "EDIT CATALOG"
+                        draft == null -> stringResource(R.string.addons_detail_catalogs)
+                        isNewDraft -> stringResource(R.string.addons_new_catalog)
+                        else -> stringResource(R.string.addons_edit_catalog)
                     },
                     subtitle = if (draft != null) {
                         draft?.let { catalogSummaryLine(it) }.orEmpty()
                     } else {
                         when (state.catalogs.size) {
-                            0 -> "No catalogs yet"
-                            1 -> "1 catalog"
-                            else -> "${state.catalogs.size} catalogs"
+                            0 -> stringResource(R.string.addons_no_catalogs_yet)
+                            1 -> stringResource(R.string.addons_1_catalog)
+                            else -> stringResource(
+                                R.string.addons_n_catalogs,
+                                state.catalogs.size
+                            )
                         }
                     },
                     editing = draft != null,
@@ -200,10 +205,14 @@ fun CatalogBuilderScreenMobile(
 
         pendingDelete?.let { target ->
             Dialog(onDismissRequest = { pendingDelete = null }) {
-                KBDialogPanel(title = "Delete catalog") {
+                KBDialogPanel(title = stringResource(R.string.addons_delete_catalog_2)) {
                     Text(
-                        text = "Remove \"${target.name.ifBlank { "Untitled catalog" }}\" and " +
-                            "its rail from Home?",
+                        text = stringResource(
+                            R.string.addons_remove_catalog_confirm,
+                            target.name.ifBlank {
+                                stringResource(R.string.addons_untitled_catalog)
+                            }
+                        ),
                         color = KBTextHi,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -212,12 +221,12 @@ fun CatalogBuilderScreenMobile(
                         modifier = Modifier.padding(top = 4.dp)
                     ) {
                         KBButton(
-                            label = "CANCEL",
+                            label = stringResource(R.string.action_cancel),
                             modifier = Modifier.weight(1f),
                             onClick = { pendingDelete = null }
                         )
                         KBButton(
-                            label = "DELETE",
+                            label = stringResource(R.string.action_delete),
                             danger = true,
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -274,14 +283,14 @@ private fun BuilderHeaderMobile(
             modifier = Modifier.padding(top = 10.dp)
         ) {
             if (editing) {
-                KBButton(label = "PREVIEW", onClick = onPreview)
+                KBButton(label = stringResource(R.string.addons_preview), onClick = onPreview)
                 KBButton(
-                    label = if (isNewDraft) "CREATE" else "SAVE",
+                    label = if (isNewDraft) stringResource(R.string.library_picker_create) else stringResource(R.string.action_save),
                     onClick = onSave
                 )
-                KBButton(label = "CANCEL", onClick = onBack)
+                KBButton(label = stringResource(R.string.action_cancel), onClick = onBack)
             } else {
-                KBButton(label = "NEW CATALOG", onClick = onNew)
+                KBButton(label = stringResource(R.string.addons_new_catalog), onClick = onNew)
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
@@ -313,15 +322,13 @@ private fun CatalogListMobile(
                 .padding(18.dp)
         ) {
             Text(
-                text = "Build a rail from filters",
+                text = stringResource(R.string.addons_build_a_rail_from_filters),
                 color = KBTextHi,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "A catalog is a saved set of rules — genres, services, " +
-                    "studios, networks, keywords, decade, language, rating — that Home " +
-                    "runs fresh every load. Press NEW CATALOG to start.",
+                text = stringResource(R.string.addons_a_catalog_is_a_saved_set_of),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp)
@@ -342,8 +349,7 @@ private fun CatalogListMobile(
         // following this order once the manager has moved that rail.
         item(key = "order-note") {
             Text(
-                text = "The arrows set this list's order. Where a rail sits on Home " +
-                    "is set in the home manager.",
+                text = stringResource(R.string.addons_the_arrows_set_this_lists_order_where),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall
             )
@@ -366,7 +372,10 @@ private fun CatalogListMobile(
         if (catalogs.size >= MAX_CUSTOM_CATALOGS) {
             item(key = "max") {
                 Text(
-                    text = "That is the maximum of $MAX_CUSTOM_CATALOGS catalogs.",
+                    text = stringResource(
+                        R.string.addons_max_catalogs_message,
+                        MAX_CUSTOM_CATALOGS
+                    ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp)
@@ -402,7 +411,7 @@ private fun CatalogRowMobile(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = if (hidden) "HIDDEN" else "ON HOME",
+                    text = if (hidden) stringResource(R.string.addons_hidden) else stringResource(R.string.addons_on_home),
                     color = if (hidden) KBTextLo else KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -439,12 +448,12 @@ private fun CatalogRowMobile(
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 KBButton(
-                    label = if (hidden) "SHOW ON HOME" else "HIDE FROM HOME",
+                    label = if (hidden) stringResource(R.string.addons_show_on_home) else stringResource(R.string.addons_hide_from_home),
                     onClick = onToggleHidden
                 )
-                KBButton(label = "MOVE UP", enabled = canMoveUp, onClick = onMoveUp)
-                KBButton(label = "MOVE DOWN", enabled = canMoveDown, onClick = onMoveDown)
-                KBButton(label = "DELETE", danger = true, onClick = onDelete)
+                KBButton(label = stringResource(R.string.addons_move_up), enabled = canMoveUp, onClick = onMoveUp)
+                KBButton(label = stringResource(R.string.addons_move_down), enabled = canMoveDown, onClick = onMoveDown)
+                KBButton(label = stringResource(R.string.action_delete), danger = true, onClick = onDelete)
             }
         }
     }
@@ -461,9 +470,12 @@ private fun PreviewPanelMobile(preview: CatalogBuilderViewModel.PreviewState) {
     ) {
         Text(
             text = if (preview.items.isEmpty()) {
-                "PREVIEW"
+                stringResource(R.string.addons_preview)
             } else {
-                "PREVIEW · ${preview.items.size} TITLES"
+                stringResource(
+                    R.string.addons_preview_titles_count,
+                    preview.items.size
+                )
             },
             color = KBAccent,
             style = MaterialTheme.typography.labelSmall,
@@ -472,7 +484,7 @@ private fun PreviewPanelMobile(preview: CatalogBuilderViewModel.PreviewState) {
         Spacer(modifier = Modifier.height(6.dp))
         when {
             preview.loading -> Text(
-                text = "Running the rules…",
+                text = stringResource(R.string.addons_running_the_rules),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -484,7 +496,7 @@ private fun PreviewPanelMobile(preview: CatalogBuilderViewModel.PreviewState) {
             )
 
             preview.items.isEmpty() -> Text(
-                text = "Press PREVIEW to see what these rules return.",
+                text = stringResource(R.string.addons_press_preview_to_see_what_these_rules),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -558,7 +570,7 @@ private fun CatalogEditorMobile(
         KBTextField(
             value = catalog.name,
             onValueChange = viewModel::setName,
-            placeholder = "Catalog name (e.g. \"Cosy Sci-Fi Nights\")",
+            placeholder = stringResource(R.string.addons_catalog_name_e_g_cosy_sci_fi),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -728,7 +740,7 @@ private fun CatalogEditorMobile(
                     keywordQuery = it
                     viewModel.searchKeywords(it)
                 },
-                placeholder = "Search keywords (\"time travel\", \"zombie\")",
+                placeholder = stringResource(R.string.addons_search_keywords_time_travel_zombie),
                 modifier = Modifier.fillMaxWidth()
             )
             if (keywordSuggestions.isNotEmpty()) {
@@ -752,8 +764,8 @@ private fun CatalogEditorMobile(
                 }
             }
             PickedChipsMobile(
-                includeLabel = "Matched",
-                excludeLabel = "Excluded",
+                includeLabel = stringResource(R.string.addons_matched),
+                excludeLabel = stringResource(R.string.addons_excluded),
                 includeIds = splitIds(filters.withKeywords),
                 excludeIds = splitIds(filters.withoutKeywords),
                 labelOf = { id -> keywordNames[id] ?: "Keyword #$id" },
@@ -769,7 +781,7 @@ private fun CatalogEditorMobile(
                         castQuery = it
                         viewModel.searchPeople(it)
                     },
-                    placeholder = "Search actors (\"Tom Hanks\")",
+                    placeholder = stringResource(R.string.addons_search_actors_tom_hanks),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (peopleSuggestions.isNotEmpty()) {
@@ -788,12 +800,12 @@ private fun CatalogEditorMobile(
                     }
                 }
                 PickedChipsMobile(
-                    includeLabel = "Cast",
+                    includeLabel = stringResource(R.string.addons_cast),
                     excludeLabel = "",
                     includeIds = splitIds(filters.withCast),
                     excludeIds = emptyList(),
                     labelOf = { id -> castNames[id] ?: "Person #$id" },
-                    emptyText = "No cast picked yet.",
+                    emptyText = stringResource(R.string.addons_no_cast_picked_yet),
                     onRemove = { id, _ -> viewModel.removePerson(id) }
                 )
             }
@@ -847,8 +859,7 @@ private fun CatalogEditorMobile(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Digital release is the one that means a title is " +
-                        "watchable at home rather than only in cinemas.",
+                    text = stringResource(R.string.addons_digital_release_is_the_one_that_means_2),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -985,7 +996,7 @@ private fun BuilderFilterChipsMobile(
         }
         if (onCustom != null) {
             BuilderChipMobile(
-                label = "+ OTHER ID",
+                label = stringResource(R.string.addons_other_id),
                 selected = false,
                 onClick = onCustom
             )
@@ -1077,7 +1088,7 @@ private fun BuilderNumbersMobile(
             )
         }
         if (onCustom != null) {
-            BuilderChipMobile(label = "+ CUSTOM", selected = false, onClick = onCustom)
+            BuilderChipMobile(label = stringResource(R.string.addons_custom), selected = false, onClick = onCustom)
         }
     }
 }
@@ -1114,14 +1125,22 @@ private fun PickedChipsMobile(
     ) {
         includeIds.forEach { id ->
             BuilderChipMobile(
-                label = "× $includeLabel: ${labelOf(id)}",
+                label = stringResource(
+                    R.string.addons_remove_filter_chip,
+                    includeLabel,
+                    labelOf(id)
+                ),
                 selected = true,
                 onClick = { onRemove(id, true) }
             )
         }
         excludeIds.forEach { id ->
             BuilderChipMobile(
-                label = "× $excludeLabel: ${labelOf(id)}",
+                label = stringResource(
+                    R.string.addons_remove_filter_chip,
+                    excludeLabel,
+                    labelOf(id)
+                ),
                 selected = true,
                 onClick = { onRemove(id, false) }
             )
@@ -1137,24 +1156,27 @@ private fun CustomIdDialogMobile(
 ) {
     var text by remember { mutableStateOf("") }
     val ids = parseCustomIds(text)
+    val idLabels = ids.map { stringResource(R.string.detail_hash_name, it) }
 
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "Enter an ID — ${field.label}",
-            subtitle = "TMDB id(s) for this filter. \"8\", \"#8\" and a TMDB page URL " +
-                "all work; separate several with commas."
+            title = stringResource(R.string.addons_enter_id_title, field.label),
+            subtitle = stringResource(R.string.addons_tmdb_id_s_for_this_filter_8)
         ) {
             KBTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = "e.g. 8, 337",
+                placeholder = stringResource(R.string.addons_e_g_8_337),
                 onDone = { if (ids.isNotEmpty()) onAdd(ids) }
             )
             Text(
                 text = if (ids.isEmpty()) {
-                    "No ids in that yet."
+                    stringResource(R.string.addons_no_ids_in_that_yet)
                 } else {
-                    "Adds: " + ids.joinToString(", ") { "#$it" }
+                    stringResource(
+                        R.string.addons_adds_prefix,
+                        idLabels.joinToString(", ")
+                    )
                 },
                 color = if (ids.isEmpty()) KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelSmall
@@ -1164,13 +1186,13 @@ private fun CustomIdDialogMobile(
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 KBButton(
-                    label = "ADD",
+                    label = stringResource(R.string.addons_add),
                     enabled = ids.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     onClick = { onAdd(ids) }
                 )
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.weight(1f),
                     onClick = onDismiss
                 )
@@ -1192,14 +1214,13 @@ private fun CustomVoteCountDialogMobile(
 
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "Minimum votes — your own",
-            subtitle = "A high floor hides obscure titles with a handful of votes, " +
-                "which is what makes a rating filter trustworthy."
+            title = stringResource(R.string.addons_minimum_votes_your_own_2),
+            subtitle = stringResource(R.string.addons_a_high_floor_hides_obscure_titles_with)
         ) {
             KBTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = "e.g. 2500",
+                placeholder = stringResource(R.string.addons_e_g_2500),
                 keyboardType = KeyboardType.Number,
                 onDone = { value?.let(onSet) }
             )
@@ -1214,13 +1235,13 @@ private fun CustomVoteCountDialogMobile(
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 KBButton(
-                    label = "SET",
+                    label = stringResource(R.string.profile_edit_set),
                     enabled = value != null,
                     modifier = Modifier.weight(1f),
                     onClick = { value?.let(onSet) }
                 )
                 KBButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     modifier = Modifier.weight(1f),
                     onClick = onDismiss
                 )

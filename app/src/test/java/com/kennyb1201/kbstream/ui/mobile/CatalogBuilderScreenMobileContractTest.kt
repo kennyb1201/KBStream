@@ -195,7 +195,8 @@ class CatalogBuilderScreenMobileContractTest {
         assertTrue(
             "the delete action must raise a confirmation, not delete on tap",
             mobile.contains("var pendingDelete by remember") &&
-                mobile.contains("Delete catalog") &&
+                (mobile.contains("Delete catalog") ||
+                    mobile.contains("R.string.addons_delete_catalog_2")) &&
                 mobile.contains("viewModel.delete(target.id)")
         )
         val editorBranch = mobile.substringAfter("if (current == null) {")

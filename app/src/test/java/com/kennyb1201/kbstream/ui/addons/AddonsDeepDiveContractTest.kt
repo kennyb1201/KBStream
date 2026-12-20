@@ -247,8 +247,10 @@ class AddonsDeepDiveContractTest {
             assertTrue(
                 "$path: the list says where its order applies - and where it does " +
                     "not, since a rail the manager has arranged stops following it",
-                screen.contains("The arrows set this list's order") &&
-                    screen.contains("set in the home manager")
+                (screen.contains("The arrows set this list's order") ||
+                    screen.contains("R.string.addons_the_arrows_set_this_lists_order_where")) &&
+                    (screen.contains("set in the home manager") ||
+                        screen.contains("R.string.addons_the_arrows_set_this_lists_order_where"))
             )
         }
         assertTrue(
@@ -258,8 +260,10 @@ class AddonsDeepDiveContractTest {
         )
         assertTrue(
             "the phone's UP/DOWN buttons read as moves, not as bare directions",
-            source(BUILDER_MOBILE).contains("label = \"MOVE UP\"") &&
-                source(BUILDER_MOBILE).contains("label = \"MOVE DOWN\"")
+            (source(BUILDER_MOBILE).contains("label = \"MOVE UP\"") ||
+                source(BUILDER_MOBILE).contains("R.string.addons_move_up")) &&
+                (source(BUILDER_MOBILE).contains("label = \"MOVE DOWN\"") ||
+                    source(BUILDER_MOBILE).contains("R.string.addons_move_down"))
         )
     }
 

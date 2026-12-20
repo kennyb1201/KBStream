@@ -1840,4 +1840,27 @@
     <string name="detail_season_airs_soon">Season %1$d airs soon</string>
     <string name="detail_premieres_date_message">Premieres %1$s. Episodes will appear here once they\'re released.</string>
     <string name="detail_season_episode_padded">S%1$s · E%2$s</string>
+
+    <!-- Batch O2: CatalogBuilderScreenMobile.kt -->
+    <string name="addons_a_high_floor_hides_obscure_titles_with">A high floor hides obscure titles with a handful of votes, which is what makes a rating filter trustworthy.</string>
+    <string name="addons_custom">+ CUSTOM</string>
+    <string name="addons_delete_catalog_2">Delete catalog</string>
+    <string name="addons_digital_release_is_the_one_that_means_2">Digital release is the one that means a title is watchable at home rather than only in cinemas.</string>
+    <string name="addons_hidden">HIDDEN</string>
+    <string name="addons_hide_from_home">HIDE FROM HOME</string>
+    <string name="addons_minimum_votes_your_own_2">Minimum votes — your own</string>
+    <string name="addons_on_home">ON HOME</string>
+    <string name="addons_other_id">+ OTHER ID</string>
+    <string name="addons_show_on_home">SHOW ON HOME</string>
+    <string name="addons_tmdb_id_s_for_this_filter_8">TMDB id(s) for this filter. \"8\", \"#8\" and a TMDB page URL all work; separate several with commas.</string>
+
+    <!-- Batch O2: CatalogBuilderScreenMobile.kt manuals -->
+    <string name="addons_n_catalogs">%1$d catalogs</string>
+    <string name="addons_remove_catalog_confirm">Remove \"%1$s\" and its rail from Home?</string>
+    <string name="addons_untitled_catalog">Untitled catalog</string>
+    <string name="addons_max_catalogs_message">That is the maximum of %1$d catalogs.</string>
+    <string name="addons_preview_titles_count">PREVIEW · %1$d TITLES</string>
+    <string name="addons_remove_filter_chip">× %1$s: %2$s</string>
+    <string name="addons_enter_id_title">Enter an ID — %1$s</string>
+    <string name="addons_adds_prefix">Adds: %1$s</string>
 </resources>

@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1235,
+    "candidates": 1180,
     "by_category": {
       "ALLOWLIST": 33,
-      "AUTO": 741,
+      "AUTO": 700,
       "CANVAS": 10,
-      "FORMAT": 206,
+      "FORMAT": 192,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 15
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 799,
-    "collapsed_duplicates": 436,
-    "duplicate_groups": 260,
+    "unique_copy_groups": 758,
+    "collapsed_duplicates": 422,
+    "duplicate_groups": 255,
     "ambiguous": 89
   },
   "categories": {
@@ -57,15 +57,6 @@
         "AUTO": 49,
         "FORMAT": 5,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "count": 56,
-      "by_category": {
-        "ALLOWLIST": 1,
-        "AUTO": 41,
-        "FORMAT": 14
       }
     },
     {
@@ -875,6 +866,13 @@
       }
     },
     {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
+      "count": 1,
+      "by_category": {
+        "ALLOWLIST": 1
+      }
+    },
+    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DecadeScreenMobile.kt",
       "count": 1,
       "by_category": {
@@ -1502,7 +1500,7 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
-      "proposed_key": "addons_custom"
+      "proposed_key": "addons_custom_2"
     },
     {
       "id": "3d24c847d1",
@@ -2071,18 +2069,6 @@
       "proposed_key": "search_all"
     },
     {
-      "id": "7b133e8ad0",
-      "literal": "HIDE FROM HOME",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_hide_from_home"
-    },
-    {
       "id": "7dacad3055",
       "literal": "Season $targetSeason \\u2022 Episode $targetEpisode",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -2233,18 +2219,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_else"
-    },
-    {
-      "id": "8c4e89dea7",
-      "literal": "SHOW ON HOME",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
-      ],
-      "proposed_key": "library_show_on_home"
     },
     {
       "id": "8c9fdaf891",
@@ -3206,11 +3180,10 @@
       "id": "existing:action_cancel",
       "literal": "CANCEL",
       "category": "AUTO",
-      "count": 14,
+      "count": 10,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
@@ -3225,16 +3198,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
       "proposed_key": "action_close"
-    },
-    {
-      "id": "existing:action_delete",
-      "literal": "DELETE",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
-      ],
-      "proposed_key": "action_delete"
     },
     {
       "id": "existing:action_done",
@@ -3335,11 +3298,10 @@
       "id": "existing:action_save",
       "literal": "SAVE",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
@@ -3372,10 +3334,9 @@
       "id": "existing:addons_add",
       "literal": "ADD",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_add"
@@ -3392,6 +3353,17 @@
       "proposed_key": "addons_catalog_singular"
     },
     {
+      "id": "existing:addons_hide_from_home",
+      "literal": "HIDE FROM HOME",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+      ],
+      "proposed_key": "addons_hide_from_home"
+    },
+    {
       "id": "existing:addons_keywords",
       "literal": "Keywords",
       "category": "AUTO",
@@ -3401,26 +3373,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "addons_keywords"
-    },
-    {
-      "id": "existing:addons_new_catalog",
-      "literal": "NEW CATALOG",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
-      ],
-      "proposed_key": "addons_new_catalog"
-    },
-    {
-      "id": "existing:addons_preview",
-      "literal": "PREVIEW",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
-      ],
-      "proposed_key": "addons_preview"
     },
     {
       "id": "existing:addons_refresh",
@@ -3443,6 +3395,17 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_rename"
+    },
+    {
+      "id": "existing:addons_show_on_home",
+      "literal": "SHOW ON HOME",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
+      ],
+      "proposed_key": "addons_show_on_home"
     },
     {
       "id": "existing:addons_studios",
@@ -3657,10 +3620,9 @@
       "id": "existing:library_picker_create",
       "literal": "CREATE",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_picker_create"
@@ -3795,28 +3757,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_close_import"
-    },
-    {
-      "id": "f27515c2ba",
-      "literal": "That is the maximum of $MAX_CUSTOM_CATALOGS catalogs.",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
-      ],
-      "proposed_key": "addons_that_is_the_maximum_of_value_catalogs"
-    },
-    {
-      "id": "f2a0ea7e40",
-      "literal": "Adds: ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt"
-      ],
-      "proposed_key": "addons_adds"
     },
     {
       "id": "f35f8177d3",
@@ -5432,7 +5372,7 @@
       "shape": "named:text",
       "literal": "CUSTOM",
       "category": "AUTO",
-      "proposed_key": "addons_custom",
+      "proposed_key": "addons_custom_2",
       "key_status": "new",
       "duplicate_group": "3a951f5dc5",
       "ambiguous": false,
@@ -5549,7 +5489,7 @@
       "shape": "contentDescription",
       "literal": "Show on Home",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
-      "proposed_key": "addons_show_on_home",
+      "proposed_key": "addons_show_on_home_2",
       "key_status": "new",
       "duplicate_group": "abc9f50951",
       "ambiguous": false,
@@ -11035,9 +10975,9 @@
       "shape": "named:text",
       "literal": "HIDE FROM HOME",
       "category": "AUTO",
-      "proposed_key": "library_hide_from_home",
-      "key_status": "new",
-      "duplicate_group": "7b133e8ad0",
+      "proposed_key": "addons_hide_from_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_hide_from_home",
       "ambiguous": false,
       "reason": null
     },
@@ -11048,9 +10988,9 @@
       "shape": "named:text",
       "literal": "SHOW ON HOME",
       "category": "AUTO",
-      "proposed_key": "library_show_on_home",
-      "key_status": "new",
-      "duplicate_group": "8c4e89dea7",
+      "proposed_key": "addons_show_on_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_show_on_home",
       "ambiguous": false,
       "reason": null
     },
@@ -11420,618 +11360,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 145,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:title",
-      "literal": "CATALOGS",
-      "category": "AUTO",
-      "proposed_key": "addons_detail_catalogs",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_detail_catalogs",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 146,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:title",
-      "literal": "NEW CATALOG",
-      "category": "AUTO",
-      "proposed_key": "addons_new_catalog",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_new_catalog",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 147,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:title",
-      "literal": "EDIT CATALOG",
-      "category": "AUTO",
-      "proposed_key": "addons_edit_catalog",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_edit_catalog",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 153,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:subtitle",
-      "literal": "No catalogs yet",
-      "category": "AUTO",
-      "proposed_key": "addons_no_catalogs_yet",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_no_catalogs_yet",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 154,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:subtitle",
-      "literal": "1 catalog",
-      "category": "AUTO",
-      "proposed_key": "addons_1_catalog",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_1_catalog",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 155,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:subtitle",
-      "literal": "${state.catalogs.size} catalogs",
-      "category": "FORMAT",
-      "proposed_key": "addons_value_catalogs",
-      "key_status": "new",
-      "duplicate_group": "25b7a6f2db",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 203,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:title",
-      "literal": "Delete catalog",
-      "category": "AUTO",
-      "proposed_key": "addons_delete_catalog_2",
-      "key_status": "new",
-      "duplicate_group": "df9c7573eb",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 205,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "Text",
-      "literal": "Remove \\\"${target.name.ifBlank { ",
-      "category": "FORMAT",
-      "proposed_key": "addons_remove_target_name_ifblank",
-      "key_status": "new",
-      "duplicate_group": "c739db4c4c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 215,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 220,
-      "function": "CatalogBuilderScreenMobile",
-      "shape": "named:label",
-      "literal": "DELETE",
-      "category": "AUTO",
-      "proposed_key": "action_delete",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_delete",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 277,
-      "function": "BuilderHeaderMobile",
-      "shape": "named:label",
-      "literal": "PREVIEW",
-      "category": "AUTO",
-      "proposed_key": "addons_preview",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_preview",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 279,
-      "function": "BuilderHeaderMobile",
-      "shape": "named:label",
-      "literal": "CREATE",
-      "category": "AUTO",
-      "proposed_key": "library_picker_create",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_picker_create",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 279,
-      "function": "BuilderHeaderMobile",
-      "shape": "named:label",
-      "literal": "SAVE",
-      "category": "AUTO",
-      "proposed_key": "action_save",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_save",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 282,
-      "function": "BuilderHeaderMobile",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 284,
-      "function": "BuilderHeaderMobile",
-      "shape": "named:label",
-      "literal": "NEW CATALOG",
-      "category": "AUTO",
-      "proposed_key": "addons_new_catalog",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_new_catalog",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 316,
-      "function": "CatalogListMobile",
-      "shape": "Text",
-      "literal": "Build a rail from filters",
-      "category": "AUTO",
-      "proposed_key": "addons_build_a_rail_from_filters",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_build_a_rail_from_filters",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 322,
-      "function": "CatalogListMobile",
-      "shape": "Text",
-      "literal": "A catalog is a saved set of rules — genres, services, ",
-      "category": "FORMAT",
-      "proposed_key": "addons_a_catalog_is_a_saved_set_of_2",
-      "key_status": "new",
-      "duplicate_group": "f0ac69a58e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 345,
-      "function": "CatalogListMobile",
-      "shape": "Text",
-      "literal": "The arrows set this list's order. Where a rail sits on Home ",
-      "category": "FORMAT",
-      "proposed_key": "addons_the_arrows_set_this_lists_order_where_2",
-      "key_status": "new",
-      "duplicate_group": "2ecbcfa978",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 369,
-      "function": "CatalogListMobile",
-      "shape": "Text",
-      "literal": "That is the maximum of $MAX_CUSTOM_CATALOGS catalogs.",
-      "category": "FORMAT",
-      "proposed_key": "addons_that_is_the_maximum_of_value_catalogs",
-      "key_status": "reused-new",
-      "duplicate_group": "f27515c2ba",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 405,
-      "function": "CatalogRowMobile",
-      "shape": "named:text",
-      "literal": "HIDDEN",
-      "category": "AUTO",
-      "proposed_key": "addons_hidden",
-      "key_status": "new",
-      "duplicate_group": "e799b33d59",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 405,
-      "function": "CatalogRowMobile",
-      "shape": "named:text",
-      "literal": "ON HOME",
-      "category": "AUTO",
-      "proposed_key": "addons_on_home",
-      "key_status": "new",
-      "duplicate_group": "e6f71e72ce",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 442,
-      "function": "CatalogRowMobile",
-      "shape": "named:label",
-      "literal": "SHOW ON HOME",
-      "category": "AUTO",
-      "proposed_key": "addons_show_on_home_2",
-      "key_status": "new",
-      "duplicate_group": "8c4e89dea7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 442,
-      "function": "CatalogRowMobile",
-      "shape": "named:label",
-      "literal": "HIDE FROM HOME",
-      "category": "AUTO",
-      "proposed_key": "addons_hide_from_home",
-      "key_status": "new",
-      "duplicate_group": "7b133e8ad0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 445,
-      "function": "CatalogRowMobile",
-      "shape": "named:label",
-      "literal": "MOVE UP",
-      "category": "AUTO",
-      "proposed_key": "addons_move_up",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_move_up",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 446,
-      "function": "CatalogRowMobile",
-      "shape": "named:label",
-      "literal": "MOVE DOWN",
-      "category": "AUTO",
-      "proposed_key": "addons_move_down",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_move_down",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 447,
-      "function": "CatalogRowMobile",
-      "shape": "named:label",
-      "literal": "DELETE",
-      "category": "AUTO",
-      "proposed_key": "action_delete",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_delete",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 464,
-      "function": "PreviewPanelMobile",
-      "shape": "named:text",
-      "literal": "PREVIEW",
-      "category": "AUTO",
-      "proposed_key": "addons_preview",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_preview",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 466,
-      "function": "PreviewPanelMobile",
-      "shape": "named:text",
-      "literal": "PREVIEW · ${preview.items.size} TITLES",
-      "category": "FORMAT",
-      "proposed_key": "addons_preview_value_titles",
-      "key_status": "new",
-      "duplicate_group": "709bff678d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 475,
-      "function": "PreviewPanelMobile",
-      "shape": "Text",
-      "literal": "Running the rules…",
-      "category": "AUTO",
-      "proposed_key": "addons_running_the_rules",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_running_the_rules",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 487,
-      "function": "PreviewPanelMobile",
-      "shape": "Text",
-      "literal": "Press PREVIEW to see what these rules return.",
-      "category": "AUTO",
-      "proposed_key": "addons_press_preview_to_see_what_these_rules",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_press_preview_to_see_what_these_rules",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 561,
-      "function": "CatalogEditorMobile",
-      "shape": "named:placeholder",
-      "literal": "Catalog name (e.g. \\\"Cosy Sci-Fi Nights\\\")",
-      "category": "AUTO",
-      "proposed_key": "addons_catalog_name_e_g_cosy_sci_fi_2",
-      "key_status": "new",
-      "duplicate_group": "7ef49773c2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 731,
-      "function": "CatalogEditorMobile",
-      "shape": "named:placeholder",
-      "literal": "Search keywords (\\\"time travel\\\", \\\"zombie\\\")",
-      "category": "AUTO",
-      "proposed_key": "addons_search_keywords_time_travel_zombie_2",
-      "key_status": "new",
-      "duplicate_group": "e055254852",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 755,
-      "function": "CatalogEditorMobile",
-      "shape": "named:includeLabel",
-      "literal": "Matched",
-      "category": "AUTO",
-      "proposed_key": "addons_matched",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_matched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 756,
-      "function": "CatalogEditorMobile",
-      "shape": "named:excludeLabel",
-      "literal": "Excluded",
-      "category": "AUTO",
-      "proposed_key": "addons_excluded",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_excluded",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 772,
-      "function": "CatalogEditorMobile",
-      "shape": "named:placeholder",
-      "literal": "Search actors (\\\"Tom Hanks\\\")",
-      "category": "AUTO",
-      "proposed_key": "addons_search_actors_tom_hanks_2",
-      "key_status": "new",
-      "duplicate_group": "98cb16394f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 791,
-      "function": "CatalogEditorMobile",
-      "shape": "named:includeLabel",
-      "literal": "Cast",
-      "category": "AUTO",
-      "proposed_key": "addons_cast",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_cast",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 796,
-      "function": "CatalogEditorMobile",
-      "shape": "named:emptyText",
-      "literal": "No cast picked yet.",
-      "category": "AUTO",
-      "proposed_key": "addons_no_cast_picked_yet",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_no_cast_picked_yet",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 850,
-      "function": "CatalogEditorMobile",
-      "shape": "Text",
-      "literal": "Digital release is the one that means a title is ",
-      "category": "FORMAT",
-      "proposed_key": "addons_digital_release_is_the_one_that_means_2",
-      "key_status": "new",
-      "duplicate_group": "fa6a09208c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 988,
-      "function": "BuilderFilterChipsMobile",
-      "shape": "named:label",
-      "literal": "+ OTHER ID",
-      "category": "AUTO",
-      "proposed_key": "addons_other_id",
-      "key_status": "new",
-      "duplicate_group": "45b992505d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1080,
-      "function": "BuilderNumbersMobile",
-      "shape": "named:label",
-      "literal": "+ CUSTOM",
-      "category": "AUTO",
-      "proposed_key": "addons_custom_2",
-      "key_status": "new",
-      "duplicate_group": "d036472e8e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1117,
-      "function": "PickedChipsMobile",
-      "shape": "named:label",
-      "literal": "× $includeLabel: ${labelOf(id)}",
-      "category": "FORMAT",
-      "proposed_key": "addons_value_value_2",
-      "key_status": "new",
-      "duplicate_group": "9a357e204d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1124,
-      "function": "PickedChipsMobile",
-      "shape": "named:label",
-      "literal": "× $excludeLabel: ${labelOf(id)}",
-      "category": "FORMAT",
-      "proposed_key": "addons_value_value_3",
-      "key_status": "new",
-      "duplicate_group": "819cdd0cb5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1143,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:title",
-      "literal": "Enter an ID — ${field.label}",
-      "category": "FORMAT",
-      "proposed_key": "addons_enter_an_id_value",
-      "key_status": "new",
-      "duplicate_group": "64fbea55a5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1144,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:subtitle",
-      "literal": "TMDB id(s) for this filter. \\\"8\\\", \\\"#8\\\" and a TMDB page URL ",
-      "category": "FORMAT",
-      "proposed_key": "addons_tmdb_id_s_for_this_filter_8",
-      "key_status": "new",
-      "duplicate_group": "d50b502751",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1150,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:placeholder",
-      "literal": "e.g. 8, 337",
-      "category": "AUTO",
-      "proposed_key": "addons_e_g_8_337",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_e_g_8_337",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1155,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:text",
-      "literal": "No ids in that yet.",
-      "category": "AUTO",
-      "proposed_key": "addons_no_ids_in_that_yet",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_no_ids_in_that_yet",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1157,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:text",
-      "literal": "Adds: ",
-      "category": "FORMAT",
-      "proposed_key": "addons_adds",
-      "key_status": "reused-new",
-      "duplicate_group": "f2a0ea7e40",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1157,
+      "line": 1178,
       "function": "CustomIdDialogMobile",
       "shape": "named:text",
       "literal": ", ",
@@ -12041,110 +11370,6 @@
       "duplicate_group": "d569b827a2",
       "ambiguous": false,
       "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1157,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:text",
-      "literal": "#$it",
-      "category": "FORMAT",
-      "proposed_key": "addons_value_3",
-      "key_status": "new",
-      "duplicate_group": "f57fc5105b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1167,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:label",
-      "literal": "ADD",
-      "category": "AUTO",
-      "proposed_key": "addons_add",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_add",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1173,
-      "function": "CustomIdDialogMobile",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1195,
-      "function": "CustomVoteCountDialogMobile",
-      "shape": "named:title",
-      "literal": "Minimum votes — your own",
-      "category": "AUTO",
-      "proposed_key": "addons_minimum_votes_your_own_2",
-      "key_status": "new",
-      "duplicate_group": "f4b04be704",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1196,
-      "function": "CustomVoteCountDialogMobile",
-      "shape": "named:subtitle",
-      "literal": "A high floor hides obscure titles with a handful of votes, ",
-      "category": "FORMAT",
-      "proposed_key": "addons_a_high_floor_hides_obscure_titles_with",
-      "key_status": "new",
-      "duplicate_group": "b6078b94cd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1202,
-      "function": "CustomVoteCountDialogMobile",
-      "shape": "named:placeholder",
-      "literal": "e.g. 2500",
-      "category": "AUTO",
-      "proposed_key": "addons_e_g_2500",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_e_g_2500",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1217,
-      "function": "CustomVoteCountDialogMobile",
-      "shape": "named:label",
-      "literal": "SET",
-      "category": "AUTO",
-      "proposed_key": "profile_edit_set",
-      "key_status": "existing",
-      "duplicate_group": "existing:profile_edit_set",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
-      "line": 1223,
-      "function": "CustomVoteCountDialogMobile",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
@@ -13180,8 +12405,8 @@
       "shape": "named:text",
       "literal": "CUSTOM",
       "category": "AUTO",
-      "proposed_key": "addons_custom",
-      "key_status": "reused-new",
+      "proposed_key": "addons_custom_2",
+      "key_status": "new",
       "duplicate_group": "3a951f5dc5",
       "ambiguous": false,
       "reason": null
@@ -14441,9 +13666,9 @@
       "shape": "named:label",
       "literal": "HIDE FROM HOME",
       "category": "AUTO",
-      "proposed_key": "library_hide_from_home",
-      "key_status": "reused-new",
-      "duplicate_group": "7b133e8ad0",
+      "proposed_key": "addons_hide_from_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_hide_from_home",
       "ambiguous": false,
       "reason": null
     },
@@ -14454,9 +13679,9 @@
       "shape": "named:label",
       "literal": "SHOW ON HOME",
       "category": "AUTO",
-      "proposed_key": "library_show_on_home",
-      "key_status": "reused-new",
-      "duplicate_group": "8c4e89dea7",
+      "proposed_key": "addons_show_on_home",
+      "key_status": "existing",
+      "duplicate_group": "existing:addons_show_on_home",
       "ambiguous": false,
       "reason": null
     },
