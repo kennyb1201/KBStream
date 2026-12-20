@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 596,
+    "candidates": 585,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 212,
+      "AUTO": 203,
       "CANVAS": 10,
-      "FORMAT": 105,
+      "FORMAT": 103,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 229,
       "PLURAL": 5
     },
     "files_with_candidates": 111,
-    "unique_copy_groups": 481,
-    "collapsed_duplicates": 115,
+    "unique_copy_groups": 471,
+    "collapsed_duplicates": 114,
     "duplicate_groups": 86,
-    "ambiguous": 58
+    "ambiguous": 56
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -80,15 +80,6 @@
         "ALLOWLIST": 1,
         "FORMAT": 6,
         "PLAYER_NOTIFICATION_WIDGET_A11Y": 5
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "count": 12,
-      "by_category": {
-        "ALLOWLIST": 1,
-        "AUTO": 9,
-        "FORMAT": 2
       }
     },
     {
@@ -760,6 +751,13 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/PublicListsScreenMobile.kt",
+      "count": 1,
+      "by_category": {
+        "ALLOWLIST": 1
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
       "count": 1,
       "by_category": {
         "ALLOWLIST": 1
@@ -1687,13 +1685,12 @@
       "id": "existing:app_all",
       "literal": "All",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/GenreChipRow.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchChips.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt"
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
       ],
       "proposed_key": "app_all"
     },
@@ -6335,137 +6332,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 269,
-      "function": "selectSource",
-      "shape": "named:message",
-      "literal": "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}",
-      "category": "FORMAT",
-      "proposed_key": "app_that_sources_pack_doesnt_contain_value",
-      "key_status": "new",
-      "duplicate_group": "0cc58d2c6f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 271,
-      "function": "selectSource",
-      "shape": "named:message",
-      "literal": "TorBox could not prepare this source",
-      "category": "AUTO",
-      "proposed_key": "app_torbox_could_not_prepare_this_source",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_torbox_could_not_prepare_this_source",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 539,
-      "function": "autoplayStart",
-      "shape": "named:label",
-      "literal": "REFRESHING…",
-      "category": "AUTO",
-      "proposed_key": "addons_refreshing",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_refreshing",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 539,
-      "function": "autoplayStart",
-      "shape": "named:label",
-      "literal": "REFRESH",
-      "category": "AUTO",
-      "proposed_key": "addons_refresh",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_refresh",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 549,
-      "function": "autoplayStart",
-      "shape": "named:label",
-      "literal": "All",
-      "category": "AUTO",
-      "proposed_key": "app_all",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_all",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 575,
-      "function": "autoplayStart",
-      "shape": "named:title",
-      "literal": "FINDING SOURCES",
-      "category": "AUTO",
-      "proposed_key": "app_finding_sources_2",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_finding_sources_2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 576,
-      "function": "autoplayStart",
-      "shape": "named:message",
-      "literal": "Checking installed stream add-ons.",
-      "category": "AUTO",
-      "proposed_key": "app_checking_installed_stream_add_ons",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_checking_installed_stream_add_ons",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 612,
-      "function": "autoplayStart",
-      "shape": "named:title",
-      "literal": "NO SOURCES FOUND",
-      "category": "AUTO",
-      "proposed_key": "app_no_sources_found",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_no_sources_found",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 622,
-      "function": "autoplayStart",
-      "shape": "named:label",
-      "literal": "RESET EPISODE NUMBERING FOR THIS SHOW",
-      "category": "AUTO",
-      "proposed_key": "app_reset_episode_numbering_for_this_show",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_reset_episode_numbering_for_this_show",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 742,
-      "function": "autoplayStart",
-      "shape": "Text",
-      "literal": "Still finding sources…",
-      "category": "AUTO",
-      "proposed_key": "app_still_finding_sources",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_still_finding_sources",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 1032,
+      "line": 1037,
       "function": "MobileStreamsHeader",
       "shape": "named:text",
       "literal": " · ",
@@ -6475,19 +6342,6 @@
       "duplicate_group": "66a8a90b8f",
       "ambiguous": false,
       "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StreamsScreenMobile.kt",
-      "line": 1125,
-      "function": "MobileStreamCard",
-      "shape": "Text",
-      "literal": "\\u26a0 $warning",
-      "category": "FORMAT",
-      "proposed_key": "app_u26a0_value",
-      "key_status": "new",
-      "duplicate_group": "1da4e5f348",
-      "ambiguous": false,
-      "reason": null
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/StudioScreenMobile.kt",

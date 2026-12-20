@@ -124,6 +124,7 @@ class BatchO2StringsContractTest {
             "ui/library/LibraryScreen.kt",
             "ui/library/LibraryCalendarPane.kt",
             "ui/streams/StreamsScreen.kt",
+            "ui/mobile/StreamsScreenMobile.kt",
             "ui/collection/CollectionScreen.kt",
             "ui/detail/DetailEpisodeMenu.kt",
             "MainActivity.kt",

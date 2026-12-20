@@ -286,7 +286,8 @@ class StreamsDeepDiveContractTest {
         assertTrue(
             "and keeps a progress row under them",
             mobile.contains("item(key = \"loading-more\")") &&
-                mobile.contains("Still finding sources")
+                (mobile.contains("Still finding sources") ||
+                    mobile.contains("R.string.app_still_finding_sources"))
         )
     }
 

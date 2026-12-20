@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -266,9 +268,12 @@ fun StreamsScreenMobile(
                 val resolved = result.stream
                 if (resolved == null) {
                     val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
-                        "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                        context.getString(
+                            R.string.app_that_source_s_pack_doesn_t_contain,
+                            torBoxRequest.seasonEpisodeLabel
+                        )
                     } else {
-                        "TorBox could not prepare this source"
+                        context.getString(R.string.app_torbox_could_not_prepare_this_source)
                     }
                     showPillToast(context, message)
                     return@launch
@@ -536,7 +541,7 @@ fun StreamsScreenMobile(
                     // StreamsViewModel.load). Disabling it here would strand a
                     // hanging picker with Back as its only way out.
                     KBButton(
-                        label = if (refreshed && isLoading) "REFRESHING…" else "REFRESH",
+                        label = if (refreshed && isLoading) stringResource(R.string.addons_refreshing) else stringResource(R.string.addons_refresh),
                         onClick = {
                             refreshed = true
                             viewModel.refresh(contentType, streamId, runtimeMinutes)
@@ -546,7 +551,7 @@ fun StreamsScreenMobile(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item(key = "all") {
                                 MobileAddonChip(
-                                    label = "All",
+                                    label = stringResource(R.string.app_all),
                                     selected = selectedAddonIndex < 0,
                                     onClick = { selectedAddonName = null }
                                 )
@@ -572,8 +577,8 @@ fun StreamsScreenMobile(
                 // first answer is not hidden behind a 15 s second one.
                 visibleStreams.isEmpty() && isLoading -> item(key = "loading") {
                     MobileStreamsHeroState(
-                        title = "FINDING SOURCES",
-                        message = "Checking installed stream add-ons.",
+                        title = stringResource(R.string.app_finding_sources_2),
+                        message = stringResource(R.string.app_checking_installed_stream_add_ons),
                         loading = true
                     )
                 }
@@ -609,7 +614,7 @@ fun StreamsScreenMobile(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         MobileStreamsHeroState(
-                            title = "NO SOURCES FOUND",
+                            title = stringResource(R.string.app_no_sources_found),
                             message = emptyMessage
                         )
                         // The one correction the empty state can offer, and only
@@ -619,7 +624,7 @@ fun StreamsScreenMobile(
                         // re-detects and re-stores it.
                         schemeResetOffer?.let { offer ->
                             KBButton(
-                                label = "RESET EPISODE NUMBERING FOR THIS SHOW",
+                                label = stringResource(R.string.app_reset_episode_numbering_for_this_show),
                                 modifier = Modifier.padding(bottom = 20.dp)
                             ) {
                                 viewModel.resetSchemeAndReload(
@@ -739,7 +744,7 @@ fun StreamsScreenMobile(
                                     size = 14.dp
                                 )
                                 Text(
-                                    text = "Still finding sources…",
+                                    text = stringResource(R.string.app_still_finding_sources),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -1122,7 +1127,7 @@ private fun MobileStreamCard(
             com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
                 .warningFor(stream.url)?.let { warning ->
                     Text(
-                        text = "\u26a0 $warning",
+                        text = stringResource(R.string.app_audio_warning, warning),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
