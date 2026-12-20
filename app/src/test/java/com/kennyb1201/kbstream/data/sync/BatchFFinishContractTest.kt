@@ -190,6 +190,56 @@ class BatchFFinishContractTest {
         }
     }
 
+    @Test
+    fun `every pullRows call is server scoped or on the account-scoped keyring allowlist`() {
+        val sync = read("com/kennyb1201/kbstream/data/sync/SupabaseSync.kt")
+        val calls = mutableListOf<String>()
+        var from = 0
+        while (true) {
+            val start = sync.indexOf("pullRows(", from)
+            if (start < 0) break
+            val prefix = sync.substring(maxOf(0, start - 20), start)
+            if (!prefix.contains("fun ")) {
+                var depth = 0
+                var i = start + "pullRows".length
+                var inString = false
+                while (i < sync.length) {
+                    val ch = sync[i]
+                    if (inString) {
+                        if (ch == '\\') i++ else if (ch == '"') inString = false
+                    } else if (ch == '"') {
+                        inString = true
+                    } else if (ch == '(') {
+                        depth++
+                    } else if (ch == ')') {
+                        depth--
+                        if (depth == 0) break
+                    }
+                    i++
+                }
+                calls += sync.substring(start, minOf(sync.length, i + 1))
+            }
+            from = start + 1
+        }
+        val unscoped = calls.filterNot { it.contains("scope =") || it.contains("SyncPullScopes.") }
+        assertTrue("every scoped pull must pass scope=", calls.size >= 12)
+        assertEquals(
+            "only the account-scoped keyring reads may omit a profile scope",
+            2,
+            unscoped.size
+        )
+        unscoped.forEach { call ->
+            assertTrue(
+                "unscoped pullRows must be a keyring row read: $call",
+                call.startsWith("pullRows(TABLE_KEYS, \"pref_key\")")
+            )
+        }
+        assertTrue(
+            "clear history/purge prefs/override cloud reads must carry a profile scope",
+            calls.count { it.contains("SyncPullScopes.forProfile") } >= 7
+        )
+    }
+
     private fun read(path: String): String {
         val prefixes = listOf("", "app/")
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

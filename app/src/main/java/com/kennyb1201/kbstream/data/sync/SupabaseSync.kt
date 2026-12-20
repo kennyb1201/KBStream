@@ -1969,7 +1969,7 @@ object SupabaseSync {
                 emptyList()
             } else {
                 runCatching {
-                    pullRows(TABLE_HISTORY, "item_id")
+                    pullRows(TABLE_HISTORY, "item_id", scope = SyncPullScopes.forProfile(pid))
                         .mapNotNull { row -> row.itemId }
                         .filter { storedKeyMatchesProfile(it, pid) }
                         .map { storedId ->
@@ -1990,7 +1990,7 @@ object SupabaseSync {
                 emptyList()
             } else {
                 runCatching {
-                    pullRows(TABLE_WATCHED, "item_key")
+                    pullRows(TABLE_WATCHED, "item_key", scope = SyncPullScopes.forProfile(pid))
                         .mapNotNull { row ->
                             val storedKey = row.itemKey ?: return@mapNotNull null
                             if (!storedKeyMatchesProfile(storedKey, pid)) return@mapNotNull null
@@ -2075,7 +2075,7 @@ object SupabaseSync {
                 emptyList()
             } else {
                 runCatching {
-                    pullRows(TABLE_PREFS, "pref_key")
+                    pullRows(TABLE_PREFS, "pref_key", scope = SyncPullScopes.forProfile(pid))
                         .mapNotNull { row -> row.prefKey }
                         .filter { storedKey -> storedKey != PrefsPayloadBuilder.KEY_PROFILES }
                         .filter { storedKey -> storedKeyMatchesProfile(storedKey, pid) }
@@ -3670,7 +3670,7 @@ object SupabaseSync {
             .getAll()
         if (all.isEmpty()) return true
         val cloudKeys = runCatching {
-            pullRows(TABLE_OVERRIDES, KEY_OVERRIDES)
+            pullRows(TABLE_OVERRIDES, KEY_OVERRIDES, scope = SyncPullScopes.forProfile(pid))
                 .mapNotNull { row -> row.overrideKey }
                 .filter { storedKey -> storedKeyMatchesProfile(storedKey, pid) }
                 .map { storedKey -> unscopedKey(storedKey) }
@@ -3813,7 +3813,7 @@ object SupabaseSync {
         // [HistoryTombstoneRules.shouldPublishOverTombstone]). A title played
         // AGAIN after the delete carries a newer stamp and publishes normally,
         // which is what clears the tombstone.
-        val cloudTombstones = cloudHistoryTombstones()
+        val cloudTombstones = cloudHistoryTombstones(pid)
         val toPublish =
             all.filter { entity ->
                 val deletedAt = cloudTombstones[scopedKey(entity.id, pid)]
@@ -3836,10 +3836,10 @@ object SupabaseSync {
      * than the cloud's tombstone being overwritten, and the next pull repairs
      * it). The read mirrors [cloudMarkerTimestamps].
      */
-    private suspend fun cloudHistoryTombstones(): Map<String, Long> {
+    private suspend fun cloudHistoryTombstones(pid: String?): Map<String, Long> {
         val c = client ?: return emptyMap()
         return runCatching {
-            pullRows(TABLE_HISTORY, "item_id")
+            pullRows(TABLE_HISTORY, "item_id", scope = SyncPullScopes.forProfile(pid))
                 .mapNotNull { row ->
                     val stored = row.itemId ?: return@mapNotNull null
                     val at = HistoryTombstoneRules.deletedAt(row.payload)
@@ -3868,7 +3868,7 @@ object SupabaseSync {
         // And only markers NEWER than the account's copy — this device may not
         // have pulled the sibling's newer answer yet (see
         // [WatchedMarkerRules.shouldPush]).
-        val cloudTimestamps = cloudMarkerTimestamps()
+        val cloudTimestamps = cloudMarkerTimestamps(pid)
         val toPublish =
             all.filter { WatchedMarkerRules.shouldPublish(it.isWatched, it.isPartiallyWatched) }
                 .filter { entity ->
@@ -3889,10 +3889,10 @@ object SupabaseSync {
      * the safe fallback, since losing a user's marker is worse than a stale
      * overwrite that the next pull repairs.
      */
-    private suspend fun cloudMarkerTimestamps(): Map<String, Long> {
+    private suspend fun cloudMarkerTimestamps(pid: String?): Map<String, Long> {
         val c = client ?: return emptyMap()
         return runCatching {
-            pullRows(TABLE_WATCHED, "item_key")
+            pullRows(TABLE_WATCHED, "item_key", scope = SyncPullScopes.forProfile(pid))
                 .mapNotNull { row ->
                     val stored = row.itemKey ?: return@mapNotNull null
                     val updated = row.payload["updatedAt"]
