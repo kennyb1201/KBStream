@@ -191,7 +191,10 @@ class GuideGridFieldFixesContractTest {
         )
         assertTrue(
             "an icon-only button must carry the name the word provided",
-            header.contains("\"Grid view\"") && header.contains("\"List view\"")
+            (header.contains("\"Grid view\"") ||
+                header.contains("R.string.guide_grid_view")) &&
+                (header.contains("\"List view\"") ||
+                    header.contains("R.string.guide_list_view"))
         )
         assertTrue(
             "and keeps the active state's accent",

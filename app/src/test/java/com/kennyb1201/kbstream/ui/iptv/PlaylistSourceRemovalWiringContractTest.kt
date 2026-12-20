@@ -160,7 +160,7 @@ class PlaylistSourceRemovalWiringContractTest {
             "the rows render above the first text field",
             tvPanel.contains("PlaylistSourceRows(sources = sources, onRemove = onRemoveSource)") &&
                 tvPanel.indexOf("PlaylistSourceRows(") <
-                tvPanel.indexOf("label = \"Playlist URL\"")
+                tvPanel.indexOf("R.string.guide_playlist_url")
         )
         assertTrue(
             "the row list is built by the rule that leaves the free lineup out",

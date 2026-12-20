@@ -190,13 +190,15 @@ class GuideDeepDiveContractTest {
             "and hide-everything opens the manager that can undo it, instead of " +
                 "re-selecting All (already selected)",
             guide.contains("allHidden -> showHiddenManager = true") &&
-                guide.contains("\"MANAGE HIDDEN CHANNELS\"") &&
+                (guide.contains("\"MANAGE HIDDEN CHANNELS\"") ||
+                    guide.contains("R.string.guide_manage_hidden_channels")) &&
                 guide.contains("\"Every channel in this view is hidden. \"")
         )
         assertTrue(
             "a group with nothing in it still offers All",
             guide.contains("else -> selectedGroup = \"All\"") &&
-                guide.contains("\"SHOW ALL CHANNELS\"")
+                (guide.contains("\"SHOW ALL CHANNELS\"") ||
+                    guide.contains("R.string.guide_show_all_channels"))
         )
     }
 

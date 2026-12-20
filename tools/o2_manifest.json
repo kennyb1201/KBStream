@@ -2,20 +2,20 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 1527,
+    "candidates": 1433,
     "by_category": {
-      "ALLOWLIST": 34,
-      "AUTO": 994,
+      "ALLOWLIST": 33,
+      "AUTO": 917,
       "CANVAS": 10,
-      "FORMAT": 244,
+      "FORMAT": 228,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
       "PLURAL": 15
     },
     "files_with_candidates": 124,
-    "unique_copy_groups": 977,
-    "collapsed_duplicates": 550,
-    "duplicate_groups": 313,
-    "ambiguous": 97
+    "unique_copy_groups": 910,
+    "collapsed_duplicates": 523,
+    "duplicate_groups": 298,
+    "ambiguous": 94
   },
   "categories": {
     "AUTO": "plain literal UI copy; codemod may rewrite",
@@ -26,16 +26,6 @@
     "ALLOWLIST": "never extract; see reason on each site"
   },
   "by_file": [
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "count": 101,
-      "by_category": {
-        "ALLOWLIST": 3,
-        "AUTO": 77,
-        "FORMAT": 16,
-        "PLAYER_NOTIFICATION_WIDGET_A11Y": 5
-      }
-    },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
       "count": 78,
@@ -383,6 +373,14 @@
       "count": 7,
       "by_category": {
         "AUTO": 7
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
+      "count": 7,
+      "by_category": {
+        "ALLOWLIST": 2,
+        "PLAYER_NOTIFICATION_WIDGET_A11Y": 5
       }
     },
     {
@@ -1496,16 +1494,6 @@
       "proposed_key": "addons_new_catalog"
     },
     {
-      "id": "2e9310c864",
-      "literal": "HIDDEN ITEMS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt"
-      ],
-      "proposed_key": "guide_hidden_items"
-    },
-    {
       "id": "3050e48d60",
       "literal": "Couldn't add ${target.title}",
       "category": "FORMAT",
@@ -1642,17 +1630,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
       "proposed_key": "library_rename_list"
-    },
-    {
-      "id": "393ea6b84a",
-      "literal": "EXTRA PLAYLIST",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_extra_playlist"
     },
     {
       "id": "39864e4343",
@@ -1865,17 +1842,6 @@
       "proposed_key": "app_watched_hidden"
     },
     {
-      "id": "49f6a391fd",
-      "literal": "SHOW ALL",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_show_all"
-    },
-    {
       "id": "4b3aa12e4d",
       "literal": "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1955,14 +1921,13 @@
       "id": "5350043ff6",
       "literal": "}",
       "category": "ALLOWLIST",
-      "count": 4,
+      "count": 3,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt"
       ],
-      "proposed_key": "guide_copy"
+      "proposed_key": "library_copy_3"
     },
     {
       "id": "538dd218b4",
@@ -2337,17 +2302,6 @@
       "proposed_key": "search_value_x"
     },
     {
-      "id": "73fd8b1f0f",
-      "literal": "ADD YOUR PLAYLIST",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_add_your_playlist"
-    },
-    {
       "id": "747bb1efbf",
       "literal": "Take this chip off the $railTitle rail on Home",
       "category": "FORMAT",
@@ -2446,17 +2400,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
       ],
       "proposed_key": "player_season_value_u2022_episode_value"
-    },
-    {
-      "id": "7e402638a3",
-      "literal": "Catch-up TV",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_catch_up_tv_2"
     },
     {
       "id": "7ef49773c2",
@@ -2583,17 +2526,6 @@
       "proposed_key": "app_value_selected"
     },
     {
-      "id": "8726823303",
-      "literal": "UNHIDE",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_unhide"
-    },
-    {
       "id": "873b2fec40",
       "literal": "Reminder off: ${libraryTarget.title}",
       "category": "FORMAT",
@@ -2614,17 +2546,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
       ],
       "proposed_key": "guide_sports_hub"
-    },
-    {
-      "id": "8885cf9d9b",
-      "literal": "LOADING…",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt"
-      ],
-      "proposed_key": "guide_loading"
     },
     {
       "id": "8972eb31f1",
@@ -2745,28 +2666,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "addons_collection"
-    },
-    {
-      "id": "929c1bc246",
-      "literal": "List view",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_list_view"
-    },
-    {
-      "id": "92d7a6a6bc",
-      "literal": "ADD FREE TV (BUILT-IN)",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_add_free_tv_built_in"
     },
     {
       "id": "93a0a35617",
@@ -3048,9 +2947,8 @@
       "id": "a8b280de24",
       "literal": "Importing guide · $guideImportLabel",
       "category": "FORMAT",
-      "count": 3,
+      "count": 2,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
       ],
       "proposed_key": "guide_importing_guide_value"
@@ -3155,16 +3053,6 @@
       "proposed_key": "detail_show_this_still_when_the_title_is"
     },
     {
-      "id": "b006db483e",
-      "literal": "The free lineup didn't load. Check the connection and try ",
-      "category": "FORMAT",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt"
-      ],
-      "proposed_key": "guide_the_free_lineup_didnt_load_check_the"
-    },
-    {
       "id": "b09e5d9d9c",
       "literal": "SPEED",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -3230,17 +3118,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt"
       ],
       "proposed_key": "search_forget_this_search_the_other_recents_stay"
-    },
-    {
-      "id": "b937d021d5",
-      "literal": "Loading the free channels…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_loading_the_free_channels"
     },
     {
       "id": "b98ecbc044",
@@ -3561,17 +3438,6 @@
       "proposed_key": "addons_press_preview_to_see_what_these_rules"
     },
     {
-      "id": "d35fb7e89f",
-      "literal": "CANCEL IMPORT",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_cancel_import"
-    },
-    {
       "id": "d391460797",
       "literal": "Set as Logo",
       "category": "AUTO",
@@ -3626,18 +3492,6 @@
       "proposed_key": "addons_hide_all_catalogs"
     },
     {
-      "id": "d7167b6df0",
-      "literal": "HIDE",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
-      ],
-      "proposed_key": "guide_hide"
-    },
-    {
       "id": "d9becd979e",
       "literal": "PLAY NEXT to continue, or press BACK to exit",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -3681,17 +3535,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxReviewDialog.kt"
       ],
       "proposed_key": "app_remove_1"
-    },
-    {
-      "id": "dacdbfe842",
-      "literal": "MAIN PLAYLIST",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "guide_main_playlist"
     },
     {
       "id": "dcbb24eb35",
@@ -3910,11 +3753,10 @@
       "id": "existing:action_cancel",
       "literal": "CANCEL",
       "category": "AUTO",
-      "count": 19,
+      "count": 18,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogBuilderScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt",
@@ -3926,9 +3768,8 @@
       "id": "existing:action_close",
       "literal": "CLOSE",
       "category": "AUTO",
-      "count": 7,
+      "count": 6,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt"
       ],
@@ -3949,10 +3790,9 @@
       "id": "existing:action_done",
       "literal": "DONE",
       "category": "AUTO",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "action_done"
@@ -4025,10 +3865,9 @@
       "id": "existing:action_remove",
       "literal": "REMOVE",
       "category": "AUTO",
-      "count": 6,
+      "count": 4,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
@@ -4108,17 +3947,6 @@
       "proposed_key": "addons_catalog_singular"
     },
     {
-      "id": "existing:addons_clear",
-      "literal": "CLEAR",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt"
-      ],
-      "proposed_key": "addons_clear"
-    },
-    {
       "id": "existing:addons_detail_catalogs",
       "literal": "CATALOGS",
       "category": "AUTO",
@@ -4152,17 +3980,6 @@
       "proposed_key": "addons_rename"
     },
     {
-      "id": "existing:bingecat_lists_importing",
-      "literal": "IMPORTING…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "bingecat_lists_importing"
-    },
-    {
       "id": "existing:episode_unavailable",
       "literal": "UNAVAILABLE",
       "category": "AUTO",
@@ -4174,13 +3991,22 @@
       "proposed_key": "episode_unavailable"
     },
     {
+      "id": "existing:guide_catch_up_tv_2",
+      "literal": "Catch-up TV",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
+      ],
+      "proposed_key": "guide_catch_up_tv_2"
+    },
+    {
       "id": "existing:guide_grid_loading",
       "literal": "Loading guide…",
       "category": "CANVAS",
-      "count": 3,
+      "count": 2,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
       ],
       "proposed_key": "guide_grid_loading"
@@ -4195,6 +4021,27 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
       ],
       "proposed_key": "guide_grid_no_program"
+    },
+    {
+      "id": "existing:guide_hide",
+      "literal": "HIDE",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
+      ],
+      "proposed_key": "guide_hide"
+    },
+    {
+      "id": "existing:guide_loading",
+      "literal": "LOADING…",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt"
+      ],
+      "proposed_key": "guide_loading"
     },
     {
       "id": "existing:library_picker_create",
@@ -4321,36 +4168,13 @@
       "id": "existing:settings_show",
       "literal": "SHOW",
       "category": "AUTO",
-      "count": 4,
+      "count": 3,
       "files": [
         "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeManagerDialogMobile.kt"
       ],
       "proposed_key": "settings_show"
-    },
-    {
-      "id": "existing:sports_installing_free_tv",
-      "literal": "INSTALLING FREE TV…",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "sports_installing_free_tv"
-    },
-    {
-      "id": "existing:sports_watch_free_channels",
-      "literal": "WATCH FREE CHANNELS",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
-      ],
-      "proposed_key": "sports_watch_free_channels"
     },
     {
       "id": "f06eecf0f4",
@@ -11691,605 +11515,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 1859,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:title",
-      "literal": "Loading guide",
-      "category": "AUTO",
-      "proposed_key": "guide_loading_guide",
-      "key_status": "new",
-      "duplicate_group": "801c3c5931",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 1860,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:message",
-      "literal": "Fetching playlist and program data…",
-      "category": "AUTO",
-      "proposed_key": "guide_fetching_playlist_and_program_data",
-      "key_status": "new",
-      "duplicate_group": "9b81fa35b9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2331,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:title",
-      "literal": "No channel selected",
-      "category": "AUTO",
-      "proposed_key": "guide_no_channel_selected",
-      "key_status": "new",
-      "duplicate_group": "6f2179dae8",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2332,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:title",
-      "literal": "No channels in this playlist",
-      "category": "AUTO",
-      "proposed_key": "guide_no_channels_in_this_playlist",
-      "key_status": "new",
-      "duplicate_group": "f607cbdabc",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2337,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:message",
-      "literal": "Choose a channel from the list to ",
-      "category": "FORMAT",
-      "proposed_key": "guide_choose_a_channel_from_the_list_to",
-      "key_status": "new",
-      "duplicate_group": "6466eac66e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2338,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:message",
-      "literal": "view program details.",
-      "category": "FORMAT",
-      "proposed_key": "guide_view_program_details",
-      "key_status": "new",
-      "duplicate_group": "8482b60604",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2371,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:text",
-      "literal": "OPEN SETUP",
-      "category": "AUTO",
-      "proposed_key": "guide_open_setup",
-      "key_status": "new",
-      "duplicate_group": "b472003f37",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2372,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:text",
-      "literal": "MANAGE HIDDEN CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "guide_manage_hidden_channels",
-      "key_status": "new",
-      "duplicate_group": "25716ea0ce",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2373,
-      "function": "ensureGroupChipVisible",
-      "shape": "named:text",
-      "literal": "SHOW ALL CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "guide_show_all_channels",
-      "key_status": "new",
-      "duplicate_group": "266f81f6c8",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2546,
-      "function": "ensureGroupChipVisible",
-      "shape": "Text",
-      "literal": "NOW ON: ${hit.channelName}",
-      "category": "FORMAT",
-      "proposed_key": "guide_now_on_value",
-      "key_status": "new",
-      "duplicate_group": "ec6001874f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2679,
-      "function": "ensureGroupChipVisible",
-      "shape": "Text",
-      "literal": "CH $digitEntry",
-      "category": "FORMAT",
-      "proposed_key": "guide_ch_value",
-      "key_status": "new",
-      "duplicate_group": "78a2d52b0a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2686,
-      "function": "ensureGroupChipVisible",
-      "shape": "Text",
-      "literal": "No channel $digitEntry",
-      "category": "FORMAT",
-      "proposed_key": "guide_no_channel_value",
-      "key_status": "new",
-      "duplicate_group": "a29237c7d8",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2687,
-      "function": "ensureGroupChipVisible",
-      "shape": "Text",
-      "literal": "Enter channel number",
-      "category": "AUTO",
-      "proposed_key": "guide_enter_channel_number",
-      "key_status": "new",
-      "duplicate_group": "928681f342",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2871,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "PLAYLIST SETUP",
-      "category": "AUTO",
-      "proposed_key": "guide_playlist_setup",
-      "key_status": "new",
-      "duplicate_group": "e0a84d4ef5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2878,
-      "function": "SetupPanel",
-      "shape": "named:text",
-      "literal": "Enter an M3U URL to load channels",
-      "category": "AUTO",
-      "proposed_key": "guide_enter_an_m3u_url_to_load_channels",
-      "key_status": "new",
-      "duplicate_group": "3c4293ad35",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2920,
-      "function": "SetupPanel",
-      "shape": "named:label",
-      "literal": "Playlist URL",
-      "category": "AUTO",
-      "proposed_key": "guide_playlist_url",
-      "key_status": "new",
-      "duplicate_group": "071758ee52",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2931,
-      "function": "SetupPanel",
-      "shape": "named:label",
-      "literal": "EPG URL (optional)",
-      "category": "AUTO",
-      "proposed_key": "guide_epg_url_optional",
-      "key_status": "new",
-      "duplicate_group": "2ec2b82e41",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2944,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "Extra EPG URLs (optional) — one per line",
-      "category": "AUTO",
-      "proposed_key": "guide_extra_epg_urls_optional_one_per_line",
-      "key_status": "new",
-      "duplicate_group": "aa9ca5a682",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2961,
-      "function": "SetupPanel",
-      "shape": "named:placeholder",
-      "literal": "http://host/second-guide.xml",
-      "category": "AUTO",
-      "proposed_key": "guide_http_host_second_guide_xml",
-      "key_status": "new",
-      "duplicate_group": "4fc08aad80",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2979,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "Extra playlists (optional) — one URL per line",
-      "category": "AUTO",
-      "proposed_key": "guide_extra_playlists_optional_one_url_per_line",
-      "key_status": "new",
-      "duplicate_group": "0645656eba",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 2992,
-      "function": "SetupPanel",
-      "shape": "named:placeholder",
-      "literal": "http://host/other.m3u|Name",
-      "category": "AUTO",
-      "proposed_key": "guide_http_host_other_m3u_name",
-      "key_status": "new",
-      "duplicate_group": "f0d3f53fce",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3014,
-      "function": "SetupPanel",
-      "shape": "named:placeholder",
-      "literal": "Playlist name",
-      "category": "AUTO",
-      "proposed_key": "guide_playlist_name",
-      "key_status": "new",
-      "duplicate_group": "45e6d371ca",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3054,
-      "function": "SetupPanel",
-      "shape": "named:text",
-      "literal": "Importing guide · $guideImportLabel",
-      "category": "FORMAT",
-      "proposed_key": "guide_importing_guide_value",
-      "key_status": "new",
-      "duplicate_group": "a8b280de24",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3108,
-      "function": "SetupPanel",
-      "shape": "named:text",
-      "literal": "LOADING…",
-      "category": "AUTO",
-      "proposed_key": "guide_loading",
-      "key_status": "new",
-      "duplicate_group": "8885cf9d9b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3108,
-      "function": "SetupPanel",
-      "shape": "named:text",
-      "literal": "LOAD",
-      "category": "AUTO",
-      "proposed_key": "guide_load",
-      "key_status": "new",
-      "duplicate_group": "31ca83dba6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3117,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "RELOAD",
-      "category": "AUTO",
-      "proposed_key": "guide_reload",
-      "key_status": "new",
-      "duplicate_group": "9afafd2236",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3127,
-      "function": "SetupPanel",
-      "shape": "named:text",
-      "literal": "IMPORTING…",
-      "category": "AUTO",
-      "proposed_key": "bingecat_lists_importing",
-      "key_status": "existing",
-      "duplicate_group": "existing:bingecat_lists_importing",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3127,
-      "function": "SetupPanel",
-      "shape": "named:text",
-      "literal": "IMPORT EPG",
-      "category": "AUTO",
-      "proposed_key": "guide_import_epg",
-      "key_status": "new",
-      "duplicate_group": "b998c984a9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3144,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "CANCEL IMPORT",
-      "category": "AUTO",
-      "proposed_key": "guide_cancel_import",
-      "key_status": "new",
-      "duplicate_group": "d35fb7e89f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3155,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "HIDDEN ITEMS",
-      "category": "AUTO",
-      "proposed_key": "guide_hidden_items",
-      "key_status": "new",
-      "duplicate_group": "2e9310c864",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3165,
-      "function": "SetupPanel",
-      "shape": "Text",
-      "literal": "CLEAR",
-      "category": "AUTO",
-      "proposed_key": "addons_clear",
-      "key_status": "existing",
-      "duplicate_group": "existing:addons_clear",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3212,
-      "function": "FreeLineupSetupBlock",
-      "shape": "named:text",
-      "literal": "Loading the free channels…",
-      "category": "AUTO",
-      "proposed_key": "guide_loading_the_free_channels",
-      "key_status": "new",
-      "duplicate_group": "b937d021d5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3225,
-      "function": "FreeLineupSetupBlock",
-      "shape": "named:label",
-      "literal": "REMOVE",
-      "category": "AUTO",
-      "proposed_key": "action_remove",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_remove",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3231,
-      "function": "FreeLineupSetupBlock",
-      "shape": "Text",
-      "literal": "The free lineup didn't load. Check the connection and try ",
-      "category": "FORMAT",
-      "proposed_key": "guide_the_free_lineup_didnt_load_check_the",
-      "key_status": "new",
-      "duplicate_group": "b006db483e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3246,
-      "function": "FreeLineupSetupBlock",
-      "shape": "Text",
-      "literal": "INSTALLING FREE TV…",
-      "category": "AUTO",
-      "proposed_key": "sports_installing_free_tv",
-      "key_status": "existing",
-      "duplicate_group": "existing:sports_installing_free_tv",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3247,
-      "function": "FreeLineupSetupBlock",
-      "shape": "named:text",
-      "literal": "WATCH FREE CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "sports_watch_free_channels",
-      "key_status": "existing",
-      "duplicate_group": "existing:sports_watch_free_channels",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3248,
-      "function": "FreeLineupSetupBlock",
-      "shape": "named:text",
-      "literal": "ADD FREE TV (BUILT-IN)",
-      "category": "AUTO",
-      "proposed_key": "guide_add_free_tv_built_in",
-      "key_status": "new",
-      "duplicate_group": "92d7a6a6bc",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3256,
-      "function": "FreeLineupSetupBlock",
-      "shape": "Text",
-      "literal": "US channels only: news, local stations and free ",
-      "category": "FORMAT",
-      "proposed_key": "guide_us_channels_only_news_local_stations_and",
-      "key_status": "new",
-      "duplicate_group": "47655c6784",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3268,
-      "function": "FreeLineupSetupBlock",
-      "shape": "Text",
-      "literal": "ADD YOUR PLAYLIST",
-      "category": "AUTO",
-      "proposed_key": "guide_add_your_playlist",
-      "key_status": "new",
-      "duplicate_group": "73fd8b1f0f",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3276,
-      "function": "FreeLineupSetupBlock",
-      "shape": "Text",
-      "literal": "The free lineup didn't load. Check the connection and try ",
-      "category": "FORMAT",
-      "proposed_key": "guide_the_free_lineup_didnt_load_check_the",
-      "key_status": "reused-new",
-      "duplicate_group": "b006db483e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3330,
-      "function": "PlaylistSourceRows",
-      "shape": "named:text",
-      "literal": "MAIN PLAYLIST",
-      "category": "AUTO",
-      "proposed_key": "guide_main_playlist",
-      "key_status": "new",
-      "duplicate_group": "dacdbfe842",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3330,
-      "function": "PlaylistSourceRows",
-      "shape": "named:text",
-      "literal": "EXTRA PLAYLIST",
-      "category": "AUTO",
-      "proposed_key": "guide_extra_playlist",
-      "key_status": "new",
-      "duplicate_group": "393ea6b84a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3337,
-      "function": "PlaylistSourceRows",
-      "shape": "named:label",
-      "literal": "REMOVE",
-      "category": "AUTO",
-      "proposed_key": "action_remove",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_remove",
-      "ambiguous": true,
-      "reason": "literal matches multiple existing resources; review reuse"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3537,
-      "function": "GuideHeader",
-      "shape": "named:contentDescription",
-      "literal": "Grid view",
-      "category": "AUTO",
-      "proposed_key": "guide_grid_view",
-      "key_status": "new",
-      "duplicate_group": "2a68640568",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3539,
-      "function": "GuideHeader",
-      "shape": "named:contentDescription",
-      "literal": "List view",
-      "category": "AUTO",
-      "proposed_key": "guide_list_view",
-      "key_status": "new",
-      "duplicate_group": "929c1bc246",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3565,
-      "function": "GuideHeader",
-      "shape": "named:contentDescription",
-      "literal": "Preview off",
-      "category": "AUTO",
-      "proposed_key": "guide_preview_off",
-      "key_status": "new",
-      "duplicate_group": "8d6552f733",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3599,
+      "line": 3596,
       "function": "GuideHeader",
       "shape": "contentDescription",
       "literal": "Sports hub",
@@ -12302,7 +11528,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3622,
+      "line": 3619,
       "function": "GuideHeader",
       "shape": "contentDescription",
       "literal": "Search",
@@ -12315,7 +11541,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3639,
+      "line": 3636,
       "function": "GuideHeader",
       "shape": "contentDescription",
       "literal": "Playlist setup",
@@ -12328,20 +11554,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3665,
-      "function": "GuideHeaderClock",
-      "shape": "Text",
-      "literal": "LIVE GUIDE",
-      "category": "AUTO",
-      "proposed_key": "guide_live_guide",
-      "key_status": "new",
-      "duplicate_group": "a6ad0c8b64",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3839,
+      "line": 3836,
       "function": "ChannelRowCard",
       "shape": "contentDescription",
       "literal": "Favorite channel",
@@ -12354,7 +11567,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 3980,
+      "line": 3977,
       "function": "GuideDetailPanel",
       "shape": "contentDescription",
       "literal": "Favorite channel",
@@ -12367,623 +11580,12 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4008,
-      "function": "GuideDetailPanel",
-      "shape": "Text",
-      "literal": "UPCOMING",
-      "category": "AUTO",
-      "proposed_key": "sports_upcoming",
-      "key_status": "existing",
-      "duplicate_group": "existing:sports_upcoming",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4021,
-      "function": "GuideDetailPanel",
-      "shape": "named:title",
-      "literal": "Loading guide…",
-      "category": "AUTO",
-      "proposed_key": "guide_grid_loading",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_grid_loading",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4023,
-      "function": "GuideDetailPanel",
-      "shape": "named:title",
-      "literal": "Guide not matched",
-      "category": "AUTO",
-      "proposed_key": "guide_guide_not_matched",
-      "key_status": "new",
-      "duplicate_group": "260dc0e514",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4024,
-      "function": "GuideDetailPanel",
-      "shape": "named:title",
-      "literal": "No guide data",
-      "category": "AUTO",
-      "proposed_key": "guide_grid_no_guide",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_grid_no_guide",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4028,
-      "function": "GuideDetailPanel",
-      "shape": "named:message",
-      "literal": "Program information for this channel is still loading.",
-      "category": "AUTO",
-      "proposed_key": "guide_program_information_for_this_channel_is_still",
-      "key_status": "new",
-      "duplicate_group": "ab4aa5ad92",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4030,
-      "function": "GuideDetailPanel",
-      "shape": "named:message",
-      "literal": "This channel did not match the XMLTV guide. Check ",
-      "category": "FORMAT",
-      "proposed_key": "guide_this_channel_did_not_match_the_xmltv",
-      "key_status": "new",
-      "duplicate_group": "30575b88be",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4120,
-      "function": "NowNextPanel",
-      "shape": "named:label",
-      "literal": "NOW",
-      "category": "AUTO",
-      "proposed_key": "guide_now",
-      "key_status": "new",
-      "duplicate_group": "9294db0ef6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4133,
-      "function": "NowNextPanel",
-      "shape": "named:label",
-      "literal": "NEXT",
-      "category": "AUTO",
-      "proposed_key": "guide_next",
-      "key_status": "new",
-      "duplicate_group": "7f05154832",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4187,
-      "function": "ProgramCard",
-      "shape": "named:text",
-      "literal": "$time  •  $badge",
-      "category": "FORMAT",
-      "proposed_key": "guide_value_value",
-      "key_status": "new",
-      "duplicate_group": "5671777eef",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4311,
-      "function": "ChannelActionsDialog",
-      "shape": "named:title",
-      "literal": "Channel options",
-      "category": "AUTO",
-      "proposed_key": "guide_channel_options",
-      "key_status": "new",
-      "duplicate_group": "09a2053b1c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4317,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "CATCH-UP TV",
-      "category": "AUTO",
-      "proposed_key": "guide_catch_up_tv",
-      "key_status": "new",
-      "duplicate_group": "50e7d5e65e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4325,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "REMOVE REMINDER",
-      "category": "AUTO",
-      "proposed_key": "guide_remove_reminder",
-      "key_status": "new",
-      "duplicate_group": "79351ba1a0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4327,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "REMIND ME: ${item.next?.title ?: ",
-      "category": "FORMAT",
-      "proposed_key": "guide_remind_me_item_next_title",
-      "key_status": "new",
-      "duplicate_group": "2da1c106cd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4327,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "}",
-      "category": "ALLOWLIST",
-      "proposed_key": "guide_copy",
-      "key_status": "new",
-      "duplicate_group": "5350043ff6",
-      "ambiguous": false,
-      "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4335,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "REMOVE FROM FAVORITES",
-      "category": "AUTO",
-      "proposed_key": "guide_remove_from_favorites",
-      "key_status": "new",
-      "duplicate_group": "deaa680587",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4337,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "ADD TO FAVORITES",
-      "category": "AUTO",
-      "proposed_key": "guide_add_to_favorites",
-      "key_status": "new",
-      "duplicate_group": "5256f36812",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4343,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "HIDE CHANNEL",
-      "category": "AUTO",
-      "proposed_key": "guide_hide_channel",
-      "key_status": "new",
-      "duplicate_group": "165a503e9d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4349,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "HIDE GROUP: $group",
-      "category": "FORMAT",
-      "proposed_key": "guide_hide_group_value",
-      "key_status": "new",
-      "duplicate_group": "97d158a651",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4355,
-      "function": "ChannelActionsDialog",
-      "shape": "named:label",
-      "literal": "CANCEL",
-      "category": "AUTO",
-      "proposed_key": "action_cancel",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_cancel",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4381,
-      "function": "CatchupDialog",
-      "shape": "named:title",
-      "literal": "Catch-up TV",
-      "category": "AUTO",
-      "proposed_key": "guide_catch_up_tv_2",
-      "key_status": "new",
-      "duplicate_group": "7e402638a3",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4391,
-      "function": "CatchupDialog",
-      "shape": "Text",
-      "literal": "Loading catch-up programs\\u2026",
-      "category": "AUTO",
-      "proposed_key": "guide_loading_catch_up_programs_u2026",
-      "key_status": "new",
-      "duplicate_group": "dc68c494ff",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4602,
-      "function": "focusFirstHit",
-      "shape": "named:title",
-      "literal": "Search guide",
-      "category": "AUTO",
-      "proposed_key": "guide_search_guide",
-      "key_status": "new",
-      "duplicate_group": "998c596964",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4606,
-      "function": "focusFirstHit",
-      "shape": "named:placeholder",
-      "literal": "Channel, number or program…",
-      "category": "AUTO",
-      "proposed_key": "guide_channel_number_or_program",
-      "key_status": "new",
-      "duplicate_group": "b645885cc7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4636,
-      "function": "focusFirstHit",
-      "shape": "named:prompt",
-      "literal": "Search channels and programs",
-      "category": "AUTO",
-      "proposed_key": "guide_search_channels_and_programs",
-      "key_status": "new",
-      "duplicate_group": "34d0f676db",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4642,
-      "function": "focusFirstHit",
-      "shape": "named:text",
-      "literal": "Type to search channels and programs",
-      "category": "AUTO",
-      "proposed_key": "guide_type_to_search_channels_and_programs",
-      "key_status": "new",
-      "duplicate_group": "64a81f69c9",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4644,
-      "function": "focusFirstHit",
-      "shape": "named:text",
-      "literal": "No channels or programs match",
-      "category": "AUTO",
-      "proposed_key": "guide_no_channels_or_programs_match",
-      "key_status": "new",
-      "duplicate_group": "6b4ddd9267",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4657,
-      "function": "focusFirstHit",
-      "shape": "Text",
-      "literal": "CHANNELS",
-      "category": "AUTO",
-      "proposed_key": "guide_channels",
-      "key_status": "new",
-      "duplicate_group": "26cc951776",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4728,
-      "function": "focusFirstHit",
-      "shape": "Text",
-      "literal": "Next  ",
-      "category": "FORMAT",
-      "proposed_key": "guide_next_2",
-      "key_status": "new",
-      "duplicate_group": "9d66f9562c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4770,
-      "function": "focusFirstHit",
-      "shape": "Text",
-      "literal": "PROGRAMS",
-      "category": "AUTO",
-      "proposed_key": "guide_programs",
-      "key_status": "new",
-      "duplicate_group": "150250c42d",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4884,
-      "function": "focusFirstHit",
-      "shape": "Text",
-      "literal": "CLOSE",
-      "category": "AUTO",
-      "proposed_key": "action_close",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_close",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4953,
-      "function": "HiddenItemsDialog",
-      "shape": "Text",
-      "literal": "HIDDEN ITEMS",
-      "category": "AUTO",
-      "proposed_key": "guide_hidden_items",
-      "key_status": "reused-new",
-      "duplicate_group": "2e9310c864",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4959,
-      "function": "HiddenItemsDialog",
-      "shape": "Text",
-      "literal": "Choose which groups and channels appear in the guide.",
-      "category": "AUTO",
-      "proposed_key": "guide_choose_which_groups_and_channels_appear_in",
-      "key_status": "new",
-      "duplicate_group": "862b0806a2",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4969,
-      "function": "HiddenItemsDialog",
-      "shape": "named:label",
-      "literal": "GROUPS (${allGroups.size})",
-      "category": "FORMAT",
-      "proposed_key": "guide_groups_value",
-      "key_status": "new",
-      "duplicate_group": "77dfd65971",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 4974,
-      "function": "HiddenItemsDialog",
-      "shape": "named:label",
-      "literal": "CHANNELS (${hiddenChannelItems.size})",
-      "category": "FORMAT",
-      "proposed_key": "guide_channels_value",
-      "key_status": "new",
-      "duplicate_group": "28743de197",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5004,
-      "function": "HiddenItemsDialog",
-      "shape": "Text",
-      "literal": "DONE",
-      "category": "AUTO",
-      "proposed_key": "action_done",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_done",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5013,
-      "function": "HiddenItemsDialog",
-      "shape": "Text",
-      "literal": "SHOW ALL",
-      "category": "AUTO",
-      "proposed_key": "guide_show_all",
-      "key_status": "new",
-      "duplicate_group": "49f6a391fd",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5084,
-      "function": "HiddenGroupsTab",
-      "shape": "Text",
-      "literal": "HIDE ALL GROUPS",
-      "category": "AUTO",
-      "proposed_key": "guide_hide_all_groups",
-      "key_status": "new",
-      "duplicate_group": "c5a51f88b1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5093,
-      "function": "HiddenGroupsTab",
-      "shape": "Text",
-      "literal": "SHOW ALL GROUPS",
-      "category": "AUTO",
-      "proposed_key": "guide_show_all_groups",
-      "key_status": "new",
-      "duplicate_group": "3a2cdc40c0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5106,
-      "function": "HiddenGroupsTab",
-      "shape": "named:title",
-      "literal": "No groups found",
-      "category": "AUTO",
-      "proposed_key": "guide_no_groups_found",
-      "key_status": "new",
-      "duplicate_group": "aafa1a4611",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5107,
-      "function": "HiddenGroupsTab",
-      "shape": "named:message",
-      "literal": "Load a playlist to manage its groups.",
-      "category": "AUTO",
-      "proposed_key": "guide_load_a_playlist_to_manage_its_groups",
-      "key_status": "new",
-      "duplicate_group": "dea464a729",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5121,
-      "function": "HiddenGroupsTab",
-      "shape": "named:subtitle",
-      "literal": "Hidden from guide",
-      "category": "AUTO",
-      "proposed_key": "guide_hidden_from_guide",
-      "key_status": "new",
-      "duplicate_group": "49f11513aa",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5121,
-      "function": "HiddenGroupsTab",
-      "shape": "named:subtitle",
-      "literal": "Shown in guide",
-      "category": "AUTO",
-      "proposed_key": "guide_shown_in_guide",
-      "key_status": "new",
-      "duplicate_group": "6b6be6a1b5",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5122,
-      "function": "HiddenGroupsTab",
-      "shape": "named:subtitle",
-      "literal": "SHOW",
-      "category": "AUTO",
-      "proposed_key": "settings_show",
-      "key_status": "existing",
-      "duplicate_group": "existing:settings_show",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5122,
-      "function": "HiddenGroupsTab",
-      "shape": "named:subtitle",
-      "literal": "HIDE",
-      "category": "AUTO",
-      "proposed_key": "guide_hide",
-      "key_status": "new",
-      "duplicate_group": "d7167b6df0",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5148,
-      "function": "HiddenChannelsTab",
-      "shape": "named:title",
-      "literal": "No hidden channels",
-      "category": "AUTO",
-      "proposed_key": "guide_no_hidden_channels",
-      "key_status": "new",
-      "duplicate_group": "60c610585c",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5149,
-      "function": "HiddenChannelsTab",
-      "shape": "named:message",
-      "literal": "Individually hidden channels will appear here.",
-      "category": "AUTO",
-      "proposed_key": "guide_individually_hidden_channels_will_appear_here",
-      "key_status": "new",
-      "duplicate_group": "ed9ae258e1",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5170,
-      "function": "HiddenChannelsTab",
-      "shape": "named:actionLabel",
-      "literal": "UNHIDE",
-      "category": "AUTO",
-      "proposed_key": "guide_unhide",
-      "key_status": "new",
-      "duplicate_group": "8726823303",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5218,
+      "line": 5227,
       "function": "HiddenManagerRow",
       "shape": "named:label",
       "literal": "▲",
       "category": "ALLOWLIST",
-      "proposed_key": "guide_copy_2",
+      "proposed_key": "guide_copy",
       "key_status": "new",
       "duplicate_group": "3d7eaadc25",
       "ambiguous": false,
@@ -12991,12 +11593,12 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 5222,
+      "line": 5231,
       "function": "HiddenManagerRow",
       "shape": "named:label",
       "literal": "▼",
       "category": "ALLOWLIST",
-      "proposed_key": "guide_copy_3",
+      "proposed_key": "guide_copy_2",
       "key_status": "new",
       "duplicate_group": "b21aa89eeb",
       "ambiguous": false,
@@ -14036,9 +12638,9 @@
       "shape": "named:label",
       "literal": "LOADING…",
       "category": "AUTO",
-      "proposed_key": "app_loading_2",
-      "key_status": "new",
-      "duplicate_group": "8885cf9d9b",
+      "proposed_key": "guide_loading",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_loading",
       "ambiguous": false,
       "reason": null
     },
@@ -14088,9 +12690,9 @@
       "shape": "Text",
       "literal": "LOADING…",
       "category": "AUTO",
-      "proposed_key": "app_loading_2",
-      "key_status": "new",
-      "duplicate_group": "8885cf9d9b",
+      "proposed_key": "guide_loading",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_loading",
       "ambiguous": false,
       "reason": null
     },
@@ -16026,7 +14628,7 @@
       "literal": "Importing guide · $guideImportLabel",
       "category": "FORMAT",
       "proposed_key": "guide_importing_guide_value",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "a8b280de24",
       "ambiguous": false,
       "reason": null
@@ -16065,8 +14667,8 @@
       "literal": "List view",
       "category": "AUTO",
       "proposed_key": "guide_list_view",
-      "key_status": "reused-new",
-      "duplicate_group": "929c1bc246",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_list_view",
       "ambiguous": false,
       "reason": null
     },
@@ -16247,8 +14849,8 @@
       "literal": "HIDE",
       "category": "AUTO",
       "proposed_key": "guide_hide",
-      "key_status": "reused-new",
-      "duplicate_group": "d7167b6df0",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_hide",
       "ambiguous": false,
       "reason": null
     },
@@ -16260,8 +14862,8 @@
       "literal": "SHOW ALL",
       "category": "AUTO",
       "proposed_key": "guide_show_all",
-      "key_status": "reused-new",
-      "duplicate_group": "49f6a391fd",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_show_all",
       "ambiguous": false,
       "reason": null
     },
@@ -16312,8 +14914,8 @@
       "literal": "Loading the free channels…",
       "category": "AUTO",
       "proposed_key": "guide_loading_the_free_channels",
-      "key_status": "reused-new",
-      "duplicate_group": "b937d021d5",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_loading_the_free_channels",
       "ambiguous": false,
       "reason": null
     },
@@ -16377,8 +14979,8 @@
       "literal": "ADD FREE TV (BUILT-IN)",
       "category": "AUTO",
       "proposed_key": "guide_add_free_tv_built_in",
-      "key_status": "reused-new",
-      "duplicate_group": "92d7a6a6bc",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_add_free_tv_built_in",
       "ambiguous": false,
       "reason": null
     },
@@ -16403,8 +15005,8 @@
       "literal": "ADD YOUR PLAYLIST",
       "category": "AUTO",
       "proposed_key": "guide_add_your_playlist",
-      "key_status": "reused-new",
-      "duplicate_group": "73fd8b1f0f",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_add_your_playlist",
       "ambiguous": false,
       "reason": null
     },
@@ -16416,8 +15018,8 @@
       "literal": "MAIN PLAYLIST",
       "category": "AUTO",
       "proposed_key": "guide_main_playlist",
-      "key_status": "reused-new",
-      "duplicate_group": "dacdbfe842",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_main_playlist",
       "ambiguous": false,
       "reason": null
     },
@@ -16429,8 +15031,8 @@
       "literal": "EXTRA PLAYLIST",
       "category": "AUTO",
       "proposed_key": "guide_extra_playlist",
-      "key_status": "reused-new",
-      "duplicate_group": "393ea6b84a",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_extra_playlist",
       "ambiguous": false,
       "reason": null
     },
@@ -16637,8 +15239,8 @@
       "literal": "CANCEL IMPORT",
       "category": "AUTO",
       "proposed_key": "guide_cancel_import",
-      "key_status": "reused-new",
-      "duplicate_group": "d35fb7e89f",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_cancel_import",
       "ambiguous": false,
       "reason": null
     },
@@ -16793,8 +15395,8 @@
       "literal": "Catch-up TV",
       "category": "AUTO",
       "proposed_key": "guide_catch_up_tv_2",
-      "key_status": "new",
-      "duplicate_group": "7e402638a3",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_catch_up_tv_2",
       "ambiguous": false,
       "reason": null
     },
@@ -16870,7 +15472,7 @@
       "shape": "named:label",
       "literal": "Hide group: $groupTitle",
       "category": "FORMAT",
-      "proposed_key": "guide_hide_group_value_2",
+      "proposed_key": "guide_hide_group_value",
       "key_status": "new",
       "duplicate_group": "3c74a2edca",
       "ambiguous": false,
@@ -16923,8 +15525,8 @@
       "literal": "Catch-up TV",
       "category": "AUTO",
       "proposed_key": "guide_catch_up_tv_2",
-      "key_status": "new",
-      "duplicate_group": "7e402638a3",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_catch_up_tv_2",
       "ambiguous": false,
       "reason": null
     },
@@ -16936,8 +15538,8 @@
       "literal": "Loading catch-up programs…",
       "category": "AUTO",
       "proposed_key": "guide_loading_catch_up_programs",
-      "key_status": "new",
-      "duplicate_group": "16d2287d65",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_loading_catch_up_programs",
       "ambiguous": false,
       "reason": null
     },
@@ -16988,8 +15590,8 @@
       "literal": "UNHIDE",
       "category": "AUTO",
       "proposed_key": "guide_unhide",
-      "key_status": "reused-new",
-      "duplicate_group": "8726823303",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_unhide",
       "ambiguous": false,
       "reason": null
     },
@@ -17416,9 +16018,9 @@
       "shape": "named:label",
       "literal": "HIDE",
       "category": "AUTO",
-      "proposed_key": "addons_hide",
-      "key_status": "new",
-      "duplicate_group": "d7167b6df0",
+      "proposed_key": "guide_hide",
+      "key_status": "existing",
+      "duplicate_group": "existing:guide_hide",
       "ambiguous": false,
       "reason": null
     },

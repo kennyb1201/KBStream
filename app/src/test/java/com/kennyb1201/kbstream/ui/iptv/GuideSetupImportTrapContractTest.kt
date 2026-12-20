@@ -160,7 +160,8 @@ class GuideSetupImportTrapContractTest {
         assertTrue(
             "the TV action row grows a cancel exactly while a pass is running",
             tvScreen.contains("if (isImportingGuide) {") &&
-                tvScreen.contains("\"CANCEL IMPORT\"")
+                (tvScreen.contains("\"CANCEL IMPORT\"") ||
+                    tvScreen.contains("R.string.guide_cancel_import"))
         )
         assertTrue(
             "wired to the ViewModel's cancel, not to a re-press of IMPORT",
@@ -168,7 +169,8 @@ class GuideSetupImportTrapContractTest {
         )
         assertTrue(
             "and the phone form carries the same action",
-            phoneScreen.contains("\"CANCEL IMPORT\"") &&
+            (phoneScreen.contains("\"CANCEL IMPORT\"") ||
+                phoneScreen.contains("R.string.guide_cancel_import")) &&
                 phoneScreen.contains("onCancelGuideImport = { viewModel.cancelGuideImport() }")
         )
     }

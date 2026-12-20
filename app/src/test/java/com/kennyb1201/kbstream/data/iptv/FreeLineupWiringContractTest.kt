@@ -132,17 +132,19 @@ class FreeLineupWiringContractTest {
         }
         assertTrue(
             "the no-playlist state offers it as the primary action",
-            tvGuide.contains("WATCH FREE CHANNELS")
+            tvGuide.contains("WATCH FREE CHANNELS") ||
+                tvGuide.contains("R.string.sports_watch_free_channels")
         )
         assertTrue(
             "with adding your own playlist kept as the secondary action",
-            tvGuide.contains("ADD YOUR PLAYLIST")
+            tvGuide.contains("ADD YOUR PLAYLIST") ||
+                tvGuide.contains("R.string.guide_add_your_playlist")
         )
         assertTrue(
             "the installed entry is labelled (built-in only where it can be offered) " +
                 "and can be removed",
             tvGuide.contains("FreeLineup.installedLabel") &&
-                tvGuide.contains("\"REMOVE\"")
+                (tvGuide.contains("\"REMOVE\"") || tvGuide.contains("R.string.action_remove"))
         )
         assertTrue(
             "the phone form says the same thing",

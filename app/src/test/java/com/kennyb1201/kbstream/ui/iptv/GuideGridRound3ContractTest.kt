@@ -170,7 +170,9 @@ class GuideGridRound3ContractTest {
         )
         assertTrue(
             "and TalkBack hears which one it is - an icon-only button is silent otherwise",
-            header.contains("\"Preview on\"") && header.contains("\"Preview off\"")
+            header.contains("\"Preview on\"") &&
+                (header.contains("\"Preview off\"") ||
+                    header.contains("R.string.guide_preview_off"))
         )
         assertTrue(
             "the glyph and padding are the header row's own, so it does not move",

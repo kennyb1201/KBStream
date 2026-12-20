@@ -1856,8 +1856,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
         when {
             isLoading && playlist == null -> {
                 KBStatusMessage(
-                    title = "Loading guide",
-                    message = "Fetching playlist and program data…",
+                    title = stringResource(R.string.guide_loading_guide),
+                    message = stringResource(R.string.guide_fetching_playlist_and_program_data),
                     loading = true,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -2328,14 +2328,13 @@ Spacer(modifier = Modifier.height(14.dp))
                                             KBStatusMessage(
                                                 title = when {
                                                     groupedChannels.isNotEmpty() ->
-                                                        "No channel selected"
-                                                    emptyPlaylist -> "No channels in this playlist"
+                                                        stringResource(R.string.guide_no_channel_selected)
+                                                    emptyPlaylist -> stringResource(R.string.guide_no_channels_in_this_playlist)
                                                     else -> "No channels in \"$selectedGroup\""
                                                 },
                                                 message = when {
                                                     groupedChannels.isNotEmpty() ->
-                                                        "Choose a channel from the list to " +
-                                                            "view program details."
+                                                        stringResource(R.string.guide_choose_a_channel_from_the_list_to)
                                                     emptyPlaylist ->
                                                         "This playlist has no channels. Open " +
                                                             "SETUP to load one."
@@ -2368,9 +2367,9 @@ Spacer(modifier = Modifier.height(14.dp))
                                                 ) {
                                                     Text(
                                                         text = when {
-                                                            emptyPlaylist -> "OPEN SETUP"
-                                                            allHidden -> "MANAGE HIDDEN CHANNELS"
-                                                            else -> "SHOW ALL CHANNELS"
+                                                            emptyPlaylist -> stringResource(R.string.guide_open_setup)
+                                                            allHidden -> stringResource(R.string.guide_manage_hidden_channels)
+                                                            else -> stringResource(R.string.guide_show_all_channels)
                                                         },
                                                         color = KBTextHi,
                                                         style = MaterialTheme.typography.titleSmall,
@@ -2543,7 +2542,7 @@ Spacer(modifier = Modifier.height(14.dp))
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "NOW ON: ${hit.channelName}",
+                                text = stringResource(R.string.guide_now_on_channel, hit.channelName),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.labelLarge
                             )
@@ -2676,15 +2675,17 @@ Spacer(modifier = Modifier.height(14.dp))
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(
-                                text = "CH $digitEntry",
+                                text = stringResource(R.string.guide_channel_number_prefix, digitEntry),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = digitMatch?.channel?.displayName
-                                    ?: if (digitMiss) "No channel $digitEntry"
-                                    else "Enter channel number",
+                                    ?: if (digitMiss) {
+                                        stringResource(R.string.guide_no_channel_digit, digitEntry)
+                                    }
+                                    else stringResource(R.string.guide_enter_channel_number),
                                 color = if (digitMiss) KBDanger else KBTextLo,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
@@ -2868,14 +2869,14 @@ private fun SetupPanel(
             .padding(18.dp)
     ) {
         Text(
-            text = "PLAYLIST SETUP",
+            text = stringResource(R.string.guide_playlist_setup),
             color = KBAccentText,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
 
         Text(
-            text = if (playlistUrl.isBlank()) "Enter an M3U URL to load channels" else playlistUrl,
+            text = if (playlistUrl.isBlank()) stringResource(R.string.guide_enter_an_m3u_url_to_load_channels) else playlistUrl,
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
@@ -2917,7 +2918,7 @@ private fun SetupPanel(
 
         NativeUrlField(
             value = playlistUrl,
-            label = "Playlist URL",
+            label = stringResource(R.string.guide_playlist_url),
             onValueChange = onPlaylistUrlChanged,
             modifier = Modifier.fillMaxWidth(),
             focusRequester = firstFieldFocusRequester,
@@ -2928,7 +2929,7 @@ private fun SetupPanel(
 
         NativeUrlField(
             value = epgUrl,
-            label = "EPG URL (optional)",
+            label = stringResource(R.string.guide_epg_url_optional),
             onValueChange = onEpgUrlChanged,
             modifier = Modifier.fillMaxWidth(),
             keepFocusOnDone = true
@@ -2941,7 +2942,7 @@ private fun SetupPanel(
         // other. Matching keys off each source's own URL, exactly like the
         // extra-playlists merge below.
         Text(
-            text = "Extra EPG URLs (optional) — one per line",
+            text = stringResource(R.string.guide_extra_epg_urls_optional_one_per_line),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp)
@@ -2958,7 +2959,7 @@ private fun SetupPanel(
             KBTextField(
                 value = extraEpgUrls,
                 onValueChange = onExtraEpgUrlsChanged,
-                placeholder = "http://host/second-guide.xml",
+                placeholder = stringResource(R.string.guide_http_host_second_guide_xml),
                 keepFocusOnDone = true,
                 openKeyboardOnFocus = false,
                 keyboardType = KeyboardType.Uri,
@@ -2976,7 +2977,7 @@ private fun SetupPanel(
         // primary playlist loads; a source that fails to load is skipped
         // without taking down the rest.
         Text(
-            text = "Extra playlists (optional) — one URL per line",
+            text = stringResource(R.string.guide_extra_playlists_optional_one_url_per_line),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp)
@@ -2989,7 +2990,7 @@ private fun SetupPanel(
             KBTextField(
                 value = extraPlaylistUrls,
                 onValueChange = onExtraPlaylistUrlsChanged,
-                placeholder = "http://host/other.m3u|Name",
+                placeholder = stringResource(R.string.guide_http_host_other_m3u_name),
                 keepFocusOnDone = true,
                 openKeyboardOnFocus = false,
                 // Same list semantics as the EPG field directly above.
@@ -3011,7 +3012,7 @@ private fun SetupPanel(
             KBTextField(
                 value = playlistName,
                 onValueChange = onPlaylistNameChanged,
-                placeholder = "Playlist name",
+                placeholder = stringResource(R.string.guide_playlist_name),
                 keepFocusOnDone = true,
                 openKeyboardOnFocus = false,
                 modifier = Modifier.weight(1f)
@@ -3051,7 +3052,7 @@ private fun SetupPanel(
         if (guideImportLabel.isNotBlank()) {
             Text(
                 text = if (isImportingGuide) {
-                    "Importing guide · $guideImportLabel"
+                    stringResource(R.string.guide_importing_guide, guideImportLabel)
                 } else {
                     guideImportLabel
                 },
@@ -3105,7 +3106,7 @@ private fun SetupPanel(
             // when the panel has lost it entirely (see the recovery block).
             KBCard(onClick = onLoad, modifier = Modifier.focusRequester(recoveryFocusRequester)) {
                 Text(
-                    text = if (isLoading) "LOADING…" else "LOAD",
+                    text = if (isLoading) stringResource(R.string.guide_loading) else stringResource(R.string.guide_load),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
@@ -3114,7 +3115,7 @@ private fun SetupPanel(
 
             KBCard(onClick = onReload) {
                 Text(
-                    text = "RELOAD",
+                    text = stringResource(R.string.guide_reload),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
@@ -3124,7 +3125,7 @@ private fun SetupPanel(
             if (epgUrl.isNotBlank() || extraEpgUrls.isNotBlank()) {
                 KBCard(onClick = onImportGuide) {
                     Text(
-                        text = if (isImportingGuide) "IMPORTING…" else "IMPORT EPG",
+                        text = if (isImportingGuide) stringResource(R.string.bingecat_lists_importing) else stringResource(R.string.guide_import_epg),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
@@ -3141,7 +3142,7 @@ private fun SetupPanel(
             if (isImportingGuide) {
                 KBCard(onClick = onCancelGuideImport) {
                     Text(
-                        text = "CANCEL IMPORT",
+                        text = stringResource(R.string.guide_cancel_import),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
@@ -3152,7 +3153,7 @@ private fun SetupPanel(
             if (playlist != null) {
                 KBCard(onClick = onManageHidden) {
                     Text(
-                        text = "HIDDEN ITEMS",
+                        text = stringResource(R.string.guide_hidden_items),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
@@ -3162,7 +3163,7 @@ private fun SetupPanel(
 
             KBCard(onClick = onClear) {
                 Text(
-                    text = "CLEAR",
+                    text = stringResource(R.string.addons_clear),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
@@ -3209,7 +3210,7 @@ private fun FreeLineupSetupBlock(
                     )
                     Text(
                         text = if (installing) {
-                            "Loading the free channels…"
+                            stringResource(R.string.guide_loading_the_free_channels)
                         } else {
                             // Says US-only, so a channel the viewer finds on
                             // the iptv-org site but not in the app is explained
@@ -3222,14 +3223,13 @@ private fun FreeLineupSetupBlock(
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 com.kennyb1201.kbstream.ui.components.KBButton(
-                    label = "REMOVE",
+                    label = stringResource(R.string.action_remove),
                     onClick = onRemove
                 )
             }
             if (failed && noPlaylist) {
                 Text(
-                    text = "The free lineup didn't load. Check the connection and try " +
-                        "again, or add your own playlist below.",
+                    text = stringResource(R.string.guide_the_free_lineup_didnt_load_check_the),
                     color = KBDanger,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
@@ -3243,9 +3243,9 @@ private fun FreeLineupSetupBlock(
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
                     Text(
                         text = when {
-                            installing -> "INSTALLING FREE TV…"
-                            noPlaylist -> "WATCH FREE CHANNELS"
-                            else -> "ADD FREE TV (BUILT-IN)"
+                            installing -> stringResource(R.string.sports_installing_free_tv)
+                            noPlaylist -> stringResource(R.string.sports_watch_free_channels)
+                            else -> stringResource(R.string.guide_add_free_tv_built_in)
                         },
                         color = if (installing) KBTextLo else KBAccent,
                         style = MaterialTheme.typography.titleMedium,
@@ -3253,9 +3253,7 @@ private fun FreeLineupSetupBlock(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "US channels only: news, local stations and free " +
-                            "sports, built in. Media links only - add your own playlist " +
-                            "any time.",
+                        text = stringResource(R.string.guide_us_channels_only_news_local_stations_and),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -3265,7 +3263,7 @@ private fun FreeLineupSetupBlock(
                 Spacer(modifier = Modifier.height(8.dp))
                 KBCard(onClick = onAddPlaylist) {
                     Text(
-                        text = "ADD YOUR PLAYLIST",
+                        text = stringResource(R.string.guide_add_your_playlist),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -3273,8 +3271,7 @@ private fun FreeLineupSetupBlock(
                 }
                 if (failed) {
                     Text(
-                        text = "The free lineup didn't load. Check the connection and try " +
-                            "again, or add your own playlist below.",
+                        text = stringResource(R.string.guide_the_free_lineup_didnt_load_check_the),
                         color = KBDanger,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp)
@@ -3327,14 +3324,14 @@ private fun PlaylistSourceRows(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (source.isMain) "MAIN PLAYLIST" else "EXTRA PLAYLIST",
+                        text = if (source.isMain) stringResource(R.string.guide_main_playlist) else stringResource(R.string.guide_extra_playlist),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 com.kennyb1201.kbstream.ui.components.KBButton(
-                    label = "REMOVE",
+                    label = stringResource(R.string.action_remove),
                     onClick = { onRemove(source) }
                 )
             }
@@ -3534,9 +3531,9 @@ private fun GuideHeader(
                                 Icons.AutoMirrored.Filled.List
                             },
                             contentDescription = if (guideView == GuideViewMode.GRID) {
-                                "Grid view"
+                                stringResource(R.string.guide_grid_view)
                             } else {
-                                "List view"
+                                stringResource(R.string.guide_list_view)
                             },
                             tint = KBAccent,
                             modifier = Modifier.size(24.dp)
@@ -3562,7 +3559,7 @@ private fun GuideHeader(
                             contentDescription = if (previewEnabled) {
                                 "Preview on"
                             } else {
-                                "Preview off"
+                                stringResource(R.string.guide_preview_off)
                             },
                             tint = if (previewEnabled) KBAccent else KBTextHi,
                             modifier = Modifier.size(24.dp)
@@ -3662,7 +3659,7 @@ private fun GuideHeaderClock(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.End
     ) {
         Text(
-            text = "LIVE GUIDE",
+            text = stringResource(R.string.guide_live_guide),
             style = MaterialTheme.typography.labelLarge,
             color = KBAccentText,
             fontWeight = FontWeight.SemiBold
@@ -4005,7 +4002,7 @@ private fun GuideDetailPanel(
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = "UPCOMING",
+            text = stringResource(R.string.sports_upcoming),
             color = KBTextLo,
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(bottom = 8.dp)
@@ -4018,17 +4015,16 @@ private fun GuideDetailPanel(
             if (upcoming.isEmpty()) {
                 KBStatusMessage(
                     title = when {
-                        guidePending -> "Loading guide…"
+                        guidePending -> stringResource(R.string.guide_grid_loading)
                         item.epgMatchType == EpgMatchType.NO_MATCH ->
-                            "Guide not matched"
-                        else -> "No guide data"
+                            stringResource(R.string.guide_guide_not_matched)
+                        else -> stringResource(R.string.guide_grid_no_guide)
                     },
                     message = when {
                         guidePending ->
-                            "Program information for this channel is still loading."
+                            stringResource(R.string.guide_program_information_for_this_channel_is_still)
                         item.epgMatchType == EpgMatchType.NO_MATCH ->
-                            "This channel did not match the XMLTV guide. Check " +
-                                "tvg-id, tvg-name, or channel name alignment."
+                            stringResource(R.string.guide_this_channel_did_not_match_the_xmltv)
                         else ->
                             "Program information is not available for this " +
                                 "channel."
@@ -4117,7 +4113,7 @@ private fun NowNextPanel(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ProgramCard(
-            label = "NOW",
+            label = stringResource(R.string.guide_now),
             title = nowProgram?.title
                 ?: if (guidePending) "Loading guide…" else "Nothing airing right now",
             time = nowProgram?.let {
@@ -4130,7 +4126,7 @@ private fun NowNextPanel(
         )
 
         ProgramCard(
-            label = "NEXT",
+            label = stringResource(R.string.guide_next),
             title = nextProgram?.title
                 ?: if (guidePending) "Loading guide…" else "No next program listed",
             time = nextProgram?.let {
@@ -4184,7 +4180,11 @@ private fun ProgramCard(
 
             if (!time.isNullOrBlank()) {
                 Text(
-                    text = if (badge.isNullOrBlank()) time else "$time  •  $badge",
+                    text = if (badge.isNullOrBlank()) {
+                        time
+                    } else {
+                        stringResource(R.string.guide_time_badge, time, badge)
+                    },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -4308,13 +4308,13 @@ private fun ChannelActionsDialog(
         // heading at all: the channel name sat where one belongs and the
         // dialog's own name ("Channel options") was a small gray line under it.
         KBDialogPanel(
-            title = "Channel options",
+            title = stringResource(R.string.guide_channel_options),
             subtitle = item.channel.displayName,
             width = 430.dp
         ) {
             if (hasCatchup) {
                 KBButton(
-                    label = "CATCH-UP TV",
+                    label = stringResource(R.string.guide_catch_up_tv),
                     onClick = onOpenCatchup,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -4322,9 +4322,12 @@ private fun ChannelActionsDialog(
             onToggleReminder?.let { toggle ->
                 KBButton(
                     label = if (reminderActive) {
-                        "REMOVE REMINDER"
+                        stringResource(R.string.guide_remove_reminder)
                     } else {
-                        "REMIND ME: ${item.next?.title ?: "next program"}"
+                        stringResource(
+                            R.string.guide_remind_me_next,
+                            item.next?.title ?: stringResource(R.string.guide_next_program)
+                        )
                     },
                     onClick = toggle,
                     modifier = Modifier.fillMaxWidth()
@@ -4332,27 +4335,27 @@ private fun ChannelActionsDialog(
             }
             KBButton(
                 label = if (item.isFavorite) {
-                    "REMOVE FROM FAVORITES"
+                    stringResource(R.string.guide_remove_from_favorites)
                 } else {
-                    "ADD TO FAVORITES"
+                    stringResource(R.string.guide_add_to_favorites)
                 },
                 onClick = onToggleFavorite,
                 modifier = Modifier.fillMaxWidth()
             )
             KBButton(
-                label = "HIDE CHANNEL",
+                label = stringResource(R.string.guide_hide_channel),
                 onClick = onHideChannel,
                 modifier = Modifier.fillMaxWidth()
             )
             item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() }?.let { group ->
                 KBButton(
-                    label = "HIDE GROUP: $group",
+                    label = stringResource(R.string.guide_hide_group, group),
                     onClick = onHideGroup,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             KBButton(
-                label = "CANCEL",
+                label = stringResource(R.string.action_cancel),
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -4378,7 +4381,7 @@ private fun CatchupDialog(
 ) {
     val use24Hour = rememberUse24HourClock()
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Catch-up TV", subtitle = channelName) {
+        KBDialogPanel(title = stringResource(R.string.guide_catch_up_tv_2), subtitle = channelName) {
 
             if (loading) {
                 Row(
@@ -4388,7 +4391,7 @@ private fun CatchupDialog(
                     KBSpinner(size = 20.dp, strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Loading catch-up programs\u2026",
+                        text = stringResource(R.string.guide_loading_catch_up_programs),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -4599,11 +4602,11 @@ private fun ChannelSearchDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Search guide") {
+        KBDialogPanel(title = stringResource(R.string.guide_search_guide)) {
             KBTextField(
                 value = query,
                 onValueChange = onQueryChanged,
-                placeholder = "Channel, number or program…",
+                placeholder = stringResource(R.string.guide_channel_number_or_program),
                 modifier = Modifier.fillMaxWidth(),
                 onDone = { submitTick++ },
                 // The hits sit below this field in the same focus group, so the
@@ -4633,15 +4636,15 @@ private fun ChannelSearchDialog(
                         onQueryChanged(spoken)
                         submitTick++
                     },
-                    prompt = "Search channels and programs"
+                    prompt = stringResource(R.string.guide_search_channels_and_programs)
                 )
             }
             if (results.isEmpty() && programHits.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {
-                        "Type to search channels and programs"
+                        stringResource(R.string.guide_type_to_search_channels_and_programs)
                     } else {
-                        "No channels or programs match"
+                        stringResource(R.string.guide_no_channels_or_programs_match)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium,
@@ -4654,7 +4657,7 @@ private fun ChannelSearchDialog(
                 // programmes began.
                 if (results.isNotEmpty()) {
                     Text(
-                        text = "CHANNELS",
+                        text = stringResource(R.string.guide_channels),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 4.dp)
@@ -4725,12 +4728,15 @@ private fun ChannelSearchDialog(
                                         )
                                         onNext?.let { following ->
                                             Text(
-                                                text = "Next  " +
+                                                text = stringResource(
+                                                    R.string.guide_next_line,
                                                     formatTimeRange(
                                                         following.startUtcMillis,
                                                         following.endUtcMillis,
                                                         use24Hour
-                                                    ) + "  " + following.title,
+                                                    ),
+                                                    following.title
+                                                ),
                                                 color = KBTextLo,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 1,
@@ -4767,7 +4773,7 @@ private fun ChannelSearchDialog(
             }
             if (programHits.isNotEmpty()) {
                 Text(
-                    text = "PROGRAMS",
+                    text = stringResource(R.string.guide_programs),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 4.dp)
@@ -4881,7 +4887,7 @@ private fun ChannelSearchDialog(
                     .focusRequester(closeFocusRequester)
             ) {
                 Text(
-                    text = "CLOSE",
+                    text = stringResource(R.string.action_close),
                     color = KBTextLo,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
@@ -4950,13 +4956,13 @@ private fun HiddenItemsDialog(
                 .focusGroup()
         ) {
             Text(
-                text = "HIDDEN ITEMS",
+                text = stringResource(R.string.guide_hidden_items),
                 color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Choose which groups and channels appear in the guide.",
+                text = stringResource(R.string.guide_choose_which_groups_and_channels_appear_in),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp)
@@ -4966,12 +4972,15 @@ private fun HiddenItemsDialog(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HiddenItemsTabButton(
-                    label = "GROUPS (${allGroups.size})",
+                    label = stringResource(R.string.guide_groups_count, allGroups.size),
                     selected = selectedTab == HiddenItemsTab.GROUPS,
                     onClick = { selectedTab = HiddenItemsTab.GROUPS }
                 )
                 HiddenItemsTabButton(
-                    label = "CHANNELS (${hiddenChannelItems.size})",
+                    label = stringResource(
+                        R.string.guide_channels_count,
+                        hiddenChannelItems.size
+                    ),
                     selected = selectedTab == HiddenItemsTab.CHANNELS,
                     onClick = { selectedTab = HiddenItemsTab.CHANNELS }
                 )
@@ -5001,7 +5010,7 @@ private fun HiddenItemsDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 KBCard(onClick = onDismiss) {
                     Text(
-                        text = "DONE",
+                        text = stringResource(R.string.action_done),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
@@ -5010,7 +5019,7 @@ private fun HiddenItemsDialog(
                 if (hiddenChannels.isNotEmpty() || hiddenGroups.isNotEmpty()) {
                     KBCard(onClick = onUnhideAll) {
                         Text(
-                            text = "SHOW ALL",
+                            text = stringResource(R.string.guide_show_all),
                             color = KBTextHi,
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
@@ -5081,7 +5090,7 @@ private fun HiddenGroupsTab(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KBCard(onClick = { onHideAllGroups(allGroups.toSet()) }) {
                 Text(
-                    text = "HIDE ALL GROUPS",
+                    text = stringResource(R.string.guide_hide_all_groups),
                     color = KBTextHi,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
@@ -5090,7 +5099,7 @@ private fun HiddenGroupsTab(
             if (hiddenGroups.isNotEmpty()) {
                 KBCard(onClick = { hiddenGroups.forEach(onUnhideGroup) }) {
                     Text(
-                        text = "SHOW ALL GROUPS",
+                        text = stringResource(R.string.guide_show_all_groups),
                         color = KBTextHi,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
@@ -5103,8 +5112,8 @@ private fun HiddenGroupsTab(
 
         if (allGroups.isEmpty()) {
             KBStatusMessage(
-                title = "No groups found",
-                message = "Load a playlist to manage its groups.",
+                title = stringResource(R.string.guide_no_groups_found),
+                message = stringResource(R.string.guide_load_a_playlist_to_manage_its_groups),
                 icon = KB_STATUS_ICON_EMPTY,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
@@ -5118,8 +5127,8 @@ private fun HiddenGroupsTab(
                     val isHidden = group in hiddenGroups
                     HiddenManagerRow(
                         title = group,
-                        subtitle = if (isHidden) "Hidden from guide" else "Shown in guide",
-                        actionLabel = if (isHidden) "SHOW" else "HIDE",
+                        subtitle = if (isHidden) stringResource(R.string.guide_hidden_from_guide) else stringResource(R.string.guide_shown_in_guide),
+                        actionLabel = if (isHidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide),
                         onAction = {
                             if (isHidden) onUnhideGroup(group) else onHideGroup(group)
                         },
@@ -5145,8 +5154,8 @@ private fun HiddenChannelsTab(
 ) {
     if (hiddenChannelItems.isEmpty()) {
         KBStatusMessage(
-            title = "No hidden channels",
-            message = "Individually hidden channels will appear here.",
+            title = stringResource(R.string.guide_no_hidden_channels),
+            message = stringResource(R.string.guide_individually_hidden_channels_will_appear_here),
             icon = KB_STATUS_ICON_EMPTY,
             modifier = Modifier.fillMaxSize()
         )
@@ -5167,7 +5176,7 @@ private fun HiddenChannelsTab(
                 HiddenManagerRow(
                     title = item.channel.displayName,
                     subtitle = item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() } ?: "Channel",
-                    actionLabel = "UNHIDE",
+                    actionLabel = stringResource(R.string.guide_unhide),
                     onAction = { onUnhideChannel(channelKey(item)) }
                 )
             }

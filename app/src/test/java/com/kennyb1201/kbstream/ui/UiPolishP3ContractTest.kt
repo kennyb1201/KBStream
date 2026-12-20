@@ -260,17 +260,17 @@ class UiPolishP3ContractTest {
         assertTrue(
             "every action is a KBButton now",
             !simkl.contains("KBCard(") &&
-                simkl.contains("KBButton(label = \"REFRESH\"") &&
+                simkl.contains("R.string.simkl_refresh") &&
                 // "BACK", not "BACK TO HOME": the page carries its own
                 // returnTo now (Settings' tracker row vs onboarding's card),
                 // and both the button and the hardware Back follow it - a
                 // label naming Home was a lie on the Settings path.
-                simkl.contains("KBButton(label = \"BACK\"")
+                simkl.contains("R.string.action_back")
         )
         assertTrue(
             "and DISCONNECT carries the danger affordance it was missing",
             simkl.replace(Regex("\\s+"), " ")
-                .contains("label = \"DISCONNECT\", danger = true")
+                .contains("label = stringResource(R.string.action_disconnect), danger = true")
         )
     }
 
@@ -279,8 +279,10 @@ class UiPolishP3ContractTest {
         val guide = source(GUIDE)
         assertTrue(
             "CHANNELS joins PROGRAMS, in the same labelSmall/KBTextLo style",
-            guide.contains("text = \"CHANNELS\"") &&
-                guide.contains("text = \"PROGRAMS\"")
+            (guide.contains("text = \"CHANNELS\"") ||
+                guide.contains("R.string.guide_channels")) &&
+                (guide.contains("text = \"PROGRAMS\"") ||
+                    guide.contains("R.string.guide_programs"))
         )
         assertFalse(
             "and the favourite stars are one size, whichever row they are on",
