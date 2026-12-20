@@ -39,9 +39,9 @@ class SportsHubHeaderIconsContractTest {
                 "$surface must not print a LEAGUES button label any more",
                 header.contains("\"LEAGUES\"")
             )
-            val search = header.indexOf("contentDescription = \"Search\"")
-            val refresh = header.indexOf("contentDescription = \"Refresh\"")
-            val leagues = header.indexOf("contentDescription = \"Leagues\"")
+            val search = header.indexOf("contentDescription = stringResource(R.string.search_field_label)")
+            val refresh = header.indexOf("contentDescription = stringResource(R.string.cw_widget_refresh)")
+            val leagues = header.indexOf("contentDescription = stringResource(R.string.sports_leagues)")
             assertTrue(
                 "$surface must name all three icon-only controls for TalkBack",
                 search >= 0 && refresh >= 0 && leagues >= 0
@@ -142,8 +142,8 @@ class SportsHubHeaderIconsContractTest {
             )
             assertTrue(
                 "$surface names both chips for TalkBack",
-                source.contains("contentDescription = \"Games\"") &&
-                    source.contains("contentDescription = \"Standings\"")
+                source.contains("R.string.sports_games") &&
+                    source.contains("R.string.sports_standings")
             )
             assertTrue(
                 "$surface exposes the selected chip's state as well as its accent fill",

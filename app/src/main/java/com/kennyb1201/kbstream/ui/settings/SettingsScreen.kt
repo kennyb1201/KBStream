@@ -4777,12 +4777,12 @@ fun SettingsScreen(
                             homeLayoutChoice = layout
                             AppPreferences.setHomeLayout(context, layout.stored)
                         }) {
-                            PillChip(layout.label, homeLayoutChoice == layout)
+                            PillChip(stringResource(layout.labelRes), homeLayoutChoice == layout)
                         }
                     }
                 }
                 Text(
-                    text = homeLayoutChoice.description,
+                    text = stringResource(homeLayoutChoice.descriptionRes),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp)
@@ -7457,7 +7457,7 @@ private fun SettingsExternalPlayerDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     KBChoiceChip(
-                        label = "Choose custom app…",
+                        label = stringResource(R.string.settings_choose_custom_app_2),
                         selected = false,
                         modifier = Modifier.fillMaxWidth(),
                         shape = KBShapeRow
@@ -7469,7 +7469,7 @@ private fun SettingsExternalPlayerDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     KBChoiceChip(
-                        label = "Ask every time (system chooser)",
+                        label = stringResource(R.string.settings_ask_every_time_system_chooser_2),
                         selected = askEachTime,
                         modifier = Modifier.fillMaxWidth(),
                         shape = KBShapeRow
@@ -7532,7 +7532,7 @@ private fun SettingsCustomPlayerDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         KBChoiceChip(
-                            label = "Detected players only",
+                            label = stringResource(R.string.settings_detected_players_only),
                             selected = selectedPackage == null,
                             modifier = Modifier.fillMaxWidth(),
                             shape = KBShapeRow
@@ -8167,7 +8167,7 @@ private fun AppRegionPickerDialog(
                             )
                     ) {
                         KBChoiceChip(
-                            label = "$label ($code)",
+                            label = stringResource(R.string.settings_1_value_2_value, label, code),
                             selected = code == selected,
                             modifier = Modifier.fillMaxWidth(),
                             shape = KBShapeRow
@@ -8882,20 +8882,20 @@ private fun FrameRateDiagnosticRow(enabled: Boolean) {
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Text(
-            text = "FRAME RATE DIAGNOSTICS",
+            text = stringResource(R.string.settings_frame_rate_diagnostics),
             color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
         FrameRateDiagnosticLine(
-            label = "Panel",
+            label = stringResource(R.string.settings_panel),
             value = report.panel ?: livePanel ?: "this screen has no display to ask"
         )
         FrameRateDiagnosticLine(
-            label = "Android path",
+            label = stringResource(R.string.settings_android_path),
             value = FrameRateMatch.describePath(Build.VERSION.SDK_INT)
         )
         FrameRateDiagnosticLine(
-            label = "Last request",
+            label = stringResource(R.string.settings_last_request),
             value = report.request ?: if (enabled) {
                 "nothing has played since KBStream started"
             } else {
@@ -8903,13 +8903,10 @@ private fun FrameRateDiagnosticRow(enabled: Boolean) {
             }
         )
         report.outcome?.let { answer ->
-            FrameRateDiagnosticLine(label = "Panel's answer", value = answer)
+            FrameRateDiagnosticLine(label = stringResource(R.string.settings_panels_answer), value = answer)
         }
         Text(
-            text = "A TV only blanks the screen to change rate when its own display " +
-                "setting allows it - Google TV calls it \"Match content frame rate\", " +
-                "Fire TV \"Match Original Frame Rate\". Without that, only a rate the " +
-                "panel can reach without blanking is possible.",
+            text = stringResource(R.string.settings_a_tv_only_blanks_the_screen_to),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(top = 6.dp)

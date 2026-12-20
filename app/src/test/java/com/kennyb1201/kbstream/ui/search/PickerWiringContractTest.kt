@@ -73,7 +73,7 @@ class PickerWiringContractTest {
         )
         val chip = browser.indexOf("PickSomethingChip(onClick = onOpenPicker)")
         val strip = browser.indexOf("horizontalScroll(rememberScrollState())")
-        val header = browser.indexOf("KBSectionHeader(title = \"Browse\")")
+        val header = browser.indexOf("KBSectionHeader(title = stringResource(R.string.browse_rail_legacy))")
         assertTrue("the browser has a Browse header", header >= 0)
         assertTrue("the chip is drawn under that header", chip > header)
         assertTrue(
@@ -106,7 +106,7 @@ class PickerWiringContractTest {
         )
         assertTrue(
             "the phone uses the same chip component as its browse tabs",
-            phone.contains("TouchChoiceChip(\n                                label = \"Pick something\"")
+            phone.contains("TouchChoiceChip(\n                                label = stringResource(R.string.picker_title)")
         )
     }
 

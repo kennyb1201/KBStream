@@ -3615,8 +3615,8 @@ fun DetailScreenMobile(
                         )
                         .map { row ->
                             PosterContextAction(
-                                label = row.label,
-                                description = row.description,
+                                label = row.label(context),
+                                description = row.description(context),
                                 isDestructive = row.isDestructive,
                                 isEnabled = row.isEnabled,
                                 onClick = {
@@ -4210,7 +4210,7 @@ private fun MobileDetailHeader(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
-                    contentDescription = "Stop trailer",
+                    contentDescription = stringResource(R.string.detail_stop_trailer_2),
                     tint = KBTextHi
                 )
             }
@@ -4776,7 +4776,7 @@ private fun ImageViewerDialog(
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.picker_close),
                         tint = KBTextHi
                     )
                 }

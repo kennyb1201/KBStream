@@ -529,7 +529,7 @@ class HomeScreenMobileContractTest {
         assertTrue(
             "the phone's door carries the calendar glyph the TV rail's does",
             section.contains("imageVector = Icons.Filled.CalendarMonth") &&
-                section.contains("contentDescription = \"Open calendar\"")
+                section.contains("contentDescription = stringResource(R.string.home_open_calendar)")
         )
         assertTrue(
             "and that glyph is drawn inside the clickable heading row",

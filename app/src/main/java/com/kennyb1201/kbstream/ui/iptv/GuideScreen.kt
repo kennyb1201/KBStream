@@ -3599,7 +3599,7 @@ private fun GuideHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SportsSoccer,
-                            contentDescription = "Sports hub",
+                            contentDescription = stringResource(R.string.guide_sports_hub),
                             tint = KBAccent,
                             modifier = Modifier.size(24.dp)
                         )
@@ -3622,7 +3622,7 @@ private fun GuideHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Search,
-                            contentDescription = "Search",
+                            contentDescription = stringResource(R.string.search_field_label),
                             tint = KBTextHi,
                             modifier = Modifier.size(24.dp)
                         )
@@ -3639,7 +3639,7 @@ private fun GuideHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
-                            contentDescription = "Playlist setup",
+                            contentDescription = stringResource(R.string.guide_playlist_setup_2),
                             tint = KBTextHi,
                             modifier = Modifier.size(24.dp)
                         )
@@ -3840,7 +3840,7 @@ private fun ChannelRowCard(
                     if (item.isFavorite) {
                         Icon(
                             imageVector = Icons.Filled.Star,
-                            contentDescription = "Favorite channel",
+                            contentDescription = stringResource(R.string.guide_favorite_channel),
                             tint = KBAccent,
                             // 16dp, the same star as the channel rows' below
                             // (and every other favourite mark in the app): at
@@ -3981,7 +3981,7 @@ private fun GuideDetailPanel(
                     if (item.isFavorite) {
                         Icon(
                             imageVector = Icons.Filled.Star,
-                            contentDescription = "Favorite channel",
+                            contentDescription = stringResource(R.string.guide_favorite_channel),
                             tint = KBAccent,
                             modifier = Modifier.padding(start = 6.dp).size(16.dp)
                         )

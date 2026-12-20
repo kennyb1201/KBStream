@@ -332,8 +332,8 @@ class TrailerImdbWiringContractTest {
                     "tmdbId = tmdbDetail?.id, type = normalizedType,"
             ) &&
                 flat(detailTv).contains(
-                    "onFailure = { feedback.show( text = \"Couldn't play trailer\", " +
-                        "isError = true ) }"
+                    "onFailure = { feedback.show( text = context.getString(" +
+                        "R.string.detail_couldnt_play_trailer), isError = true ) }"
                 )
         )
         assertTrue(

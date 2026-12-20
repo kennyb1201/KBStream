@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 
@@ -50,7 +51,7 @@ class CwWidgetConfigureActivity : Activity() {
             setPadding(48, 48, 48, 48)
         }
         layout.addView(TextView(this).apply {
-            text = "Choose a profile for this widget"
+            text = getString(R.string.app_choose_a_profile_for_this_widget)
             textSize = 20f
         })
         val profiles = runCatching { ProfileManager.profiles.value }.getOrDefault(emptyList())

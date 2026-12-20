@@ -154,7 +154,7 @@ class KBFolderScreenMobileContractTest {
         )
         assertTrue(
             "the menu still carries the TV details and watched rows",
-            mobile.contains("\"Go to Details\"") && mobile.contains("watchedMenuLabel(")
+            mobile.contains("R.string.action_go_to_details") && mobile.contains("watchedMenuLabel(")
         )
     }
 

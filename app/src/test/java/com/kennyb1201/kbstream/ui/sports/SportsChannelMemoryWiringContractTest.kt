@@ -74,7 +74,7 @@ class SportsChannelMemoryWiringContractTest {
         val vm = source(VIEW_MODEL)
         assertTrue(
             "epgCandidates must select the description too, or tier 1b has nothing to read",
-            vm.contains("description = row.description")
+            vm.contains("description = row.description(context)")
         )
     }
 

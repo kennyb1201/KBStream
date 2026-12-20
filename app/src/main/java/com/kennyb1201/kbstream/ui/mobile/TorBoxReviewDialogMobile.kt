@@ -23,12 +23,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.debrid.TorBoxReviewRow
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
@@ -83,7 +85,7 @@ internal fun TorBoxReviewDialogMobile(
     }
 
     Dialog(onDismissRequest = onKeep) {
-        KBDialogPanel(title = "Unowned cloud titles") {
+        KBDialogPanel(title = stringResource(R.string.app_unowned_cloud_titles)) {
             Text(
                 text = UNOWNED_REVIEW_BODY,
                 color = KBTextLo,
@@ -205,7 +207,7 @@ internal fun TorBoxReviewDialogMobile(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(2.dp))
-                        KBButton(label = "KEEP", onClick = onKeep)
+                        KBButton(label = stringResource(R.string.settings_keep), onClick = onKeep)
                         KBButton(
                             label = if (selected.size == 1) {
                                 "REMOVE 1"

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -175,7 +176,7 @@ internal fun MdbListRatingChips(
             ) {
                 Icon(
                     painter = painterResource(id = source.icon),
-                    contentDescription = "${source.name} rating",
+                    contentDescription = stringResource(R.string.app_1_value_rating, source.name),
                     tint = source.tint,
                     modifier = Modifier.size(if (compact) 16.dp else 20.dp)
                 )

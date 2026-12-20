@@ -137,7 +137,7 @@ class EpisodePickerChipDateContractTest {
     fun `the separator travels with the date, so the title cannot eat it`() {
         assertTrue(
             "the date's own view carries the middle dot",
-            adapter.contains("date.text = \"\\u00b7 \$text\"")
+            adapter.contains("date.text = date.context.getString(R.string.picker_date_dot, text)")
         )
         assertFalse(
             "and the label's own text never carries the date: an absent date would " +

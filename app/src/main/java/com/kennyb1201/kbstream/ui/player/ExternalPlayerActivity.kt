@@ -342,7 +342,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) {
                 nextUpCountdownHeld = false
                 nextUpCountdownRemaining = 0
-                nextUpCountdown?.text = "Stopping here - sleep timer"
+                nextUpCountdown?.text = getString(R.string.player_stopping_here_sleep_timer)
                 return
             }
             // A MINUTES deadline (or an end-of-program one) deliberately does not
@@ -370,7 +370,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                 advanceToPendingNext()
                 return
             }
-            nextUpCountdown?.text = "Playing next in $nextUpCountdownRemaining"
+            nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
             nextUpCountdownHandler.postDelayed(this, 1_000L)
         }
     }
@@ -1801,7 +1801,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             nextUpShowTitle?.visibility = View.VISIBLE
             nextUpShowTitle?.text = itemName
         }
-        nextUpEpisodeLabel?.text = "Season $targetSeason \u2022 Episode $targetEpisode"
+        nextUpEpisodeLabel?.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason, targetEpisode)
         // The Up Next card's title is the same label the chrome prints (audit
         // 2026-11-30, P2).
         nextUpEpisodeTitle?.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
@@ -1827,7 +1827,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             if (AppPreferences.getStillTherePrompt(this) && autoAdvanced >= threshold) {
                 nextUpCountdownHeld = false
                 nextUpCountdownRemaining = 0
-                nextUpCountdown?.text = "Are you still there? Press PLAY NEXT to continue"
+                nextUpCountdown?.text = getString(R.string.player_are_you_still_there_press_play_next)
                 nextUpCountdown?.setTextColor(themeAccentColor(this))
                 nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
                 return
@@ -1838,7 +1838,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         } else {
             nextUpCountdownHeld = false
             nextUpCountdownRemaining = 0
-            nextUpCountdown?.text = "PLAY NEXT to continue, or press BACK to exit"
+            nextUpCountdown?.text = getString(R.string.player_play_next_to_continue_or_press_back)
         }
 
         fetchNextEpisodeDetails(targetSeason, targetEpisode)
@@ -1848,13 +1848,13 @@ class ExternalPlayerActivity : ComponentActivity() {
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         if (remainingMs > NEXT_UP_HOLD_THRESHOLD_MS) {
             nextUpCountdownHeld = true
-            nextUpCountdown?.text = "Playing next when this episode ends"
+            nextUpCountdown?.text = getString(R.string.player_playing_next_when_this_episode_ends)
             nextUpCountdown?.setTextColor(getColor(R.color.kb_text_lo))
             return
         }
         nextUpCountdownHeld = false
         nextUpCountdownRemaining = NEXT_UP_COUNTDOWN_SECONDS
-        nextUpCountdown?.text = "Playing next in $nextUpCountdownRemaining"
+        nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
         nextUpCountdown?.setTextColor(getColor(R.color.kb_text_lo))
         nextUpCountdownHandler.postDelayed(nextUpCountdownRunnable, 1_000L)
     }

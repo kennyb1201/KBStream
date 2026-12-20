@@ -552,7 +552,7 @@ class MobileBottomNavContractTest {
         )
         assertTrue(
             "it carries an accessible name and button role",
-            button.contains("Switch profile, ") &&
+            button.contains("R.string.profiles_switch_profile_1_value") &&
                 button.contains("Role.Button")
         )
     }

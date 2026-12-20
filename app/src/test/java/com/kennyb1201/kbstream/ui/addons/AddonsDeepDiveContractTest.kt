@@ -255,8 +255,8 @@ class AddonsDeepDiveContractTest {
         }
         assertTrue(
             "the TV arrows' own descriptions name the list",
-            source(BUILDER_TV).contains("contentDescription = \"Move up in this list\"") &&
-                source(BUILDER_TV).contains("contentDescription = \"Move down in this list\"")
+            source(BUILDER_TV).contains("contentDescription = stringResource(R.string.addons_move_up_in_this_list)") &&
+                source(BUILDER_TV).contains("contentDescription = stringResource(R.string.addons_move_down_in_this_list)")
         )
         assertTrue(
             "the phone's UP/DOWN buttons read as moves, not as bare directions",

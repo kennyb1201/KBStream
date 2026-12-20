@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -703,7 +705,7 @@ fun KBPasteChip(
     ) {
         Icon(
             imageVector = Icons.Filled.ContentPaste,
-            contentDescription = "Paste from clipboard",
+            contentDescription = stringResource(R.string.app_paste_from_clipboard),
             tint = KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)
@@ -866,7 +868,7 @@ fun KBClearChip(
     ) {
         Icon(
             imageVector = Icons.Filled.Close,
-            contentDescription = "Clear key",
+            contentDescription = stringResource(R.string.app_clear_key),
             tint = KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)

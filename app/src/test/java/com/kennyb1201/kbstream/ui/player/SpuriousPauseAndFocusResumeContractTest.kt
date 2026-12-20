@@ -475,7 +475,7 @@ class SpuriousPauseAndFocusResumeContractTest {
     fun `the Next Up countdown is untouched and only reads the paused flag`() {
         assertTrue(
             "MPV still holds its own count and says so",
-            mpv.contains("nextUpCountdown?.text = \"Paused - playing next when you resume\"") &&
+            mpv.contains("R.string.player_paused_playing_next_when_you_resume") &&
                 // The one exemption added since is the DECLARED END (mpv pauses
                 // itself at EOF, see MpvNextUpEndDeclaredContractTest); the flag
                 // is the player's own state, not the session pause guard this
@@ -484,7 +484,7 @@ class SpuriousPauseAndFocusResumeContractTest {
         )
         assertTrue(
             "so does Exo",
-            native.contains("nextUpCountdown.text = \"Paused - playing next when you resume\"")
+            native.contains("R.string.player_paused_playing_next_when_you_resume")
         )
         listOf(
             "private val nextUpCountdownRunnable = object : Runnable {" to mpv,

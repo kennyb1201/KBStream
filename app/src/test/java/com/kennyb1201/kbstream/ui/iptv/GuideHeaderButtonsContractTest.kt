@@ -60,9 +60,9 @@ class GuideHeaderButtonsContractTest {
     fun `each card names its icon for TalkBack and keeps its own tint`() {
         // (callback, vector, spoken name, tint) - the phone header's own three.
         val buttons = listOf(
-            Quad("onSportsClick", "Icons.Filled.SportsSoccer", "Sports hub", "KBAccent"),
-            Quad("onSearchClick", "Icons.Filled.Search", "Search", "KBTextHi"),
-            Quad("onSetupClick", "Icons.Filled.Settings", "Playlist setup", "KBTextHi")
+            Quad("onSportsClick", "Icons.Filled.SportsSoccer", "R.string.guide_sports_hub", "KBAccent"),
+            Quad("onSearchClick", "Icons.Filled.Search", "R.string.search_field_label", "KBTextHi"),
+            Quad("onSetupClick", "Icons.Filled.Settings", "R.string.guide_playlist_setup_2", "KBTextHi")
         )
         buttons.forEach { button ->
             // The call's prefix, not its whole argument list: the cards also
@@ -90,7 +90,7 @@ class GuideHeaderButtonsContractTest {
             assertTrue(
                 "an icon-only button must carry the name the word label provided, " +
                     "or TalkBack announces nothing",
-                body.contains("contentDescription = \"${button.spokenName}\"")
+                body.contains("contentDescription = stringResource(${button.spokenName})")
             )
             assertTrue(
                 "the tint is the button's own (accent only for the sports hub)",

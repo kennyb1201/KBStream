@@ -190,7 +190,7 @@ class DetailSilentDeadEndsContractTest {
                 "surface's channel",
             tvPlayTrailer.contains("onFailure = {") &&
                 tvPlayTrailer.contains("feedback.show(") &&
-                tvPlayTrailer.contains("text = \"Couldn't play trailer\"") &&
+                tvPlayTrailer.contains("R.string.detail_couldnt_play_trailer") &&
                 tvPlayTrailer.contains("isError = true")
         )
         assertTrue(

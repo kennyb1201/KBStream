@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.animethemes.AnimeTheme
 import com.kennyb1201.kbstream.data.animethemes.AnimeThemeRules
 import com.kennyb1201.kbstream.data.images.ImageOverrides
@@ -140,8 +143,10 @@ internal data class MediaCardItem(
  * [DetailMediaRow.overrideRows].
  */
 internal data class ImageOverrideMenuItem(
-    val label: String,
-    val description: String,
+    @StringRes val labelRes: Int? = null,
+    /** Dynamic label for view-only rows (the reason comes from the card). */
+    val dynamicLabel: String? = null,
+    @StringRes val descriptionRes: Int? = null,
     /**
      * The surface this row sets, or null for the reset row (which clears every
      * surface of the card's kind - see
@@ -151,7 +156,13 @@ internal data class ImageOverrideMenuItem(
     val isDestructive: Boolean = false,
     /** False for an explainer row that is drawn but cannot be pressed. */
     val isEnabled: Boolean = true
-)
+) {
+    fun label(context: Context): String =
+        dynamicLabel ?: context.getString(labelRes ?: R.string.app_clear)
+
+    fun description(context: Context): String =
+        descriptionRes?.let { context.getString(it) }.orEmpty()
+}
 
 /**
  * The Media row's rules: which pages it has, which page Left/Right reaches, and
@@ -274,59 +285,20 @@ internal object DetailMediaRow {
         if (viewOnlyReason != null) {
             return listOf(
                 ImageOverrideMenuItem(
-                    label = viewOnlyReason,
-                    description = "This artwork is view-only for now. You can open it fullscreen.",
+                    dynamicLabel = viewOnlyReason,
+                    descriptionRes = R.string.detail_artwork_view_only_description,
                     screen = null,
                     isEnabled = false
                 )
             )
         }
         return when (tab) {
-            MediaTab.BACKDROPS -> {
-                listOf(
-                    ImageOverrideMenuItem(
-                        label = "Set as Detail backdrop",
-                        description = "Show this still on the title's detail page",
-                        screen = ImageOverrides.SCREEN_DETAIL
-                    ),
-                    ImageOverrideMenuItem(
-                        label = "Set as Streams backdrop",
-                        description = "Show this still behind the source list",
-                        screen = ImageOverrides.SCREEN_STREAMS
-                    ),
-                    ImageOverrideMenuItem(
-                        label = "Set as Player splash",
-                        description = "Show this still on the loading splash before playback",
-                        screen = ImageOverrides.SCREEN_PLAYER_SPLASH
-                    ),
-                    ImageOverrideMenuItem(
-                        label = "Set as Home hero backdrop",
-                        description = "Show this still when the title is featured on Home",
-                        screen = ImageOverrides.SCREEN_HOME_HERO
-                    ),
-                    ImageOverrideMenuItem(
-                        label = "Set as Landscape card",
-                        description = "Show this still on the title's landscape cards",
-                        screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
-                    ),
-                    // Every screen at once. It is a surface like the rest, but
-                    // it sits at the END of the chain every backdrop lookup
-                    // walks (see ImageOverrides.backdropPathFor): a screen with
-                    // a still of its own keeps it, and a screen that has never
-                    // offered a row - the actor page's header, a collection's,
-                    // a studio's - draws this one instead of TMDB's.
-                    ImageOverrideMenuItem(
-                        label = "Set as backdrop (all screens)",
-                        description = "Show this still everywhere the title's backdrop appears",
-                        screen = ImageOverrides.SCREEN_ALL
-                    )
-                ) + resetRow(hasOverride)
-            }
+            MediaTab.BACKDROPS -> backdropRows() + resetRow(hasOverride)
             MediaTab.POSTERS -> {
                 listOf(
                     ImageOverrideMenuItem(
-                        label = "Set as Poster",
-                        description = "Show this artwork wherever the title's poster appears",
+                        labelRes = R.string.detail_override_set_as_poster,
+                        descriptionRes = R.string.detail_override_set_as_poster_desc,
                         screen = ImageOverrides.SCREEN_POSTER
                     )
                 ) + resetRow(hasOverride)
@@ -337,9 +309,8 @@ internal object DetailMediaRow {
             MediaTab.CLEARART -> {
                 listOf(
                     ImageOverrideMenuItem(
-                        label = "Set as Logo",
-                        description = "Show this transparent art as the title's logo " +
-                            "on the detail header, landscape cards and hero",
+                        labelRes = R.string.detail_override_set_as_logo,
+                        descriptionRes = R.string.detail_override_set_as_logo_desc,
                         screen = ImageOverrides.SCREEN_LOGO
                     )
                 ) + resetRow(hasOverride)
@@ -347,17 +318,16 @@ internal object DetailMediaRow {
             MediaTab.CHARACTER_ART -> {
                 listOf(
                     ImageOverrideMenuItem(
-                        label = "Set as Logo",
-                        description = "Show this transparent character cutout as the title's " +
-                            "logo (not a backdrop: transparency would reveal the surface behind it)",
+                        labelRes = R.string.detail_override_set_as_logo,
+                        descriptionRes = R.string.detail_override_set_as_character_desc,
                         screen = ImageOverrides.SCREEN_LOGO
                     )
                 ) + resetRow(hasOverride)
             }
             MediaTab.DISC_ART -> listOf(
                 ImageOverrideMenuItem(
-                    label = "No surface uses disc art yet",
-                    description = "Disc art is view-only for now. You can open it fullscreen.",
+                    labelRes = R.string.detail_override_no_disc_surface,
+                    descriptionRes = R.string.detail_override_disc_view_only_desc,
                     screen = null,
                     isEnabled = false
                 )
@@ -370,33 +340,33 @@ internal object DetailMediaRow {
 
     private fun backdropRows(): List<ImageOverrideMenuItem> = listOf(
         ImageOverrideMenuItem(
-            label = "Set as Detail backdrop",
-            description = "Show this still on the title's detail page",
+            labelRes = R.string.detail_override_set_as_detail,
+            descriptionRes = R.string.detail_override_set_as_detail_desc,
             screen = ImageOverrides.SCREEN_DETAIL
         ),
         ImageOverrideMenuItem(
-            label = "Set as Streams backdrop",
-            description = "Show this still behind the source list",
+            labelRes = R.string.detail_override_set_as_streams,
+            descriptionRes = R.string.detail_override_set_as_streams_desc,
             screen = ImageOverrides.SCREEN_STREAMS
         ),
         ImageOverrideMenuItem(
-            label = "Set as Player splash",
-            description = "Show this still on the loading splash before playback",
+            labelRes = R.string.detail_override_set_as_player_splash,
+            descriptionRes = R.string.detail_override_set_as_player_splash_desc,
             screen = ImageOverrides.SCREEN_PLAYER_SPLASH
         ),
         ImageOverrideMenuItem(
-            label = "Set as Home hero backdrop",
-            description = "Show this still when the title is featured on Home",
+            labelRes = R.string.detail_override_set_as_home_hero,
+            descriptionRes = R.string.detail_override_set_as_home_hero_desc,
             screen = ImageOverrides.SCREEN_HOME_HERO
         ),
         ImageOverrideMenuItem(
-            label = "Set as Landscape card",
-            description = "Show this artwork on the title's landscape cards",
+            labelRes = R.string.detail_override_set_as_landscape,
+            descriptionRes = R.string.detail_override_set_as_landscape_art_desc,
             screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
         ),
         ImageOverrideMenuItem(
-            label = "Set as backdrop (all screens)",
-            description = "Show this still everywhere the title's backdrop appears",
+            labelRes = R.string.detail_override_set_as_all,
+            descriptionRes = R.string.detail_override_set_as_all_desc,
             screen = ImageOverrides.SCREEN_ALL
         )
     )
@@ -407,8 +377,8 @@ internal object DetailMediaRow {
         } else {
             listOf(
                 ImageOverrideMenuItem(
-                    label = "Reset to default",
-                    description = "Go back to the artwork TMDB offers",
+                    labelRes = R.string.detail_override_reset,
+                    descriptionRes = R.string.detail_override_reset_desc,
                     screen = null,
                     isDestructive = true
                 )

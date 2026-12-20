@@ -5,7 +5,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 
 /**
@@ -40,7 +42,7 @@ fun MobileBackButton(
     IconButton(onClick = onBack, modifier = modifier) {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = stringResource(R.string.remote_desc_back),
             tint = KBTextHi
         )
     }

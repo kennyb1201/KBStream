@@ -78,7 +78,7 @@ class EpisodeUnavailableBadgeContractTest {
         val card = episodeCardSlice()
         assertTrue(
             "the card must say UNAVAILABLE",
-            card.contains("\"UNAVAILABLE\"")
+            card.contains("R.string.episode_unavailable")
         )
         assertTrue(
             "and place it at the top-right",

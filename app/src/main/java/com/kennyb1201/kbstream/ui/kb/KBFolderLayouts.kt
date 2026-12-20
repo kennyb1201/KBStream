@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.kb
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -151,7 +153,7 @@ private fun SourceTabs(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TabChip(
-            label = "All",
+            label = stringResource(R.string.app_all),
             selected = selectedSourceId == null,
             onClick = { onSelectSource(null) }
         )

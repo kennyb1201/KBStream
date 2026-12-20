@@ -178,7 +178,7 @@ class SettingsSearchContractTest {
         val rail = rail()
         assertTrue(
             "no search field in the rail",
-            rail.contains("placeholder = \"Search settings\"")
+            rail.contains("R.string.settings_search_settings")
         )
         assertTrue(
             "focus alone would raise the full-screen Fire TV keyboard over the results",

@@ -804,18 +804,18 @@ private fun SportsHeaderMobile(
         ) {
             HeaderIconButtonMobile(
                 icon = Icons.Filled.Search,
-                contentDescription = "Search",
+                contentDescription = stringResource(R.string.search_field_label),
                 onClick = onSearchClick,
                 tint = if (searchActive) KBAccent else KBTextHi
             )
             HeaderIconButtonMobile(
                 icon = Icons.Filled.Refresh,
-                contentDescription = "Refresh",
+                contentDescription = stringResource(R.string.cw_widget_refresh),
                 onClick = onRefreshClick
             )
             HeaderIconButtonMobile(
                 icon = Icons.AutoMirrored.Filled.List,
-                contentDescription = "Leagues",
+                contentDescription = stringResource(R.string.sports_leagues),
                 onClick = onLeaguesClick
             )
         }
@@ -951,14 +951,14 @@ private fun LeagueViewToggleMobile(
     ) {
         LeagueViewIconChipMobile(
             icon = Icons.Filled.SportsScore,
-            contentDescription = "Games",
+            contentDescription = stringResource(R.string.sports_games),
             isSelected = selected == LeagueView.GAMES
         ) {
             onSelect(LeagueView.GAMES)
         }
         LeagueViewIconChipMobile(
             icon = Icons.Filled.Leaderboard,
-            contentDescription = "Standings",
+            contentDescription = stringResource(R.string.sports_standings),
             isSelected = selected == LeagueView.STANDINGS
         ) {
             onSelect(LeagueView.STANDINGS)
@@ -3064,14 +3064,14 @@ private fun LeagueToggleRowMobile(
         KBButton(
             label = "",
             leadingIcon = androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp,
-            contentDescription = "Move league up",
+            contentDescription = stringResource(R.string.sports_move_league_up),
             enabled = canMoveUp,
             onClick = onMoveUp
         )
         KBButton(
             label = "",
             leadingIcon = androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
-            contentDescription = "Move league down",
+            contentDescription = stringResource(R.string.sports_move_league_down),
             enabled = canMoveDown,
             onClick = onMoveDown
         )

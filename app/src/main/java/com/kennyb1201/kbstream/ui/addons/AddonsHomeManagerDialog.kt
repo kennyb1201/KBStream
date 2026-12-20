@@ -769,7 +769,7 @@ private fun UnifiedManagerRow(
             if (row.isPinned) {
                 Icon(
                     imageVector = Icons.Filled.PushPin,
-                    contentDescription = "Pinned above your other rails",
+                    contentDescription = stringResource(R.string.addons_pinned_above_your_other_rails),
                     tint = KBAccent,
                     modifier = Modifier.padding(start = 6.dp).size(13.dp)
                 )
@@ -849,7 +849,7 @@ private fun UnifiedManagerRow(
                 } else {
                     CatalogIconButton(
                         icon = Icons.Filled.Edit,
-                        contentDescription = "Rename catalog",
+                        contentDescription = stringResource(R.string.addons_rename_catalog_2),
                         onClick = onRename,
                         modifier = Modifier.size(38.dp)
                     )
@@ -862,7 +862,7 @@ private fun UnifiedManagerRow(
                     // list that no longer loads can still be taken off Home.
                     CatalogIconButton(
                         icon = Icons.Filled.Delete,
-                        contentDescription = "Remove from Home",
+                        contentDescription = stringResource(R.string.library_remove_from_home),
                         tint = KBDanger,
                         onClick = onRemove,
                         modifier = Modifier.size(38.dp).focusRequester(rowFocus.remove)
@@ -899,7 +899,7 @@ private fun UnifiedManagerRow(
                     Spacer(modifier = Modifier.width(4.dp))
                     CatalogIconButton(
                         icon = Icons.Filled.ArrowUpward,
-                        contentDescription = "Move up one",
+                        contentDescription = stringResource(R.string.addons_move_up_one),
                         tint = KBTextHi,
                         enabled = row.canMoveUp,
                         onClick = { onMove(CatalogRowFocus.Slot.UP, -1) },
@@ -908,7 +908,7 @@ private fun UnifiedManagerRow(
                     Spacer(modifier = Modifier.width(4.dp))
                     CatalogIconButton(
                         icon = Icons.Filled.ArrowDownward,
-                        contentDescription = "Move down one",
+                        contentDescription = stringResource(R.string.addons_move_down_one),
                         tint = KBTextHi,
                         enabled = row.canMoveDown,
                         onClick = { onMove(CatalogRowFocus.Slot.DOWN, +1) },

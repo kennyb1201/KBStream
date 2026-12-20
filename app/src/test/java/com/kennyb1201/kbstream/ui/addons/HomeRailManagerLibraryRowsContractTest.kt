@@ -153,7 +153,7 @@ class HomeRailManagerLibraryRowsContractTest {
         assertTrue(
             "the row carries a REMOVE button, tinted as the destructive action it is",
             dialog.contains("icon = Icons.Filled.Delete") &&
-                dialog.contains("contentDescription = \"Remove from Home\"") &&
+                dialog.contains("contentDescription = stringResource(R.string.library_remove_from_home)") &&
                 dialog.contains("tint = KBDanger")
         )
         assertTrue(

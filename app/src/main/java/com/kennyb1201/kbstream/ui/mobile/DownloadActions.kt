@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.mobile
 
 import android.content.Context
 import android.content.Intent
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -257,7 +259,7 @@ internal const val DownloadMissingMessage = "This download is no longer on this 
 @Composable
 internal fun DownloadedBadge(modifier: Modifier = Modifier) {
     Text(
-        text = "DOWNLOADED",
+        text = stringResource(R.string.app_downloaded),
         color = KBVoid,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
@@ -291,7 +293,7 @@ internal fun MobileDownloadAction(
         // a bug (spec §5 - this is the one gate that must be learnable rather
         // than invisible).
         Text(
-            text = "$label · $disabledReason",
+            text = stringResource(R.string.guide_grid_channel_line, label, disabledReason),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 2,

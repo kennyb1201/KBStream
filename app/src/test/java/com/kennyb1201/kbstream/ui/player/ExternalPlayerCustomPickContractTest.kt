@@ -210,7 +210,7 @@ class ExternalPlayerCustomPickContractTest {
         )
         assertTrue(
             "and offered as a row beside the detected players",
-            screen.contains("\"Choose custom app…\"")
+            screen.contains("R.string.settings_choose_custom_app_2")
         )
         val dialog = screen.substringAfter("private fun SettingsCustomPlayerDialog(")
             .substringBefore("/**\n * A labeled option row for the audio-tuning settings")
@@ -227,7 +227,7 @@ class ExternalPlayerCustomPickContractTest {
         // replaced is a pick the viewer cannot back out of.
         assertTrue(
             "the dialog puts detection back",
-            dialog.contains("\"Detected players only\"") &&
+            dialog.contains("R.string.settings_detected_players_only") &&
                 screen.contains("AppPreferences.setCustomExternalPlayer(context, null, null)")
         )
         // A hand-picked app outranks the probe, so a detected chip that is

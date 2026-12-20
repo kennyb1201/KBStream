@@ -357,7 +357,7 @@ class MobileBillboardContractTest {
         assertTrue(home.contains(".align(Alignment.BottomCenter)"))
         assertTrue(home.contains("padding(start = 16.dp, end = 16.dp, bottom = 10.dp)"))
         assertTrue(
-            home.contains("\"Page \${pagerState.currentPage + 1} of \${pages.size}\"")
+            home.contains("R.string.home_billboard_page_of")
         )
         assertFalse(
             "the visible counter Text must be deleted",
@@ -389,7 +389,7 @@ class MobileBillboardContractTest {
         // drawn by the billboard outside MobileHero altogether: the way out of a
         // playing trailer and the page's position never fade with the copy.
         val fadedFrom = hero.indexOf(".align(Alignment.BottomStart)")
-        val closeMark = hero.indexOf("contentDescription = \"Stop trailer\"")
+        val closeMark = hero.indexOf("R.string.detail_stop_trailer_2")
         assertTrue("the page draws its own close mark", closeMark >= 0)
         assertTrue(
             "the close mark must sit outside the faded column",

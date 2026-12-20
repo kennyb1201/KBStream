@@ -744,7 +744,7 @@ private fun AddonRowMobile(
                     }
                     if (addon.catalogs.isNotEmpty()) {
                         AddonPill(
-                            text = "${addon.catalogs.size} " +
+                            text = stringResource(R.string.addons_1_value, addon.catalogs.size) +
                                 if (addon.catalogs.size == 1) {
                                     stringResource(R.string.addons_catalog_singular)
                                 } else {

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KB_EASE
@@ -501,6 +503,7 @@ fun MobileNavRail(
 private fun MobileProfileButton(onClick: () -> Unit) {
     val activeProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
     val name = activeProfile?.name?.takeIf { it.isNotBlank() } ?: "PROFILES"
+    val profileDescription = stringResource(R.string.profiles_switch_profile_1_value, name)
 
     Box(
         modifier = Modifier
@@ -508,7 +511,7 @@ private fun MobileProfileButton(onClick: () -> Unit) {
             .height(64.dp)
             .clip(KBShapePill)
             .semantics {
-                contentDescription = "Switch profile, $name"
+                contentDescription = profileDescription
             }
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center

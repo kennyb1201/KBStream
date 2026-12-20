@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,7 +82,7 @@ fun KBProfileAvatar(
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_profile_manage),
-                contentDescription = "Manage profiles",
+                contentDescription = stringResource(R.string.profile_picker_manage_description),
                 tint = KBTextLo,
                 modifier = Modifier.size(size * 0.4f)
             )

@@ -77,11 +77,11 @@ class TorBoxReviewDialogFocusContractTest {
         assertTrue(
             "KEEP carries the requester and is the first button drawn",
             body.contains("modifier = Modifier.focusRequester(keepFocusRequester)") &&
-                body.indexOf("label = \"KEEP\"") < body.indexOf("REMOVE ")
+                body.indexOf("R.string.settings_keep") < body.indexOf("REMOVE ")
         )
         assertTrue(
             "KEEP is enabled whatever is ticked, so the dialog always has a landing spot",
-            !body.substring(body.indexOf("label = \"KEEP\""), body.indexOf("REMOVE "))
+            !body.substring(body.indexOf("R.string.settings_keep"), body.indexOf("REMOVE "))
                 .contains("enabled = false")
         )
         assertTrue(
@@ -116,7 +116,7 @@ class TorBoxReviewDialogFocusContractTest {
         )
         assertTrue(
             "the KEEP button is built after the rows, i.e. below them",
-            body.indexOf("label = \"KEEP\"") > rowsStart
+            body.indexOf("R.string.settings_keep") > rowsStart
         )
         assertTrue(
             "the row's own height is still reserved against the list's cap",

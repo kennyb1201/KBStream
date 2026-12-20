@@ -176,7 +176,7 @@ class AttributionCreditContractTest {
         val detail = readMainSource(DETAIL)
         assertTrue(
             "the detail screen no longer links the Simkl-watched title",
-            detail.contains("simklPageUrl?.let { url ->") && detail.contains("\"View on Simkl\"")
+            detail.contains("simklPageUrl?.let { url ->") && detail.contains("R.string.detail_view_on_simkl")
         )
         assertTrue(
             "the link must be built from Simkl's own id for the show",

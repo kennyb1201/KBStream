@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
+import androidx.annotation.StringRes
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.BillboardTrailerMode
 
 /**
@@ -18,17 +20,20 @@ import com.kennyb1201.kbstream.data.settings.BillboardTrailerMode
  * rail focus to expand a card from, so the phone never offers this and a TV's
  * choice must not follow the account onto one.
  */
-internal enum class HomeLayout(val stored: String, val label: String, val description: String) {
+internal enum class HomeLayout(
+    val stored: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descriptionRes: Int
+) {
     MODERN(
         stored = "modern",
-        label = "Modern",
-        description = "The hero follows the card you are on. The layout Home has always used."
+        labelRes = R.string.settings_home_layout_modern,
+        descriptionRes = R.string.settings_home_layout_modern_desc
     ),
     SPOTLIGHT(
         stored = "spotlight",
-        label = "Spotlight",
-        description = "A big cycling billboard up top, and the focused card expands in place " +
-            "with its details and trailer - the Netflix-style hover preview."
+        labelRes = R.string.settings_home_layout_spotlight,
+        descriptionRes = R.string.settings_home_layout_spotlight_desc
     );
 
     companion object {

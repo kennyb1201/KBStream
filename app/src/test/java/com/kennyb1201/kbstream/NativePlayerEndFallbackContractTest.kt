@@ -130,7 +130,7 @@ class NativePlayerEndFallbackContractTest {
         )
         assertTrue(
             "and it says so - the exact text the field report quoted",
-            countdown.contains("Paused - playing next when you resume")
+            countdown.contains("R.string.player_paused_playing_next_when_you_resume")
         )
     }
 

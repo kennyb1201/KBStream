@@ -754,13 +754,13 @@ private fun ManagerRowMobile(
                 )
                 ManagerActionMobile(
                     icon = Icons.Filled.ArrowUpward,
-                    contentDescription = "Move up one",
+                    contentDescription = stringResource(R.string.addons_move_up_one),
                     enabled = row.canMoveUp,
                     onClick = { onMove(-1) }
                 )
                 ManagerActionMobile(
                     icon = Icons.Filled.ArrowDownward,
-                    contentDescription = "Move down one",
+                    contentDescription = stringResource(R.string.addons_move_down_one),
                     enabled = row.canMoveDown,
                     onClick = { onMove(+1) }
                 )

@@ -58,7 +58,7 @@ class BatchHFourthRoundContractTest {
         assertTrue(guide.contains("contentDescription = spoken"))
         assertTrue(guide.contains("\"Move up\""))
         assertTrue(sports.contains("\"Move league up\""))
-        assertTrue(guideMobile.contains("contentDescription = \"Move group up\""))
+        assertTrue(guideMobile.contains("R.string.guide_move_group_up"))
     }
 
     @Test

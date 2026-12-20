@@ -67,7 +67,7 @@ class MpvNextUpEndDeclaredContractTest {
         )
         assertTrue(
             "the mid-episode protection is what the hold is for and must not be lost",
-            source.contains("\"Paused - playing next when you resume\"")
+            source.contains("R.string.player_paused_playing_next_when_you_resume")
         )
     }
 

@@ -98,7 +98,6 @@ class AnimeTrackerSettingsRowsContractTest {
                 malDialog.contains("KBSecretField") ||
                 malDialog.contains("MalConfig.clientId")
         )
-        val strings = resourceStrings()
         assertTrue(
             "and 'connected as' comes from MAL's own /users/@me read, cached per profile",
             shared.contains("MalApiClient.viewerName(context)") &&

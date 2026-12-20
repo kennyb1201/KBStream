@@ -12,10 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.kb.KBContentItem
 import com.kennyb1201.kbstream.data.library.LibraryIds
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
@@ -386,7 +388,7 @@ fun KBFolderScreen(
                     viewModel.setGridOverride(if (showAsGrid) folderId else null)
                 },
                 PosterContextAction(
-                    label = "Go to Details",
+                    label = stringResource(R.string.action_go_to_details),
                     description = "Open this title's detail page"
                 ) {
                     // Where this menu's own drill-down is being opened from, so

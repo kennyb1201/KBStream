@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +39,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.filter
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LibraryIds
@@ -576,7 +578,7 @@ fun CatalogGridScreenMobile(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = "Couldn't load more — tap to retry",
+                                text = stringResource(R.string.home_couldnt_load_more_tap_to_retry),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = KBTextLo,
                                 maxLines = 1,
@@ -627,7 +629,7 @@ fun CatalogGridScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
-                            label = "Go to Details",
+                            label = stringResource(R.string.action_go_to_details),
                             description = "Open this title's detail page"
                         ) {
                             menuTarget = null

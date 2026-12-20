@@ -116,8 +116,7 @@ class UpNextNameWiringContractTest {
             val text = source(path)
             assertTrue(
                 "$path must keep its episode label",
-                text.contains("\"Season \$targetSeason \u2022 Episode \$targetEpisode\"") ||
-                    text.contains("\"Season \$targetSeason \\u2022 Episode \$targetEpisode\"")
+                text.contains("R.string.player_season_1_value_episode_2_value")
             )
         }
     }

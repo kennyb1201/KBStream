@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
 /**
@@ -268,8 +269,11 @@ internal class PlayerPanelSection(
             // now: the subtitles panel's ± pads write there (so the offset is
             // remembered for the show), and the audio-delay pills above move
             // the other.
-            syncLabel?.text = "Audio delay: ${PlayerTrackBridge.audioDelayMs}ms  ·  " +
-                "Subtitle offset: ${PlayerTrackBridge.subtitleOffsetMs}ms"
+            syncLabel?.text = activity.getString(
+                R.string.player_audio_delay_subtitle_offset,
+                PlayerTrackBridge.audioDelayMs,
+                PlayerTrackBridge.subtitleOffsetMs
+            )
 
             rebuildTrackRows(force = false)
         } finally {

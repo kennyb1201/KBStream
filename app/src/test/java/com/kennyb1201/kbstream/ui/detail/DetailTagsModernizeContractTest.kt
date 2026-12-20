@@ -204,7 +204,7 @@ class DetailTagsModernizeContractTest {
         assertTrue(genre.contains("KBFocusChip"))
         assertTrue(genre.contains("KBFocusPressed"))
         assertTrue(genre.contains("KBAccent"))
-        assertTrue(genre.contains("Browse genre"))
+        assertTrue(genre.contains("R.string.detail_browse_genre_1_value"))
         assertFalse("no raw Glow reintroduced", genre.contains("= Glow("))
         assertFalse("no selected state", genre.contains("KBSelectedFill"))
 
@@ -216,7 +216,7 @@ class DetailTagsModernizeContractTest {
         assertTrue(keyword.contains("KBFocusChip"))
         assertTrue(keyword.contains("KBFocusPressed"))
         assertTrue(keyword.contains("KBAccent"))
-        assertTrue(keyword.contains("Browse keyword"))
+        assertTrue(keyword.contains("R.string.detail_browse_keyword_1_value"))
         assertFalse("no raw Glow reintroduced", keyword.contains("= Glow("))
         assertFalse("no selected state", keyword.contains("KBSelectedFill"))
     }

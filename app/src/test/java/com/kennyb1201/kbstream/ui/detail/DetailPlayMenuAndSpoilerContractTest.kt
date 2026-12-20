@@ -88,11 +88,11 @@ class DetailPlayMenuAndSpoilerContractTest {
             .substringBefore("episodeMenu?.let { target ->")
         assertTrue(
             "the menu must offer Play from Beginning",
-            menu.contains("label = \"Play from Beginning\",")
+            menu.contains("R.string.detail_play_from_beginning")
         )
         assertTrue(
             "the menu must offer Play Manually",
-            menu.contains("label = \"Play Manually\",")
+            menu.contains("R.string.detail_play_manually")
         )
         assertTrue(
             "dismissing the menu must clear the gate through the one hand-back " +

@@ -43,8 +43,8 @@ class SportsHubStandingsContractTest {
         assertTrue(
             "the toggle offers both bodies, as a matched pair of icon chips",
             hub.contains("LeagueViewIconChip(") &&
-                hub.contains("contentDescription = \"Games\"") &&
-                hub.contains("contentDescription = \"Standings\"")
+                hub.contains("R.string.sports_games") &&
+                hub.contains("R.string.sports_standings")
         )
         assertTrue(
             "and the selected half says so to a screen reader as well as in accent",

@@ -1024,6 +1024,53 @@ class BatchO2StringsContractTest {
     }
 
     @Test
+    fun `o2 detector finds zero non-allowlisted visible literals and manifest agrees`() {
+        val hits = detectO2Sites()
+        val manifest = File(findProjectRoot(), "tools/o2_manifest.json").readText()
+        val manifestCount = Regex("\"candidates\":\\s*(\\d+)")
+            .find(manifest)?.groupValues?.get(1)?.toInt()
+            ?: error("manifest missing candidates")
+        assertEquals("manifest count must equal detector hits", manifestCount, hits.size)
+        assertEquals(
+            "manifest site list must equal detector hits",
+            manifestCount,
+            Regex("\"shape\":").findAll(manifest).count()
+        )
+        assertFalse("manifest still records USER_VISIBLE hits", manifest.contains("\"category\": \"USER_VISIBLE\""))
+        assertTrue("every manifest hit needs an explicit allowlist reason", manifest.contains("\"category\": \"ALLOWLIST\""))
+        assertFalse("manifest has an unexplained site", manifest.contains("\"reason\": null"))
+        val offenders = hits.filter { allowlistReason(it.file, it.shape, it.literal) == null }
+        assertTrue(
+            "non-allowlisted user-visible literals: " +
+                offenders.joinToString { "${it.file}:${it.line} ${it.shape} ${it.literal}" },
+            offenders.isEmpty()
+        )
+    }
+
+    @Test
+    fun `all R string references resolve and es de ja keep full parity`() {
+        val res = findResRoot()
+        fun names(locale: String): Set<String> = Regex("<string name=\"([a-z0-9_]+)\"")
+            .findAll(File(res, "$locale/strings.xml").readText())
+            .map { it.groupValues[1] }.toSet()
+        val base = names("values")
+        listOf("values-es", "values-de", "values-ja").forEach { locale ->
+            val translated = names(locale)
+            assertEquals("$locale missing keys", emptySet<String>(), base - translated)
+            assertEquals("$locale extra keys", emptySet<String>(), translated - base)
+        }
+        val refs = Regex("""R\.string\.([A-Za-z0-9_]+)""")
+        val missing = findMainRoot().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                refs.findAll(file.readText()).map { it.groupValues[1] }
+            }
+            .filter { it !in base }
+            .toSet()
+        assertEquals("unresolved R.string references", emptySet<String>(), missing)
+    }
+
+    @Test
     fun `per-app locale config and locale folders are scaffolded`() {
         val res = findResRoot()
         val locales = File(res, "xml/locales_config.xml").readText()
@@ -1050,6 +1097,135 @@ class BatchO2StringsContractTest {
             "Arabic/RTL waits for its dedicated pass",
             File(res, "values-ar").listFiles { file -> file.name.endsWith(".xml") }.orEmpty().isEmpty()
         )
+    }
+
+    private data class O2Hit(val file: String, val line: Int, val shape: String, val literal: String)
+
+    private fun stripInlineComment(input: String): String {
+        val out = StringBuilder()
+        var inString = false
+        var escaped = false
+        var i = 0
+        while (i < input.length) {
+            val ch = input[i]
+            if (inString) {
+                out.append(ch)
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                i++
+                continue
+            }
+            if (ch == '"') {
+                inString = true
+                out.append(ch)
+                i++
+                continue
+            }
+            if (ch == '/' && i + 1 < input.length && input[i + 1] == '/') break
+            out.append(ch)
+            i++
+        }
+        return out.toString()
+    }
+
+    private fun detectO2Sites(): List<O2Hit> {
+        val named = Regex("\\b(text|label|title|placeholder|contentDescription)\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+        val textCall = Regex("\\bText\\s*\\(\\s*(?:text\\s*=\\s*)?\"((?:[^\"\\\\]|\\\\.)*)\"")
+        val multilineText = Regex("\\bText\\s*\\(\\s*$")
+        val nextLiteral = Regex("^\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+        val valPrefix = Regex("\\b(?:val|var)\\s*$")
+        val hits = mutableListOf<O2Hit>()
+        findMainRoot().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .sortedBy { it.path }
+            .forEach { file ->
+                val rel = file.path.replace('\\', '/')
+                val lines = file.readLines()
+                lines.forEachIndexed { idx, line ->
+                    val stripped = line.trimStart()
+                    if (listOf("//", "*", "/*", "@").any { stripped.startsWith(it) }) return@forEachIndexed
+                    val code = stripInlineComment(line)
+                    if (rel.contains("PhoneUrlBridge.kt") &&
+                        code.contains("placeholder = \"https://example.com/manifest.json\"")
+                    ) return@forEachIndexed
+                    val seen = mutableSetOf<String>()
+                    named.findAll(code).forEach { m ->
+                        val param = m.groupValues[1]
+                        val literal = m.groupValues[2]
+                        val shape = "named:$param"
+                        if (valPrefix.containsMatchIn(code.substring(0, m.range.first))) return@forEach
+                        if (literal.length < 2) return@forEach
+                        if (!seen.add("${idx + 1}|$shape|$literal")) return@forEach
+                        hits.add(O2Hit(rel, idx + 1, shape, literal))
+                    }
+                    textCall.findAll(code).forEach { m ->
+                        val literal = m.groupValues[1]
+                        if (literal.length < 2) return@forEach
+                        if (!seen.add("${idx + 1}|Text|$literal")) return@forEach
+                        hits.add(O2Hit(rel, idx + 1, "Text", literal))
+                    }
+                    if (multilineText.containsMatchIn(code) && idx + 1 < lines.size) {
+                        val m2 = nextLiteral.find(lines[idx + 1])
+                        if (m2 != null && m2.groupValues[1].length >= 2) {
+                            val literal = m2.groupValues[1]
+                            if (seen.add("${idx + 2}|Text|$literal")) {
+                                hits.add(O2Hit(rel, idx + 2, "Text", literal))
+                            }
+                        }
+                    }
+                }
+            }
+        return hits
+    }
+
+    private fun isInternalLabel(literal: String): Boolean {
+        if (literal.isEmpty() || literal[0] !in 'a'..'z') return false
+        val dollar = literal.indexOf('$')
+        val head = if (dollar >= 0) {
+            if (dollar + 1 >= literal.length || literal[dollar + 1] != '{') return false
+            if (!literal.endsWith("}")) return false
+            literal.substring(0, dollar)
+        } else {
+            literal
+        }
+        return head.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '.' || it == '-' }
+    }
+
+    private fun allowlistReason(rel: String, shape: String, literal: String): String? {
+        if (literal.none { it in 'A'..'Z' || it in 'a'..'z' }) return "symbol-only display glyph"
+        if (literal == "KBSTREAM") return "brand wordmark"
+        if (shape == "named:label" && isInternalLabel(literal)) {
+            return "internal animation/trace/sync label"
+        }
+        if (shape == "named:label" && (rel.contains("data/bingecat/") || rel.contains("data/trackers/"))) {
+            return "internal sync/history progress label"
+        }
+        if (rel.endsWith("ui/detail/DetailMediaArt.kt") && shape == "named:title") {
+            return "media art card title data"
+        }
+        if (rel.endsWith("ui/home/HomeViewModel.kt") && shape == "named:title") {
+            return "guest spec fallback title, localized at display"
+        }
+        if (rel.endsWith("ui/detail/DetailScreen.kt") && shape == "named:title" &&
+            literal.startsWith("\$displayName S")
+        ) {
+            return "stream target title format pattern"
+        }
+        return null
+    }
+
+    private fun findProjectRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            if (File(dir, "tools/o2_manifest.json").isFile) return dir
+            dir = dir.parentFile
+        }
+        throw AssertionError("project root not found")
     }
 
     private fun findResRoot(): File {

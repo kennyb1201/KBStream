@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.components
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 
 import androidx.compose.foundation.background
@@ -373,7 +374,7 @@ fun LandscapeCard(
                         // contentDescription parameter is in scope here and
                         // would otherwise be the thing being assigned to.
                         .clearAndSetSemantics {
-                            this.contentDescription = "Rank $rank"
+                            this.contentDescription = context.getString(R.string.app_rank_1_value, rank)
                         }
                 )
             }

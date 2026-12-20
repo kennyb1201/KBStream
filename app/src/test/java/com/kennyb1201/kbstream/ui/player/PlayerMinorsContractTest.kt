@@ -46,7 +46,7 @@ class PlayerMinorsContractTest {
         )
         assertTrue(
             "F1: a known duration still shows the estimate, unchanged",
-            shown >= 0 && clock.contains("endsView.text = \"Ends at \$endsAtTime\$suffix\"")
+            shown >= 0 && clock.contains("R.string.player_ends_at_clock")
         )
         assertTrue(
             "F1: the same rule as the seek bar, which already reads it as no duration",
@@ -73,7 +73,7 @@ class PlayerMinorsContractTest {
             "F1: it writes the SAME shared views the chrome does, so both writers obey it",
             clock.contains("endsAtClock.visibility = View.GONE") &&
                 clock.contains("endsAtClock.visibility = View.VISIBLE") &&
-                clock.contains("endsAtClock.text = \"Ends at \$endsAt\${playerSleepSuffix()}\"") &&
+                clock.contains("R.string.player_ends_at_1_value_2_value") &&
                 exo.contains("endsAtClock = findViewById(R.id.chrome_ends_at)")
         )
     }
@@ -97,7 +97,7 @@ class PlayerMinorsContractTest {
         )
         assertTrue(
             "F1: while a known duration appends it to the ends line, as before",
-            chrome.contains("endsView.text = \"Ends at \$endsAtTime\$suffix\"")
+            chrome.contains("R.string.player_ends_at_clock")
         )
     }
 
@@ -172,7 +172,7 @@ class PlayerMinorsContractTest {
         assertTrue(
             "F3: and names itself, so the card does not look like it is still counting",
             runnable.substring(pause, decrement).contains(
-                "nextUpCountdown.text = \"Paused - playing next when you resume\""
+                "R.string.player_paused_playing_next_when_you_resume"
             )
         )
         assertTrue(
@@ -205,7 +205,7 @@ class PlayerMinorsContractTest {
                 "nextUpCountdownHandler.postDelayed(this, 1_000L)"
             ) &&
                 runnable.substring(pause, decrement).contains(
-                    "nextUpCountdown?.text = \"Paused - playing next when you resume\""
+                    "R.string.player_paused_playing_next_when_you_resume"
                 )
         )
         assertTrue(
@@ -216,7 +216,7 @@ class PlayerMinorsContractTest {
             "F3: the sleep timer's stop-and-clear behaviour is unchanged on both engines",
             runnable.contains("nextUpCountdownHeld = false") &&
                 runnable.contains("nextUpCountdownRemaining = 0") &&
-                runnable.contains("\"Stopping here - sleep timer\"")
+                runnable.contains("R.string.player_stopping_here_sleep_timer")
         )
     }
 

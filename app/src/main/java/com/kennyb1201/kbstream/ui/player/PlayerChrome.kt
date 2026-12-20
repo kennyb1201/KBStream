@@ -1428,7 +1428,11 @@ class PlayerChrome(
         endsView.visibility = View.VISIBLE
         val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
         val endsAtTime = DateFormats.time(System.currentTimeMillis() + remainingMs, endsFormatter)
-        endsView.text = "Ends at $endsAtTime$suffix"
+        endsView.text = endsView.context.getString(
+            R.string.player_ends_at_clock,
+            endsAtTime,
+            suffix
+        )
     }
 
     companion object {

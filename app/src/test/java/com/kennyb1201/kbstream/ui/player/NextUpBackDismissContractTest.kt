@@ -93,7 +93,7 @@ class NextUpBackDismissContractTest {
         )
         assertTrue(
             "it says what Back does now",
-            n.contains("or press BACK to dismiss")
+            n.contains("R.string.player_play_next_to_continue_or_press_back_dismiss")
         )
     }
 

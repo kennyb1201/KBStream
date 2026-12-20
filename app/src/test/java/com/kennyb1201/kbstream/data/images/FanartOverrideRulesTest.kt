@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.images
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.ImageOverrideRowRules
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
@@ -131,17 +132,19 @@ class FanartOverrideRulesTest {
             ImageOverrides.hasOverride(mapOf(key to ImageOverrides.FANART_PREFIX + fanart), 603, ImageOverrides.TYPE_LOGO)
         )
         val rows = DetailMediaRow.overrideRows(MediaTab.CLEARART, hasOverride = true)
-        assertEquals(listOf("Set as Logo", "Reset to default"), rows.map { it.label })
+        assertEquals(
+            listOf(R.string.detail_override_set_as_logo, R.string.detail_override_reset),
+            rows.map { it.labelRes }
+        )
         assertEquals(ImageOverrides.SCREEN_LOGO, rows.first().screen)
         val character = DetailMediaRow.overrideRows(MediaTab.CHARACTER_ART, hasOverride = false)
-        assertTrue(character.single().description.contains("transparent"))
-        assertTrue(character.single().description.contains("not a backdrop"))
+        assertEquals(R.string.detail_override_set_as_character_desc, character.single().descriptionRes)
     }
 
     @Test
     fun `disc art opens an explainer instead of silence`() {
         val rows = DetailMediaRow.overrideRows(MediaTab.DISC_ART, hasOverride = false)
-        assertEquals("No surface uses disc art yet", rows.single().label)
+        assertEquals(R.string.detail_override_no_disc_surface, rows.single().labelRes)
         assertFalse(rows.single().isEnabled)
     }
 }

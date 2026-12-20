@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
 /**
@@ -436,8 +437,11 @@ internal class MpvSettingsSection(
                 ui.stylePill(view, AppPreferences.getAudioNightMode(activity) == on)
             }
 
-            syncLabel?.text = "Audio delay: ${activity.audioDelayMs()}ms  ·  " +
-                "Subtitle offset: ${activity.subtitleOffsetMs()}ms"
+            syncLabel?.text = activity.getString(
+                R.string.player_audio_delay_subtitle_offset,
+                activity.audioDelayMs(),
+                activity.subtitleOffsetMs()
+            )
 
             // The tuning pills mark the OVERRIDE, not the resolved value: -1 is
             // the "Global" pill, which is why the row reads the same here as it

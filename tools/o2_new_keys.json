@@ -1,0 +1,482 @@
+[
+  {
+    "key": "addons_1_value",
+    "value": "%1$s ",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/AddonsScreenMobile.kt"
+  },
+  {
+    "key": "addons_edit",
+    "value": "Edit",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt"
+  },
+  {
+    "key": "addons_enter_an_id_1_value",
+    "value": "ENTER AN ID — %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt"
+  },
+  {
+    "key": "addons_move_down_in_this_list",
+    "value": "Move down in this list",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt"
+  },
+  {
+    "key": "addons_move_down_one",
+    "value": "Move down one",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt"
+  },
+  {
+    "key": "addons_move_up_in_this_list",
+    "value": "Move up in this list",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt"
+  },
+  {
+    "key": "addons_move_up_one",
+    "value": "Move up one",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt"
+  },
+  {
+    "key": "addons_pinned_above_your_other_rails",
+    "value": "Pinned above your other rails",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt"
+  },
+  {
+    "key": "addons_rename_catalog_2",
+    "value": "Rename catalog",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/AddonsHomeManagerDialog.kt"
+  },
+  {
+    "key": "addons_show_on_home_2",
+    "value": "Show on Home",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt"
+  },
+  {
+    "key": "addons_that_is_the_maximum_of_1_value",
+    "value": "That is the maximum of %1$s catalogs.",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/addons/CatalogBuilderScreen.kt"
+  },
+  {
+    "key": "app_1_value_rating",
+    "value": "%1$s rating",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/MdbListRatingChips.kt"
+  },
+  {
+    "key": "app_choose_a_profile_for_this_widget",
+    "value": "Choose a profile for this widget",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/widget/CwWidgetConfig.kt"
+  },
+  {
+    "key": "app_clear",
+    "value": "Clear",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchTextField.kt"
+  },
+  {
+    "key": "app_clear_key",
+    "value": "Clear key",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/KBTextField.kt"
+  },
+  {
+    "key": "app_downloaded",
+    "value": "DOWNLOADED",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DownloadActions.kt"
+  },
+  {
+    "key": "app_mobilenavicon_1_value",
+    "value": "mobileNavIcon-%1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/MobileBottomNav.kt"
+  },
+  {
+    "key": "app_paste",
+    "value": "Paste",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchTextField.kt"
+  },
+  {
+    "key": "app_paste_from_clipboard",
+    "value": "Paste from clipboard",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/KBTextField.kt"
+  },
+  {
+    "key": "app_rank_1_value",
+    "value": "Rank %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/touch/TouchLandscapeCard.kt"
+  },
+  {
+    "key": "app_unowned_cloud_titles",
+    "value": "Unowned cloud titles",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/TorBoxReviewDialogMobile.kt"
+  },
+  {
+    "key": "detail_1_1f",
+    "value": "%1$.1f",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_backdrop",
+    "value": "Backdrop",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_browse_genre_1_value",
+    "value": "Browse genre %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_browse_keyword_1_value",
+    "value": "Browse keyword %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_crew",
+    "value": "CREW",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_episode_1_value",
+    "value": "EPISODE %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_genre_1_value",
+    "value": "Genre %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_spoiler_click_to_reveal",
+    "value": "Spoiler — click to reveal",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "detail_stop_trailer_2",
+    "value": "Stop trailer",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
+  },
+  {
+    "key": "detail_this_review_contains_spoilers_click_to_reveal",
+    "value": "This review contains spoilers. Click to reveal.",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+  },
+  {
+    "key": "guide_favorite_channel",
+    "value": "Favorite channel",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt"
+  },
+  {
+    "key": "guide_move_group_down",
+    "value": "Move group down",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
+  },
+  {
+    "key": "guide_move_group_up",
+    "value": "Move group up",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt"
+  },
+  {
+    "key": "guide_ok_preview_ok_ok_watch",
+    "value": "OK preview · OK OK watch",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt"
+  },
+  {
+    "key": "guide_playlist_setup_2",
+    "value": "Playlist setup",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt"
+  },
+  {
+    "key": "guide_sports_hub",
+    "value": "Sports hub",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt"
+  },
+  {
+    "key": "home_couldnt_load_more_tap_to_retry",
+    "value": "Couldn't load more — tap to retry",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
+  },
+  {
+    "key": "home_open_calendar",
+    "value": "Open calendar",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt"
+  },
+  {
+    "key": "player_1_value",
+    "value": "%1$sx",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "player_1_value_2_value",
+    "value": "%1$s / %2$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "player_are_you_still_there_press_play_next",
+    "value": "Are you still there? Press PLAY NEXT to continue",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt"
+  },
+  {
+    "key": "player_ends_at_1_value_2_value",
+    "value": "Ends at %1$s%2$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_engine_1_value",
+    "value": "Engine: %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "player_file_1_value",
+    "value": "File: %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_no_channel_1_value",
+    "value": "NO CHANNEL %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_opening_in_the_external_player",
+    "value": "Opening in the external player…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_paused_playing_next_when_you_resume",
+    "value": "Paused - playing next when you resume",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "player_play_next_to_continue_or_press_back",
+    "value": "PLAY NEXT to continue, or press BACK to exit",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt"
+  },
+  {
+    "key": "player_playback_is_taking_too_long_to_start",
+    "value": "Playback is taking too long to start",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_playback_started_but_no_video_frames_are",
+    "value": "Playback started but no video frames are rendering%1$s. Both video surfaces (SurfaceView and TextureView) were tried on this TV. ",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_playing_next_in_1_value",
+    "value": "Playing next in %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt"
+  },
+  {
+    "key": "player_playing_next_when_this_episode_ends",
+    "value": "Playing next when this episode ends",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt"
+  },
+  {
+    "key": "player_season_1_value_episode_2_value",
+    "value": "Season %1$s • Episode %2$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt"
+  },
+  {
+    "key": "player_source",
+    "value": "Source: ",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "player_source_1_value",
+    "value": "Source: %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_stopping_here_sleep_timer",
+    "value": "Stopping here - sleep timer",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt"
+  },
+  {
+    "key": "player_the_stream_never_became_ready_buffered_1",
+    "value": "The stream never became ready (buffered %1$ss). This usually means the connection can't sustain the file's bitrate, the source went quiet, or the release has broken timestamps. Try a different source, a lower resolution, or a non-Dolby-Vision release.\n\n",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_this_tv_cant_play_dolby_vision_here",
+    "value": "This TV can't play Dolby Vision here — switching to HDR10…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_video_isnt_displaying",
+    "value": "Video isn't displaying",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_video_isnt_displaying_resetting_video_surface",
+    "value": "Video isn't displaying — resetting video surface…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_video_isnt_displaying_switching_to_textureview",
+    "value": "Video isn't displaying — switching to TextureView…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_video_isnt_displaying_trying_dolby_vision_compatibility",
+    "value": "Video isn't displaying — trying Dolby Vision compatibility mode…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "player_wrong_timing_hide_for_this_episode",
+    "value": "Wrong timing — hide for this episode",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "profiles_switch_profile_1_value",
+    "value": "Switch profile, %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/MobileBottomNav.kt"
+  },
+  {
+    "key": "search_1_value",
+    "value": "%1$sx",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_1_value_2_value_3_value",
+    "value": "%1$s · %2$s · %3$s↓",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_audio",
+    "value": "AUDIO",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_episodes",
+    "value": "EPISODES",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_open_subtitle_file",
+    "value": "OPEN SUBTITLE FILE",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_search_subtitles_online",
+    "value": "SEARCH SUBTITLES ONLINE…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_sources",
+    "value": "SOURCES",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_speed",
+    "value": "SPEED",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "search_subtitles",
+    "value": "SUBTITLES",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+  },
+  {
+    "key": "settings_1_value",
+    "value": "%1$sms",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "settings_1_value_2_value",
+    "value": "%1$s (%2$s)",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt"
+  },
+  {
+    "key": "settings_a_tv_only_blanks_the_screen_to",
+    "value": "A TV only blanks the screen to change rate when its own display setting allows it - Google TV calls it \"Match content frame rate\", Fire TV \"Match Original Frame Rate\". Without that, only a rate the panel can reach without blanking is possible.",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_android_path",
+    "value": "Android path",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_ask_every_time_system_chooser_2",
+    "value": "Ask every time (system chooser)",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_bitrate_1_value_kbps",
+    "value": "Bitrate: %1$s kbps",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "settings_choose_custom_app_2",
+    "value": "Choose custom app…",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_codec_1_value",
+    "value": "Codec: %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "settings_detected_players_only",
+    "value": "Detected players only",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_frame_rate_diagnostics",
+    "value": "FRAME RATE DIAGNOSTICS",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_last_request",
+    "value": "Last request",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_panel",
+    "value": "Panel",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_panels_answer",
+    "value": "Panel's answer",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+  },
+  {
+    "key": "settings_resolution_1_value",
+    "value": "Resolution: %1$s",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+  },
+  {
+    "key": "settings_unowned_cloud_titles",
+    "value": "Unowned cloud titles",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/TorBoxReviewDialog.kt"
+  },
+  {
+    "key": "sports_games",
+    "value": "Games",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
+  },
+  {
+    "key": "sports_in_possession",
+    "value": "In possession",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt"
+  },
+  {
+    "key": "sports_move_league_down",
+    "value": "Move league down",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
+  },
+  {
+    "key": "sports_move_league_up",
+    "value": "Move league up",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
+  },
+  {
+    "key": "sports_standings",
+    "value": "Standings",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
+  },
+  {
+    "key": "sync_6_digit_code",
+    "value": "6-digit code",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/sync/AccountAuthControls.kt"
+  },
+  {
+    "key": "sync_verify_code",
+    "value": "VERIFY CODE",
+    "file": "app/src/main/java/com/kennyb1201/kbstream/ui/sync/AccountAuthControls.kt"
+  }
+]

@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.bingecat
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import com.kennyb1201.kbstream.R
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.bingecat.BingeCatImportAttempt
 import com.kennyb1201.kbstream.data.bingecat.BingeCatImportFeedback
@@ -333,7 +334,11 @@ class BingeCatPublicListsViewModel @Inject constructor(
             BingeCatPublicLevel.Lists(
                 slug = parent.parentSlug,
                 subcategory = childSlug,
-                title = "${parent.parentName} · $childName"
+                title = getApplication<Application>().getString(
+                    R.string.bingecat_public_breadcrumb,
+                    parent.parentName,
+                    childName
+                )
             )
         )
         loadCards(parent.parentSlug, childSlug)

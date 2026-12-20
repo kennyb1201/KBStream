@@ -5432,7 +5432,7 @@ private fun SectionTitle(
                     imageVector = Icons.Filled.CalendarMonth,
                     // The word is on screen; the glyph says what pressing it
                     // gets you, which is the part the heading cannot.
-                    contentDescription = "Open calendar",
+                    contentDescription = stringResource(R.string.home_open_calendar),
                     tint = KBAccent,
                     modifier = Modifier
                         // The heading's own bottom inset, so the glyph centers

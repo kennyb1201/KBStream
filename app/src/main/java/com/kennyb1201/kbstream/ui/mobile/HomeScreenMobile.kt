@@ -2622,7 +2622,7 @@ private fun MobileHero(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
-                    contentDescription = "Stop trailer",
+                    contentDescription = stringResource(R.string.detail_stop_trailer_2),
                     tint = KBTextHi
                 )
             }
@@ -4059,6 +4059,11 @@ internal fun MobileBillboard(
                 // segment instead of animating it: position without motion.
                 val animateFill = !reducedMotion && cycleMs > 0L
                 val segmentColor = KBAccent
+                val billboardPageDescription = stringResource(
+                    R.string.home_billboard_page_of,
+                    pagerState.currentPage + 1,
+                    pages.size
+                )
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -4068,8 +4073,7 @@ internal fun MobileBillboard(
                         // the one place it earns its keep: announced, not drawn
                         // (the fill already says where the pager is to an eye).
                         .semantics {
-                            contentDescription =
-                                "Page ${pagerState.currentPage + 1} of ${pages.size}"
+                            contentDescription = billboardPageDescription
                         },
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -4502,7 +4506,7 @@ private fun MobileSection(
                 )
                 Icon(
                     imageVector = Icons.Filled.CalendarMonth,
-                    contentDescription = "Open calendar",
+                    contentDescription = stringResource(R.string.home_open_calendar),
                     tint = KBAccent,
                     modifier = Modifier.size(18.dp)
                 )

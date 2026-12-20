@@ -1333,7 +1333,7 @@ private fun MobileGuideTopBar(
             GuideIconPlate(onClick = onOpenGroups) {
                 Icon(
                     imageVector = Icons.Filled.Menu,
-                    contentDescription = "Groups",
+                    contentDescription = stringResource(R.string.guide_groups_2),
                     tint = KBTextHi
                 )
             }
@@ -1351,7 +1351,7 @@ private fun MobileGuideTopBar(
                         Icons.AutoMirrored.Filled.List
                     },
                     contentDescription = if (guideView == GuideViewMode.GRID) {
-                        "Grid view"
+                        stringResource(R.string.guide_grid_view)
                     } else {
                         stringResource(R.string.guide_list_view)
                     },
@@ -1363,7 +1363,7 @@ private fun MobileGuideTopBar(
             GuideIconPlate(onClick = onOpenSports) {
                 Icon(
                     imageVector = Icons.Filled.SportsSoccer,
-                    contentDescription = "Sports hub",
+                    contentDescription = stringResource(R.string.guide_sports_hub),
                     tint = KBAccent
                 )
             }
@@ -1371,7 +1371,7 @@ private fun MobileGuideTopBar(
         GuideIconPlate(onClick = onSetup) {
             Icon(
                 imageVector = Icons.Filled.Settings,
-                contentDescription = "Playlist setup",
+                contentDescription = stringResource(R.string.guide_playlist_setup_2),
                 tint = KBTextHi
             )
         }
@@ -1757,13 +1757,13 @@ private fun MobileGroupsDialog(
                         KBButton(
                             label = "",
                             leadingIcon = Icons.Filled.KeyboardArrowUp,
-                            contentDescription = "Move group up",
+                            contentDescription = stringResource(R.string.guide_move_group_up),
                             enabled = index > 0
                         ) { onMoveGroup(group, -1) }
                         KBButton(
                             label = "",
                             leadingIcon = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Move group down",
+                            contentDescription = stringResource(R.string.guide_move_group_down),
                             enabled = index < ordered.lastIndex
                         ) { onMoveGroup(group, 1) }
                         KBButton(label = if (hidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide)) {

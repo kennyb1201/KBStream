@@ -1,0 +1,702 @@
+{
+  "%1$s ": [
+    "%1$s ",
+    "%1$s ",
+    "%1$s "
+  ],
+  "Edit": [
+    "Editar",
+    "Bearbeiten",
+    "編集"
+  ],
+  "ENTER AN ID — %1$s": [
+    "INTRODUCE UN ID — %1$s",
+    "EINE ID EINGEBEN — %1$s",
+    "IDを入力 — %1$s"
+  ],
+  "Move down in this list": [
+    "Bajar en esta lista",
+    "In dieser Liste nach unten",
+    "このリストで下へ移動"
+  ],
+  "Move down one": [
+    "Bajar uno",
+    "Eins nach unten",
+    "1つ下へ"
+  ],
+  "Move up in this list": [
+    "Subir en esta lista",
+    "In dieser Liste nach oben",
+    "このリストで上へ移動"
+  ],
+  "Move up one": [
+    "Subir uno",
+    "Eins nach oben",
+    "1つ上へ"
+  ],
+  "Pinned above your other rails": [
+    "Fijado encima de tus otros carriles",
+    "Über deinen anderen Reihen angeheftet",
+    "他のレールの上に固定"
+  ],
+  "Rename catalog": [
+    "Renombrar catálogo",
+    "Katalog umbenennen",
+    "カタログ名を変更"
+  ],
+  "Show on Home": [
+    "Mostrar en Inicio",
+    "Auf Startseite anzeigen",
+    "ホームに表示"
+  ],
+  "That is the maximum of %1$s catalogs.": [
+    "Ese es el máximo de %1$s catálogos.",
+    "Das ist das Maximum von %1$s Katalogen.",
+    "カタログは最大%1$s件です。"
+  ],
+  "%1$s rating": [
+    "valoración de %1$s",
+    "%1$s-Bewertung",
+    "%1$sの評価"
+  ],
+  "Choose a profile for this widget": [
+    "Elige un perfil para este widget",
+    "Profil für dieses Widget wählen",
+    "このウィジェットのプロフィールを選択"
+  ],
+  "Clear": [
+    "Borrar",
+    "Leeren",
+    "クリア"
+  ],
+  "Clear key": [
+    "Borrar clave",
+    "Schlüssel löschen",
+    "キーをクリア"
+  ],
+  "DOWNLOADED": [
+    "DESCARGADO",
+    "HERUNTERGELADEN",
+    "ダウンロード済み"
+  ],
+  "Paste": [
+    "Pegar",
+    "Einfügen",
+    "貼り付け"
+  ],
+  "Paste from clipboard": [
+    "Pegar del portapapeles",
+    "Aus Zwischenablage einfügen",
+    "クリップボードから貼り付け"
+  ],
+  "Rank %1$s": [
+    "Puesto %1$s",
+    "Rang %1$s",
+    "%1$s位"
+  ],
+  "Unowned cloud titles": [
+    "Títulos en la nube sin reclamar",
+    "Nicht beanspruchte Cloud-Titel",
+    "未所有のクラウドタイトル"
+  ],
+  "%1$.1f": [
+    "%1$.1f",
+    "%1$.1f",
+    "%1$.1f"
+  ],
+  "Backdrop": [
+    "Fondo",
+    "Hintergrund",
+    "背景"
+  ],
+  "Browse genre %1$s": [
+    "Explorar género %1$s",
+    "Genre %1$s durchsuchen",
+    "ジャンル%1$sをブラウズ"
+  ],
+  "Browse keyword %1$s": [
+    "Explorar palabra clave %1$s",
+    "Schlagwort %1$s durchsuchen",
+    "キーワード%1$sをブラウズ"
+  ],
+  "CREW": [
+    "EQUIPO",
+    "CREW",
+    "クルー"
+  ],
+  "EPISODE %1$s": [
+    "EPISODIO %1$s",
+    "EPISODE %1$s",
+    "エピソード %1$s"
+  ],
+  "Genre %1$s": [
+    "Género %1$s",
+    "Genre %1$s",
+    "ジャンル %1$s"
+  ],
+  "Spoiler — click to reveal": [
+    "Spoiler: haz clic para ver",
+    "Spoiler – zum Anzeigen klicken",
+    "ネタバレ — クリックで表示"
+  ],
+  "Stop trailer": [
+    "Detener tráiler",
+    "Trailer stoppen",
+    "予告編を停止"
+  ],
+  "This review contains spoilers. Click to reveal.": [
+    "Esta reseña contiene spoilers. Haz clic para ver.",
+    "Diese Rezension enthält Spoiler. Zum Anzeigen klicken.",
+    "このレビューにはネタバレが含まれています。クリックで表示。"
+  ],
+  "Favorite channel": [
+    "Canal favorito",
+    "Lieblingssender",
+    "お気に入りチャンネル"
+  ],
+  "Move group down": [
+    "Bajar grupo",
+    "Gruppe nach unten",
+    "グループを下へ移動"
+  ],
+  "Move group up": [
+    "Subir grupo",
+    "Gruppe nach oben",
+    "グループを上へ移動"
+  ],
+  "OK preview · OK OK watch": [
+    "OK vista previa · OK OK ver",
+    "OK Vorschau · OK OK ansehen",
+    "OK プレビュー · OK OK 視聴"
+  ],
+  "Playlist setup": [
+    "Configurar lista",
+    "Playlist einrichten",
+    "プレイリスト設定"
+  ],
+  "Sports hub": [
+    "Hub de deportes",
+    "Sport-Hub",
+    "スポーツハブ"
+  ],
+  "Couldn't load more — tap to retry": [
+    "No se pudo cargar más: toca para reintentar",
+    "Mehr konnte nicht geladen werden – tippen zum Wiederholen",
+    "さらに読み込めません — タップして再試行"
+  ],
+  "Open calendar": [
+    "Abrir calendario",
+    "Kalender öffnen",
+    "カレンダーを開く"
+  ],
+  "%1$sx": [
+    "%1$sx",
+    "%1$sx",
+    "%1$s倍"
+  ],
+  "%1$s / %2$s": [
+    "%1$s / %2$s",
+    "%1$s / %2$s",
+    "%1$s / %2$s"
+  ],
+  "Are you still there? Press PLAY NEXT to continue": [
+    "¿Sigues ahí? Pulsa PLAY NEXT para continuar",
+    "Bist du noch da? Drücke PLAY NEXT zum Fortfahren",
+    "まだ視聴中ですか？続けるにはPLAY NEXTを押してください"
+  ],
+  "Ends at %1$s%2$s": [
+    "Termina a las %1$s%2$s",
+    "Endet um %1$s%2$s",
+    "%1$s%2$sに終了"
+  ],
+  "Engine: %1$s": [
+    "Motor: %1$s",
+    "Engine: %1$s",
+    "エンジン: %1$s"
+  ],
+  "File: %1$s": [
+    "Archivo: %1$s",
+    "Datei: %1$s",
+    "ファイル: %1$s"
+  ],
+  "NO CHANNEL %1$s": [
+    "SIN CANAL %1$s",
+    "KEIN SENDER %1$s",
+    "チャンネルなし %1$s"
+  ],
+  "Opening in the external player…": [
+    "Abriendo en el reproductor externo…",
+    "Im externen Player öffnen…",
+    "外部プレーヤーで開いています…"
+  ],
+  "Paused - playing next when you resume": [
+    "En pausa: reproducirá el siguiente cuando reanudes",
+    "Pausiert – spielt als Nächstes nach Fortsetzen",
+    "一時停止中 — 再開すると次を再生します"
+  ],
+  "PLAY NEXT to continue, or press BACK to exit": [
+    "PLAY NEXT para continuar o BACK para salir",
+    "PLAY NEXT zum Fortfahren oder BACK zum Beenden",
+    "続けるにはPLAY NEXT、終了するにはBACKを押してください"
+  ],
+  "PLAY NEXT to continue, or press BACK to dismiss": [
+    "PLAY NEXT para continuar o BACK para descartar",
+    "PLAY NEXT zum Fortfahren oder BACK zum Ausblenden",
+    "続けるにはPLAY NEXT、閉じるにはBACKを押してください"
+  ],
+  "Playback is taking too long to start": [
+    "La reproducción tarda demasiado en iniciar",
+    "Wiedergabe braucht zu lange zum Starten",
+    "再生の開始に時間がかかりすぎています"
+  ],
+  "Playback started but no video frames are rendering%1$s. Both video surfaces (SurfaceView and TextureView) were tried on this TV. ": [
+    "La reproducción empezó pero no se renderizan fotogramas de vídeo%1$s. Se probaron ambas superficies de vídeo (SurfaceView y TextureView) en este televisor. ",
+    "Die Wiedergabe hat begonnen, aber es werden keine Videobilder dargestellt%1$s. Beide Videooberflächen (SurfaceView und TextureView) wurden auf diesem Fernseher versucht. ",
+    "再生は開始されましたが、映像フレームが表示されていません%1$s。このテレビで両方の映像サーフェス（SurfaceViewとTextureView）を試しました。 "
+  ],
+  "Playing next in %1$s": [
+    "Siguiente en %1$s",
+    "Nächstes in %1$s",
+    "%1$s後に次を再生"
+  ],
+  "Playing next when this episode ends": [
+    "Reproducir siguiente al terminar este episodio",
+    "Nächstes abspielen, wenn diese Folge endet",
+    "このエピソードが終わったら次を再生"
+  ],
+  "Season %1$s • Episode %2$s": [
+    "Temporada %1$s • Episodio %2$s",
+    "Staffel %1$s • Folge %2$s",
+    "シーズン %1$s • エピソード %2$s"
+  ],
+  "Source: ": [
+    "Fuente: ",
+    "Quelle: ",
+    "ソース: "
+  ],
+  "Source: %1$s": [
+    "Fuente: %1$s",
+    "Quelle: %1$s",
+    "ソース: %1$s"
+  ],
+  "Stopping here - sleep timer": [
+    "Terminando aquí: temporizador",
+    "Hier stoppen – Sleep-Timer",
+    "ここで停止 — スリープタイマー"
+  ],
+  "The stream never became ready (buffered %1$ss). This usually means the connection can't sustain the file's bitrate, the source went quiet, or the release has broken timestamps. Try a different source, a lower resolution, or a non-Dolby-Vision release.\n\n": [
+    "El flujo nunca estuvo listo (almacenado %1$ss). Suele indicar que la conexión no soporta la tasa del archivo, la fuente se detuvo o el archivo tiene marcas de tiempo dañadas. Prueba otra fuente, una resolución menor o una versión no Dolby Vision.\n\n",
+    "Der Stream wurde nie bereit (gepuffert %1$ss). Das liegt meist daran, dass die Verbindung die Dateibitrate nicht trägt, die Quelle verstummt ist oder die Datei defekte Zeitstempel hat. Versuche eine andere Quelle, eine niedrigere Auflösung oder eine Nicht-Dolby-Vision-Version.\n\n",
+    "ストリームが準備完了になりませんでした（バッファ %1$s秒）。接続がビットレートに追いつかない、ソースが停止した、またはタイムスタンプが壊れている可能性があります。別のソース、低い解像度、またはDolby Visionでない版をお試しください。\n\n"
+  ],
+  "This TV can't play Dolby Vision here — switching to HDR10…": [
+    "Este televisor no puede reproducir Dolby Vision aquí; cambiando a HDR10…",
+    "Dieser Fernseher kann hier kein Dolby Vision wiedergeben – Wechsel zu HDR10…",
+    "このテレビではDolby Visionを再生できないためHDR10に切り替えます…"
+  ],
+  "Video isn't displaying": [
+    "No se muestra el vídeo",
+    "Video wird nicht angezeigt",
+    "映像が表示されていません"
+  ],
+  "Video isn't displaying — resetting video surface…": [
+    "No se muestra el vídeo: restableciendo superficie…",
+    "Video wird nicht angezeigt – Oberfläche wird zurückgesetzt…",
+    "映像が表示されていません — 映像サーフェスをリセット中…"
+  ],
+  "Video isn't displaying — switching to TextureView…": [
+    "No se muestra el vídeo: cambiando a TextureView…",
+    "Video wird nicht angezeigt – Wechsel zu TextureView…",
+    "映像が表示されていません — TextureViewに切り替え中…"
+  ],
+  "Video isn't displaying — trying Dolby Vision compatibility mode…": [
+    "No se muestra el vídeo: probando modo compatible Dolby Vision…",
+    "Video wird nicht angezeigt – Dolby-Vision-Kompatibilitätsmodus…",
+    "映像が表示されていません — Dolby Vision互換モードを試行中…"
+  ],
+  "Wrong timing — hide for this episode": [
+    "Momento incorrecto: ocultar en este episodio",
+    "Falsches Timing – für diese Folge ausblenden",
+    "タイミングが違います — このエピソードでは非表示"
+  ],
+  "Switch profile, %1$s": [
+    "Cambiar perfil, %1$s",
+    "Profil wechseln, %1$s",
+    "プロフィールを切り替え、%1$s"
+  ],
+  "AUDIO": [
+    "AUDIO",
+    "AUDIO",
+    "オーディオ"
+  ],
+  "EPISODES": [
+    "EPISODIOS",
+    "EPISODEN",
+    "エピソード"
+  ],
+  "OPEN SUBTITLE FILE": [
+    "ABRIR ARCHIVO DE SUBTÍTULOS",
+    "UNTERTITELDATEI ÖFFNEN",
+    "字幕ファイルを開く"
+  ],
+  "SEARCH SUBTITLES ONLINE…": [
+    "BUSCAR SUBTÍTULOS EN LÍNEA…",
+    "UNTERTITEL ONLINE SUCHEN…",
+    "オンラインで字幕を検索…"
+  ],
+  "SOURCES": [
+    "FUENTES",
+    "QUELLEN",
+    "ソース"
+  ],
+  "SPEED": [
+    "VELOCIDAD",
+    "GESCHWINDIGKEIT",
+    "速度"
+  ],
+  "SUBTITLES": [
+    "SUBTÍTULOS",
+    "UNTERTITEL",
+    "字幕"
+  ],
+  "%1$sms": [
+    "%1$sms",
+    "%1$sms",
+    "%1$sms"
+  ],
+  "%1$s (%2$s)": [
+    "%1$s (%2$s)",
+    "%1$s (%2$s)",
+    "%1$s (%2$s)"
+  ],
+  "A TV only blanks the screen to change rate when its own display setting allows it - Google TV calls it \"Match content frame rate\", Fire TV \"Match Original Frame Rate\". Without that, only a rate the panel can reach without blanking is possible.": [
+    "Un televisor solo deja la pantalla en negro para cambiar la frecuencia si su ajuste de pantalla lo permite: Google TV lo llama \"Match content frame rate\", Fire TV \"Match Original Frame Rate\". Sin eso, solo es posible una frecuencia que el panel alcance sin apagarse.",
+    "Ein Fernseher blendet den Bildschirm nur zur Frequenzänderung aus, wenn seine eigene Anzeigeeinstellung es erlaubt – Google TV nennt es \"Match content frame rate\", Fire TV \"Match Original Frame Rate\". Ohne das ist nur eine Frequenz möglich, die das Panel ohne Ausblenden erreicht.",
+    "テレビが画面を暗転してリフレッシュレートを変更できるのは、ディスプレイ設定が許可している場合のみです。Google TVでは「Match content frame rate」、Fire TVでは「Match Original Frame Rate」と呼ばれます。これがない場合、画面を暗転せずに到達できるレートのみ利用できます。"
+  ],
+  "Android path": [
+    "Ruta de Android",
+    "Android-Pfad",
+    "Androidの経路"
+  ],
+  "Ask every time (system chooser)": [
+    "Preguntar siempre (selector del sistema)",
+    "Jedes Mal fragen (Systemauswahl)",
+    "毎回確認（システムの選択画面）"
+  ],
+  "Bitrate: %1$s kbps": [
+    "Tasa de bits: %1$s kbps",
+    "Bitrate: %1$s kbps",
+    "ビットレート: %1$s kbps"
+  ],
+  "Choose custom app…": [
+    "Elegir aplicación personalizada…",
+    "Eigene App wählen…",
+    "カスタムアプリを選択…"
+  ],
+  "Codec: %1$s": [
+    "Códec: %1$s",
+    "Codec: %1$s",
+    "コーデック: %1$s"
+  ],
+  "Detected players only": [
+    "Solo reproductores detectados",
+    "Nur erkannte Player",
+    "検出されたプレーヤーのみ"
+  ],
+  "FRAME RATE DIAGNOSTICS": [
+    "DIAGNÓSTICO DE FRECUENCIA",
+    "BILDRATE-DIAGNOSE",
+    "フレームレート診断"
+  ],
+  "Last request": [
+    "Última solicitud",
+    "Letzte Anfrage",
+    "最後のリクエスト"
+  ],
+  "Panel": [
+    "Panel",
+    "Panel",
+    "パネル"
+  ],
+  "Panel's answer": [
+    "Respuesta del panel",
+    "Antwort des Panels",
+    "パネルの応答"
+  ],
+  "Resolution: %1$s": [
+    "Resolución: %1$s",
+    "Auflösung: %1$s",
+    "解像度: %1$s"
+  ],
+  "Games": [
+    "Partidos",
+    "Spiele",
+    "試合"
+  ],
+  "In possession": [
+    "Con posesión",
+    "Im Ballbesitz",
+    "ボール保持"
+  ],
+  "Move league down": [
+    "Bajar liga",
+    "Liga nach unten",
+    "リーグを下へ移動"
+  ],
+  "Move league up": [
+    "Subir liga",
+    "Liga nach oben",
+    "リーグを上へ移動"
+  ],
+  "Standings": [
+    "Clasificación",
+    "Tabelle",
+    "順位表"
+  ],
+  "6-digit code": [
+    "Código de 6 dígitos",
+    "6-stelliger Code",
+    "6桁のコード"
+  ],
+  "VERIFY CODE": [
+    "VERIFICAR CÓDIGO",
+    "CODE BESTÄTIGEN",
+    "コードを確認"
+  ],
+  "★ %1$.1f": [
+    "★ %1$.1f",
+    "★ %1$.1f",
+    "★ %1$.1f"
+  ],
+  "Cancel": [
+    "Cancelar",
+    "Abbrechen",
+    "キャンセル"
+  ],
+  "Audio delay: %1$sms  ·  Subtitle offset: %2$sms": [
+    "Retardo de audio: %1$sms  ·  Desfase de subtítulos: %2$sms",
+    "Audioverzögerung: %1$sms  ·  Untertitelversatz: %2$sms",
+    "音声遅延: %1$sms  ·  字幕オフセット: %2$sms"
+  ],
+  "· %1$s": [
+    "· %1$s",
+    "· %1$s",
+    "· %1$s"
+  ],
+  "Speed: %1$sx • Aspect: %2$s": [
+    "Velocidad: %1$sx • Aspecto: %2$s",
+    "Geschwindigkeit: %1$sx • Format: %2$s",
+    "速度: %1$s倍 • アスペクト: %2$s"
+  ],
+  "Fit": [
+    "Ajustar",
+    "Anpassen",
+    "フィット"
+  ],
+  "Playback started but no video frames are rendering%1$s. Both video surfaces (SurfaceView and TextureView) were tried on this TV. %2$sIf Dolby Vision playback is on, try setting it to Off for this file, or choose a different source — a 1080p H.264 release usually plays on any device.": [
+    "La reproducción empezó pero no se renderizan fotogramas%1$s. Se probaron ambas superficies de vídeo (SurfaceView y TextureView) en este televisor. %2$sSi Dolby Vision está activado, prueba a desactivarlo para este archivo o elige otra fuente: una versión 1080p H.264 suele reproducirse en cualquier dispositivo.",
+    "Die Wiedergabe hat begonnen, aber es werden keine Videobilder dargestellt%1$s. Beide Videooberflächen (SurfaceView und TextureView) wurden auf diesem Fernseher versucht. %2$sWenn Dolby Vision aktiv ist, deaktiviere es für diese Datei oder wähle eine andere Quelle – eine 1080p-H.264-Version läuft meist auf jedem Gerät.",
+    "再生は開始されましたが、映像フレームが表示されていません%1$s。このテレビで両方の映像サーフェス（SurfaceViewとTextureView）を試しました。%2$sDolby Vision再生が有効な場合は、このファイルでオフにするか別のソースを選択してください。1080p H.264版は通常どのデバイスでも再生できます。"
+  ],
+  "Other sources were also tried automatically.%1$s": [
+    "También se probaron otras fuentes automáticamente.%1$s",
+    "Andere Quellen wurden ebenfalls automatisch versucht.%1$s",
+    "他のソースも自動で試しました。%1$s"
+  ],
+  "Page %1$s of %2$s": [
+    "Página %1$s de %2$s",
+    "Seite %1$s von %2$s",
+    "%2$sページ中%1$sページ"
+  ],
+  "%1$s categories": [
+    "%1$s categorías",
+    "%1$s Kategorien",
+    "%1$sカテゴリ"
+  ],
+  "Surprise me": [
+    "Sorpréndeme",
+    "Überrasch mich",
+    "おまかせ"
+  ],
+  "Couldn't play trailer": [
+    "No se pudo reproducir el tráiler",
+    "Trailer konnte nicht abgespielt werden",
+    "予告編を再生できませんでした"
+  ],
+  "Random episode": [
+    "Episodio aleatorio",
+    "Zufällige Folge",
+    "ランダムなエピソード"
+  ],
+  "Cast %1$s": [
+    "Reparto: %1$s",
+    "Besetzung: %1$s",
+    "出演: %1$s"
+  ],
+  "Director %1$s": [
+    "Director: %1$s",
+    "Regie: %1$s",
+    "監督: %1$s"
+  ],
+  "NETWORK": [
+    "CADENA",
+    "SENDER",
+    "ネットワーク"
+  ],
+  "PRODUCTION": [
+    "PRODUCCIÓN",
+    "PRODUKTION",
+    "制作"
+  ],
+  "This artwork is view-only for now. You can open it fullscreen.": [
+    "Este arte es solo de visualización por ahora. Puedes abrirlo a pantalla completa.",
+    "Dieses Artwork ist vorerst nur zur Ansicht. Du kannst es im Vollbild öffnen.",
+    "このアートワークは現在閲覧専用です。全画面で開けます。"
+  ],
+  "Set as Detail backdrop": [
+    "Usar como fondo de Detalle",
+    "Als Detail-Hintergrund festlegen",
+    "詳細画面の背景に設定"
+  ],
+  "Show this still on the title's detail page": [
+    "Mostrar esta imagen en la página de detalle",
+    "Dieses Standbild auf der Detailseite anzeigen",
+    "このスチルをタイトルの詳細ページに表示"
+  ],
+  "Set as Streams backdrop": [
+    "Usar como fondo de Fuentes",
+    "Als Quellen-Hintergrund festlegen",
+    "ソース画面の背景に設定"
+  ],
+  "Show this still behind the source list": [
+    "Mostrar esta imagen detrás de la lista de fuentes",
+    "Dieses Standbild hinter der Quellenliste anzeigen",
+    "このスチルをソース一覧の背後に表示"
+  ],
+  "Set as Player splash": [
+    "Usar como presentación del reproductor",
+    "Als Player-Startbild festlegen",
+    "プレーヤーのスプラッシュに設定"
+  ],
+  "Show this still on the loading splash before playback": [
+    "Mostrar esta imagen en la pantalla de carga antes de reproducir",
+    "Dieses Standbild auf dem Ladebildschirm vor der Wiedergabe anzeigen",
+    "このスチルを再生前の読み込み画面に表示"
+  ],
+  "Set as Home hero backdrop": [
+    "Usar como fondo principal de Inicio",
+    "Als Startseiten-Hero-Hintergrund festlegen",
+    "ホームのヒーロー背景に設定"
+  ],
+  "Show this still when the title is featured on Home": [
+    "Mostrar esta imagen cuando el título destaque en Inicio",
+    "Dieses Standbild anzeigen, wenn der Titel auf der Startseite hervorgehoben wird",
+    "タイトルがホームで特集される際にこのスチルを表示"
+  ],
+  "Set as Landscape card": [
+    "Usar como tarjeta horizontal",
+    "Als Querformat-Karte festlegen",
+    "横長カードに設定"
+  ],
+  "Show this still on the title's landscape cards": [
+    "Mostrar esta imagen en las tarjetas horizontales",
+    "Dieses Standbild auf den Querformat-Karten des Titels anzeigen",
+    "このスチルをタイトルの横長カードに表示"
+  ],
+  "Show this artwork on the title's landscape cards": [
+    "Mostrar este arte en las tarjetas horizontales",
+    "Dieses Artwork auf den Querformat-Karten des Titels anzeigen",
+    "このアートワークをタイトルの横長カードに表示"
+  ],
+  "Set as backdrop (all screens)": [
+    "Usar como fondo (todas las pantallas)",
+    "Als Hintergrund (alle Bildschirme) festlegen",
+    "背景に設定（全画面）"
+  ],
+  "Show this still everywhere the title's backdrop appears": [
+    "Mostrar esta imagen en todos los fondos del título",
+    "Dieses Standbild überall anzeigen, wo der Hintergrund des Titels erscheint",
+    "タイトルの背景が表示されるすべての場所にこのスチルを表示"
+  ],
+  "Set as Poster": [
+    "Usar como póster",
+    "Als Poster festlegen",
+    "ポスターに設定"
+  ],
+  "Show this artwork wherever the title's poster appears": [
+    "Mostrar este arte en todos los pósteres del título",
+    "Dieses Artwork überall anzeigen, wo das Poster des Titels erscheint",
+    "タイトルのポスターが表示されるすべての場所にこのアートワークを表示"
+  ],
+  "Set as Logo": [
+    "Usar como logo",
+    "Als Logo festlegen",
+    "ロゴに設定"
+  ],
+  "Show this transparent art as the title's logo on the detail header, landscape cards and hero": [
+    "Mostrar este arte transparente como logo en la cabecera de detalle, tarjetas horizontales y hero",
+    "Dieses transparente Artwork als Titel-Logo in Detailkopf, Querformat-Karten und Hero anzeigen",
+    "この透過アートをタイトルのロゴとして詳細ヘッダー、横長カード、ヒーローに表示"
+  ],
+  "Show this transparent character cutout as the title's logo (not a backdrop: transparency would reveal the surface behind it)": [
+    "Mostrar este recorte transparente como logo (no como fondo: la transparencia revelaría la superficie)",
+    "Diesen transparenten Charakter-Ausschnitt als Titel-Logo anzeigen (kein Hintergrund: Transparenz würde die Fläche dahinter zeigen)",
+    "この透過キャラクター切り抜きをタイトルのロゴとして表示（背景ではありません：透過すると背後の面が見えます）"
+  ],
+  "No surface uses disc art yet": [
+    "Ninguna superficie usa arte de disco todavía",
+    "Keine Oberfläche nutzt bisher Disc-Art",
+    "ディスクアートを使用する画面はまだありません"
+  ],
+  "Disc art is view-only for now. You can open it fullscreen.": [
+    "El arte de disco es solo de visualización. Puedes abrirlo a pantalla completa.",
+    "Disc-Art ist vorerst nur zur Ansicht. Du kannst es im Vollbild öffnen.",
+    "ディスクアートは現在閲覧専用です。全画面で開けます。"
+  ],
+  "Reset to default": [
+    "Restablecer predeterminado",
+    "Auf Standard zurücksetzen",
+    "デフォルトに戻す"
+  ],
+  "Go back to the artwork TMDB offers": [
+    "Volver al arte que ofrece TMDB",
+    "Zurück zu den Artworks von TMDB",
+    "TMDBが提供するアートに戻る"
+  ],
+  "Modern": [
+    "Moderno",
+    "Modern",
+    "モダン"
+  ],
+  "The hero follows the card you are on. The layout Home has always used.": [
+    "El hero sigue la tarjeta seleccionada. El diseño que Inicio siempre ha usado.",
+    "Der Hero folgt der fokussierten Karte. Das Layout, das die Startseite immer nutzte.",
+    "ヒーローがフォーカス中のカードに追従します。ホームがこれまで使ってきたレイアウトです。"
+  ],
+  "Spotlight": [
+    "Destacado",
+    "Spotlight",
+    "スポットライト"
+  ],
+  "A big cycling billboard up top, and the focused card expands in place with its details and trailer - the Netflix-style hover preview.": [
+    "Un gran cartel rotativo arriba y la tarjeta enfocada se amplía con detalles y tráiler: vista previa al estilo Netflix.",
+    "Ein großes rotierendes Billboard oben, und die fokussierte Karte vergrößert sich mit Details und Trailer – Vorschau im Netflix-Stil.",
+    "上部に大きな回転ビルボード、フォーカス中のカードは詳細と予告編付きでその場で拡大します（Netflix風のホバープレビュー）。"
+  ],
+  "%1$s · %2$s": [
+    "%1$s · %2$s",
+    "%1$s · %2$s",
+    "%1$s · %2$s"
+  ],
+  "Live TV": [
+    "TV en directo",
+    "Live-TV",
+    "ライブTV"
+  ],
+  "%1$s · %2$s · %3$s↓": [
+    "%1$s · %2$s · %3$s↓",
+    "%1$s · %2$s · %3$s↓",
+    "%1$s · %2$s · %3$s↓"
+  ]
+}

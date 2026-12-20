@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +107,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
@@ -2467,7 +2469,7 @@ private fun GroupsSidebar(
             .padding(end = 12.dp)
     ) {
         Text(
-            text = "GROUPS",
+            text = stringResource(R.string.guide_groups),
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
@@ -3384,7 +3386,7 @@ private fun GridDetailBlock(
             // while the preview is on; no hint when preview is off.
             if (showPreviewHint) {
                 Text(
-                    text = "OK preview · OK OK watch",
+                    text = stringResource(R.string.guide_ok_preview_ok_ok_watch),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,

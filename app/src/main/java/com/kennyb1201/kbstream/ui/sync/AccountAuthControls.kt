@@ -12,10 +12,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.GoogleSignIn
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.SyncAuthRules
@@ -177,14 +179,14 @@ fun EmailOtpControl(
                     code = value.filter { it.isDigit() }.take(6)
                     failed = false
                 },
-                placeholder = "6-digit code",
+                placeholder = stringResource(R.string.sync_6_digit_code),
                 keyboardType = KeyboardType.Number,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
             )
             KBButton(
-                label = "VERIFY CODE",
+                label = stringResource(R.string.sync_verify_code),
                 enabled = !busy && SyncAuthRules.normalizeOtpCode(code) != null,
                 modifier = Modifier
                     .fillMaxWidth()

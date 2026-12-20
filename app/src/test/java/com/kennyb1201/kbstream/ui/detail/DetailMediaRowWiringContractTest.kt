@@ -346,7 +346,7 @@ class DetailMediaRowWiringContractTest {
         assertTrue(
             "the card carries the mark",
             card.contains("if (unplayable) {") &&
-                card.contains("text = \"UNAVAILABLE\"")
+                card.contains("R.string.episode_unavailable")
         )
         assertTrue(
             "in its own corner, because the type badge still has to say WHAT the " +

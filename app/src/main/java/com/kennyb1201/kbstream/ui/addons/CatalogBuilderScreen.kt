@@ -470,30 +470,30 @@ private fun CatalogList(
                                 Icons.Filled.Visibility
                             },
                             tint = KBTextHi,
-                            contentDescription = "Show on Home",
+                            contentDescription = stringResource(R.string.addons_show_on_home_2),
                             onClick = { onToggleHidden(catalog.id) }
                         )
                         CatalogIconButton(
                             icon = Icons.Filled.ArrowUpward,
                             enabled = index > 0,
-                            contentDescription = "Move up in this list",
+                            contentDescription = stringResource(R.string.addons_move_up_in_this_list),
                             onClick = { onMove(catalog.id, -1) }
                         )
                         CatalogIconButton(
                             icon = Icons.Filled.ArrowDownward,
                             enabled = index < catalogs.lastIndex,
-                            contentDescription = "Move down in this list",
+                            contentDescription = stringResource(R.string.addons_move_down_in_this_list),
                             onClick = { onMove(catalog.id, 1) }
                         )
                         CatalogIconButton(
                             icon = Icons.Filled.Edit,
-                            contentDescription = "Edit",
+                            contentDescription = stringResource(R.string.addons_edit),
                             onClick = { onEdit(catalog.id) }
                         )
                         CatalogIconButton(
                             icon = Icons.Filled.Delete,
                             tint = KBDanger,
-                            contentDescription = "Delete",
+                            contentDescription = stringResource(R.string.settings_delete),
                             onClick = { onDelete(catalog) }
                         )
                     }
@@ -502,7 +502,7 @@ private fun CatalogList(
         }
         if (catalogs.size >= MAX_CUSTOM_CATALOGS) {
             Text(
-                text = "That is the maximum of $MAX_CUSTOM_CATALOGS catalogs.",
+                text = stringResource(R.string.addons_that_is_the_maximum_of_1_value, MAX_CUSTOM_CATALOGS),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -1558,7 +1558,7 @@ private fun CustomIdDialog(
                 .padding(20.dp)
         ) {
             Text(
-                text = "ENTER AN ID \u2014 ${field.label.uppercase()}",
+                text = stringResource(R.string.addons_enter_an_id_1_value, field.label.uppercase()),
                 color = KBAccent,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
@@ -1702,7 +1702,7 @@ private fun ConfirmDeleteDialog(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Remove \"$name\" and its rail from Home?",
+                text = stringResource(R.string.addons_remove_catalog_confirm, name),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium
             )

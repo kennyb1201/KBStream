@@ -105,7 +105,7 @@ class KeyFieldFocusAndClearContractTest {
     fun `the TV Clear chip is focusable, labelled and disappears with the value`() {
         val clear = field.substringAfter("fun KBClearChip(")
         assertTrue("drawn as a focusable chip", clear.contains("KBCard("))
-        assertTrue("announced to a D-pad user", clear.contains("contentDescription = \"Clear key\""))
+        assertTrue("announced to a D-pad user", clear.contains("contentDescription = stringResource(R.string.app_clear_key)"))
         assertTrue("the glyph is a Close", clear.contains("Icons.Filled.Close"))
         assertTrue(
             "hands focus back to the field once the value is blank",

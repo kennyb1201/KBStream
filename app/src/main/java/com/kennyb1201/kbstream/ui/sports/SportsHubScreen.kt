@@ -1268,19 +1268,19 @@ private fun SportsHeader(
         ) {
             HeaderIconButton(
                 icon = Icons.Filled.Search,
-                contentDescription = "Search",
+                contentDescription = stringResource(R.string.search_field_label),
                 onClick = onSearchClick,
                 tint = if (searchActive) KBAccent else KBTextHi,
                 focusRequester = searchFocusRequester,
             )
             HeaderIconButton(
                 icon = Icons.Filled.Refresh,
-                contentDescription = "Refresh",
+                contentDescription = stringResource(R.string.cw_widget_refresh),
                 onClick = onRefreshClick,
             )
             HeaderIconButton(
                 icon = Icons.AutoMirrored.Filled.List,
-                contentDescription = "Leagues",
+                contentDescription = stringResource(R.string.sports_leagues),
                 onClick = onLeaguesClick,
             )
             // The wall clock, LAST so its right edge is the header's right
@@ -2742,6 +2742,7 @@ private fun TeamColumn(
  */
 @Composable
 private fun PossessionBall(modifier: Modifier = Modifier) {
+    val possessionDescription = stringResource(R.string.sports_in_possession)
     Box(
         modifier = modifier
             .size(width = 11.dp, height = 8.dp)
@@ -2749,7 +2750,7 @@ private fun PossessionBall(modifier: Modifier = Modifier) {
             .background(KBAccent)
             // The ball is information, and it is drawn outside the text it
             // belongs to: a TalkBack pass over the header has to hear it.
-            .semantics { contentDescription = "In possession" }
+            .semantics { contentDescription = possessionDescription }
     )
 }
 
@@ -3637,12 +3638,12 @@ private fun LeagueViewToggle(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LeagueViewIconChip(
             icon = Icons.Filled.SportsScore,
-            contentDescription = "Games",
+            contentDescription = stringResource(R.string.sports_games),
             isSelected = selected == LeagueView.GAMES,
         ) { onSelect(LeagueView.GAMES) }
         LeagueViewIconChip(
             icon = Icons.Filled.Leaderboard,
-            contentDescription = "Standings",
+            contentDescription = stringResource(R.string.sports_standings),
             isSelected = selected == LeagueView.STANDINGS,
         ) { onSelect(LeagueView.STANDINGS) }
     }

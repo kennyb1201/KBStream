@@ -317,9 +317,7 @@ class GuideScreenMobileContractTest {
         assertTrue(
             "an icon-only button is silent, so it must be named for TalkBack",
             toggle.contains("contentDescription = if (guideView == GuideViewMode.GRID)") &&
-                toggle.contains("\"Grid view\"") &&
                 toggle.contains("R.string.guide_grid_view") &&
-                toggle.contains("\"List view\"") &&
                 toggle.contains("R.string.guide_list_view")
         )
         assertTrue(
@@ -332,10 +330,10 @@ class GuideScreenMobileContractTest {
         assertTrue(
             "the toggle must stay in the row's own order: after the groups button, " +
                 "before sports",
-            header.indexOf("contentDescription = \"Groups\"") <
+            header.indexOf("R.string.guide_groups_2") <
                 header.indexOf("GuideIconPlate(onClick = onToggleView)") &&
                 header.indexOf("GuideIconPlate(onClick = onToggleView)") <
-                header.indexOf("contentDescription = \"Sports hub\"")
+                header.indexOf("R.string.guide_sports_hub")
         )
         assertTrue(
             "mobile has no D-pad here, so the toggle takes no focus requester",

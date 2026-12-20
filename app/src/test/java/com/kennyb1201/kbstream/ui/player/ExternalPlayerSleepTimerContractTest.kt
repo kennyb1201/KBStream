@@ -76,7 +76,7 @@ class ExternalPlayerSleepTimerContractTest {
             runnable.contains("if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) {") &&
                 runnable.contains("nextUpCountdownHeld = false") &&
                 runnable.contains("nextUpCountdownRemaining = 0") &&
-                runnable.contains("nextUpCountdown?.text = \"Stopping here - sleep timer\"")
+                runnable.contains("R.string.player_stopping_here_sleep_timer")
         )
         assertTrue(
             "both timer returns happen BEFORE the countdown decrement and the " +

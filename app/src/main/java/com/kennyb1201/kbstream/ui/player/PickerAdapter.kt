@@ -220,7 +220,7 @@ class PickerAdapter(
         // The separator travels WITH the date, not with the title: a label line
         // is `S2E07 · Title · Nov 15, 2026`, and the dot has to survive whatever
         // the title does. In the label's own text, a long title would take it.
-        date.text = "\u00b7 $text"
+        date.text = date.context.getString(R.string.picker_date_dot, text)
         date.visibility = View.VISIBLE
     }
 
@@ -394,7 +394,7 @@ class PickerAdapter(
             val score = TextView(context).apply {
                 // The card's own format call, so the two can never round or
                 // localise one episode's number differently.
-                text = "%.1f".format(rating)
+                text = context.getString(R.string.picker_rating_format, rating)
                 textSize = RATING_SCORE_SIZE_SP
                 setTextColor(com.kennyb1201.kbstream.ui.theme.KBTextHi.toArgb())
                 typeface = runCatching {

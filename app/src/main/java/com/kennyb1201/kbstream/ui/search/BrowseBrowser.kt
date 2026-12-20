@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -326,10 +328,10 @@ internal fun SearchBrowseBrowser(
                 .fillMaxWidth()
                 .padding(horizontal = SEARCH_RAIL_EDGE_PADDING)
         ) {
-            KBSectionHeader(title = "Browse")
+            KBSectionHeader(title = stringResource(R.string.browse_rail_legacy))
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "${categories.size} categories",
+                text = stringResource(R.string.search_browse_categories_count, categories.size),
                 style = MaterialTheme.typography.labelMedium,
                 color = KBTextLo,
                 modifier = Modifier.padding(bottom = 6.dp)
@@ -358,7 +360,7 @@ internal fun SearchBrowseBrowser(
                 PickSomethingChip(onClick = onOpenPicker)
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Runtime, mood and source — let the app choose.",
+                    text = stringResource(R.string.search_runtime_mood_and_source_let_the_app),
                     style = MaterialTheme.typography.bodyMedium,
                     color = KBTextLo,
                     maxLines = 1,
@@ -460,7 +462,10 @@ internal fun SearchBrowseBrowser(
                 KBTextField(
                     value = filterQuery,
                     onValueChange = { filterQuery = it },
-                    placeholder = "Filter ${browseCategoryNounPlural(category.key)}",
+                    placeholder = stringResource(
+                        R.string.search_filter_placeholder,
+                        browseCategoryNounPlural(category.key)
+                    ),
                     // Manual mode: focus alone must not throw the leanback IME
                     // over the grid. The field takes focus silently, OK starts
                     // editing and Done ends it, which is the same contract the
@@ -483,7 +488,7 @@ internal fun SearchBrowseBrowser(
 
             if (filterQuery.isBlank()) {
                 BrowseActionChip(
-                    label = "Surprise me",
+                    label = stringResource(R.string.search_surprise_me),
                     icon = Icons.Filled.Shuffle,
                     onClick = {
                         category.entries.randomOrNull()?.let { entry ->
@@ -494,7 +499,7 @@ internal fun SearchBrowseBrowser(
                 )
             } else {
                 BrowseActionChip(
-                    label = "Clear",
+                    label = stringResource(R.string.app_clear),
                     icon = Icons.Filled.Clear,
                     onClick = { filterQuery = "" },
                     modifier = Modifier.padding(start = 10.dp)
@@ -510,7 +515,10 @@ internal fun SearchBrowseBrowser(
             when {
                 submenuLoading && category.entries.isEmpty() -> {
                     Text(
-                        text = "Resolving ${category.label.lowercase()}…",
+                        text = stringResource(
+                            R.string.search_resolving_category,
+                            category.label.lowercase()
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = KBTextLo,
                         modifier = Modifier.padding(
@@ -522,7 +530,7 @@ internal fun SearchBrowseBrowser(
 
                 category.entries.isEmpty() -> {
                     Text(
-                        text = "Nothing to browse here yet.",
+                        text = stringResource(R.string.search_nothing_to_browse_here_yet),
                         style = MaterialTheme.typography.bodySmall,
                         color = KBTextLo,
                         modifier = Modifier.padding(
@@ -793,7 +801,7 @@ private fun PickSomethingChip(onClick: () -> Unit, modifier: Modifier = Modifier
             modifier = Modifier.size(16.dp)
         )
         Text(
-            text = "Pick something",
+            text = stringResource(R.string.picker_title),
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             softWrap = false,

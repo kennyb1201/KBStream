@@ -203,7 +203,7 @@ class GuideSingleDoubleOkContractTest {
         assertTrue(
             "exact hint copy, conditional on preview on",
             detail.contains("if (showPreviewHint)") &&
-                detail.contains("\"OK preview · OK OK watch\"")
+                detail.contains("R.string.guide_ok_preview_ok_ok_watch")
         )
         val hint = detail.substringAfter("if (showPreviewHint)")
         assertFalse("the hint is a plain non-focusable Text", hint.contains("focusable("))

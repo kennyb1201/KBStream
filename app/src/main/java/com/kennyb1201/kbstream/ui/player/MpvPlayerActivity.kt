@@ -930,7 +930,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) {
                 nextUpCountdownHeld = false
                 nextUpCountdownRemaining = 0
-                nextUpCountdown?.text = "Stopping here - sleep timer"
+                nextUpCountdown?.text = getString(R.string.player_stopping_here_sleep_timer)
                 return
             }
             // A paused session must not advance (see the Exo engine's twin - its
@@ -948,7 +948,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // it always was.
             if (surface?.isPaused() != false && !endDeclared) {
                 if (nextUpCountdownRemaining > 0) {
-                    nextUpCountdown?.text = "Paused - playing next when you resume"
+                    nextUpCountdown?.text = getString(R.string.player_paused_playing_next_when_you_resume)
                     nextUpCountdownBar?.progress = nextUpCountdownRemaining
                 }
                 nextUpCountdownHandler.postDelayed(this, 1_000L)
@@ -965,7 +965,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 advanceToPendingNext()
                 return
             }
-            nextUpCountdown?.text = "Playing next in $nextUpCountdownRemaining"
+            nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
             // Drains with the number above it (see the Exo engine's twin).
             nextUpCountdownBar?.progress = nextUpCountdownRemaining
             nextUpCountdownHandler.postDelayed(this, 1_000L)
@@ -3055,7 +3055,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // beginMpvHoldScrub), so the denominator is real whenever this runs.
         val duration = surface?.durationMs()?.takeIf { it > 0 } ?: return
         val hint = ensureTouchHint()
-        hint.text = "${formatMillis(mpvScrubTargetMs)} / ${formatMillis(duration)}"
+        hint.text = getString(R.string.player_1_value_2_value, formatMillis(mpvScrubTargetMs), formatMillis(duration))
         hint.visibility = View.VISIBLE
         touchHintHandler.removeCallbacks(touchHintHider)
         touchHintHandler.postDelayed(touchHintHider, SCRUB_READOUT_HOLD_MS)
@@ -3091,7 +3091,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * played belongs to the INFO readout (see [diagnosticsText]).
      */
     private fun updateControlsInfo() {
-        speedButton?.text = "${playbackSpeed}x"
+        speedButton?.text = getString(R.string.player_1_value, playbackSpeed)
         aspectButton?.text = ASPECT_MODES.getOrElse(resizeModeIndex) { "Fit" }
         // This runs as the file opens and whenever a title fact changes, which
         // is exactly when the now-playing card needs to be told: the tick in
@@ -3442,7 +3442,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentPickerMode = mode
         val items = when (mode) {
             PickerMode.SOURCE -> {
-                pickerTitle?.text = "SOURCES"
+                pickerTitle?.text = getString(R.string.search_sources)
                 sources.map { stream ->
                     PickerItem(
                         label = stream.sourceLabel(),
@@ -3476,7 +3476,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
 
             PickerMode.AUDIO -> {
-                pickerTitle?.text = "AUDIO"
+                pickerTitle?.text = getString(R.string.search_audio)
                 surface?.audioTracks().orEmpty().map { track ->
                     PickerItem(
                         label = track.label,
@@ -3490,13 +3490,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
 
             PickerMode.SUBTITLE -> {
-                pickerTitle?.text = "SUBTITLES"
+                pickerTitle?.text = getString(R.string.search_subtitles)
                 val tracks = surface?.subtitleTracks().orEmpty()
                 // The two ways to bring in a subtitle mpv did not find in the
                 // container, in the same place the main player's picker puts
                 // them: a file off the device, and a search on OpenSubtitles.
                 val openFileItem = PickerItem(
-                    label = "OPEN SUBTITLE FILE",
+                    label = getString(R.string.search_open_subtitle_file),
                     isSelected = externalSubtitleUri != null,
                     onClick = {
                         dismissPicker()
@@ -3505,7 +3505,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
                 val searchItem = if (AppPreferences.getOpensubtitlesApiKey(this).isNotBlank()) {
                     PickerItem(
-                        label = "SEARCH SUBTITLES ONLINE\u2026",
+                        label = getString(R.string.search_search_subtitles_online),
                         onClick = {
                             dismissPicker()
                             startOnlineSubtitleSearch()
@@ -3518,7 +3518,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // picking one downloads it and hands the file to mpv.
                 val onlineRows = onlineSubResults.map { hit ->
                     PickerItem(
-                        label = "${hit.language.uppercase()} \u00b7 ${hit.fileName} \u00b7 ${hit.downloads}\u2193",
+                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads),
                         onClick = {
                             dismissPicker()
                             downloadOnlineSubtitle(hit)
@@ -3526,7 +3526,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     )
                 }
                 val offItem = PickerItem(
-                    label = "OFF",
+                    label = getString(R.string.addons_off_pill),
                     isSelected = tracks.none { it.selected } && externalSubtitleUri == null,
                     onClick = {
                         chooseSubtitlesOff()
@@ -3572,10 +3572,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
 
             PickerMode.SPEED -> {
-                pickerTitle?.text = "SPEED"
+                pickerTitle?.text = getString(R.string.search_speed)
                 SPEED_OPTIONS.map { speed ->
                     PickerItem(
-                        label = "${speed}x",
+                        label = getString(R.string.search_1_value, speed),
                         isSelected = speed == playbackSpeed,
                         onClick = {
                             chooseSpeed(speed)
@@ -3851,7 +3851,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (pickerOpen) dismissPicker()
         episodePickerSeason = episodePickerSeason ?: season
         episodePickerLoading = true
-        pickerTitle?.text = "EPISODES"
+        pickerTitle?.text = getString(R.string.search_episodes)
         openPickerPanel(episodePickerItems())
         requestEpisodeSeasons()
     }
@@ -4088,7 +4088,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // belongs to the rows it was drawn over, so it closes with them.
         pickerEpisodeMenu?.dismiss(restoreFocus = false)
         val items = episodePickerItems()
-        pickerTitle?.text = "EPISODES"
+        pickerTitle?.text = getString(R.string.search_episodes)
         bindEpisodeSeasonStrip()
         pickerList?.adapter = PickerAdapter(items)
         pickerLastFocus = null
@@ -5122,7 +5122,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun buildInfoPanel() {
         // Source row + addon icon, the same pair the main player's panel leads
         // with, from the same resolution (see [resolveAddonIdentity]).
-        infoSource?.text = "Source: " + (
+        infoSource?.text = getString(R.string.player_source) + (
             (currentAddonName ?: currentSourceLabel)?.trim()?.takeIf { it.isNotBlank() } ?: "—"
             )
         val logo = currentAddonLogoUrl
@@ -5145,7 +5145,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // This is the only place on screen that says which engine is drawing the
         // picture, and on this box the picture is sometimes here because the
         // ExoPlayer engine handed the file over - so the row says so plainly.
-        infoEngine?.text = "Engine: ${MpvInfoLines.ENGINE_LABEL}"
+        infoEngine?.text = getString(R.string.player_engine_1_value, MpvInfoLines.ENGINE_LABEL)
         infoFile?.text = MpvInfoLines.fileRow(currentUrl, currentSourceLabel)
 
         val report = surface?.fileReport()
@@ -6392,7 +6392,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpShowTitle?.visibility = android.view.View.VISIBLE
             nextUpShowTitle?.text = itemName
         }
-        nextUpEpisodeLabel?.text = "Season $targetSeason \u2022 Episode $targetEpisode"
+        nextUpEpisodeLabel?.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason, targetEpisode)
         // The Up Next card's title is the same label the chrome prints (audit
         // 2026-11-30, P2).
         nextUpEpisodeTitle?.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
@@ -6420,7 +6420,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // here and make the viewer confirm they are awake.
                 nextUpCountdownHeld = false
                 nextUpCountdownRemaining = 0
-                nextUpCountdown?.text = "Are you still there? Press PLAY NEXT to continue"
+                nextUpCountdown?.text = getString(R.string.player_are_you_still_there_press_play_next)
                 nextUpCountdown?.setTextColor(themeAccentColor(this))
                 nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
                 return
@@ -6429,7 +6429,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             nextUpCountdownHeld = false
             nextUpCountdownRemaining = 0
-            nextUpCountdown?.text = "PLAY NEXT to continue, or press BACK to exit"
+            nextUpCountdown?.text = getString(R.string.player_play_next_to_continue_or_press_back)
         }
 
         fetchNextEpisodeDetails(targetSeason, targetEpisode)
@@ -6444,14 +6444,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         if (remainingMs > NEXT_UP_HOLD_THRESHOLD_MS) {
             nextUpCountdownHeld = true
-            nextUpCountdown?.text = "Playing next when this episode ends"
+            nextUpCountdown?.text = getString(R.string.player_playing_next_when_this_episode_ends)
             nextUpCountdown?.setTextColor(getColor(R.color.kb_text_lo))
             nextUpCountdownBar?.progress = 0
             return
         }
         nextUpCountdownHeld = false
         nextUpCountdownRemaining = NEXT_UP_COUNTDOWN_SECONDS
-        nextUpCountdown?.text = "Playing next in $nextUpCountdownRemaining"
+        nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
         nextUpCountdown?.setTextColor(getColor(R.color.kb_text_lo))
         nextUpCountdownBar?.max = NEXT_UP_COUNTDOWN_SECONDS
         nextUpCountdownBar?.progress = NEXT_UP_COUNTDOWN_SECONDS
@@ -6939,7 +6939,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val capturedEpisode = episode
         showPlayerConfirmDialog(
             activity = this,
-            title = "Wrong timing — hide for this episode",
+            title = getString(R.string.player_wrong_timing_hide_for_this_episode),
             message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
             confirmLabel = "Hide"
         ) {

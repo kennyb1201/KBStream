@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.logoRequest
 import com.kennyb1201.kbstream.data.kb.KBContentItem
 import com.kennyb1201.kbstream.data.library.HiddenTitles
@@ -262,7 +264,7 @@ fun KBFolderScreenMobile(
                     ) {
                         item(key = "all") {
                             FolderSourceChip(
-                                label = "All",
+                                label = stringResource(R.string.app_all),
                                 selected = selectedSourceId == null,
                                 onClick = { viewModel.selectSource(null) }
                             )
@@ -461,7 +463,7 @@ fun KBFolderScreenMobile(
                 ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
+                        label = stringResource(R.string.action_go_to_details),
                         description = "Open this title's detail page"
                     ) {
                         menuTarget = null

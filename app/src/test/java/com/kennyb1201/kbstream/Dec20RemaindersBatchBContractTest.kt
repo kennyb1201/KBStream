@@ -21,7 +21,7 @@ import org.junit.Test
  * Dec 20 remainders Batch B: every production ranker caller threads the
  * profile language; rails/categories live in resources; keyword/collection
  * chips are id-pinned and localization-safe; Catalog Builder defaults follow
- * Region; es/de/ja coverage is honest PARTIAL until O2 proves FULL.
+ * Region; es/de/ja coverage flips to FULL once the O2 detector passes.
  */
 class Dec20RemaindersBatchBContractTest {
 
@@ -145,11 +145,11 @@ class Dec20RemaindersBatchBContractTest {
     }
 
     @Test
-    fun `es de ja coverage is honest PARTIAL until O2 proves FULL`() {
+    fun `es de ja coverage is FULL once O2 detector proves zero visible literals`() {
         listOf("es", "de", "ja").forEach { code ->
             assertEquals(
-                "$code must stay PARTIAL until the O2 detector passes",
-                AppLanguage.UiCoverage.PARTIAL,
+                "$code flips to FULL with the passing O2 detector proof",
+                AppLanguage.UiCoverage.FULL,
                 AppLanguage.uiCoverage(code)
             )
         }

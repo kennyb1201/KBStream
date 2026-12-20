@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -5671,7 +5672,7 @@ fun DetailScreen(
             // at all (see MediaThumbCard) - this is the one it promised to play.
             onFailure = {
                 feedback.show(
-                    text = "Couldn't play trailer",
+                    text = context.getString(R.string.detail_couldnt_play_trailer),
                     isError = true
                 )
             }
@@ -7607,7 +7608,7 @@ fun DetailScreen(
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_shuffle,
-                                    contentDescription = "Random episode",
+                                    contentDescription = stringResource(R.string.detail_random_episode),
                                     focused = randomFocused
                                 )
                             }
@@ -7628,7 +7629,7 @@ fun DetailScreen(
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_trailer,
-                                    contentDescription = "Trailer",
+                                    contentDescription = stringResource(R.string.home_trailer),
                                     // The same flag that warms the trailer
                                     // pipeline once this button is focused.
                                     focused = trailerActionFocused
@@ -9676,7 +9677,10 @@ fun DetailScreen(
                         } else if (activeTab == DetailTab.CAST && !m.cast.isNullOrEmpty()) {
                             item(key = "castfallback", contentType = "status") {
                                 Text(
-                                    "Cast ${m.cast.orEmpty().joinToString(", ")}",
+                                    stringResource(
+                                        R.string.detail_cast_list,
+                                        m.cast.orEmpty().joinToString(", ")
+                                    ),
                                     modifier = Modifier.padding(
                                         start = 24.dp,
                                         top = 10.dp,
@@ -9690,7 +9694,10 @@ fun DetailScreen(
                                 ?.let { directors ->
                                     item(key = "directorfallback", contentType = "status") {
                                         Text(
-                                            "Director ${directors.joinToString(", ")}",
+                                            stringResource(
+                                                R.string.detail_director_list,
+                                                directors.joinToString(", ")
+                                            ),
                                             color = KBTextLo,
                                             modifier =
                                                 Modifier.padding(
@@ -9706,7 +9713,7 @@ fun DetailScreen(
                         if (activeTab == DetailTab.DETAILS && hasNetworkRow) {
                             item(key = "networkheader", contentType = "section-header") {
                                 KBSectionHeader(
-                                    title = "NETWORK",
+                                    title = stringResource(R.string.detail_network),
                                     modifier = Modifier.padding(
                                         start = KBScreenEdge,
                                         top = 14.dp
@@ -9838,7 +9845,7 @@ fun DetailScreen(
                         if (activeTab == DetailTab.DETAILS && hasProductionRow) {
                             item(key = "productionheader", contentType = "section-header") {
                                 KBSectionHeader(
-                                    title = "PRODUCTION",
+                                    title = stringResource(R.string.detail_production),
                                     modifier = Modifier.padding(
                                         start = KBScreenEdge,
                                         top = 14.dp
@@ -10930,8 +10937,8 @@ fun DetailScreen(
                             )
                             .map { row ->
                                 PosterContextAction(
-                                    label = row.label,
-                                    description = row.description,
+                                    label = row.label(context),
+                                    description = row.description(context),
                                     isDestructive = row.isDestructive,
                                     isEnabled = row.isEnabled,
                                     onClick = {
@@ -11142,7 +11149,7 @@ fun DetailScreen(
                         ),
                         actions = listOf(
                             PosterContextAction(
-                                label = "Go to Details",
+                                label = stringResource(R.string.action_go_to_details),
                                 description = "Open this title's detail page"
                             ) {
                                 val selected = target
@@ -11281,7 +11288,7 @@ fun DetailScreen(
                             // there is no item to link to.
                             simklPageUrl?.let { url ->
                                 PosterContextAction(
-                                    label = "View on Simkl",
+                                    label = stringResource(R.string.detail_view_on_simkl),
                                     description = "Open this title's page on simkl.com"
                                 ) {
                                     dismissSeasonMenu()
@@ -11327,7 +11334,7 @@ fun DetailScreen(
                         ),
                         actions = listOf(
                             PosterContextAction(
-                                label = "Play from Beginning",
+                                label = stringResource(R.string.detail_play_from_beginning),
                                 description =
                                     "Start this title over, ignoring saved progress"
                             ) {
@@ -11337,7 +11344,7 @@ fun DetailScreen(
                                 playPress++
                             },
                             PosterContextAction(
-                                label = "Play Manually",
+                                label = stringResource(R.string.detail_play_manually),
                                 description = "Pick a source instead of auto-selecting"
                             ) {
                                 dismissPlayButtonMenu()
@@ -11892,7 +11899,7 @@ private fun PeopleSeparatorCard() {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "CREW",
+                text = stringResource(R.string.detail_crew),
                 color = KBTextLo,
                 style = com.kennyb1201.kbstream.ui.theme.KBType.eyebrow,
                 maxLines = 1
@@ -12082,7 +12089,7 @@ private fun EpisodeCard(
                     ) {
                         Text(
                             text =
-                                "UNAVAILABLE",
+                                stringResource(R.string.episode_unavailable),
                             style =
                                 MaterialTheme.typography.labelSmall,
                             color = KBTextHi
@@ -12127,7 +12134,7 @@ private fun EpisodeCard(
                             ) {
                                 Text(
                                     text =
-                                        "EPISODE ${ep.shownEpisode(listedSeason)}",
+                                        stringResource(R.string.detail_episode_1_value, ep.shownEpisode(listedSeason)),
                                     style =
                                         MaterialTheme.typography.labelSmall,
                                     color = KBTextHi
@@ -12305,9 +12312,7 @@ private fun EpisodeCard(
 
                             Text(
                                 text =
-                                    "%.1f".format(
-                                        score.value
-                                    ),
+                                    stringResource(R.string.detail_1_1f, score.value),
                                 color = KBTextHi,
                                 style =
                                     MaterialTheme.typography.bodySmall
@@ -12357,11 +12362,12 @@ private fun GenreChip(
     modifier: Modifier = Modifier
 ) {
     var chipFocused by remember { mutableStateOf(false) }
+    val chipDescription = stringResource(R.string.detail_browse_genre_1_value, name)
     Surface(
         onClick = onClick,
         modifier = modifier
             .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
-            .semantics { contentDescription = "Browse genre $name" },
+            .semantics { contentDescription = chipDescription },
         shape = ClickableSurfaceDefaults.shape(
             shape = KBShapePill
         ),
@@ -12416,6 +12422,7 @@ private fun GenreChip(
 private fun GenreChipUnresolved(
     name: String
 ) {
+    val chipDescription = stringResource(R.string.detail_genre_1_value, name)
     Surface(
         shape = KBShapePill,
         colors = SurfaceDefaults.colors(
@@ -12428,7 +12435,7 @@ private fun GenreChipUnresolved(
         ),
         modifier = Modifier
             .padding(end = 8.dp)
-            .semantics { contentDescription = "Genre $name" }
+            .semantics { contentDescription = chipDescription }
     ) {
         Text(
             name,
@@ -12451,11 +12458,12 @@ private fun KeywordChip(
     modifier: Modifier = Modifier
 ) {
     var chipFocused by remember { mutableStateOf(false) }
+    val chipDescription = stringResource(R.string.detail_browse_keyword_1_value, name)
     Surface(
         onClick = onClick,
         modifier = modifier
             .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
-            .semantics { contentDescription = "Browse keyword $name" },
+            .semantics { contentDescription = chipDescription },
         shape = ClickableSurfaceDefaults.shape(
             shape = KBShapePill
         ),
@@ -12492,7 +12500,7 @@ private fun KeywordChip(
         )
     ) {
         Text(
-            "#$name",
+            stringResource(R.string.detail_hash_name, name),
             // A chip label, like the genre chip beside it.
             style =
                 MaterialTheme.typography.labelMedium,
@@ -12718,7 +12726,7 @@ private fun ReviewCard(
                 )
                 review.authorDetails?.rating?.let { rating ->
                     Text(
-                        text = "\u2605 %.1f".format(rating),
+                        text = stringResource(R.string.detail_star_rating, rating),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -12732,7 +12740,7 @@ private fun ReviewCard(
             // text is only revealed inside the overlay after opt-in.
             if (review.spoiler) {
                 Text(
-                    text = "Spoiler \u2014 click to reveal",
+                    text = stringResource(R.string.detail_spoiler_click_to_reveal),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
@@ -12916,8 +12924,7 @@ private fun ReviewOverlay(
                                     .padding(horizontal = 18.dp, vertical = 22.dp)
                             ) {
                                 Text(
-                                    text = "This review contains spoilers." +
-                                        " Click to reveal.",
+                                    text = stringResource(R.string.detail_this_review_contains_spoilers_click_to_reveal),
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold
@@ -13289,7 +13296,7 @@ private fun MediaThumbCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "UNAVAILABLE",
+                        text = stringResource(R.string.episode_unavailable),
                         color = KBDangerHi,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -13567,7 +13574,7 @@ private fun BackdropOverlay(
     ) {
         AsyncImage(
             model = imageUrl,
-            contentDescription = "Backdrop",
+            contentDescription = stringResource(R.string.detail_backdrop),
             // Fit, not Crop: the point of the press is to see the whole frame,
             // and a crop would answer with the same framing the card already
             // showed, only larger.

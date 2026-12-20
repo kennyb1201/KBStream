@@ -49,7 +49,7 @@ class EpisodePickerRatingContractTest {
             .substringBefore("private const val BADGE_IMAGE_HEIGHT_DP")
         assertTrue(
             "the score is the card's format and the card's plate colour",
-            chip.contains("\"%.1f\".format(rating)") &&
+            chip.contains("R.string.picker_rating_format") &&
                 chip.contains("com.kennyb1201.kbstream.ui.components.TmdbTint")
         )
         assertTrue(

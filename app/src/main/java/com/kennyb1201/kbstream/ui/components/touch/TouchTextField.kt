@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.MULTILINE_FIELD_MAX_LINES
 import com.kennyb1201.kbstream.ui.components.readClipboardText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -123,7 +125,7 @@ fun KBTextField(
                 IconButton(onClick = clear) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear",
+                        contentDescription = stringResource(R.string.app_clear),
                         tint = KBTextLo,
                         modifier = Modifier.size(18.dp)
                     )
@@ -211,7 +213,7 @@ fun KBPasteChip(
         IconButton(onClick = { readClipboardText(context)?.let(onPaste) }) {
             Icon(
                 imageVector = Icons.Filled.ContentPaste,
-                contentDescription = "Paste",
+                contentDescription = stringResource(R.string.app_paste),
                 tint = KBAccent,
                 modifier = Modifier.size(20.dp)
             )

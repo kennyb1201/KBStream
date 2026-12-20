@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.debrid.TorBoxReviewRow
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
@@ -124,7 +126,7 @@ internal fun TorBoxReviewDialog(
             Log.w(FOCUS_TAG, "KEEP never took focus in $attempts frames")
         }
         SettingsModalHold()
-        KBDialogPanel(title = "Unowned cloud titles") {
+        KBDialogPanel(title = stringResource(R.string.settings_unowned_cloud_titles)) {
             Text(
                 text = UNOWNED_REVIEW_BODY,
                 color = KBTextLo,
@@ -246,7 +248,7 @@ internal fun TorBoxReviewDialog(
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     KBButton(
-                        label = "KEEP",
+                        label = stringResource(R.string.settings_keep),
                         modifier = Modifier.focusRequester(keepFocusRequester),
                         onClick = onKeep
                     )

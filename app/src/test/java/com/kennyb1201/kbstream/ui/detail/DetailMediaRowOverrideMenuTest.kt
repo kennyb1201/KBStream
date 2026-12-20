@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,17 +29,17 @@ class DetailMediaRowOverrideMenuTest {
 
         assertEquals(
             listOf(
-                "Set as Detail backdrop",
-                "Set as Streams backdrop",
-                "Set as Player splash",
-                "Set as Home hero backdrop",
-                "Set as Landscape card",
+                R.string.detail_override_set_as_detail,
+                R.string.detail_override_set_as_streams,
+                R.string.detail_override_set_as_player_splash,
+                R.string.detail_override_set_as_home_hero,
+                R.string.detail_override_set_as_landscape,
                 // Last, because it is the fallback rather than a sixth surface
                 // to hunt for: a per-screen row still wins over it (see
                 // ImageOverrides.backdropPathFor).
-                "Set as backdrop (all screens)"
+                R.string.detail_override_set_as_all
             ),
-            rows.map { it.label }
+            rows.map { it.labelRes }
         )
         assertEquals(
             listOf(
@@ -66,17 +67,17 @@ class DetailMediaRowOverrideMenuTest {
     fun `a poster offers one row, because one choice covers every surface`() {
         val rows = DetailMediaRow.overrideRows(MediaTab.POSTERS, hasOverride = false)
 
-        assertEquals(listOf("Set as Poster"), rows.map { it.label })
+        assertEquals(listOf(R.string.detail_override_set_as_poster), rows.map { it.labelRes })
         assertEquals(listOf(ImageOverrides.SCREEN_POSTER), rows.map { it.screen })
     }
 
     @Test
     fun `the reset row appears last, and only once there is a choice to reset`() {
         val without = DetailMediaRow.overrideRows(MediaTab.BACKDROPS, hasOverride = false)
-        assertTrue(without.none { it.label == "Reset to default" })
+        assertTrue(without.none { it.labelRes == R.string.detail_override_reset })
 
         val with = DetailMediaRow.overrideRows(MediaTab.BACKDROPS, hasOverride = true)
-        assertEquals("Reset to default", with.last().label)
+        assertEquals(R.string.detail_override_reset, with.last().labelRes)
         assertNull(
             "a reset is about the whole title, not one surface: the menu " +
                 "answers null and clears every surface of the kind",
@@ -88,7 +89,10 @@ class DetailMediaRowOverrideMenuTest {
         )
 
         val posters = DetailMediaRow.overrideRows(MediaTab.POSTERS, hasOverride = true)
-        assertEquals(listOf("Set as Poster", "Reset to default"), posters.map { it.label })
+        assertEquals(
+            listOf(R.string.detail_override_set_as_poster, R.string.detail_override_reset),
+            posters.map { it.labelRes }
+        )
     }
 
     @Test
@@ -113,7 +117,7 @@ class DetailMediaRowOverrideMenuTest {
         assertTrue(
             "a menu row with no description tells the viewer nothing the " +
                 "label did not already say",
-            rows.all { it.description.isNotBlank() }
+            rows.all { it.descriptionRes != null }
         )
     }
 }

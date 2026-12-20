@@ -938,7 +938,7 @@ class DetailScreenMobileContractTest {
         // The back button and the close mark are drawn before the faded column:
         // the way out of the trailer must not be part of what fades.
         val fadedFrom = header.indexOf("alpha = chromeAlpha()")
-        val closeMark = header.indexOf("contentDescription = \"Stop trailer\"")
+        val closeMark = header.indexOf("R.string.detail_stop_trailer_2")
         assertTrue("the header draws its own close mark", closeMark >= 0)
         assertTrue("the close mark must sit outside the faded column", closeMark < fadedFrom)
         assertTrue(

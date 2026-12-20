@@ -2712,7 +2712,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         )
         if (next == channelNumberEntry) return
         channelNumberEntry = next
-        channelNumberHud?.text = "CH $channelNumberEntry"
+        channelNumberHud?.text = getString(R.string.guide_channel_number_prefix, channelNumberEntry)
         channelNumberHud?.visibility = View.VISIBLE
         channelNumberHandler.removeCallbacks(channelNumberCommitRunnable)
         channelNumberHandler.postDelayed(channelNumberCommitRunnable, CHANNEL_NUMBER_COMMIT_MS)
@@ -2740,7 +2740,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val index = LiveChannelZapRegistry.indexOfChannelNumber(entry)
         val target = LiveChannelZapRegistry.channelAt(index)
         if (target == null) {
-            channelNumberHud?.text = "NO CHANNEL $entry"
+            channelNumberHud?.text = getString(R.string.player_no_channel_1_value, entry)
             channelNumberHud?.visibility = View.VISIBLE
             channelNumberHandler.removeCallbacks(channelNumberHudHideRunnable)
             channelNumberHandler.postDelayed(channelNumberHudHideRunnable, CHANNEL_NUMBER_ERROR_MS)
@@ -3781,7 +3781,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) {
                 nextUpCountdownHeld = false
                 nextUpCountdownRemaining = 0
-                nextUpCountdown.text = "Stopping here - sleep timer"
+                nextUpCountdown.text = getString(R.string.player_stopping_here_sleep_timer)
                 return
             }
             // A paused session must not advance. This runnable is wall-clock
@@ -3797,7 +3797,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // not freeze through a stall.
             if (exoPlayer?.playWhenReady != true) {
                 if (nextUpCountdownRemaining > 0) {
-                    nextUpCountdown.text = "Paused - playing next when you resume"
+                    nextUpCountdown.text = getString(R.string.player_paused_playing_next_when_you_resume)
                     nextUpCountdownBar.progress = nextUpCountdownRemaining
                 }
                 nextUpCountdownHandler.postDelayed(this, 1_000L)
@@ -3820,7 +3820,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     pendingNextEpisodeOverview
                 )
             } else {
-                nextUpCountdown.text = "Playing next in $nextUpCountdownRemaining"
+                nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
                 // Drains as the wait shrinks; max is the full countdown.
                 nextUpCountdownBar.progress = nextUpCountdownRemaining
                 nextUpCountdownHandler.postDelayed(this, 1_000L)
@@ -5286,7 +5286,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** Subtitle offset chosen in the panel: same path as the +/- buttons. */
     private fun applyChosenSubtitleOffset(ms: Int) {
         subtitleOffsetMs = ms
-        runCatching { subtitleOffsetValue.text = "${ms}ms" }
+        runCatching { subtitleOffsetValue.text = getString(R.string.settings_1_value, ms) }
         discloseNegativeOffsetIfItCannotApply(ms)
     }
 
@@ -5876,7 +5876,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             errorContainer.visibility = View.GONE
             reconnectingContainer.visibility = View.VISIBLE
             hideBufferingSpinner()
-            reconnectingText.text = "Reconnecting…"
+            reconnectingText.text = getString(R.string.remote_status_reconnecting)
             recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
         }
 
@@ -9081,7 +9081,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
                 reconnectingContainer.visibility = View.VISIBLE
                 hideBufferingSpinner()
-                reconnectingText.text = "This TV can't play Dolby Vision here — switching to HDR10…"
+                reconnectingText.text = getString(R.string.player_this_tv_cant_play_dolby_vision_here)
                 // Not the usual 500ms: this box's DV decoder does not stop
                 // inside ACodec's window — the log shows `forcing the release
                 // of codec` landing ~3s after release, so a rebuild at 500ms
@@ -9159,7 +9159,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         )
                         reconnectingContainer.visibility = View.VISIBLE
                         hideBufferingSpinner()
-                        reconnectingText.text = "Reconnecting…"
+                        reconnectingText.text = getString(R.string.remote_status_reconnecting)
                         val waitedMs = recreatePlayer(settleMs = DECODER_FULL_WINDOW_MS)
                         decoderFullWindowObligationUntilMs = playerReleasedAtMs + DECODER_FULL_WINDOW_MS
                         PlaybackEngineTrace.note(
@@ -10172,13 +10172,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             reconnectingContainer.visibility = View.GONE
             hideBufferingSpinner()
-            errorTitle.text = "Playback is taking too long to start"
+            errorTitle.text = getString(R.string.player_playback_is_taking_too_long_to_start)
             errorMessage.text =
-                "The stream never became ready (buffered ${bufferedMs / 1000}s). This usually means " +
-                    "the connection can't sustain the file's bitrate, the source went quiet, or the " +
-                    "release has broken timestamps. Try a different source, a lower resolution, " +
-                    "or a non-Dolby-Vision release." +
-                    "\n\n" + failureDiagnostic("the stream never became ready")
+                getString(R.string.player_the_stream_never_became_ready_buffered_1, bufferedMs / 1000) + failureDiagnostic("the stream never became ready")
             hideSplash()
             errorContainer.visibility = View.VISIBLE
             btnChangeSource.visibility = View.VISIBLE
@@ -10316,7 +10312,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             reconnectingContainer.visibility = View.VISIBLE
             hideBufferingSpinner()
-            reconnectingText.text = "Video isn't displaying — resetting video surface…"
+            reconnectingText.text = getString(R.string.player_video_isnt_displaying_resetting_video_surface)
             val surfaceView = findVideoSurfaceView(playerView)
             handler.postDelayed(
                 {
@@ -10359,7 +10355,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             reconnectingContainer.visibility = View.VISIBLE
             hideBufferingSpinner()
-            reconnectingText.text = "Video isn't displaying — switching to TextureView…"
+            reconnectingText.text = getString(R.string.player_video_isnt_displaying_switching_to_textureview)
             handler.postDelayed(
                 {
                     if (token != blackVideoWatchdogToken) return@postDelayed
@@ -10395,7 +10391,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             reconnectingContainer.visibility = View.VISIBLE
             hideBufferingSpinner()
-            reconnectingText.text = "Video isn't displaying — trying Dolby Vision compatibility mode…"
+            reconnectingText.text = getString(R.string.player_video_isnt_displaying_trying_dolby_vision_compatibility)
             handler.postDelayed(
                 {
                     if (token != blackVideoWatchdogToken) return@postDelayed
@@ -10478,13 +10474,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         )
         reconnectingContainer.visibility = View.GONE
         hideBufferingSpinner()
-        errorTitle.text = "Video isn't displaying"
-        errorMessage.text =
-            "Playback started but no video frames are rendering$codecInfo. " +
-                "Both video surfaces (SurfaceView and TextureView) were tried on this TV. " +
-                (if (triedOtherSources) "Other sources were also tried automatically. " else "") +
-                "If Dolby Vision playback is on, try setting it to Off for this file, or choose " +
-                "a different source — a 1080p H.264 release usually plays on any device."
+        errorTitle.text = getString(R.string.player_video_isnt_displaying)
+        errorMessage.text = getString(
+            R.string.player_playback_no_video_frames_message,
+            codecInfo,
+            if (triedOtherSources) {
+                getString(R.string.player_other_sources_auto_tried, " ")
+            } else {
+                ""
+            }
+        )
         hideSplash()
         errorContainer.visibility = View.VISIBLE
         btnChangeSource.visibility = View.VISIBLE
@@ -10999,7 +10998,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** Fills every info row from the live player + stream state. */
     private fun buildInfoPanel() {
         // Source row + addon icon
-        infoSource.text = "Source: ${currentAddonName ?: currentSourceLabel}"
+        infoSource.text = getString(R.string.player_source_1_value, currentAddonName ?: currentSourceLabel)
         val logo = currentAddonLogoUrl
         if (!logo.isNullOrBlank()) {
             infoAddonIcon.visibility = View.VISIBLE
@@ -11016,7 +11015,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             infoAddonIcon.setImageDrawable(null)
             infoLogoShown = null
         }
-        infoEngine.text = "Engine: ${engineLabel()}"
+        infoEngine.text = getString(R.string.player_engine_1_value, engineLabel())
 
         // File row: filename for http(s) sources, torrent name otherwise
         val fileLabel = currentUrl?.let { url ->
@@ -11024,7 +11023,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (path.contains('%')) java.net.URLDecoder.decode(path, "UTF-8") else path
         }?.takeIf { it.isNotBlank() && it.contains('.') }
             ?: currentSourceLabel
-        infoFile.text = "File: $fileLabel"
+        infoFile.text = getString(R.string.player_file_1_value, fileLabel)
 
         // The selected video track, once: the VIDEO block's HDR row and the
         // PLAYBACK block's frame rate both describe it.
@@ -12468,7 +12467,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val endsAt = DateFormats.time(System.currentTimeMillis() + remainingMs, endsFormatter)
         // The chrome's refreshClock writes this same line, so both carry the
         // suffix - otherwise the two writers flicker it on and off every second.
-        endsAtClock.text = "Ends at $endsAt${playerSleepSuffix()}"
+        endsAtClock.text = getString(R.string.player_ends_at_1_value_2_value, endsAt, playerSleepSuffix())
     }
 
     /** Renders the current source's badge chips. */
@@ -12482,7 +12481,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (exoPlayer?.isPlaying == true) R.drawable.ic_player_pause else R.drawable.ic_player_play
         )
         tintPlayPauseIcon(btnPlayPause, this)
-        btnSpeed.text = "${playbackSpeed}x"
+        btnSpeed.text = getString(R.string.player_1_value, playbackSpeed)
         btnAspect.text = ASPECT_MODES.getOrElse(resizeModeIndex) { "Fit" }
         // Live channels get the channel-change buttons and the NOW/NEXT
         // program block; VOD keeps the episode row instead.
@@ -12702,16 +12701,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         applyPillState(btnAspect43, resizeModeIndex == ASPECT_MODE_FORCE_4_3)
 
         val resizeModeLabels = ASPECT_MODES
-        settingsSpeedAspect.text = "Speed: ${playbackSpeed}x • Aspect: ${resizeModeLabels.getOrElse(resizeModeIndex) { "Fit" }}"
+        settingsSpeedAspect.text = getString(
+            R.string.player_speed_aspect,
+            playbackSpeed,
+            resizeModeLabels.getOrElse(resizeModeIndex) {
+                getString(R.string.player_aspect_fit)
+            }
+        )
         settingsSpeedAspect.visibility = View.VISIBLE
 
         updateSubtitleSettings()
 
         if (streamWidth > 0 && streamHeight > 0) {
-            settingsResolution.text = "Resolution: ${normalizeResolution(streamWidth, streamHeight)}"
+            settingsResolution.text = getString(R.string.settings_resolution_1_value, normalizeResolution(streamWidth, streamHeight))
             settingsResolution.visibility = View.VISIBLE
             if (streamBitrate > 0) {
-                settingsBitrate.text = "Bitrate: ${streamBitrate / 1_000} kbps"
+                settingsBitrate.text = getString(R.string.settings_bitrate_1_value_kbps, streamBitrate / 1_000)
                 settingsBitrate.visibility = View.VISIBLE
             }
             // The settings sheet's Codec row is the same row built from the
@@ -12725,7 +12730,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 dvRpuStripKeepDvActive
             )
             if (codecLabel != "—") {
-                settingsCodec.text = "Codec: $codecLabel"
+                settingsCodec.text = getString(R.string.settings_codec_1_value, codecLabel)
                 settingsCodec.visibility = View.VISIBLE
             }
     }
@@ -12831,7 +12836,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         listOf(btnSubBgNone to 0, btnSubBgSemi to 1, btnSubBgSolid to 2, btnSubBgText to 3).forEach { (btn, idx) ->
             applyPillState(btn, subtitleBackground == idx)
         }
-        subtitleOffsetValue.text = "${subtitleOffsetMs}ms"
+        subtitleOffsetValue.text = getString(R.string.settings_1_value, subtitleOffsetMs)
 
         // Focus styling for offset +/- buttons
         listOf(btnOffsetMinus, btnOffsetPlus).forEach { btn ->
@@ -14483,7 +14488,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         val items = when (mode) {
             PickerMode.SOURCE -> {
-                pickerTitle.text = "SOURCES"
+                pickerTitle.text = getString(R.string.search_sources)
                 sources.map { stream ->
                     PickerItem(
                         label = stream.displayLabel(),
@@ -14519,7 +14524,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
             PickerMode.AUDIO -> {
-                pickerTitle.text = "AUDIO"
+                pickerTitle.text = getString(R.string.search_audio)
                 val audioGroups = tracks?.groups.orEmpty()
                     .filter { it.type == C.TRACK_TYPE_AUDIO }
                 // Position of each audio track among all of them, and the total:
@@ -14562,9 +14567,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
             PickerMode.SUBTITLE -> {
-                pickerTitle.text = "SUBTITLES"
+                pickerTitle.text = getString(R.string.search_subtitles)
                 val openFileItem = PickerItem(
-                    label = "OPEN SUBTITLE FILE",
+                    label = getString(R.string.search_open_subtitle_file),
                     isSelected = externalSubtitleUri != null,
                     onClick = {
                         launchExternalSubtitlePicker()
@@ -14576,7 +14581,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // attaches through the shared sidecar path.
                 val subsKeyPresent = AppPreferences.getOpensubtitlesApiKey(this).isNotBlank()
                 val searchItem = if (subsKeyPresent) PickerItem(
-                    label = "SEARCH SUBTITLES ONLINE…",
+                    label = getString(R.string.search_search_subtitles_online),
                     onClick = {
                         dismissPicker()
                         startOnlineSubtitleSearch()
@@ -14586,7 +14591,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // the embedded tracks; picking one downloads and attaches it.
                 val onlineRows = onlineSubResults.map { hit ->
                     PickerItem(
-                        label = "${hit.language.uppercase()} · ${hit.fileName} · ${hit.downloads}↓",
+                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads),
                         onClick = {
                             dismissPicker()
                             downloadOnlineSubtitle(hit)
@@ -14598,7 +14603,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     .filter { it.type == C.TRACK_TYPE_TEXT }
                 val anySelected = textGroups.any { g -> (0 until g.length).any { g.isTrackSelected(it) } }
                 val offItem = PickerItem(
-                    label = "OFF",
+                    label = getString(R.string.addons_off_pill),
                     // An app-rendered sidecar IS subtitles on, even though the
                     // engine has no selected track to point at.
                     isSelected = !anySelected && !sidecarRenderedByApp,
@@ -14734,10 +14739,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
             PickerMode.SPEED -> {
-                pickerTitle.text = "SPEED"
+                pickerTitle.text = getString(R.string.search_speed)
                 SPEED_OPTIONS.map { speed ->
                     PickerItem(
-                        label = "${speed}x",
+                        label = getString(R.string.search_1_value, speed),
                         isSelected = speed == playbackSpeed,
                         onClick = {
                             playbackSpeed = speed
@@ -15049,7 +15054,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (isPickerShowing) dismissPicker()
         episodePickerSeason = episodePickerSeason ?: season
         episodePickerLoading = true
-        pickerTitle.text = "EPISODES"
+        pickerTitle.text = getString(R.string.search_episodes)
         openPickerPanel(episodePickerItems())
         requestEpisodeSeasons()
     }
@@ -15305,7 +15310,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // was drawn over, so it closes with them.
         pickerEpisodeMenu?.dismiss(restoreFocus = false)
         val items = episodePickerItems()
-        pickerTitle.text = "EPISODES"
+        pickerTitle.text = getString(R.string.search_episodes)
         bindEpisodeSeasonStrip()
         pickerList.adapter = PickerAdapter(items)
         pickerLastFocus = null
@@ -17130,7 +17135,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpShowTitle.visibility = android.view.View.VISIBLE
             nextUpShowTitle.text = itemName
         }
-        nextUpEpisodeLabel.text = "Season $targetSeason • Episode $targetEpisode"
+        nextUpEpisodeLabel.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason, targetEpisode)
         // The Up Next card's title is the same label the chrome prints (audit
         // 2026-11-30, P2).
         nextUpEpisodeTitle.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
@@ -17167,7 +17172,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // Pressing PLAY NEXT resets the counter and continues.
                 nextUpCountdownHeld = false
                 nextUpCountdownRemaining = 0
-                nextUpCountdown.text = "Are you still there? Press PLAY NEXT to continue"
+                nextUpCountdown.text = getString(R.string.player_are_you_still_there_press_play_next)
                 nextUpCountdown.setTextColor(
                     themeAccentColor(this)
                 )
@@ -17185,7 +17190,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             nextUpCountdownHeld = false
             nextUpCountdownRemaining = 0
-            nextUpCountdown.text = "PLAY NEXT to continue, or press BACK to dismiss"
+            nextUpCountdown.text = getString(R.string.player_play_next_to_continue_or_press_back_dismiss)
         }
 
         // Best effort: fetch the next episode's name + still from TMDB so the
@@ -17285,7 +17290,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         if (remainingMs > NEXT_UP_HOLD_THRESHOLD_MS) {
             nextUpCountdownHeld = true
-            nextUpCountdown.text = "Playing next when this episode ends"
+            nextUpCountdown.text = getString(R.string.player_playing_next_when_this_episode_ends)
             nextUpCountdown.setTextColor(ContextCompat.getColor(this, R.color.kb_text_lo))
             // No countdown yet, so the bar has nothing to show: an empty track
             // reads as "waiting", a full one would read as "about to play".
@@ -17294,7 +17299,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         nextUpCountdownHeld = false
         nextUpCountdownRemaining = NEXT_UP_COUNTDOWN_SECONDS
-        nextUpCountdown.text = "Playing next in $nextUpCountdownRemaining"
+        nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
         nextUpCountdown.setTextColor(ContextCompat.getColor(this, R.color.kb_text_lo))
         nextUpCountdownBar.max = NEXT_UP_COUNTDOWN_SECONDS
         nextUpCountdownBar.progress = NEXT_UP_COUNTDOWN_SECONDS
@@ -18164,7 +18169,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         errorContainer.visibility = View.GONE
         reconnectingContainer.visibility = View.VISIBLE
         hideBufferingSpinner()
-        reconnectingText.text = "Opening in the external player\u2026"
+        reconnectingText.text = getString(R.string.player_opening_in_the_external_player)
         externalLauncher.launch(launch)
         return true
     }
@@ -19268,7 +19273,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val capturedEpisode = episode
         showPlayerConfirmDialog(
             activity = this,
-            title = "Wrong timing — hide for this episode",
+            title = getString(R.string.player_wrong_timing_hide_for_this_episode),
             message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
             confirmLabel = "Hide"
         ) {

@@ -3275,7 +3275,7 @@ private fun LanguagePaneMobile() {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "$label ($code)",
+                                    text = stringResource(R.string.settings_1_value_2_value, label, code),
                                     color = if (code == appRegion) KBAccent else KBTextHi,
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,

@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.AutoplayAddonPool
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
@@ -939,9 +940,11 @@ class StreamsViewModel @Inject constructor(
             publishGroups(emptyList())
         }
         if (contentType == "channel") {
+            val liveTvLabel = getApplication<android.app.Application>()
+                .getString(R.string.streams_live_tv)
             val directStream = Stream(
-                name = "Live TV",
-                title = "Live TV",
+                name = liveTvLabel,
+                title = liveTvLabel,
                 url = streamId
             )
             val directMsg = "Direct IPTV channel playback: bypassing add-ons"
