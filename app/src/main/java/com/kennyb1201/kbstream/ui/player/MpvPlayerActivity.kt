@@ -2770,6 +2770,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * playhead is already near it, in which case it is the previous episode.
      */
     private fun setupMediaSession() {
+        PlaybackEngineBridge.attachMpv(episodeTitle.orEmpty(), itemName)
         mediaSession = MpvMediaSession(
             context = this,
             owner = this,

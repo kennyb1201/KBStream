@@ -4,7 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.Player
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -27,12 +27,12 @@ import com.kennyb1201.kbstream.data.widget.CwWidgetStore
  */
 class PlaybackLibraryService : MediaLibraryService() {
 
-    private var player: ExoPlayer? = null
+    private var player: Player? = null
     private var session: MediaLibrarySession? = null
 
     override fun onCreate() {
         super.onCreate()
-        val exo = ExoPlayer.Builder(this).build()
+        val exo = PlaybackEngineBridge.sessionPlayer(this)
         player = exo
         val activityIntent = Intent(this, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -129,17 +129,20 @@ class PlaybackLibraryService : MediaLibraryService() {
         }
     }
 
-    private fun rootItem(): MediaItem =
-        MediaItem.Builder()
+    private fun rootItem(): MediaItem {
+        val active = PlaybackEngineBridge.snapshot()
+        return MediaItem.Builder()
             .setMediaId(ROOT_ID)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle("KBStream")
+                    .setSubtitle(active.title.takeIf { it.isNotBlank() } ?: active.subtitle)
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .build()
             )
             .build()
+    }
 
     private companion object {
         const val ROOT_ID = "kbstream:root"

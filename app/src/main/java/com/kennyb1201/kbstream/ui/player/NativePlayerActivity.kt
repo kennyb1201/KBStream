@@ -8273,6 +8273,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     super.setPlayWhenReady(playWhenReady)
                 }
             }
+            PlaybackEngineBridge.attachNative(sessionPlayer)
             mediaSession =
                 MediaSession.Builder(this, sessionPlayer)
                     .setId("kbstream-" + System.nanoTime() + "-" + sessionSequence.getAndIncrement())
