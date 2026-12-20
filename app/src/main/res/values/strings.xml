@@ -1901,4 +1901,16 @@
     <string name="addons_on_home_rails_count">ON HOME — %1$d rails</string>
     <string name="addons_hidden_count_suffix"> · %1$d hidden</string>
     <string name="addons_remove_collection_confirm">Remove %1$s? Its collection rail disappears from Home until re-added.</string>
+
+    <!-- Batch O2: AddonsHomeManagerDialog.kt -->
+    <string name="addons_1_profile_source">1 profile source</string>
+    <string name="addons_collections_pin_above_your_other_rails_a">Collections pin above your other rails · a catalog moves to the top of the list · ⏬ unpins and drops it last</string>
+    <string name="addons_import_collections">IMPORT COLLECTIONS</string>
+    <string name="addons_pin_above_your_other_rails">Pin above your other rails</string>
+    <string name="addons_pin_to_the_very_top_of_your">Pin to the very top of your rails</string>
+    <string name="addons_press_ok_on_a_source_then_confirm">Press OK on a source, then confirm, to remove it</string>
+    <string name="addons_unpin_back_into_the_list">Unpin — back into the list</string>
+
+    <!-- Batch O2: AddonsHomeManagerDialog.kt manuals -->
+    <string name="addons_n_profile_sources">%1$d profile sources</string>
 </resources>

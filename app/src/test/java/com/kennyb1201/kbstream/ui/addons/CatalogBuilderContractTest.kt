@@ -469,7 +469,8 @@ class CatalogBuilderContractTest {
         )
         assertTrue(
             "and it must not call a hand-composed catalog BUILT-IN",
-            dialog.contains("isCustomCatalogRow -> \"CUSTOM\"")
+            dialog.contains("isCustomCatalogRow -> \"CUSTOM\"") ||
+                dialog.contains("R.string.addons_custom_2")
         )
         val addons = squash(source(ADDONS_SCREEN))
         assertTrue(

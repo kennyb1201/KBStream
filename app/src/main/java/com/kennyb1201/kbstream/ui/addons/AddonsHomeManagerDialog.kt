@@ -13,6 +13,7 @@ package com.kennyb1201.kbstream.ui.addons
  * private crosses the boundary.
  */
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -414,7 +416,7 @@ internal fun CatalogManagerDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "HOME MANAGER",
+                        text = stringResource(R.string.addons_home_manager),
                         color = KBAccent,
                         // The shared dialog heading (headlineSmall SemiBold),
                         // not titleLarge: every dialog in the app is titled
@@ -423,15 +425,13 @@ internal fun CatalogManagerDialog(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Arrange the rails on Home. Changes are instant.",
+                        text = stringResource(R.string.addons_arrange_the_rails_on_home_changes_are),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 3.dp)
                     )
                     Text(
-                        text = "Collections pin above your other rails · a " +
-                            "catalog moves to the top of the list · ⏬ unpins " +
-                            "and drops it last",
+                        text = stringResource(R.string.addons_collections_pin_above_your_other_rails_a),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 5.dp)
@@ -449,15 +449,15 @@ internal fun CatalogManagerDialog(
                     // label now says exactly what it does.
                     ActionButton(
                         label = if (allCatalogsVisible) {
-                            "HIDE ALL CATALOGS"
+                            stringResource(R.string.addons_hide_all_catalogs)
                         } else {
-                            "SHOW ALL CATALOGS"
+                            stringResource(R.string.addons_show_all_catalogs)
                         },
                         onClick = { onToggleAll(!allCatalogsVisible) }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                ActionButton(label = "DONE", onClick = onDismiss)
+                ActionButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -468,15 +468,18 @@ internal fun CatalogManagerDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 ActionButton(
-                    label = if (importExpanded) "CLOSE IMPORT" else "IMPORT COLLECTIONS",
+                    label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.addons_import_collections),
                     onClick = { importExpanded = !importExpanded }
                 )
                 if (collectionsState.profileUrls.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when (collectionsState.profileUrls.size) {
-                            1 -> "1 profile source"
-                            else -> "${collectionsState.profileUrls.size} profile sources"
+                            1 -> stringResource(R.string.addons_1_profile_source)
+                            else -> stringResource(
+                                R.string.addons_n_profile_sources,
+                                collectionsState.profileUrls.size
+                            )
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall
@@ -494,16 +497,16 @@ internal fun CatalogManagerDialog(
                     KBTextField(
                         value = collectionUrlInput,
                         onValueChange = onCollectionUrlChange,
-                        placeholder = "https://…/kb-collections.json",
+                        placeholder = stringResource(R.string.addons_https_kb_collections_json),
                         modifier = Modifier.weight(1f),
                         onDone = onImportCollectionUrl
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     KBPasteChip(onPaste = onCollectionUrlChange)
                     Spacer(modifier = Modifier.width(6.dp))
-                    ActionButton(label = "ADD", onClick = onImportCollectionUrl)
+                    ActionButton(label = stringResource(R.string.addons_add), onClick = onImportCollectionUrl)
                     Spacer(modifier = Modifier.width(6.dp))
-                    ActionButton(label = "FILE", onClick = onPickCollectionFile)
+                    ActionButton(label = stringResource(R.string.addons_file), onClick = onPickCollectionFile)
                 }
 
                 // Imported profile sources (removable)
@@ -526,7 +529,7 @@ internal fun CatalogManagerDialog(
                         }
                     }
                     Text(
-                        text = "Press OK on a source, then confirm, to remove it",
+                        text = stringResource(R.string.addons_press_ok_on_a_source_then_confirm),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 3.dp)
@@ -539,7 +542,7 @@ internal fun CatalogManagerDialog(
             collectionsState.statusMessage?.let { message ->
                 Text(
                     text = message,
-                    color = if (message.startsWith("Import failed")) KBTextLo else KBAccent,
+                    color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -548,11 +551,13 @@ internal fun CatalogManagerDialog(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = buildString {
-                    append("ON HOME — ${visibleRows.size} rails")
-                    if (hiddenRows.isNotEmpty()) {
-                        append(" · ${hiddenRows.size} hidden")
-                    }
+                text = stringResource(
+                    R.string.addons_on_home_rails_count,
+                    visibleRows.size
+                ) + if (hiddenRows.isNotEmpty()) {
+                    stringResource(R.string.addons_hidden_count_suffix, hiddenRows.size)
+                } else {
+                    ""
                 },
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelMedium,
@@ -615,7 +620,7 @@ internal fun CatalogManagerDialog(
                 if (hiddenRows.isNotEmpty()) {
                     item(key = "hidden_header") {
                         Text(
-                            text = "HIDDEN FROM HOME — press SHOW to bring one back",
+                            text = stringResource(R.string.addons_hidden_from_home_press_show_to_bring),
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
@@ -682,14 +687,16 @@ internal fun ConfirmRemoveCollectionDialog(
                 .padding(22.dp)
         ) {
             Text(
-                text = "REMOVE COLLECTION SOURCE?",
+                text = stringResource(R.string.addons_remove_collection_source),
                 color = KBDanger,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Remove ${url.substringAfterLast('/').ifBlank { url }}? " +
-                    "Its collection rail disappears from Home until re-added.",
+                text = stringResource(
+                    R.string.addons_remove_collection_confirm,
+                    url.substringAfterLast('/').ifBlank { url }
+                ),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp)
@@ -699,11 +706,11 @@ internal fun ConfirmRemoveCollectionDialog(
                 modifier = Modifier.padding(top = 18.dp)
             ) {
                 ActionButton(
-                    label = "CANCEL",
+                    label = stringResource(R.string.action_cancel),
                     onClick = onDismiss,
                     modifier = Modifier.focusRequester(cancelRequester)
                 )
-                ActionButton(label = "REMOVE", onClick = onConfirm)
+                ActionButton(label = stringResource(R.string.action_remove), onClick = onConfirm)
             }
         }
     }
@@ -789,7 +796,7 @@ private fun UnifiedManagerRow(
                     modifier = Modifier.focusRequester(rowFocus.toggle)
                 ) {
                     Text(
-                        text = "SHOW",
+                        text = stringResource(R.string.settings_show),
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -862,9 +869,9 @@ private fun UnifiedManagerRow(
                     CatalogIconButton(
                         icon = Icons.Filled.PushPin,
                         contentDescription = if (row.isPinned) {
-                            "Unpin — back into the list"
+                            stringResource(R.string.addons_unpin_back_into_the_list)
                         } else {
-                            "Pin above your other rails"
+                            stringResource(R.string.addons_pin_above_your_other_rails)
                         },
                         tint = if (row.isPinned) KBAccent else KBTextHi,
                         onClick = onPin,
@@ -878,9 +885,9 @@ private fun UnifiedManagerRow(
                     CatalogIconButton(
                         icon = Icons.Filled.KeyboardDoubleArrowUp,
                         contentDescription = if (row.isCollection) {
-                            "Pin to the very top of your rails"
+                            stringResource(R.string.addons_pin_to_the_very_top_of_your)
                         } else {
-                            "Move to the top of the list"
+                            stringResource(R.string.addons_move_to_the_top_of_the_list)
                         },
                         tint = KBTextHi,
                         enabled = row.canMoveTop,
@@ -909,9 +916,9 @@ private fun UnifiedManagerRow(
                     CatalogIconButton(
                         icon = Icons.Filled.KeyboardDoubleArrowDown,
                         contentDescription = if (row.isCollection) {
-                            "Unpin and move to the bottom"
+                            stringResource(R.string.addons_unpin_and_move_to_the_bottom)
                         } else {
-                            "Move to the bottom of the list"
+                            stringResource(R.string.addons_move_to_the_bottom_of_the_list)
                         },
                         tint = KBTextHi,
                         enabled = row.canMoveBottom,
@@ -935,12 +942,12 @@ private fun RailKindChip(
 ) {
     com.kennyb1201.kbstream.ui.components.KBBadgePill(
         text = when {
-            isLibraryRow -> "LIBRARY"
-            isCustomCatalogRow -> "CUSTOM"
-            isBuiltinRow -> "BUILT-IN"
-            isBrowseRow -> "BROWSE"
-            isCollection -> "COLLECTION"
-            else -> "CATALOG"
+            isLibraryRow -> stringResource(R.string.addons_library)
+            isCustomCatalogRow -> stringResource(R.string.addons_custom_2)
+            isBuiltinRow -> stringResource(R.string.addons_built_in)
+            isBrowseRow -> stringResource(R.string.addons_browse)
+            isCollection -> stringResource(R.string.addons_collection)
+            else -> stringResource(R.string.addons_catalog_singular)
         },
         dotColor = if (isCollection) KBAccent else null
     )
@@ -1092,7 +1099,7 @@ internal fun RenameCatalogDialog(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Change the rail name shown on Home.",
+                text = stringResource(R.string.addons_change_the_rail_name_shown_on_home),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
@@ -1103,14 +1110,14 @@ internal fun RenameCatalogDialog(
                 modifier = Modifier.padding(top = 16.dp)
             ) {
                 ActionButton(
-                    label = "SAVE",
+                    label = stringResource(R.string.action_save),
                     enabled = currentName.trim().isNotEmpty(),
                     onClick = onSave
                 )
                 if (hasCustomName) {
-                    ActionButton(label = "RESET NAME", onClick = onReset)
+                    ActionButton(label = stringResource(R.string.addons_reset_name), onClick = onReset)
                 }
-                ActionButton(label = "CANCEL", onClick = onDismiss)
+                ActionButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
             }
         }
     }

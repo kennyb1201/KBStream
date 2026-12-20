@@ -159,7 +159,8 @@ class HomeRailManagerLibraryRowsContractTest {
         assertTrue(
             "and is labelled as a Library rail, not a catalog",
             dialog.contains("isLibraryRow = row.isLibraryRail") &&
-                dialog.contains("isLibraryRow -> \"LIBRARY\"")
+                (dialog.contains("isLibraryRow -> \"LIBRARY\"") ||
+                    dialog.contains("R.string.addons_library"))
         )
         // Hide is the thing that must NOT be offered: the pins blob has no hidden
         // flag, and hiding must not be smuggled in as an unpin.
@@ -212,7 +213,7 @@ class HomeRailManagerLibraryRowsContractTest {
         )
         assertTrue(
             "the rename dialog is the shared one, headed for this row",
-            screen.contains("heading = \"RENAME LIBRARY RAIL\"") &&
+            screen.contains("R.string.addons_rename_library_rail") &&
                 screen.contains(".renamePinned(context, pin, renameLibraryDraft)")
         )
         assertTrue(
@@ -309,10 +310,14 @@ class HomeRailManagerLibraryRowsContractTest {
         )
         assertTrue(
             "and the same kind chip for every other row",
-            dialog.contains("isCustomCatalogRow -> \"CUSTOM\"") &&
-                dialog.contains("isBuiltinRow -> \"BUILT-IN\"") &&
-                dialog.contains("isBrowseRow -> \"BROWSE\"") &&
-                dialog.contains("isCollection -> \"COLLECTION\"")
+            (dialog.contains("isCustomCatalogRow -> \"CUSTOM\"") ||
+                dialog.contains("R.string.addons_custom_2")) &&
+                (dialog.contains("isBuiltinRow -> \"BUILT-IN\"") ||
+                    dialog.contains("R.string.addons_built_in")) &&
+                (dialog.contains("isBrowseRow -> \"BROWSE\"") ||
+                    dialog.contains("R.string.addons_browse")) &&
+                (dialog.contains("isCollection -> \"COLLECTION\"") ||
+                    dialog.contains("R.string.addons_collection"))
         )
         assertEquals(
             "the loader the rails are drawn from is untouched: art is the card's " +
