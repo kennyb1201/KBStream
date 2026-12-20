@@ -178,8 +178,13 @@ class GuideGridFixedSpanContractTest {
         // 2026-12-04: the cap also has to reach the far end of what is READ,
         // because it keeps the earliest programs and drops the rest - a cap of
         // the drawn span cut the guide's evening off at its 97th program.
+        assertEquals(
+            "Batch C: the load cap covers the drawn span plus the past margin",
+            GuideGrid.READ_WINDOW_HOURS * GuideGrid.PROGRAMS_PER_HOUR,
+            GuideGrid.PER_CHANNEL_LIMIT
+        )
         assertTrue(
-            "the load cap must cover the read window, not the drawn span",
+            "the load cap must cover the read window, not just the drawn span",
             GuideGrid.PER_CHANNEL_LIMIT > GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
         )
         assertTrue(

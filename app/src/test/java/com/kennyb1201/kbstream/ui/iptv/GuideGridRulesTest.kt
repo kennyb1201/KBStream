@@ -391,17 +391,28 @@ class GuideGridRulesTest {
     }
 
     @Test
-    fun `the per-channel cap covers the whole read window, not just the drawn span`() {
-        // The cap keeps the EARLIEST programs, so one sized to the drawn span
-        // truncates the far FUTURE - and a bigger past window makes it truncate
-        // sooner. 2026-12-04: six hours of cap against ten hours of read.
-        val readHours = (com.kennyb1201.kbstream.data.iptv.EpgWindow.READ_PAST_MS +
-            com.kennyb1201.kbstream.data.iptv.EpgWindow.READ_FUTURE_MS) / hour
-
+    fun `the per-channel cap covers the drawn span plus past margin`() {
+        // Batch C (2026-12-19): the grid entry read is the drawn six-hour
+        // window plus a two-hour past margin, not the old ten-hour READ cap.
+        val pastHours = com.kennyb1201.kbstream.data.iptv.EpgWindow.READ_PAST_MS / hour
         assertEquals(
-            "the cap has to be the read window at the ceiling the grids ask for",
-            (readHours * GuideGrid.PROGRAMS_PER_HOUR).toInt(),
+            "the past margin is EpgWindow's past half",
+            pastHours.toInt(),
+            GuideGrid.PAST_MARGIN_HOURS
+        )
+        assertEquals(
+            "the grid reads the drawn span plus the past margin",
+            GRID_SPAN_HOURS + pastHours.toInt(),
+            GuideGrid.READ_WINDOW_HOURS
+        )
+        assertEquals(
+            "the cap has to cover the read window it claims",
+            (GuideGrid.READ_WINDOW_HOURS * GuideGrid.PROGRAMS_PER_HOUR),
             GuideGrid.PER_CHANNEL_LIMIT
+        )
+        assertTrue(
+            "and it is trimmed from the old ten-hour cap",
+            GuideGrid.PER_CHANNEL_LIMIT < 10 * GuideGrid.PROGRAMS_PER_HOUR
         )
     }
 
@@ -752,11 +763,16 @@ class GuideGridRulesTest {
         // Six-hour span at sixteen programs an hour (Live TV M2): the five-minute
         // slot case, which 24 truncated by four hours.
         assertEquals(96, GuideGrid.programsPerWindow(GRID_SPAN_HOURS))
-        // The LOAD cap is a different question: it must reach the far end of what
-        // the grid reads, because it keeps the earliest programs of the window
-        // and drops the rest (see PER_CHANNEL_LIMIT, 2026-12-04).
+        // Batch C: the load cap covers the drawn span plus the past margin, so
+        // it still reaches the far end of the drawn window (and drops nothing
+        // inside the six-hour span) without the old ten-hour over-read.
+        assertEquals(
+            "the cap follows the read window, not the old ten-hour cap",
+            GuideGrid.READ_WINDOW_HOURS * GuideGrid.PROGRAMS_PER_HOUR,
+            GuideGrid.PER_CHANNEL_LIMIT
+        )
         assertTrue(
-            "a cap sized to the drawn span truncates the guide's own tail",
+            "a cap sized to the drawn span alone would truncate the guide's own tail",
             GuideGrid.PER_CHANNEL_LIMIT > GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
         )
     }

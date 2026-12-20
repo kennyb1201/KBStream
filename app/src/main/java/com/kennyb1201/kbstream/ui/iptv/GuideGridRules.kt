@@ -174,6 +174,16 @@ internal object GuideGrid {
     const val PROGRAMS_PER_HOUR = 16
 
     /**
+     * Extra past air time the per-channel cap allows for a programme that
+     * started before the drawn window and still overlaps it (Batch C, spec
+     * 2026-12-19). Pinned to [EpgWindow.READ_PAST_MS]: two hours.
+     */
+    const val PAST_MARGIN_HOURS = 2
+
+    /** Drawn span plus the past margin the grid read is allowed to keep. */
+    const val READ_WINDOW_HOURS = GRID_SPAN_HOURS + PAST_MARGIN_HOURS
+
+    /**
      * The narrowest a cell may render. A 5-minute program is 30dp at
      * [GRID_SCALE_DP_PER_MIN] - too small to read, focus or hit - so it renders
      * here and clips its title; its real start/end still drive focus and the
@@ -190,16 +200,18 @@ internal object GuideGrid {
     /**
      * Programs per channel the grid is LOADED with.
      *
-     * It has to cover the whole read window, not the drawn span: the cap keeps
-     * the EARLIEST programs of the window, so a cap sized to six hours silently
-     * dropped the far end of a schedule that is read ten hours deep - the
-     * channel's evening simply stopped existing once its 97th program arrived.
-     * It was 96 (six hours) while the read window was 8.5 hours; the past half
-     * became two hours on 2026-12-04, which makes it ten hours, and this is that
-     * window at [PROGRAMS_PER_HOUR]. `GuideGridRulesTest` pins the arithmetic to
-     * [EpgWindow]'s halves so the two cannot drift.
+     * Sized to the drawn span plus the past margin, not the old ten-hour
+     * read-window cap (Batch C, guide instant-load spec 2026-12-19). The grid
+     * asks for the six-hour drawn window; the two-hour past margin covers a
+     * programme already in progress when the window opens and any clipped
+     * overlap, while the cap keeps the EARLIEST programs of what is read. It
+     * still covers the whole read window the grid claims (six drawn + two past
+     * = eight hours at [PROGRAMS_PER_HOUR]), so the far end of the drawn window
+     * is never cut off at its 97th program - the correctness rule at the old
+     * `PER_CHANNEL_LIMIT` note still holds. `GuideGridRulesTest` pins the
+     * arithmetic to [EpgWindow]'s halves so the two cannot drift.
      */
-    const val PER_CHANNEL_LIMIT = 10 * PROGRAMS_PER_HOUR
+    const val PER_CHANNEL_LIMIT = READ_WINDOW_HOURS * PROGRAMS_PER_HOUR
 
     /**
      * Rows loaded ahead of the viewport. The list's own cap
@@ -221,8 +233,8 @@ internal object GuideGrid {
      * [PROGRAMS_PER_HOUR]: 96 for the fixed six-hour span.
      *
      * The DRAWN span's ceiling, not a load cap - the cap is [PER_CHANNEL_LIMIT],
-     * because the grid is loaded with the whole read window and keeps only the
-     * earliest programs of it.
+     * which covers the drawn span plus the past margin and keeps the earliest
+     * programs of the window it reads.
      */
     fun programsPerWindow(windowHours: Int): Int =
         windowHours.coerceAtLeast(1) * PROGRAMS_PER_HOUR

@@ -1533,7 +1533,15 @@ class IptvViewModel @Inject constructor(
             // first paint by the full read, then the tail follows. A failed head
             // read answers nothing, so the fill covers all of it.
             readChunk(fillIds, cachedOnly = false, chunkName = "fill")
-            readChunk(restIds, cachedOnly = false, chunkName = "tail")
+            if (restIds.isNotEmpty()) {
+                // Batch C: the tail beyond the first viewport waits for the
+                // first painted frame instead of competing with the head. The
+                // merge below never blanks rows already on screen, so scrolling
+                // into the tail while it settles keeps painted rows painted.
+                yield()
+                delay(GUIDE_TAIL_PAINT_DEFER_MS)
+                readChunk(restIds, cachedOnly = false, chunkName = "tail")
+            }
           } finally {
             synchronized(gridWindowInFlight) { gridWindowInFlight.removeAll(missingKeys) }
           }
@@ -3470,6 +3478,14 @@ class IptvViewModel @Inject constructor(
          * refresh - gets the disk first.
          */
         const val GUIDE_SNAPSHOT_REWARM_DELAY_MS = 5_000L
+
+        /**
+         * Batch C: pause before the beyond-viewport tail is requested, so the
+         * head fill paints first without a tail query competing for the IO and
+         * main-thread publish. Deliberately short: a scroll into the tail still
+         * answers at once from the grid's own request path.
+         */
+        const val GUIDE_TAIL_PAINT_DEFER_MS = 120L
 
         // First catch-up refresh after the guide pipeline starts, and the
         // recurring cadence for recomputing now/next with a fresh clock.

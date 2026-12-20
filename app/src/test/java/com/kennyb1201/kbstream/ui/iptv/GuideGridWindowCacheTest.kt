@@ -93,8 +93,14 @@ class GuideGridWindowCacheTest {
                 gridRead.contains("match.epgUrl.trim().lowercase(Locale.US) in cachedGuideUrlKeys")
         )
         assertTrue(
-            "the program read uses the configured sources when no snapshot was built",
-            gridRead.contains("val sourceUrls = snapshots.map { it.sourceUrl }.ifEmpty { guideUrls }")
+            "Batch C: program keys are grouped by their matched source and read lite in parallel",
+            gridRead.contains("val keysBySource = LinkedHashMap<String, MutableList<String>>()") &&
+                gridRead.contains("getProgramsForChannelsInWindowLite(") &&
+                gridRead.contains("keysBySource.flatMap { (sourceUrl, programKeys) ->")
+        )
+        assertTrue(
+            "Batch C: per-source match-table loads run in parallel too",
+            gridRead.contains("loadCachedMatchesAcrossSources(")
         )
     }
 }
