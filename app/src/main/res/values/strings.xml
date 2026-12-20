@@ -2151,4 +2151,19 @@
     <string name="home_couldnt_load_more_press_to_retry">Couldn\'t load more - press to retry</string>
     <string name="home_nothing_to_show_here">Nothing to show here.</string>
     <string name="home_show_this_title_as_watched">Show this title as watched</string>
+
+    <!-- Batch O2: LibraryCalendarPane.kt -->
+    <string name="library_couldnt_load_your_shows_check_your_connection">Couldn\'t load your shows. Check your connection and try again.</string>
+    <string name="library_next_month">Next month</string>
+    <string name="library_nothing_airing">Nothing airing</string>
+    <string name="library_nothing_to_schedule_yet_watch_something_or">Nothing to schedule yet. Watch something, or connect Simkl, MDBList, Trakt or BingeCat, and its episodes appear here.</string>
+    <string name="library_previous_month">Previous month</string>
+    <string name="library_today">TODAY</string>
+    <string name="library_watched">WATCHED</string>
+
+    <!-- Batch O2: LibraryCalendarPane.kt manuals -->
+    <plurals name="library_episode_count">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

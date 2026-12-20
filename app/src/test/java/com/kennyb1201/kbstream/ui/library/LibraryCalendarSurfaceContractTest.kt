@@ -112,8 +112,9 @@ class LibraryCalendarSurfaceContractTest {
         )
         assertTrue(
             "and the heading says how many, so the grid's count has a word beside it",
-            pane.contains("text = if (episodes.size == 1) {") &&
-                pane.contains("${'$'}{episodes.size} episodes")
+            pane.contains("pluralStringResource(") &&
+                pane.contains("R.string.library_episode_count,") &&
+                pane.contains("episodes.size,")
         )
     }
 
@@ -347,7 +348,10 @@ class LibraryCalendarSurfaceContractTest {
         assertTrue(
             "the day a phone taps still selects, and the header chips still work",
             pane.contains("CalendarChip( label = \"\u2039\", touch = touch,") &&
-                pane.contains("CalendarChip(label = \"TODAY\", touch = touch, onClick = onToday)")
+                pane.contains(
+                    "CalendarChip(label = stringResource(R.string.library_today), " +
+                        "touch = touch, onClick = onToday)"
+                )
         )
     }
 

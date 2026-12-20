@@ -42,6 +42,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
@@ -416,7 +419,7 @@ private fun CalendarHeader(
         CalendarChip(
             label = "‹",
             touch = touch,
-            description = "Previous month",
+            description = stringResource(R.string.library_previous_month),
             onClick = onPrev
         )
         Text(
@@ -430,11 +433,11 @@ private fun CalendarHeader(
         CalendarChip(
             label = "›",
             touch = touch,
-            description = "Next month",
+            description = stringResource(R.string.library_next_month),
             onClick = onNext
         )
         Spacer(modifier = Modifier.weight(1f))
-        CalendarChip(label = "TODAY", touch = touch, onClick = onToday)
+        CalendarChip(label = stringResource(R.string.library_today), touch = touch, onClick = onToday)
     }
 }
 
@@ -859,7 +862,7 @@ private fun CalendarDayList(
     // the card is the app's own focus-grabbing error state (D-pad reaches it).
     if (!state.hasShows && !state.loading && state.showSetFailed) {
         KBStatusMessage(
-            message = "Couldn't load your shows. Check your connection and try again.",
+            message = stringResource(R.string.library_couldnt_load_your_shows_check_your_connection),
             onRetry = onRetryShows,
             modifier = modifier
         )
@@ -868,8 +871,7 @@ private fun CalendarDayList(
 
     if (!state.hasShows && !state.loading) {
         CalendarNotice(
-            text = "Nothing to schedule yet. Watch something, or connect " +
-                "Simkl, MDBList, Trakt or BingeCat, and its episodes appear here.",
+            text = stringResource(R.string.library_nothing_to_schedule_yet_watch_something_or),
             modifier = modifier
         )
         return
@@ -899,11 +901,11 @@ private fun CalendarDayList(
             if (episodes.isNotEmpty()) {
                 // How many there are, in words, on the shared badge pill.
                 KBBadgePill(
-                    text = if (episodes.size == 1) {
-                        "1 episode"
-                    } else {
-                        "${episodes.size} episodes"
-                    }
+                    text = pluralStringResource(
+                        R.string.library_episode_count,
+                        episodes.size,
+                        episodes.size
+                    )
                 )
             }
         }
@@ -912,7 +914,7 @@ private fun CalendarDayList(
 
         if (episodes.isEmpty()) {
             Text(
-                text = "Nothing airing",
+                text = stringResource(R.string.library_nothing_airing),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -1125,7 +1127,7 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
                 description = if (reminderOn) {
                     "You'll be alerted on the day a new episode airs"
                 } else {
-                    "Get a notification on the day a new episode airs"
+                    stringResource(R.string.app_get_a_notification_on_the_day_a)
                 }
             ) {
                 val nowOn = AirReminderStore(context).toggle(reminderShowId)
@@ -1138,9 +1140,9 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
                 }
                 feedback.show(
                     text = if (nowOn) {
-                        "Reminder on: ${episode.showTitle}"
+                        context.getString(R.string.poster_reminder_on, episode.showTitle)
                     } else {
-                        "Reminder off: ${episode.showTitle}"
+                        context.getString(R.string.poster_reminder_off, episode.showTitle)
                     }
                 )
             }
@@ -1206,7 +1208,7 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
     if (episode.isFinale) CalendarBadge("FINALE")
     if (watched) {
         Text(
-            text = "WATCHED",
+            text = stringResource(R.string.library_watched),
             color = KBAccent,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1

@@ -155,7 +155,9 @@ class LibraryCalendarShowSetFailureTest {
         val pane = source(PANE)
 
         val failedBranch = pane.indexOf("state.showSetFailed")
-        val connectCopy = pane.indexOf("\"Nothing to schedule yet.")
+        val connectCopy = pane.indexOf(
+            "R.string.library_nothing_to_schedule_yet_watch_something_or"
+        )
 
         assertTrue("the failure branch exists", failedBranch >= 0)
         assertTrue("the connect copy is still there", connectCopy >= 0)

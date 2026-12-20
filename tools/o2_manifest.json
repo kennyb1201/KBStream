@@ -2,17 +2,17 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 620,
+    "candidates": 608,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 228,
+      "AUTO": 221,
       "CANVAS": 10,
-      "FORMAT": 111,
+      "FORMAT": 107,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
-      "PLURAL": 6
+      "PLURAL": 5
     },
     "files_with_candidates": 111,
-    "unique_copy_groups": 497,
+    "unique_copy_groups": 485,
     "collapsed_duplicates": 123,
     "duplicate_groups": 93,
     "ambiguous": 58
@@ -64,16 +64,6 @@
         "ALLOWLIST": 1,
         "AUTO": 12,
         "FORMAT": 1
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "count": 14,
-      "by_category": {
-        "ALLOWLIST": 2,
-        "AUTO": 7,
-        "FORMAT": 4,
-        "PLURAL": 1
       }
     },
     {
@@ -481,6 +471,13 @@
       "count": 2,
       "by_category": {
         "AUTO": 2
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
+      "count": 2,
+      "by_category": {
+        "ALLOWLIST": 2
       }
     },
     {
@@ -5509,7 +5506,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 417,
+      "line": 420,
       "function": "CalendarHeader",
       "shape": "named:label",
       "literal": "‹",
@@ -5522,20 +5519,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 419,
-      "function": "CalendarHeader",
-      "shape": "named:description",
-      "literal": "Previous month",
-      "category": "AUTO",
-      "proposed_key": "library_previous_month",
-      "key_status": "new",
-      "duplicate_group": "df3a6ec978",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 431,
+      "line": 434,
       "function": "CalendarHeader",
       "shape": "named:label",
       "literal": "›",
@@ -5545,149 +5529,6 @@
       "duplicate_group": "178384a48c",
       "ambiguous": false,
       "reason": "symbol-only display glyph"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 433,
-      "function": "CalendarHeader",
-      "shape": "named:description",
-      "literal": "Next month",
-      "category": "AUTO",
-      "proposed_key": "library_next_month",
-      "key_status": "new",
-      "duplicate_group": "72513581d6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 437,
-      "function": "CalendarHeader",
-      "shape": "named:label",
-      "literal": "TODAY",
-      "category": "AUTO",
-      "proposed_key": "library_today",
-      "key_status": "new",
-      "duplicate_group": "68cc185bb4",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 862,
-      "function": "CalendarDayList",
-      "shape": "named:message",
-      "literal": "Couldn't load your shows. Check your connection and try again.",
-      "category": "AUTO",
-      "proposed_key": "library_couldnt_load_your_shows_check_your_connection",
-      "key_status": "new",
-      "duplicate_group": "85378af967",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 871,
-      "function": "CalendarDayList",
-      "shape": "named:text",
-      "literal": "Nothing to schedule yet. Watch something, or connect ",
-      "category": "FORMAT",
-      "proposed_key": "library_nothing_to_schedule_yet_watch_something_or",
-      "key_status": "new",
-      "duplicate_group": "454c4293ce",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 903,
-      "function": "CalendarDayList",
-      "shape": "named:text",
-      "literal": "1 episode",
-      "category": "PLURAL",
-      "proposed_key": "year_review_episode_one",
-      "key_status": "existing",
-      "duplicate_group": "existing:year_review_episode_one",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 905,
-      "function": "CalendarDayList",
-      "shape": "named:text",
-      "literal": "${episodes.size} episodes",
-      "category": "FORMAT",
-      "proposed_key": "library_value_episodes",
-      "key_status": "new",
-      "duplicate_group": "335723632e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 915,
-      "function": "CalendarDayList",
-      "shape": "Text",
-      "literal": "Nothing airing",
-      "category": "AUTO",
-      "proposed_key": "library_nothing_airing",
-      "key_status": "new",
-      "duplicate_group": "c96da8ffa7",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 1128,
-      "function": "CalendarEpisodeMenu",
-      "shape": "named:label",
-      "literal": "Get a notification on the day a new episode airs",
-      "category": "AUTO",
-      "proposed_key": "app_get_a_notification_on_the_day_a",
-      "key_status": "existing",
-      "duplicate_group": "existing:app_get_a_notification_on_the_day_a",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 1141,
-      "function": "CalendarEpisodeMenu",
-      "shape": "named:text",
-      "literal": "Reminder on: ${episode.showTitle}",
-      "category": "FORMAT",
-      "proposed_key": "library_reminder_on_value",
-      "key_status": "new",
-      "duplicate_group": "9ecfbdeb16",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 1143,
-      "function": "CalendarEpisodeMenu",
-      "shape": "named:text",
-      "literal": "Reminder off: ${episode.showTitle}",
-      "category": "FORMAT",
-      "proposed_key": "library_reminder_off_value",
-      "key_status": "new",
-      "duplicate_group": "3cc454b637",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryCalendarPane.kt",
-      "line": 1209,
-      "function": "CalendarEpisodeContent",
-      "shape": "Text",
-      "literal": "WATCHED",
-      "category": "AUTO",
-      "proposed_key": "library_watched",
-      "key_status": "new",
-      "duplicate_group": "7ae5be6893",
-      "ambiguous": false,
-      "reason": null
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
