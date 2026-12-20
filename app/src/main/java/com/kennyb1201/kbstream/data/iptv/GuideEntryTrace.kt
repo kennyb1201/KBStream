@@ -226,6 +226,32 @@ internal object GuideEntryTrace {
     }
 
     /**
+     * Batch E (guide instant-load spec 2026-12-19): the persisted paint-cache
+     * window was published on entry before the live reads. Rows count as
+     * painted for the interactive budget, but the entry stays open so the
+     * revalidation stages and headAnswered land on the same line.
+     */
+    fun markCachedPaint(
+        channels: Int,
+        programs: Int,
+        entryRequestId: String? = null,
+        atMs: Long = clockMs()
+    ) {
+        synchronized(lock) {
+            if (!acceptsLocked(CHUNK_HEAD, entryRequestId)) return
+            if (!marks.add("paintCache")) return
+            stages.append("paintCache=cached ").append("channels=").append(channels)
+                .append(" programs=").append(programs).append(' ')
+            lastMark = "paintCache"
+            stampBoundaryLocked("paintCache", atMs)
+            if (programs > 0 && rowsPaintedAtMs <= 0L) rowsPaintedAtMs = atMs
+            noteInteractiveLocked()
+            noteInteractivePendingLocked()
+            noteStalledEntryLocked()
+        }
+    }
+
+    /**
      * F7: the first frame the viewer can actually use - head rows drawn AND
      * focus landed in the grid - once per entry.
      *

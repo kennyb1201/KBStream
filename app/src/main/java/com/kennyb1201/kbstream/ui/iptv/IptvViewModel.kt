@@ -1178,6 +1178,14 @@ class IptvViewModel @Inject constructor(
     )
 
     private var lastGuideGridRequest: GuideGridRequestState? = null
+
+    /** Batch E: persisted last painted grid window (paint accelerator only). */
+    private val gridPaintCache = GuideGridPaintCache(
+        java.io.File(app.filesDir, GuideGridPaintCacheRules.FILE_NAME)
+    )
+    @Volatile
+    private var persistedGridPaint: GuideGridPaintSnapshot? = null
+    private var gridPaintCacheLoaded = false
     private var lastHandledGuideRevision =
         com.kennyb1201.kbstream.data.iptv.GuideRevision.total()
 
@@ -1305,6 +1313,15 @@ class IptvViewModel @Inject constructor(
             .map { it.id }
             .toList()
         GuideEntryTrace.markElapsed("channelFilter")
+        // Batch E: paint the persisted snapshot for this exact profile/group/
+        // hour/revision before the normal revalidation path asks the database.
+        paintPersistedGridForEntry(
+            playlist = playlist,
+            entryGroup = group,
+            window = window,
+            entryChannelIds = channels,
+            entryRequestId = entryRequestId
+        )
         val headIds = GuideEntryFirstPaint.split(channels).first
         if (headIds.isEmpty()) return
         requestGuideGridWindow(
@@ -1484,6 +1501,7 @@ class IptvViewModel @Inject constructor(
                             loaded = loaded,
                         )
                     )
+                    if (!revisionChangedDuringRead) persistGridPaintSnapshot()
                     // F1.2 (spec 2026-12-17): answer -> StateFlow publish.
                     com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markStage(
                         "publish",
@@ -1664,6 +1682,146 @@ class IptvViewModel @Inject constructor(
         delay(GUIDE_IMPORT_FIRST_PAINT_SETTLE_MS)
     }
 
+    /**
+     * Batch E: paints the persisted first-paint window if its key still
+     * matches this profile, group, hour bucket and lineup/guide revision.
+     * Revalidation is not skipped: the head/fill reads still go to the DB and
+     * merge over these rows in place. A mismatch discards the cache.
+     */
+    private fun paintPersistedGridForEntry(
+        playlist: IptvPlaylist,
+        entryGroup: String?,
+        window: GridWindow,
+        entryChannelIds: List<String>,
+        entryRequestId: String
+    ) {
+        if (entryChannelIds.isEmpty()) return
+        val key = buildGuideGridPaintKey(
+            playlist = playlist,
+            entryGroup = entryGroup,
+            windowStartUtcMillis = window.startUtcMillis
+        )
+        val snapshot = ensurePersistedGridPaintLoaded()
+        if (!GuideGridPaintCacheRules.usable(
+                snapshot = snapshot,
+                currentKey = key,
+                currentWindowStartUtcMillis = window.startUtcMillis,
+                currentWindowEndUtcMillis = window.endUtcMillis
+            )
+        ) {
+            if (snapshot != null) discardPersistedGridPaint()
+            GuideEntryTrace.markFlag("paintCache=miss", "head", entryRequestId)
+            return
+        }
+        val allowed = entryChannelIds.toHashSet()
+        val cached = snapshot!!.programsByChannel
+            .filterKeys { it in allowed }
+            .mapValues { (channelId, programs) ->
+                programs.map { program ->
+                    if (program.channelKey == channelId) program
+                    else program.copy(channelKey = channelId)
+                }
+            }
+        if (cached.isEmpty()) {
+            GuideEntryTrace.markFlag("paintCache=empty", "head", entryRequestId)
+            return
+        }
+        publishGridPrograms(cached)
+        GuideEntryTrace.markCachedPaint(
+            channels = cached.size,
+            programs = cached.values.sumOf { it.size },
+            entryRequestId = entryRequestId
+        )
+    }
+
+    private fun ensurePersistedGridPaintLoaded(): GuideGridPaintSnapshot? {
+        if (!gridPaintCacheLoaded) {
+            gridPaintCacheLoaded = true
+            persistedGridPaint = runCatching { gridPaintCache.load() }.getOrNull()
+        }
+        return persistedGridPaint
+    }
+
+    private fun buildGuideGridPaintKey(
+        playlist: IptvPlaylist,
+        entryGroup: String?,
+        windowStartUtcMillis: Long
+    ): GuideGridPaintKey {
+        val urls = allEpgUrls()
+        val stamps = GuideSourceStamps.read(prefs)
+        val lineage = playableGuideLineage(urls, stamps)
+        val guideRevision = buildString {
+            append(com.kennyb1201.kbstream.data.iptv.GuideRevision.total())
+            append('|')
+            append(prefs.getLong(KEY_EPG_UPDATED_AT, 0L))
+            append('|')
+            append(stamps.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" })
+        }
+        val lineupRevision = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id }) +
+            "|" + playlist.sourceUrl.orEmpty() +
+            "|" + lineage
+        val group = entryGroup?.trim()?.takeIf { it.isNotEmpty() }
+            ?: readGuideEntryGroup()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: GRID_GROUP_ALL
+        return GuideGridPaintCacheRules.key(
+            profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .activeProfileId(app).orEmpty(),
+            group = group,
+            windowStartUtcMillis = windowStartUtcMillis,
+            lineupRevision = lineupRevision,
+            guideRevision = guideRevision
+        )
+    }
+
+    private fun playableGuideLineage(
+        guideUrls: List<String>,
+        stamps: Map<String, Long>
+    ): String = buildString {
+        // Guide files are named per profile/playlist, and hidden channels change
+        // what a group paints; both belong in the revision half of the key.
+        append(guideUrls.joinToString(",") { url -> "$url=${stamps[url] ?: 0L}" })
+        append('|')
+        append(GuideMatchKey.playlistFingerprint(_hiddenChannelIds.value.sorted()))
+    }
+
+    private fun persistGridPaintSnapshot() {
+        val playlist = _playlist.value ?: return
+        val request = lastGuideGridRequest ?: return
+        val rows = _gridPrograms.value
+        if (rows.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val currentWindow = GridWindow.opening(now)
+        // Only the hour-anchored opening window is reusable on entry; a paged
+        // or old-hour window is not persisted under a live hour key.
+        if (request.windowStart != currentWindow.startUtcMillis ||
+            request.windowEnd != currentWindow.endUtcMillis
+        ) {
+            return
+        }
+        val snapshot = GuideGridPaintSnapshot(
+            key = buildGuideGridPaintKey(
+                playlist = playlist,
+                entryGroup = readGuideEntryGroup(),
+                windowStartUtcMillis = request.windowStart
+            ),
+            windowStartUtcMillis = request.windowStart,
+            windowEndUtcMillis = request.windowEnd,
+            nowAnchorUtcMillis = now,
+            programsByChannel = rows
+        )
+        persistedGridPaint = snapshot
+        gridPaintCacheLoaded = true
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { gridPaintCache.save(snapshot) }
+        }
+    }
+
+    private fun discardPersistedGridPaint() {
+        persistedGridPaint = null
+        gridPaintCacheLoaded = true
+        viewModelScope.launch(Dispatchers.IO) { runCatching { gridPaintCache.clear() } }
+    }
+
     private fun gridWindowKey(channelId: String, windowStart: Long, windowEnd: Long): String =
         "$channelId|$windowStart|$windowEnd"
 
@@ -1815,6 +1973,10 @@ class IptvViewModel @Inject constructor(
         publishGridPrograms(emptyMap())
         _gridLoadingChannelIds.value = emptySet()
         gridWindowReads.clear()
+        // Batch E: hard guide/profile resets discard the persisted paint too.
+        persistedGridPaint = null
+        gridPaintCacheLoaded = true
+        viewModelScope.launch(Dispatchers.IO) { runCatching { gridPaintCache.clear() } }
     }
 
     /**
@@ -1849,6 +2011,14 @@ class IptvViewModel @Inject constructor(
         // Batch D: an import promoted by either this screen or the background
         // worker refreshes the open guide rows in place.
         repository.addGuidePromotionListener(guidePromotionListener)
+        // Batch E: preload the persisted first-paint grid window off the entry
+        // path so a cold entry can paint it without touching disk on UI.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { gridPaintCache.load() }.getOrNull()?.let { snapshot ->
+                persistedGridPaint = snapshot
+                gridPaintCacheLoaded = true
+            }
+        }
         viewModelScope.launch {
             lineupSource.collect { lineup ->
                 if (lineup.isNotEmpty()) {
