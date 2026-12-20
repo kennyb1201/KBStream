@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -133,6 +134,38 @@ fun LibraryCalendarPane(
     viewModel: LibraryCalendarViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.open() }
+    LibraryCalendarPaneContent(
+        state = state,
+        onOpenDetails = onOpenDetails,
+        takeInitialFocus = takeInitialFocus,
+        focusRequestSignal = focusRequestSignal,
+        onUpToSort = onUpToSort,
+        onSelect = viewModel::select,
+        onPageMonth = viewModel::pageMonth,
+        onGoToToday = viewModel::goToToday,
+        onRetryShows = viewModel::retryShowSet,
+        modifier = modifier
+    )
+}
+
+/**
+ * The calendar pane's state-driven body: everything except the ViewModel
+ * wiring, so the D-pad walk test can compose the real pane with seeded state.
+ */
+@Composable
+internal fun LibraryCalendarPaneContent(
+    state: LibraryCalendarUiState,
+    onOpenDetails: (navigationId: String) -> Unit,
+    onSelect: (LocalDate) -> Unit,
+    onPageMonth: (Int) -> Unit,
+    onGoToToday: () -> Unit,
+    onRetryShows: () -> Unit,
+    modifier: Modifier = Modifier,
+    takeInitialFocus: Boolean = false,
+    focusRequestSignal: Int = 0,
+    onUpToSort: (() -> Unit)? = null
+) {
     val touch = !FormFactor.isTv
 
     /*
@@ -172,10 +205,13 @@ fun LibraryCalendarPane(
      */
     var listLandRequest by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) { viewModel.open() }
-
+    var handledFocusSignal by remember { mutableStateOf(focusRequestSignal) }
     LaunchedEffect(focusRequestSignal) {
-        if (focusRequestSignal == 0) return@LaunchedEffect
+        // Only a press AFTER composition hands focus in; re-entering the
+        // Library on CALENDAR must not replay an old sort Down over the entry
+        // landing on the filter chip.
+        if (focusRequestSignal == handledFocusSignal) return@LaunchedEffect
+        handledFocusSignal = focusRequestSignal
         // Same landing node takeInitialFocus uses: the selected day cell.
         landDay = state.selected
         landRequest++
@@ -222,7 +258,7 @@ fun LibraryCalendarPane(
         // decides its own (today, or its first episode day).
         landDay = LocalDate.now()
         landRequest++
-        viewModel.pageMonth(delta)
+        onPageMonth(delta)
     }
 
     val today = LocalDate.now()
@@ -233,17 +269,17 @@ fun LibraryCalendarPane(
         touch = touch,
         dayRequesters = dayRequesters,
         firstEpisodeRequester = firstEpisodeRequester,
-        onSelect = viewModel::select,
+        onSelect = onSelect,
         onPrevMonth = { page(-1) },
         onNextMonth = { page(1) },
         onToday = {
             landDay = LocalDate.now()
             landRequest++
-            viewModel.goToToday()
+            onGoToToday()
         },
         onEnterDayList = { listLandRequest++ },
         onOpenDetails = onOpenDetails,
-        onRetryShows = viewModel::retryShowSet,
+        onRetryShows = onRetryShows,
         onUpToSort = onUpToSort,
         modifier = modifier
     )
@@ -521,7 +557,6 @@ private fun CalendarChip(
     } else {
         Modifier.semantics { contentDescription = description }
     }
-
     if (touch) {
         Box(
             modifier = Modifier
@@ -547,6 +582,7 @@ private fun CalendarChip(
             pressedContentColor = KBTextHi
         ),
         modifier = Modifier
+            .testTag("library-calendar-chip")
             .onFocusChanged { focused = it.isFocused }
             .then(accessibility)
     ) {
@@ -767,6 +803,7 @@ private fun CalendarDayCell(
             .then(
                 if (requester == null) Modifier else Modifier.focusRequester(requester)
             )
+            .testTag("library-calendar-day-$day")
             .onFocusChanged { focusState ->
                 focused = focusState.isFocused
                 if (focusState.isFocused) onSelect(day)

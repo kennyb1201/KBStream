@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -174,6 +175,292 @@ import kotlinx.coroutines.launch
 internal const val LIBRARY_BROWSE_SCREEN_KEY = "library"
 
 /**
+ * The TV Library strip's chip-level addressing, held apart from the screen so
+ * the D-pad walk test can drive the same landing helpers the screen uses.
+ *
+ * Each row's landing chip is its selected chip (or the first chip when the
+ * selection is not in the row); the row itself is only a focusGroup +
+ * focusRestorer. Scrolling the LazyRow before the retried request makes a chip
+ * outside the composed window real without ever falling back to a row group.
+ */
+internal class LibraryStripFocus(
+    val stripState: LazyListState,
+    val typeState: LazyListState,
+    val sortState: LazyListState,
+    val filterRequester: FocusRequester,
+    val typeRequester: FocusRequester,
+    val sortRequester: FocusRequester
+) {
+    private suspend fun landOnChip(
+        rowState: LazyListState,
+        index: Int,
+        requester: FocusRequester
+    ) {
+        if (index >= 0) {
+            runCatching { rowState.scrollToItem(index) }
+        }
+        landFocusOn(requester)
+    }
+
+    suspend fun landOnFilterChip(filter: LibraryFilter) {
+        val index = LibraryFilter.entries.indexOf(filter)
+        landOnChip(stripState, index, filterRequester)
+    }
+
+    suspend fun landOnTypeChip(typeFilter: TitleTypeFilter) {
+        val index = TitleTypeFilter.entries.indexOf(typeFilter).takeIf { it >= 0 } ?: 0
+        landOnChip(typeState, index, typeRequester)
+    }
+
+    suspend fun landOnSortChip(sort: LibrarySort) {
+        val index = LibrarySort.entries.indexOf(sort).takeIf { it >= 0 } ?: 0
+        landOnChip(sortState, index, sortRequester)
+    }
+}
+
+/**
+ * The painted TV Library strip: filter row, optional type row, sort row.
+ *
+ * Painted order is the chain order: Down on filter enters type (or sort on
+ * CALENDAR), Down on type enters sort, Up reverses it, and Down from sort is
+ * handed to the host (which addresses the grid first visible card or the
+ * Calendar/Lists pane landing node). Every vertical press is consumed here so
+ * a retrying landing never falls through to geometric search or the root
+ * restorer. Chip visuals are [LibraryFilterChip]'s, unchanged; each chip also
+ * carries a stable test tag for the D-pad walk test.
+ */
+@Composable
+internal fun LibraryFocusStrip(
+    state: LibraryUiState,
+    focus: LibraryStripFocus,
+    onSetFilter: (LibraryFilter) -> Unit,
+    onToggleHideWatched: () -> Unit,
+    onSetTypeFilter: (TitleTypeFilter) -> Unit,
+    onSetSort: (LibrarySort) -> Unit,
+    onSortDown: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val stripState = focus.stripState
+    val typeState = focus.typeState
+    val sortState = focus.sortState
+    val typeLandingIndex = TitleTypeFilter.entries.indexOf(state.typeFilter)
+        .takeIf { it >= 0 } ?: 0
+    val sortLandingIndex = LibrarySort.entries.indexOf(state.sort)
+        .takeIf { it >= 0 } ?: 0
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+    ) {
+        // Filter segment: its own floating pill container. stripState keeps
+        // the same index math as before, so entry/return landing on the
+        // selected filter still scrolls the right chip into view.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(KBShapePill)
+                .background(KBPillSurface)
+                .border(1.dp, KBHairline, KBShapePill)
+        ) {
+            RailRow(
+                state = stripState,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusGroup()
+                    .focusRestorer()
+                    // Painted chain filter -> type (CALENDAR: -> sort). The
+                    // press is consumed whether the landing chip is attached
+                    // now or still being retried.
+                    .onPreviewKeyEvent { event ->
+                        if (
+                            event.type == KeyEventType.KeyDown &&
+                            event.key == Key.DirectionDown
+                        ) {
+                            if (state.filter == LibraryFilter.CALENDAR) {
+                                scope.launch { focus.landOnSortChip(state.sort) }
+                            } else {
+                                scope.launch { focus.landOnTypeChip(state.typeFilter) }
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+            ) {
+                items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
+                    LibraryFilterChip(
+                        label = filter.label,
+                        selected = state.filter == filter,
+                        onClick = { onSetFilter(filter) },
+                        modifier = Modifier
+                            .then(
+                                if (filter == state.filter) {
+                                    Modifier.focusRequester(focus.filterRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .testTag("library-filter-${filter.name}")
+                    )
+                }
+
+                // UNWATCHED toggle: hides rows already marked watched. Never a
+                // landing chip.
+                item(key = "unwatched") {
+                    LibraryFilterChip(
+                        label = if (state.hideWatched) {
+                            stringResource(R.string.library_watched_hidden)
+                        } else {
+                            stringResource(R.string.library_unwatched)
+                        },
+                        selected = state.hideWatched,
+                        onClick = onToggleHideWatched,
+                        modifier = Modifier.testTag("library-filter-UNWATCHED")
+                    )
+                }
+            }
+        }
+
+        // Type segment: hidden on CALENDAR, which has no title grid to narrow.
+        if (state.filter != LibraryFilter.CALENDAR) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(KBShapePill)
+                    .background(KBPillSurface)
+                    .border(1.dp, KBHairline, KBShapePill)
+            ) {
+                RailRow(
+                    state = typeState,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusGroup()
+                        .focusRestorer()
+                        // Up -> filter, Down -> sort. Both consume the press
+                        // even while their landing chip retries.
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) {
+                                false
+                            } else {
+                                when (event.key) {
+                                    Key.DirectionUp -> {
+                                        scope.launch { focus.landOnFilterChip(state.filter) }
+                                        true
+                                    }
+                                    Key.DirectionDown -> {
+                                        scope.launch { focus.landOnSortChip(state.sort) }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                        }
+                ) {
+                    itemsIndexed(
+                        TitleTypeFilter.entries,
+                        key = { _, type -> "type_${type.name.lowercase()}" }
+                    ) { index, type ->
+                        LibraryFilterChip(
+                            label = libraryTypeFilterLabel(type),
+                            selected = state.typeFilter == type,
+                            onClick = { onSetTypeFilter(type) },
+                            modifier = Modifier
+                                .then(
+                                    if (index == typeLandingIndex) {
+                                        Modifier.focusRequester(focus.typeRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .testTag("library-type-${type.name}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Sort segment: each sort chip is a TWO-state control whose selected
+        // chip carries the direction glyph.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(KBShapePill)
+                .background(KBPillSurface)
+                .border(1.dp, KBHairline, KBShapePill)
+        ) {
+            RailRow(
+                state = sortState,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusGroup()
+                    .focusRestorer()
+                    // Up -> type (CALENDAR: -> filter); Down -> the host's
+                    // explicit grid/pane landing. Every press is consumed,
+                    // including an empty grid's Down, which therefore stays on
+                    // this chip rather than falling through to search.
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) {
+                            false
+                        } else {
+                            when (event.key) {
+                                Key.DirectionUp -> {
+                                    if (state.filter == LibraryFilter.CALENDAR) {
+                                        scope.launch { focus.landOnFilterChip(state.filter) }
+                                    } else {
+                                        scope.launch { focus.landOnTypeChip(state.typeFilter) }
+                                    }
+                                    true
+                                }
+                                Key.DirectionDown -> {
+                                    onSortDown()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                    }
+            ) {
+                itemsIndexed(
+                    LibrarySort.entries,
+                    key = { _, sort -> "sort_${sort.name}" }
+                ) { index, sort ->
+                    val selected = state.sort == sort
+                    LibraryFilterChip(
+                        label = if (selected) {
+                            stringResource(
+                                R.string.settings_status_with_result,
+                                sort.label,
+                                if (state.sortAscending) "▲" else "▼"
+                            )
+                        } else {
+                            sort.label
+                        },
+                        selected = selected,
+                        onClick = { onSetSort(sort) },
+                        modifier = Modifier
+                            .then(
+                                if (index == sortLandingIndex) {
+                                    Modifier.focusRequester(focus.sortRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .testTag("library-sort-${sort.name}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * Library tab: the user's personal lists and watchlists in one screen —
  * the local profile "My List", the Simkl Plan-to-Watch list, the MDBList
  * watchlist, and MDBList personal lists. Rows carry a source tag so it's
@@ -260,10 +547,23 @@ fun LibraryScreen(
     val typeLandingRequester = remember { FocusRequester() }
     val sortLandingRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    val typeLandingIndex = TitleTypeFilter.entries.indexOf(state.typeFilter)
-        .takeIf { it >= 0 } ?: 0
-    val sortLandingIndex = LibrarySort.entries.indexOf(state.sort)
-        .takeIf { it >= 0 } ?: 0
+    val stripFocus = remember(
+        stripState,
+        typeState,
+        sortState,
+        topFocusRequester,
+        typeLandingRequester,
+        sortLandingRequester
+    ) {
+        LibraryStripFocus(
+            stripState = stripState,
+            typeState = typeState,
+            sortState = sortState,
+            filterRequester = topFocusRequester,
+            typeRequester = typeLandingRequester,
+            sortRequester = sortLandingRequester
+        )
+    }
 
     // The grid state and the return record, both owned here rather than inside
     // the grid: a Back out of Detail disposes THIS composable and everything in
@@ -308,34 +608,8 @@ fun LibraryScreen(
         landFocusOn(topFocusRequester) { viewerNavigatedDuringEntry }
     }
 
-    // The landing-chip request shared by the explicit strip legs: scroll the
-    // row to its landing chip first (a LazyRow only composes its window), then
-    // request with [landFocusOn]'s retry. The press is consumed by the
-    // handler whether this lands this frame or is still retrying, so a refused
-    // request can never fall through to geometric search or the root restorer.
-    suspend fun landOnRowChip(
-        rowState: LazyListState,
-        index: Int,
-        requester: FocusRequester
-    ) {
-        if (index >= 0) {
-            runCatching { rowState.scrollToItem(index) }
-        }
-        landFocusOn(requester)
-    }
-
-    fun moveToFilterChip() {
-        val index = LibraryFilter.entries.indexOf(state.filter)
-            .takeIf { it >= 0 } ?: 0
-        scope.launch { landOnRowChip(stripState, index, topFocusRequester) }
-    }
-
-    fun moveToTypeChip() {
-        scope.launch { landOnRowChip(typeState, typeLandingIndex, typeLandingRequester) }
-    }
-
     fun moveToSortChip() {
-        scope.launch { landOnRowChip(sortState, sortLandingIndex, sortLandingRequester) }
+        scope.launch { stripFocus.landOnSortChip(state.sort) }
     }
     // What the grid reports when it has finished with the record: the place is
     // spent either way, and a return this page could not put back (the poster
@@ -595,228 +869,50 @@ fun LibraryScreen(
         // clipped at an edge and none has to wrap its label ("RATING" was
         // breaking into "RATI/NG" when the old fixed Row ran out of room). The
         // sort group is separated by a rule rather than pushed to its own line.
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Filter segment: its own floating pill container. stripState keeps
-            // the same index math as before, so entry/return landing on the
-            // selected filter still scrolls the right chip into view.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(KBShapePill)
-                    .background(KBPillSurface)
-                    .border(1.dp, KBHairline, KBShapePill)
-            ) {
-                RailRow(
-                    state = stripState,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusGroup()
-                        .focusRestorer()
-                        // C3: painted chain filter -> type (CALENDAR: -> sort).
-                        // The press is consumed whether the landing chip is
-                        // attached now or still being retried.
-                        .onPreviewKeyEvent { event ->
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                event.key == Key.DirectionDown
-                            ) {
-                                if (state.filter == LibraryFilter.CALENDAR) {
-                                    moveToSortChip()
-                                } else {
-                                    moveToTypeChip()
-                                }
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                ) {
-                    items(LibraryFilter.entries, key = { "filter_${it.name}" }) { filter ->
-                        LibraryFilterChip(
-                            label = filter.label,
-                            selected = state.filter == filter,
-                            onClick = {
-                                calendarTakeFocus = false
-                                viewModel.setFilter(filter)
-                            },
-                            modifier = if (filter == state.filter) {
-                                Modifier.focusRequester(topFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-
-                    // UNWATCHED toggle: hides rows already marked watched.
-                    item(key = "unwatched") {
-                        LibraryFilterChip(
-                            label = if (state.hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
-                            selected = state.hideWatched,
-                            onClick = { viewModel.toggleHideWatched() }
-                        )
-                    }
-                }
-            }
-
-            // Type segment: hidden on CALENDAR, which has no title grid to narrow.
-            if (state.filter != LibraryFilter.CALENDAR) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(KBShapePill)
-                        .background(KBPillSurface)
-                        .border(1.dp, KBHairline, KBShapePill)
-                ) {
-                    RailRow(
-                        state = typeState,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusGroup()
-                            .focusRestorer()
-                            // C3: up -> filter, down -> sort. Both consume the
-                            // press even while their landing chip retries.
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) {
-                                    false
-                                } else {
-                                    when (event.key) {
-                                        Key.DirectionUp -> {
-                                            moveToFilterChip()
-                                            true
-                                        }
-                                        Key.DirectionDown -> {
-                                            moveToSortChip()
-                                            true
-                                        }
-                                        else -> false
-                                    }
-                                }
-                            }
-                    ) {
-                        itemsIndexed(
-                            TitleTypeFilter.entries,
-                            key = { _, type -> "type_${type.name.lowercase()}" }
-                        ) { index, type ->
-                            LibraryFilterChip(
-                                label = libraryTypeFilterLabel(type),
-                                selected = state.typeFilter == type,
-                                onClick = { viewModel.setTypeFilter(type) },
-                                modifier = if (index == typeLandingIndex) {
-                                    Modifier.focusRequester(typeLandingRequester)
-                                } else {
-                                    Modifier
-                                }
+        LibraryFocusStrip(
+            state = state,
+            focus = stripFocus,
+            onSetFilter = { filter ->
+                calendarTakeFocus = false
+                viewModel.setFilter(filter)
+            },
+            onToggleHideWatched = { viewModel.toggleHideWatched() },
+            onSetTypeFilter = { viewModel.setTypeFilter(it) },
+            onSetSort = { viewModel.setSort(it) },
+            onSortDown = {
+                when (state.filter) {
+                    LibraryFilter.ALL -> if (state.allItems.isNotEmpty()) {
+                        scope.launch {
+                            landOnFirstVisibleGridCard(
+                                state.allItems,
+                                gridState,
+                                cardFocusRequesters
                             )
                         }
                     }
-                }
-            }
-
-            // Sort segment: each sort chip is a TWO-state control whose selected
-            // chip carries the direction glyph.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(KBShapePill)
-                    .background(KBPillSurface)
-                    .border(1.dp, KBHairline, KBShapePill)
-            ) {
-                RailRow(
-                    state = sortState,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusGroup()
-                        .focusRestorer()
-                        // C3: up -> type (CALENDAR: -> filter); down -> the
-                        // first visible card / the pane's landing node for
-                        // every filter. Every directional press is consumed
-                        // here, including an empty grid's Down: it must stay on
-                        // this chip rather than fall through to geometric search.
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) {
-                                false
-                            } else {
-                                when (event.key) {
-                                    Key.DirectionUp -> {
-                                        if (state.filter == LibraryFilter.CALENDAR) {
-                                            moveToFilterChip()
-                                        } else {
-                                            moveToTypeChip()
-                                        }
-                                        true
-                                    }
-                                    Key.DirectionDown -> {
-                                        when (state.filter) {
-                                            LibraryFilter.ALL -> if (state.allItems.isNotEmpty()) {
-                                                scope.launch {
-                                                    landOnFirstVisibleGridCard(
-                                                        state.allItems,
-                                                        gridState,
-                                                        cardFocusRequesters
-                                                    )
-                                                }
-                                            }
-                                            LibraryFilter.MY_LIST -> if (state.localItems.isNotEmpty()) {
-                                                scope.launch {
-                                                    landOnFirstVisibleGridCard(
-                                                        state.localItems,
-                                                        gridState,
-                                                        cardFocusRequesters
-                                                    )
-                                                }
-                                            }
-                                            LibraryFilter.WATCHLIST -> if (state.watchlistItems.isNotEmpty()) {
-                                                scope.launch {
-                                                    landOnFirstVisibleGridCard(
-                                                        state.watchlistItems,
-                                                        gridState,
-                                                        cardFocusRequesters
-                                                    )
-                                                }
-                                            }
-                                            LibraryFilter.CALENDAR -> calendarFocusSignal++
-                                            LibraryFilter.LISTS -> listsFocusSignal++
-                                        }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            }
+                    LibraryFilter.MY_LIST -> if (state.localItems.isNotEmpty()) {
+                        scope.launch {
+                            landOnFirstVisibleGridCard(
+                                state.localItems,
+                                gridState,
+                                cardFocusRequesters
+                            )
                         }
-                ) {
-                    itemsIndexed(
-                        LibrarySort.entries,
-                        key = { _, sort -> "sort_${sort.name}" }
-                    ) { index, sort ->
-                        val selected = state.sort == sort
-                        LibraryFilterChip(
-                            label = if (selected) {
-                                stringResource(
-                                    R.string.settings_status_with_result,
-                                    sort.label,
-                                    if (state.sortAscending) "▲" else "▼"
-                                )
-                            } else {
-                                sort.label
-                            },
-                            selected = selected,
-                            onClick = { viewModel.setSort(sort) },
-                            modifier = if (index == sortLandingIndex) {
-                                Modifier.focusRequester(sortLandingRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
                     }
+                    LibraryFilter.WATCHLIST -> if (state.watchlistItems.isNotEmpty()) {
+                        scope.launch {
+                            landOnFirstVisibleGridCard(
+                                state.watchlistItems,
+                                gridState,
+                                cardFocusRequesters
+                            )
+                        }
+                    }
+                    LibraryFilter.CALENDAR -> calendarFocusSignal++
+                    LibraryFilter.LISTS -> listsFocusSignal++
                 }
             }
-        }
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -1190,7 +1286,7 @@ private fun libraryGridRows(state: LibraryUiState): List<LibraryItem> =
  * nothing and leaves the D-pad where it is (the sort handler already consumed
  * the press, so there is no geometric fallback to bounce to the filter row).
  */
-private suspend fun landOnFirstVisibleGridCard(
+internal suspend fun landOnFirstVisibleGridCard(
     items: List<LibraryItem>,
     gridState: LazyGridState,
     cardFocusRequesters: Map<String, FocusRequester>
@@ -1776,7 +1872,7 @@ internal fun LibraryFilterChip(
  * the same menu-button/D-pad-hold gesture the rest of the app uses).
  */
 @Composable
-private fun ItemGrid(
+internal fun ItemGrid(
     items: List<LibraryItem>,
     emptyText: String,
     // Whether the empty grid is "still loading" - the card draws the shared
@@ -2110,8 +2206,12 @@ private fun ItemGrid(
             // whether it is the return target are, and a chain rebuilt per pass
             // is a changed parameter even with the lambdas above stable.
             val cardEntryMotion = kbAnimateItem()
-            val hasUpFromTopRow = onUpFromTopRow != null
-            val hasLeftFromStart = onLeftFromStart != null
+            // The callbacks and the cell's current index/grid state are read
+            // through remembered states, so the card's modifier chain keeps its
+            // original remember keys (the stability contract pins them) while
+            // the key handler always sees today's values.
+            val currentIndex = rememberUpdatedState(index)
+            val currentGridState = rememberUpdatedState(gridState)
             val currentOnUpFromTopRow = rememberUpdatedState(onUpFromTopRow)
             val currentOnLeftFromStart = rememberUpdatedState(onLeftFromStart)
             val cardModifier = remember(
@@ -2119,13 +2219,7 @@ private fun ItemGrid(
                 cardRequester,
                 isReturnItem,
                 returnFocusRequester,
-                cardEntryMotion,
-                index,
-                gridState,
-                hasUpFromTopRow,
-                hasLeftFromStart,
-                currentOnUpFromTopRow,
-                currentOnLeftFromStart
+                cardEntryMotion
             ) {
                 Modifier
                     // A removal or a sort no longer teleports the grid: the
@@ -2139,59 +2233,57 @@ private fun ItemGrid(
                     // landed on (see [TrackFocusSteps]). Read inside a
                     // snapshotFlow, so this write composes nothing.
                     .onFocusChanged { if (it.isFocused) walkStep = cardKey }
-                    .then(
-                        if (hasUpFromTopRow || hasLeftFromStart) {
-                            Modifier.onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) {
-                                    false
-                                } else {
-                                    val info = gridState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.index == index }
-                                    when (event.key) {
-                                        Key.DirectionUp -> {
-                                            if (!hasUpFromTopRow || info == null) {
-                                                false
-                                            } else {
-                                                val atTopRow =
-                                                    gridState.firstVisibleItemIndex == 0 &&
-                                                        gridState.layoutInfo.visibleItemsInfo.none { other ->
-                                                            other.index != index &&
-                                                                other.offset.y < info.offset.y
-                                                        }
-                                                if (atTopRow) {
-                                                    currentOnUpFromTopRow.value?.invoke()
-                                                    true
-                                                } else {
-                                                    false
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) {
+                            false
+                        } else {
+                            val cardIndex = currentIndex.value
+                            val state = currentGridState.value
+                            val info = state.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.index == cardIndex }
+                            when (event.key) {
+                                Key.DirectionUp -> {
+                                    val onUp = currentOnUpFromTopRow.value
+                                    if (onUp == null || info == null) {
+                                        false
+                                    } else {
+                                        val atTopRow =
+                                            state.firstVisibleItemIndex == 0 &&
+                                                state.layoutInfo.visibleItemsInfo.none { other ->
+                                                    other.index != cardIndex &&
+                                                        other.offset.y < info.offset.y
                                                 }
-                                            }
+                                        if (atTopRow) {
+                                            onUp()
+                                            true
+                                        } else {
+                                            false
                                         }
-                                        Key.DirectionLeft -> {
-                                            if (!hasLeftFromStart || info == null) {
-                                                false
-                                            } else {
-                                                val firstColumn =
-                                                    gridState.layoutInfo.visibleItemsInfo.none { other ->
-                                                        other.index != index &&
-                                                            other.offset.y == info.offset.y &&
-                                                            other.offset.x < info.offset.x
-                                                    }
-                                                if (firstColumn) {
-                                                    currentOnLeftFromStart.value?.invoke()
-                                                    true
-                                                } else {
-                                                    false
-                                                }
-                                            }
-                                        }
-                                        else -> false
                                     }
                                 }
+                                Key.DirectionLeft -> {
+                                    val onLeft = currentOnLeftFromStart.value
+                                    if (onLeft == null || info == null) {
+                                        false
+                                    } else {
+                                        val firstColumn =
+                                            state.layoutInfo.visibleItemsInfo.none { other ->
+                                                other.index != cardIndex &&
+                                                    other.offset.y == info.offset.y &&
+                                                    other.offset.x < info.offset.x
+                                            }
+                                        if (firstColumn) {
+                                            onLeft()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                }
+                                else -> false
                             }
-                        } else {
-                            Modifier
                         }
-                    )
+                    }
                     .then(
                         if (isReturnItem) {
                             Modifier.focusRequester(returnFocusRequester)
@@ -2212,6 +2304,7 @@ private fun ItemGrid(
                 isPartiallyWatched = itemWatchedCandidates.any { it in partiallyWatchedKeys },
                 onClick = cardClick,
                 onLongClick = cardLongClick,
+                testTag = "library-card-$cardKey",
                 modifier = cardModifier
             )
         }
@@ -2223,7 +2316,7 @@ private fun ItemGrid(
  * row), right pane of the selected list's items.
  */
 @Composable
-private fun ListsPane(
+internal fun ListsPane(
     lists: List<LibraryList>,
     selectedList: LibraryList?,
     listItems: List<LibraryItem>,
@@ -2322,8 +2415,12 @@ private fun ListsPane(
         landFocusOn(railLandingRequester)
     }
 
+    var handledFocusSignal by remember { mutableStateOf(focusRequestSignal) }
     LaunchedEffect(focusRequestSignal) {
-        if (focusRequestSignal == 0) return@LaunchedEffect
+        // Re-entering the Library on LISTS must not replay an old sort Down
+        // over the entry landing on the filter chip.
+        if (focusRequestSignal == handledFocusSignal) return@LaunchedEffect
+        handledFocusSignal = focusRequestSignal
         landOnRailRow()
     }
 
@@ -2442,6 +2539,7 @@ private fun ListsPane(
                                 Modifier
                             }
                         )
+                        .testTag("library-list-row-$index")
                         // A select-held gesture, so the row keeps its press and
                         // its focus: the modifier swallows only the long KeyUp
                         // (see KBCard), which is what leaves the short press
@@ -2741,6 +2839,9 @@ private fun LibraryPosterCard(
     isPartiallyWatched: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    // Stable semantics tag on the focusable poster surface for the D-pad walk
+    // test. Null elsewhere so no other screen grows a node.
+    testTag: String? = null,
     // Carries the return focus requester on the card a Back out of Detail is
     // coming back for (see [BrowseReturnFocus]); it wraps the focusable card,
     // which is where requestFocus() resolves to.
@@ -2778,6 +2879,7 @@ private fun LibraryPosterCard(
                 // navigationId is null for rows with no TMDB id, and those
                 // cannot navigate at all, so the empty key is never a match.
                 .heroSourceElement(item.mediaType, item.navigationId.orEmpty())
+                .then(if (testTag == null) Modifier else Modifier.testTag(testTag))
         )
 
         // Captions go through the shared PosterCaptions block so the

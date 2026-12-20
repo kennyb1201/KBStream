@@ -1110,6 +1110,11 @@ dependencies {
     // from compileSdk (37), so it needs a release that ships an android-all jar
     // for 35 - 4.14 was the floor for that, and 4.17 is the current line.
     testImplementation(libs.robolectric)
+    // Compose UI tests for the TV Library focus walk (Batch C). Compose Rule
+    // runs under Robolectric in this module's JVM test gate; the manifest
+    // artifact supplies the ComponentActivity the rule hosts.
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core.ktx)
