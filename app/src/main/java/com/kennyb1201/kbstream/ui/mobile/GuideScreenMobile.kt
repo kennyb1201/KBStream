@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.format.DateFormats
@@ -832,7 +834,7 @@ fun GuideScreenMobile(
                 KBTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = "Search channels",
+                    placeholder = stringResource(R.string.guide_search_channels),
                     keyboardType = KeyboardType.Text,
                     onClear = { query = "" },
                     leading = {
@@ -890,7 +892,7 @@ fun GuideScreenMobile(
             if (guideImportLabel.isNotBlank()) {
                 Text(
                     text = if (isImportingGuide) {
-                        "Importing guide · $guideImportLabel"
+                        stringResource(R.string.guide_importing_guide, guideImportLabel)
                     } else {
                         guideImportLabel
                     },
@@ -935,7 +937,7 @@ fun GuideScreenMobile(
                             ModalDrawerSheet {
                                 Column(modifier = Modifier.padding(vertical = 12.dp)) {
                                     Text(
-                                        text = "GROUPS",
+                                        text = stringResource(R.string.guide_groups),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
@@ -1351,7 +1353,7 @@ private fun MobileGuideTopBar(
                     contentDescription = if (guideView == GuideViewMode.GRID) {
                         "Grid view"
                     } else {
-                        "List view"
+                        stringResource(R.string.guide_list_view)
                     },
                     tint = KBAccent
                 )
@@ -1494,13 +1496,13 @@ private fun MobileGuideChannelRow(
                 // empty: only a RESOLVED channel with no match may say "no
                 // program data" (the same distinction the TV rows draw).
                 resolved -> Text(
-                    text = "No program data",
+                    text = stringResource(R.string.guide_grid_no_program),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1
                 )
                 else -> Text(
-                    text = "Loading guide…",
+                    text = stringResource(R.string.guide_grid_loading),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1
@@ -1509,8 +1511,11 @@ private fun MobileGuideChannelRow(
 
             item.next?.let { next ->
                 Text(
-                    text = "Next · ${next.title} " +
-                        "(${formatStartsInLabel(next.startUtcMillis - nowMs)})",
+                    text = stringResource(
+                        R.string.guide_next_title_starts,
+                        next.title,
+                        formatStartsInLabel(next.startUtcMillis - nowMs)
+                    ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -1662,7 +1667,7 @@ private fun MobileReminderBanner(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "STARTING NOW",
+                text = stringResource(R.string.guide_starting_now),
                 color = KBAccentText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
@@ -1683,9 +1688,9 @@ private fun MobileReminderBanner(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        KBButton(label = "WATCH") { onWatch() }
+        KBButton(label = stringResource(R.string.guide_watch)) { onWatch() }
         Text(
-            text = "DISMISS",
+            text = stringResource(R.string.addons_dismiss),
             color = KBTextLo,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
@@ -1723,8 +1728,8 @@ private fun MobileGroupsDialog(
     }
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = "Groups",
-            subtitle = "${hiddenGroups.size} hidden"
+            title = stringResource(R.string.guide_groups_2),
+            subtitle = stringResource(R.string.guide_n_hidden, hiddenGroups.size)
         ) {
             Column(
                 modifier = Modifier
@@ -1761,7 +1766,7 @@ private fun MobileGroupsDialog(
                             contentDescription = "Move group down",
                             enabled = index < ordered.lastIndex
                         ) { onMoveGroup(group, 1) }
-                        KBButton(label = if (hidden) "SHOW" else "HIDE") {
+                        KBButton(label = if (hidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide)) {
                             onToggle(group)
                         }
                     }
@@ -1770,12 +1775,12 @@ private fun MobileGroupsDialog(
 
             if (hiddenGroups.isNotEmpty()) {
                 KBButton(
-                    label = "SHOW ALL",
+                    label = stringResource(R.string.guide_show_all),
                     modifier = Modifier.fillMaxWidth()
                 ) { onShowAll() }
             }
             KBButton(
-                label = "CLOSE",
+                label = stringResource(R.string.action_close),
                 modifier = Modifier.fillMaxWidth()
             ) { onDismiss() }
         }
@@ -1873,7 +1878,7 @@ private fun MobileGuideSetup(
         ) {
             MobileBackButton(onBack = onBack)
             Text(
-                text = "LIVE TV SETUP",
+                text = stringResource(R.string.guide_live_tv_setup),
                 color = KBTextHi,
                 fontFamily = InterFamily,
                 fontWeight = FontWeight.Bold,
@@ -1886,8 +1891,7 @@ private fun MobileGuideSetup(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Point KBStream at an M3U playlist, and optionally an XMLTV " +
-                    "guide so the channel rows can say what is on.",
+                text = stringResource(R.string.guide_point_kbstream_at_an_m3u_playlist_and),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -1905,18 +1909,18 @@ private fun MobileGuideSetup(
                     )
                     Text(
                         text = if (freeLineupInstalling) {
-                            "Loading the free channels…"
+                            stringResource(R.string.guide_loading_the_free_channels)
                         } else {
                             // The same US-only line the TV form carries: the
                             // lineup's own filter (see FreeLineup.isUsChannel).
-                            "US channels only: news, local stations and free channels."
+                            stringResource(R.string.guide_us_channels_only_news_local_stations_and_2)
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 KBButton(
-                    label = "REMOVE FREE TV",
+                    label = stringResource(R.string.guide_remove_free_tv),
                     modifier = Modifier.fillMaxWidth()
                 ) { onRemoveFreeLineup() }
                 if (freeLineupFailed && playlist == null) {
@@ -1928,18 +1932,17 @@ private fun MobileGuideSetup(
             } else if (com.kennyb1201.kbstream.data.iptv.FreeLineup.builtInOfferAllowed) {
                 KBButton(
                     label = if (freeLineupInstalling) {
-                        "INSTALLING FREE TV…"
+                        stringResource(R.string.sports_installing_free_tv)
                     } else if (playlist == null) {
-                        "WATCH FREE CHANNELS"
+                        stringResource(R.string.sports_watch_free_channels)
                     } else {
-                        "ADD FREE TV (BUILT-IN)"
+                        stringResource(R.string.guide_add_free_tv_built_in)
                     },
                     enabled = !freeLineupInstalling,
                     modifier = Modifier.fillMaxWidth()
                 ) { onInstallFreeLineup() }
                 Text(
-                    text = "US channels only: news, local stations and free sports, " +
-                        "built in. Media links only - add your own playlist any time.",
+                    text = stringResource(R.string.guide_us_channels_only_news_local_stations_and),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -1949,7 +1952,7 @@ private fun MobileGuideSetup(
                     // "add your playlist" is the next thing on screen. What it
                     // does need is to say so.
                     Text(
-                        text = "ADD YOUR PLAYLIST",
+                        text = stringResource(R.string.guide_add_your_playlist),
                         color = KBTextHi,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
@@ -1989,15 +1992,15 @@ private fun MobileGuideSetup(
                                 )
                                 Text(
                                     text = if (source.isMain) {
-                                        "MAIN PLAYLIST"
+                                        stringResource(R.string.guide_main_playlist)
                                     } else {
-                                        "EXTRA PLAYLIST"
+                                        stringResource(R.string.guide_extra_playlist)
                                     },
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            KBButton(label = "REMOVE", danger = true) {
+                            KBButton(label = stringResource(R.string.action_remove), danger = true) {
                                 onRemoveSource(source)
                             }
                         }
@@ -2006,25 +2009,25 @@ private fun MobileGuideSetup(
             }
 
             SetupField(
-                label = "PLAYLIST URL",
+                label = stringResource(R.string.guide_playlist_url_2),
                 value = playlistUrl,
-                placeholder = "https://example.com/playlist.m3u",
+                placeholder = stringResource(R.string.guide_https_example_com_playlist_m3u),
                 keyboardType = KeyboardType.Uri,
                 onValueChange = onPlaylistUrlChanged
             )
 
             SetupField(
-                label = "PLAYLIST NAME (OPTIONAL)",
+                label = stringResource(R.string.guide_playlist_name_optional),
                 value = playlistName,
-                placeholder = "My provider",
+                placeholder = stringResource(R.string.guide_my_provider),
                 keyboardType = KeyboardType.Text,
                 onValueChange = onPlaylistNameChanged
             )
 
             SetupField(
-                label = "EPG URL",
+                label = stringResource(R.string.guide_epg_url),
                 value = epgUrl,
-                placeholder = "https://example.com/guide.xml",
+                placeholder = stringResource(R.string.guide_https_example_com_guide_xml),
                 keyboardType = KeyboardType.Uri,
                 onValueChange = onEpgUrlChanged
             )
@@ -2036,25 +2039,25 @@ private fun MobileGuideSetup(
             // the label has always promised "one per line" and a single-line
             // field could never deliver it - Enter was the keyboard's Done.
             SetupField(
-                label = "EXTRA PLAYLISTS (OPTIONAL)",
+                label = stringResource(R.string.guide_extra_playlists_optional),
                 value = extraPlaylistUrls,
-                placeholder = "One URL per line",
+                placeholder = stringResource(R.string.guide_one_url_per_line),
                 keyboardType = KeyboardType.Uri,
                 multiline = true,
                 onValueChange = onExtraPlaylistUrlsChanged
             )
 
             SetupField(
-                label = "EXTRA EPG SOURCES (OPTIONAL)",
+                label = stringResource(R.string.guide_extra_epg_sources_optional),
                 value = extraEpgUrls,
-                placeholder = "One URL per line",
+                placeholder = stringResource(R.string.guide_one_url_per_line),
                 keyboardType = KeyboardType.Uri,
                 multiline = true,
                 onValueChange = onExtraEpgUrlsChanged
             )
 
             KBButton(
-                label = if (playlist == null) "LOAD PLAYLIST" else "RELOAD PLAYLIST",
+                label = if (playlist == null) stringResource(R.string.guide_load_playlist) else stringResource(R.string.guide_reload_playlist),
                 // A free-lineup install leaves the primary slot empty on
                 // purpose, so the reload must stay available for a profile
                 // whose only sources are extras.
@@ -2063,7 +2066,7 @@ private fun MobileGuideSetup(
             ) { onLoad() }
 
             KBButton(
-                label = if (isImportingGuide) "IMPORTING…" else "IMPORT GUIDE",
+                label = if (isImportingGuide) stringResource(R.string.bingecat_lists_importing) else stringResource(R.string.guide_import_guide),
                 enabled = !isImportingGuide && !isLoading &&
                     (epgUrl.isNotBlank() || extraEpgUrls.isNotBlank()),
                 modifier = Modifier.fillMaxWidth()
@@ -2074,7 +2077,7 @@ private fun MobileGuideSetup(
             // own action (see IptvViewModel.cancelGuideImport).
             if (isImportingGuide) {
                 KBButton(
-                    label = "CANCEL IMPORT",
+                    label = stringResource(R.string.guide_cancel_import),
                     modifier = Modifier.fillMaxWidth()
                 ) { onCancelGuideImport() }
             }
@@ -2108,7 +2111,7 @@ private fun MobileGuideSetup(
             if (guideImportLabel.isNotBlank()) {
                 Text(
                     text = if (isImportingGuide) {
-                        "Importing guide · $guideImportLabel"
+                        stringResource(R.string.guide_importing_guide, guideImportLabel)
                     } else {
                         guideImportLabel
                     },
@@ -2135,13 +2138,13 @@ private fun MobileGuideSetup(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$channelCount channels",
+                        text = stringResource(R.string.guide_n_channels, channelCount),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 KBButton(
-                    label = "BACK TO THE GUIDE",
+                    label = stringResource(R.string.guide_back_to_the_guide),
                     modifier = Modifier.fillMaxWidth()
                 ) { onBack() }
 
@@ -2150,7 +2153,10 @@ private fun MobileGuideSetup(
                 // is noise on a form this short.
                 if (hiddenChannels.isNotEmpty()) {
                     KBButton(
-                        label = "HIDDEN CHANNELS (${hiddenChannels.size})",
+                        label = stringResource(
+                            R.string.guide_hidden_channels_count,
+                            hiddenChannels.size
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) { onManageHidden() }
                 }
@@ -2160,9 +2166,12 @@ private fun MobileGuideSetup(
                 if (groupTitles.isNotEmpty()) {
                     KBButton(
                         label = if (hiddenGroupCount > 0) {
-                            "GROUPS ($hiddenGroupCount HIDDEN)"
+                            stringResource(
+                                R.string.guide_groups_hidden_count,
+                                hiddenGroupCount
+                            )
                         } else {
-                            "GROUPS"
+                            stringResource(R.string.guide_groups)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { onManageGroups() }
@@ -2179,7 +2188,7 @@ private fun MobileGuideSetup(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Loading playlist…",
+                        text = stringResource(R.string.guide_loading_playlist),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -2259,19 +2268,19 @@ private fun MobileChannelActionsSheet(
             Spacer(modifier = Modifier.height(2.dp))
 
             GuideSheetRow(
-                label = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                label = if (isFavorite) stringResource(R.string.guide_remove_from_favorites_2) else stringResource(R.string.guide_add_to_favorites_2),
                 description = if (isFavorite) {
-                    "The Favorites chip stops listing this channel."
+                    stringResource(R.string.guide_the_favorites_chip_stops_listing_this_channel)
                 } else {
-                    "Pins this channel to the Favorites chip."
+                    stringResource(R.string.guide_pins_this_channel_to_the_favorites_chip)
                 },
                 onClick = onToggleFavorite
             )
 
             if (hasCatchup) {
                 GuideSheetRow(
-                    label = "Catch-up TV",
-                    description = "Play something this channel already aired.",
+                    label = stringResource(R.string.guide_catch_up_tv_2),
+                    description = stringResource(R.string.guide_play_something_this_channel_already_aired),
                     onClick = onCatchup
                 )
             }
@@ -2279,14 +2288,14 @@ private fun MobileChannelActionsSheet(
             if (reminderTitle != null) {
                 GuideSheetRow(
                     label = if (reminderActive) {
-                        "Remove reminder"
+                        stringResource(R.string.guide_remove_reminder_2)
                     } else {
-                        "Remind me: $reminderTitle"
+                        stringResource(R.string.guide_remind_me_title, reminderTitle)
                     },
                     description = if (reminderActive) {
-                        "The alert for this program is cancelled."
+                        stringResource(R.string.guide_the_alert_for_this_program_is_cancelled)
                     } else {
-                        "Alerts when this program starts, even if the app is closed."
+                        stringResource(R.string.guide_alerts_when_this_program_starts_even_if)
                     },
                     onClick = onToggleReminder
                 )
@@ -2294,17 +2303,16 @@ private fun MobileChannelActionsSheet(
 
             if (groupTitle != null) {
                 GuideSheetRow(
-                    label = "Hide group: $groupTitle",
-                    description = "Removes every channel in this group from the guide.",
+                    label = stringResource(R.string.guide_hide_group_title, groupTitle),
+                    description = stringResource(R.string.guide_removes_every_channel_in_this_group_from),
                     isDestructive = true,
                     onClick = onToggleGroup
                 )
             }
 
             GuideSheetRow(
-                label = "Hide this channel",
-                description = "Removes it from the guide. Playlist setup lists hidden " +
-                    "channels so it can be brought back.",
+                label = stringResource(R.string.guide_hide_this_channel),
+                description = stringResource(R.string.guide_removes_it_from_the_guide_playlist_setup),
                 isDestructive = true,
                 onClick = onHide
             )
@@ -2349,7 +2357,7 @@ private fun MobileCatchupDialog(
 ) {
     val use24Hour = rememberUse24HourClock()
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Catch-up TV", subtitle = channelName) {
+        KBDialogPanel(title = stringResource(R.string.guide_catch_up_tv_2), subtitle = channelName) {
             when {
                 loading -> Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2360,7 +2368,7 @@ private fun MobileCatchupDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Loading catch-up programs…",
+                        text = stringResource(R.string.guide_loading_catch_up_programs),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -2416,7 +2424,7 @@ private fun MobileCatchupDialog(
             }
 
             KBButton(
-                label = "CLOSE",
+                label = stringResource(R.string.action_close),
                 modifier = Modifier.fillMaxWidth()
             ) { onDismiss() }
         }
@@ -2438,7 +2446,10 @@ private fun MobileHiddenChannelsDialog(
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = "Hidden channels", subtitle = "${channels.size} hidden") {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_hidden_channels),
+            subtitle = stringResource(R.string.guide_n_hidden, channels.size)
+        ) {
             Column(
                 modifier = Modifier
                     .heightIn(max = 320.dp)
@@ -2459,17 +2470,17 @@ private fun MobileHiddenChannelsDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        KBButton(label = "UNHIDE") { onUnhide(channel.id) }
+                        KBButton(label = stringResource(R.string.guide_unhide)) { onUnhide(channel.id) }
                     }
                 }
             }
 
             KBButton(
-                label = "UNHIDE ALL",
+                label = stringResource(R.string.guide_unhide_all),
                 modifier = Modifier.fillMaxWidth()
             ) { onUnhideAll() }
             KBButton(
-                label = "CLOSE",
+                label = stringResource(R.string.action_close),
                 modifier = Modifier.fillMaxWidth()
             ) { onDismiss() }
         }

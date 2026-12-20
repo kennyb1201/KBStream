@@ -171,7 +171,7 @@ class PlaylistSourceRemovalWiringContractTest {
         assertTrue(
             "the phone form lists them in the same place",
             mobilePanel.indexOf("sources.forEach { source ->") <
-                mobilePanel.indexOf("label = \"PLAYLIST URL\"")
+                mobilePanel.indexOf("R.string.guide_playlist_url_2")
         )
     }
 

@@ -149,7 +149,8 @@ class FreeLineupWiringContractTest {
         assertTrue(
             "the phone form says the same thing",
             mobileGuide.contains("FreeLineup.installedLabel") &&
-                mobileGuide.contains("\"REMOVE FREE TV\"")
+                (mobileGuide.contains("\"REMOVE FREE TV\"") ||
+                    mobileGuide.contains("R.string.guide_remove_free_tv"))
         )
     }
 
@@ -388,7 +389,8 @@ class FreeLineupWiringContractTest {
             assertTrue(
                 "$form must explain that the built-in lineup is US channels only, so " +
                     "a channel the viewer finds on iptv-org but not here is not a mystery",
-                src.contains("US channels only:")
+                src.contains("US channels only:") ||
+                    src.contains("R.string.guide_us_channels_only_news_local_stations_and")
             )
         }
     }

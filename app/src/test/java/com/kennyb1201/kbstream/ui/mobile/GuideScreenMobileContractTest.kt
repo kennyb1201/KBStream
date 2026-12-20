@@ -136,7 +136,10 @@ class GuideScreenMobileContractTest {
         )
         assertTrue(
             "the rows must distinguish an unresolved row from a resolved empty one",
-            mobile.contains("Loading guide…") && mobile.contains("No program data")
+            (mobile.contains("Loading guide…") ||
+                mobile.contains("R.string.guide_grid_loading")) &&
+                (mobile.contains("No program data") ||
+                    mobile.contains("R.string.guide_grid_no_program"))
         )
         assertTrue(
             "the program on air must draw its own progress and remaining label",
@@ -187,14 +190,18 @@ class GuideScreenMobileContractTest {
             "setup must take extra playlist and EPG sources",
             mobile.contains("onExtraPlaylistUrlsChanged = viewModel::onExtraPlaylistUrlsChanged") &&
                 mobile.contains("onExtraEpgUrlsChanged = viewModel::onExtraEpgUrlsChanged") &&
-                mobile.contains("EXTRA PLAYLISTS (OPTIONAL)") &&
-                mobile.contains("EXTRA EPG SOURCES (OPTIONAL)")
+                (mobile.contains("EXTRA PLAYLISTS (OPTIONAL)") ||
+                    mobile.contains("R.string.guide_extra_playlists_optional")) &&
+                (mobile.contains("EXTRA EPG SOURCES (OPTIONAL)") ||
+                    mobile.contains("R.string.guide_extra_epg_sources_optional"))
         )
 
         // Hidden groups: hide from the sheet, restore from the manager.
         assertTrue(
             "a group must be hideable from the channel sheet",
-            mobile.contains("Hide group: ") && mobile.contains("onToggleGroup = {")
+            (mobile.contains("Hide group: ") ||
+                mobile.contains("R.string.guide_hide_group_title")) &&
+                mobile.contains("onToggleGroup = {")
         )
         assertTrue(
             "hidden groups must be restorable, and the set synced like the TV's",
@@ -311,7 +318,9 @@ class GuideScreenMobileContractTest {
             "an icon-only button is silent, so it must be named for TalkBack",
             toggle.contains("contentDescription = if (guideView == GuideViewMode.GRID)") &&
                 toggle.contains("\"Grid view\"") &&
-                toggle.contains("\"List view\"")
+                toggle.contains("R.string.guide_grid_view") &&
+                toggle.contains("\"List view\"") &&
+                toggle.contains("R.string.guide_list_view")
         )
         assertTrue(
             "no word button may survive in the header, and the old reasoning with it",

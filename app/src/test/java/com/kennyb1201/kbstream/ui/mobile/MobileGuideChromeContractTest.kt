@@ -53,7 +53,7 @@ class MobileGuideChromeContractTest {
     fun `the setup panel carries both, beside the import button`() {
         val lastGood = setupPanel.indexOf("guideStatus.lastGoodLabel(use24Hour)")
         val failing = setupPanel.indexOf("GuideRefreshStatus.FAILING_LABEL")
-        val importButton = setupPanel.indexOf("\"IMPORT GUIDE\"")
+        val importButton = setupPanel.indexOf("R.string.guide_import_guide")
 
         assertTrue("F1a: the last-imported line lands in the setup panel", lastGood >= 0)
         assertTrue("F1a: and the failing line with it", failing >= 0)
@@ -88,7 +88,7 @@ class MobileGuideChromeContractTest {
         )
         assertTrue(
             "the channel and when it is on (F2b)",
-            detailStrip.contains("\${item.channel.displayName} · \" +") &&
+            detailStrip.contains("R.string.guide_grid_channel_line") &&
                 detailStrip.contains("gridCellHeadline(cell, nowMs, use24Hour)")
         )
         assertTrue("and its description", detailStrip.contains("cell.description"))
@@ -98,7 +98,7 @@ class MobileGuideChromeContractTest {
     fun `a tapped gap still says No program data`() {
         assertTrue(
             "F2b: a gap cell keeps its own answer",
-            detailStrip.contains("\"No program data\"")
+            detailStrip.contains("R.string.guide_grid_no_program")
         )
         assertTrue(
             "and the headline/description block is the program-only half",
@@ -125,7 +125,7 @@ class MobileGuideChromeContractTest {
         assertTrue(
             "T3: one Import guide button, wired to the ViewModel's import",
             screen.contains("onImportGuide = { viewModel.importGuide() }") &&
-                setupPanel.contains("\"IMPORT GUIDE\"") &&
+                setupPanel.contains("R.string.guide_import_guide") &&
                 setupPanel.contains("{ onImportGuide() }")
         )
     }
