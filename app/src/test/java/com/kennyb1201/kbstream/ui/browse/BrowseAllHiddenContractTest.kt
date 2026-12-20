@@ -80,7 +80,8 @@ class BrowseAllHiddenContractTest {
         )
         assertTrue(
             "with the hiding named and the unhide offered",
-            tv.contains("message = \"Every film in this collection is hidden.\"") &&
+            (tv.contains("message = \"Every film in this collection is hidden.\"") ||
+                tv.contains("R.string.app_every_film_in_this_collection_is_hidden")) &&
                 tv.contains("onRetry = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(
@@ -94,7 +95,8 @@ class BrowseAllHiddenContractTest {
         )
         assertTrue(
             "and the listless-collection card kept for the collection that really has none",
-            tv.contains("message = \"This collection lists no movies yet.\"")
+            tv.contains("message = \"This collection lists no movies yet.\"") ||
+                tv.contains("R.string.app_this_collection_lists_no_movies_yet")
         )
 
         val phone = code("ui/mobile/CollectionScreenMobile.kt")

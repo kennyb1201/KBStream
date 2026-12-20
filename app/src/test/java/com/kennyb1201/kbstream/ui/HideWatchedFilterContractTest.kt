@@ -299,7 +299,9 @@ class HideWatchedFilterContractTest {
             )
             assertTrue(
                 "$path: with Library's exact copy in both states",
-                screen.contains("label = if (hideWatched) \"WATCHED HIDDEN\" else \"UNWATCHED\"")
+                screen.contains("label = if (hideWatched) \"WATCHED HIDDEN\" else \"UNWATCHED\"") ||
+                    (screen.contains("R.string.library_watched_hidden") &&
+                        screen.contains("R.string.library_unwatched"))
             )
             assertTrue(
                 "$path: wired to the view model's toggle",
@@ -346,16 +348,19 @@ class HideWatchedFilterContractTest {
             val screen = code(path)
             assertTrue(
                 "$path: the state has to be drawn, not left blank",
-                screen.contains("title = \"All watched.\"")
+                screen.contains("title = \"All watched.\"") ||
+                    screen.contains("R.string.app_all_watched")
             )
             assertTrue(
                 "$path: with the hint naming the way out",
-                screen.contains("Tap UNWATCHED to show watched titles.")
+                screen.contains("Tap UNWATCHED to show watched titles.") ||
+                    screen.contains("R.string.app_tap_unwatched_to_show_watched_titles")
             )
             assertTrue(
                 "$path: whose action IS the chip",
                 screen.contains("onRetry = { viewModel.toggleHideWatched() }") &&
-                    screen.contains("actionLabel = \"UNWATCHED\"")
+                    (screen.contains("actionLabel = \"UNWATCHED\"") ||
+                        screen.contains("actionLabel = stringResource(R.string.library_unwatched)"))
             )
         }
         MOBILE_CHIP_SCREENS.forEach { path ->

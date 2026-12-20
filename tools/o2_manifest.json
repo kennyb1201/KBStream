@@ -2,19 +2,19 @@
   "tool": "tools/o2_inventory.py",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 752,
+    "candidates": 735,
     "by_category": {
       "ALLOWLIST": 35,
-      "AUTO": 338,
+      "AUTO": 323,
       "CANVAS": 10,
       "FORMAT": 129,
       "PLAYER_NOTIFICATION_WIDGET_A11Y": 230,
-      "PLURAL": 10
+      "PLURAL": 8
     },
-    "files_with_candidates": 119,
-    "unique_copy_groups": 548,
-    "collapsed_duplicates": 204,
-    "duplicate_groups": 121,
+    "files_with_candidates": 118,
+    "unique_copy_groups": 547,
+    "collapsed_duplicates": 188,
+    "duplicate_groups": 115,
     "ambiguous": 72
   },
   "categories": {
@@ -64,14 +64,6 @@
         "ALLOWLIST": 1,
         "AUTO": 15,
         "FORMAT": 5
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "count": 17,
-      "by_category": {
-        "AUTO": 15,
-        "PLURAL": 2
       }
     },
     {
@@ -950,17 +942,6 @@
       "proposed_key": "detail_set_as_detail_backdrop"
     },
     {
-      "id": "055b663141",
-      "literal": "Open this movie's detail page",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_open_this_movies_detail_page"
-    },
-    {
       "id": "092d255053",
       "literal": "Nothing found for $name",
       "category": "FORMAT",
@@ -1100,17 +1081,6 @@
       "proposed_key": "app_unowned_cloud_titles"
     },
     {
-      "id": "2565ef5d3e",
-      "literal": "$count movies",
-      "category": "PLURAL",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_value_movies"
-    },
-    {
       "id": "266096e84f",
       "literal": "Stop trailer",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1163,17 +1133,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt"
       ],
       "proposed_key": "home_nothing_to_show_here"
-    },
-    {
-      "id": "336048004b",
-      "literal": "Show this movie as watched",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_show_this_movie_as_watched"
     },
     {
       "id": "39864e4343",
@@ -1302,30 +1261,6 @@
         "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt"
       ],
       "proposed_key": "detail_network_2"
-    },
-    {
-      "id": "5eab2ad664",
-      "literal": "All watched.",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
-      ],
-      "proposed_key": "app_all_watched"
-    },
-    {
-      "id": "606e9bfb5b",
-      "literal": "1 movie",
-      "category": "PLURAL",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_1_movie"
     },
     {
       "id": "66a8a90b8f",
@@ -1566,19 +1501,6 @@
       "proposed_key": "guide_search"
     },
     {
-      "id": "a35fb30b35",
-      "literal": "Tap UNWATCHED to show watched titles.",
-      "category": "AUTO",
-      "count": 4,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
-      ],
-      "proposed_key": "app_tap_unwatched_to_show_watched_titles"
-    },
-    {
       "id": "a57a40d6a0",
       "literal": "SUBTITLES",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1776,17 +1698,6 @@
       "proposed_key": "player_playing_next_when_this_episode_ends"
     },
     {
-      "id": "c4c8996919",
-      "literal": "We couldn't load this collection right now.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_we_couldnt_load_this_collection_right_now"
-    },
-    {
       "id": "c83540e5ca",
       "literal": "Show this still on the title's detail page",
       "category": "AUTO",
@@ -1890,17 +1801,6 @@
       "proposed_key": "addons_copy_2"
     },
     {
-      "id": "d617e118c6",
-      "literal": "Every film in this collection is hidden.",
-      "category": "AUTO",
-      "count": 2,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_every_film_in_this_collection_is_hidden"
-    },
-    {
       "id": "d9becd979e",
       "literal": "PLAY NEXT to continue, or press BACK to exit",
       "category": "PLAYER_NOTIFICATION_WIDGET_A11Y",
@@ -1991,24 +1891,11 @@
       "proposed_key": "app_rank_value"
     },
     {
-      "id": "edcbbf1c58",
-      "literal": "Clear watched status on this device and Simkl",
-      "category": "AUTO",
-      "count": 3,
-      "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
-        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
-      ],
-      "proposed_key": "app_clear_watched_status_on_this_device_and"
-    },
-    {
       "id": "existing:action_go_to_details",
       "literal": "Go to Details",
       "category": "AUTO",
-      "count": 11,
+      "count": 10,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
@@ -2041,6 +1928,41 @@
       "proposed_key": "action_open_detail_page"
     },
     {
+      "id": "existing:app_all_watched",
+      "literal": "All watched.",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
+      ],
+      "proposed_key": "app_all_watched"
+    },
+    {
+      "id": "existing:app_clear_watched_status_on_this_device_and",
+      "literal": "Clear watched status on this device and Simkl",
+      "category": "AUTO",
+      "count": 2,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt"
+      ],
+      "proposed_key": "app_clear_watched_status_on_this_device_and"
+    },
+    {
+      "id": "existing:app_tap_unwatched_to_show_watched_titles",
+      "literal": "Tap UNWATCHED to show watched titles.",
+      "category": "AUTO",
+      "count": 3,
+      "files": [
+        "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
+        "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt"
+      ],
+      "proposed_key": "app_tap_unwatched_to_show_watched_titles"
+    },
+    {
       "id": "existing:detail_clear_every_season_on_this_device_and",
       "literal": "Clear every season on this device and your trackers",
       "category": "AUTO",
@@ -2066,9 +1988,8 @@
       "id": "existing:detail_mark_as_unwatched",
       "literal": "Mark as Unwatched",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
@@ -2080,9 +2001,8 @@
       "id": "existing:detail_mark_as_watched",
       "literal": "Mark as Watched",
       "category": "AUTO",
-      "count": 5,
+      "count": 4,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
@@ -2158,9 +2078,8 @@
       "id": "existing:guide_unhide_all",
       "literal": "UNHIDE ALL",
       "category": "AUTO",
-      "count": 10,
+      "count": 9,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt",
@@ -2186,9 +2105,8 @@
       "id": "existing:library_unwatched",
       "literal": "UNWATCHED",
       "category": "AUTO",
-      "count": 11,
+      "count": 9,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
@@ -2201,9 +2119,8 @@
       "id": "existing:library_watched_hidden",
       "literal": "WATCHED HIDDEN",
       "category": "AUTO",
-      "count": 6,
+      "count": 5,
       "files": [
-        "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/BrowseSectionsMobile.kt",
         "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
@@ -3718,227 +3635,6 @@
       "reason": null
     },
     {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 493,
-      "function": "dismissPartMenu",
-      "shape": "named:message",
-      "literal": "We couldn't load this collection right now.",
-      "category": "AUTO",
-      "proposed_key": "app_we_couldnt_load_this_collection_right_now",
-      "key_status": "new",
-      "duplicate_group": "c4c8996919",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 516,
-      "function": "dismissPartMenu",
-      "shape": "named:message",
-      "literal": "Every film in this collection is hidden.",
-      "category": "AUTO",
-      "proposed_key": "app_every_film_in_this_collection_is_hidden",
-      "key_status": "new",
-      "duplicate_group": "d617e118c6",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 518,
-      "function": "dismissPartMenu",
-      "shape": "named:actionLabel",
-      "literal": "UNHIDE ALL",
-      "category": "AUTO",
-      "proposed_key": "guide_unhide_all",
-      "key_status": "existing",
-      "duplicate_group": "existing:guide_unhide_all",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 533,
-      "function": "dismissPartMenu",
-      "shape": "named:title",
-      "literal": "All watched.",
-      "category": "AUTO",
-      "proposed_key": "app_all_watched",
-      "key_status": "new",
-      "duplicate_group": "5eab2ad664",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 534,
-      "function": "dismissPartMenu",
-      "shape": "named:message",
-      "literal": "Tap UNWATCHED to show watched titles.",
-      "category": "AUTO",
-      "proposed_key": "app_tap_unwatched_to_show_watched_titles",
-      "key_status": "new",
-      "duplicate_group": "a35fb30b35",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 536,
-      "function": "dismissPartMenu",
-      "shape": "named:actionLabel",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "proposed_key": "library_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 546,
-      "function": "dismissPartMenu",
-      "shape": "named:message",
-      "literal": "This collection lists no movies yet.",
-      "category": "AUTO",
-      "proposed_key": "app_this_collection_lists_no_movies_yet",
-      "key_status": "new",
-      "duplicate_group": "b53021e7ef",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 773,
-      "function": "dismissPartMenu",
-      "shape": "named:label",
-      "literal": "Go to Details",
-      "category": "AUTO",
-      "proposed_key": "action_go_to_details",
-      "key_status": "existing",
-      "duplicate_group": "existing:action_go_to_details",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 774,
-      "function": "dismissPartMenu",
-      "shape": "named:description",
-      "literal": "Open this movie's detail page",
-      "category": "AUTO",
-      "proposed_key": "app_open_this_movies_detail_page",
-      "key_status": "new",
-      "duplicate_group": "055b663141",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 812,
-      "function": "dismissPartMenu",
-      "shape": "named:label",
-      "literal": "Mark as Unwatched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 814,
-      "function": "dismissPartMenu",
-      "shape": "named:label",
-      "literal": "Mark as Watched",
-      "category": "AUTO",
-      "proposed_key": "detail_mark_as_watched",
-      "key_status": "existing",
-      "duplicate_group": "existing:detail_mark_as_watched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 817,
-      "function": "dismissPartMenu",
-      "shape": "named:label",
-      "literal": "Clear watched status on this device and Simkl",
-      "category": "AUTO",
-      "proposed_key": "app_clear_watched_status_on_this_device_and",
-      "key_status": "new",
-      "duplicate_group": "edcbbf1c58",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 819,
-      "function": "dismissPartMenu",
-      "shape": "named:description",
-      "literal": "Show this movie as watched",
-      "category": "AUTO",
-      "proposed_key": "app_show_this_movie_as_watched",
-      "key_status": "new",
-      "duplicate_group": "336048004b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 997,
-      "function": "CollectionHeader",
-      "shape": "named:text",
-      "literal": "1 movie",
-      "category": "PLURAL",
-      "proposed_key": "app_1_movie",
-      "key_status": "new",
-      "duplicate_group": "606e9bfb5b",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 997,
-      "function": "CollectionHeader",
-      "shape": "named:text",
-      "literal": "$count movies",
-      "category": "PLURAL",
-      "proposed_key": "app_value_movies",
-      "key_status": "new",
-      "duplicate_group": "2565ef5d3e",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 1022,
-      "function": "CollectionHeader",
-      "shape": "named:label",
-      "literal": "WATCHED HIDDEN",
-      "category": "AUTO",
-      "proposed_key": "library_watched_hidden",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_watched_hidden",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 1022,
-      "function": "CollectionHeader",
-      "shape": "named:label",
-      "literal": "UNWATCHED",
-      "category": "AUTO",
-      "proposed_key": "library_unwatched",
-      "key_status": "existing",
-      "duplicate_group": "existing:library_unwatched",
-      "ambiguous": false,
-      "reason": null
-    },
-    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/AutoPlayLoadSplash.kt",
       "line": 266,
       "function": "PulsingClearLogo",
@@ -4297,8 +3993,8 @@
       "literal": "All watched.",
       "category": "AUTO",
       "proposed_key": "app_all_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "5eab2ad664",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -4310,8 +4006,8 @@
       "literal": "Tap UNWATCHED to show watched titles.",
       "category": "AUTO",
       "proposed_key": "app_tap_unwatched_to_show_watched_titles",
-      "key_status": "reused-new",
-      "duplicate_group": "a35fb30b35",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_tap_unwatched_to_show_watched_titles",
       "ambiguous": false,
       "reason": null
     },
@@ -6246,9 +5942,9 @@
       "shape": "named:label",
       "literal": "Clear watched status on this device and Simkl",
       "category": "AUTO",
-      "proposed_key": "home_clear_watched_status_on_this_device_and",
-      "key_status": "new",
-      "duplicate_group": "edcbbf1c58",
+      "proposed_key": "app_clear_watched_status_on_this_device_and",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_clear_watched_status_on_this_device_and",
       "ambiguous": false,
       "reason": null
     },
@@ -7469,8 +7165,8 @@
       "literal": "We couldn't load this collection right now.",
       "category": "AUTO",
       "proposed_key": "app_we_couldnt_load_this_collection_right_now",
-      "key_status": "reused-new",
-      "duplicate_group": "c4c8996919",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_we_couldnt_load_this_collection_right_now",
       "ambiguous": false,
       "reason": null
     },
@@ -7495,8 +7191,8 @@
       "literal": "Every film in this collection is hidden.",
       "category": "AUTO",
       "proposed_key": "app_every_film_in_this_collection_is_hidden",
-      "key_status": "reused-new",
-      "duplicate_group": "d617e118c6",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_every_film_in_this_collection_is_hidden",
       "ambiguous": false,
       "reason": null
     },
@@ -7560,8 +7256,8 @@
       "literal": "Open this movie's detail page",
       "category": "AUTO",
       "proposed_key": "app_open_this_movies_detail_page",
-      "key_status": "reused-new",
-      "duplicate_group": "055b663141",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_open_this_movies_detail_page",
       "ambiguous": false,
       "reason": null
     },
@@ -7599,8 +7295,8 @@
       "literal": "Clear watched status on this device and Simkl",
       "category": "AUTO",
       "proposed_key": "app_clear_watched_status_on_this_device_and",
-      "key_status": "reused-new",
-      "duplicate_group": "edcbbf1c58",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_clear_watched_status_on_this_device_and",
       "ambiguous": false,
       "reason": null
     },
@@ -7612,8 +7308,8 @@
       "literal": "Show this movie as watched",
       "category": "AUTO",
       "proposed_key": "app_show_this_movie_as_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "336048004b",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_show_this_movie_as_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -7625,7 +7321,7 @@
       "literal": "1 movie",
       "category": "PLURAL",
       "proposed_key": "app_1_movie",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "606e9bfb5b",
       "ambiguous": false,
       "reason": null
@@ -7638,7 +7334,7 @@
       "literal": "$count movies",
       "category": "PLURAL",
       "proposed_key": "app_value_movies",
-      "key_status": "reused-new",
+      "key_status": "new",
       "duplicate_group": "2565ef5d3e",
       "ambiguous": false,
       "reason": null
@@ -11577,8 +11273,8 @@
       "literal": "All watched.",
       "category": "AUTO",
       "proposed_key": "app_all_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "5eab2ad664",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -11590,8 +11286,8 @@
       "literal": "Tap UNWATCHED to show watched titles.",
       "category": "AUTO",
       "proposed_key": "app_tap_unwatched_to_show_watched_titles",
-      "key_status": "reused-new",
-      "duplicate_group": "a35fb30b35",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_tap_unwatched_to_show_watched_titles",
       "ambiguous": false,
       "reason": null
     },
@@ -11850,8 +11546,8 @@
       "literal": "All watched.",
       "category": "AUTO",
       "proposed_key": "app_all_watched",
-      "key_status": "reused-new",
-      "duplicate_group": "5eab2ad664",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_all_watched",
       "ambiguous": false,
       "reason": null
     },
@@ -11863,8 +11559,8 @@
       "literal": "Tap UNWATCHED to show watched titles.",
       "category": "AUTO",
       "proposed_key": "app_tap_unwatched_to_show_watched_titles",
-      "key_status": "reused-new",
-      "duplicate_group": "a35fb30b35",
+      "key_status": "existing",
+      "duplicate_group": "existing:app_tap_unwatched_to_show_watched_titles",
       "ambiguous": false,
       "reason": null
     },

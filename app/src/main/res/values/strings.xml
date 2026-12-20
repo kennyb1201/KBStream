@@ -2088,4 +2088,20 @@
 
     <!-- Batch O2: TouchContextMenu.kt manuals -->
     <string name="poster_rated_score">Rated %1$d/10</string>
+
+    <!-- Batch O2: CollectionScreen.kt -->
+    <string name="app_all_watched">All watched.</string>
+    <string name="app_clear_watched_status_on_this_device_and">Clear watched status on this device and Simkl</string>
+    <string name="app_every_film_in_this_collection_is_hidden">Every film in this collection is hidden.</string>
+    <string name="app_open_this_movies_detail_page">Open this movie\'s detail page</string>
+    <string name="app_show_this_movie_as_watched">Show this movie as watched</string>
+    <string name="app_tap_unwatched_to_show_watched_titles">Tap UNWATCHED to show watched titles.</string>
+    <string name="app_this_collection_lists_no_movies_yet">This collection lists no movies yet.</string>
+    <string name="app_we_couldnt_load_this_collection_right_now">We couldn\'t load this collection right now.</string>
+
+    <!-- Batch O2: CollectionScreen.kt manuals -->
+    <plurals name="collection_movie_count">
+        <item quantity="one">%1$d movie</item>
+        <item quantity="other">%1$d movies</item>
+    </plurals>
 </resources>

@@ -23,6 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.activity.compose.BackHandler
@@ -45,6 +47,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.toMetaPreview
@@ -490,7 +493,7 @@ fun CollectionScreen(
 
                 detail == null -> {
                     KBStatusMessage(
-                        message = "We couldn't load this collection right now.",
+                        message = stringResource(R.string.app_we_couldnt_load_this_collection_right_now),
                         onRetry = { viewModel.load(collectionId) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -513,9 +516,9 @@ fun CollectionScreen(
                     collectionRaw?.parts?.isNotEmpty() == true -> {
                     KBStatusMessage(
                         icon = KB_STATUS_ICON_EMPTY,
-                        message = "Every film in this collection is hidden.",
+                        message = stringResource(R.string.app_every_film_in_this_collection_is_hidden),
                         onRetry = { HiddenTitles.unhideAll(context) },
-                        actionLabel = "UNHIDE ALL",
+                        actionLabel = stringResource(R.string.guide_unhide_all),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 4.dp)
@@ -530,10 +533,10 @@ fun CollectionScreen(
                     collectionUnwatched?.parts.orEmpty().isNotEmpty() -> {
                     KBStatusMessage(
                         icon = KB_STATUS_ICON_EMPTY,
-                        title = "All watched.",
-                        message = "Tap UNWATCHED to show watched titles.",
+                        title = stringResource(R.string.app_all_watched),
+                        message = stringResource(R.string.app_tap_unwatched_to_show_watched_titles),
                         onRetry = { viewModel.toggleHideWatched() },
-                        actionLabel = "UNWATCHED",
+                        actionLabel = stringResource(R.string.library_unwatched),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 4.dp)
@@ -543,7 +546,7 @@ fun CollectionScreen(
                 detail.parts.isEmpty() -> {
                     KBStatusMessage(
                         icon = KB_STATUS_ICON_EMPTY,
-                        message = "This collection lists no movies yet.",
+                        message = stringResource(R.string.app_this_collection_lists_no_movies_yet),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 4.dp)
@@ -770,8 +773,8 @@ fun CollectionScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
-                        label = "Go to Details",
-                        description = "Open this movie's detail page"
+                        label = stringResource(R.string.action_go_to_details),
+                        description = stringResource(R.string.app_open_this_movies_detail_page)
                     ) {
                         val selected = part
                         menuPart = null
@@ -809,14 +812,14 @@ fun CollectionScreen(
                     ),
                     PosterContextAction(
                         label = if (isWatched) {
-                            "Mark as Unwatched"
+                            stringResource(R.string.detail_mark_as_unwatched)
                         } else {
-                            "Mark as Watched"
+                            stringResource(R.string.detail_mark_as_watched)
                         },
                         description = if (isWatched) {
-                            "Clear watched status on this device and Simkl"
+                            stringResource(R.string.app_clear_watched_status_on_this_device_and)
                         } else {
-                            "Show this movie as watched"
+                            stringResource(R.string.app_show_this_movie_as_watched)
                         }
                     ) {
                         val selected = part
@@ -994,7 +997,11 @@ private fun CollectionHeader(
 
                 partCount?.let { count ->
                     KBBadgePill(
-                        text = if (count == 1) "1 movie" else "$count movies",
+                        text = pluralStringResource(
+                            R.plurals.collection_movie_count,
+                            count,
+                            count
+                        ),
                         dotColor = KBAccent,
                         modifier = Modifier.padding(top = 4.dp)
                     )
@@ -1019,7 +1026,7 @@ private fun CollectionHeader(
                 // the card it just deleted - the focus is here, on the chip,
                 // when it happens.
                 LibraryFilterChip(
-                    label = if (hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                    label = if (hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                     selected = hideWatched,
                     onClick = onToggleHideWatched,
                     modifier = Modifier.padding(top = 14.dp)
