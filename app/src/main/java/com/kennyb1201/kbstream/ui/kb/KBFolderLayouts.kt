@@ -385,7 +385,7 @@ private fun FolderItemCard(
                     isPartiallyWatched = isPartiallyWatched,
                     onClick = onClick,
                     onLongClick = onLongClick,
-                    semanticsActions = folderItemSemanticsActions(item, onClick),
+                    semanticsActions = LocalKBFolderItemMenuActions.current(item),
                     modifier = cardModifier
                 )
             } else {
@@ -400,7 +400,7 @@ private fun FolderItemCard(
                     isPartiallyWatched = isPartiallyWatched,
                     onClick = onClick,
                     onLongClick = onLongClick,
-                    semanticsActions = folderItemSemanticsActions(item, onClick),
+                    semanticsActions = LocalKBFolderItemMenuActions.current(item),
                     modifier = cardModifier
                 )
             }

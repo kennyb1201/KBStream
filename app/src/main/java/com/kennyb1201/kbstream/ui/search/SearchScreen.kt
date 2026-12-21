@@ -708,6 +708,7 @@ fun SearchScreen(
             // is (see SearchScreenMobile).
             if (query.isBlank() || (!isLoading && totalCount == 0 && searchError == null)) {
                 item(key = "browse_browser") {
+                    val browseSemanticsContext = androidx.compose.ui.platform.LocalContext.current
                     SearchBrowseBrowser(
                         viewModel = viewModel,
                         categories = browseCategories,
@@ -741,15 +742,17 @@ fun SearchScreen(
                             )
                             listOf(
                                 KBCustomAction(
-                                    label = if (onHome) {
-                                        stringResource(R.string.library_remove_from_home)
-                                    } else {
-                                        stringResource(R.string.search_add_to_home)
-                                    },
+                                    label = browseSemanticsContext.getString(
+                                        if (onHome) {
+                                            R.string.library_remove_from_home
+                                        } else {
+                                            R.string.search_add_to_home
+                                        }
+                                    ),
                                     destructive = onHome
                                 ) { toggleBrowseChipHome(categoryKey, entry) },
                                 KBCustomAction(
-                                    label = stringResource(R.string.search_hide),
+                                    label = browseSemanticsContext.getString(R.string.search_hide),
                                     destructive = true
                                 ) { hideBrowseChipFromRail(categoryKey, entry) }
                             )
@@ -762,7 +765,7 @@ fun SearchScreen(
                             if (hiddenCount > 0) {
                                 listOf(
                                     KBCustomAction(
-                                        label = stringResource(
+                                        label = browseSemanticsContext.getString(
                                             R.string.search_unhide_all_count,
                                             hiddenCount
                                         )

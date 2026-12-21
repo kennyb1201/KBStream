@@ -8599,7 +8599,8 @@ fun HomeScreen(
                                         }
                                     }
 
-                                    is com.kennyb1201.kbstream.ui.kb.HomeEntry.BrowseRail ->
+                                    is com.kennyb1201.kbstream.ui.kb.HomeEntry.BrowseRail -> {
+                                        val homeShortcutContext = androidx.compose.ui.platform.LocalContext.current
                                         com.kennyb1201.kbstream.ui.kb.KBHomeBrowseRail(
                                             shortcuts = e.rail.shortcuts,
                                             artByKey = kbState.browseShortcutArt,
@@ -8618,7 +8619,9 @@ fun HomeScreen(
                                             shortcutSemanticsActions = { shortcut ->
                                                 listOf(
                                                     KBCustomAction(
-                                                        label = stringResource(R.string.library_remove_from_home),
+                                                        label = homeShortcutContext.getString(
+                                                            R.string.library_remove_from_home
+                                                        ),
                                                         destructive = true
                                                     ) { removeShortcutFromHome(shortcut) }
                                                 )
@@ -8643,6 +8646,7 @@ fun HomeScreen(
                                             // whatever its position.
                                             onHeadLeftPressed = headLeftHook
                                         )
+                                    }
                                     is com.kennyb1201.kbstream.ui.kb.HomeEntry.Collection ->
                                         KBHomeCollectionRail(
                                             collection = e.collection,

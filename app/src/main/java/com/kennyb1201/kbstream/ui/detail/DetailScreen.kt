@@ -8918,6 +8918,7 @@ fun DetailScreen(
                             // 2026-11-17, F3 - see [SeasonRowReveal]), because a
                             // minimal landing leaves the next row cut at the edge.
                             item(key = SEASON_ROW_KEY, contentType = "section-row") {
+                                val seasonSemanticsContext = LocalContext.current
                                 SeasonPosterRow(
                                     posterResolver = seasonPosterResolver,
                                     tvdbSeasonPosters = tvdbSeasonPosters,
@@ -9001,8 +9002,9 @@ fun DetailScreen(
                                         val isSeasonWatched = numbers.isNotEmpty() &&
                                             numbers.all { it in watchedSet }
                                         seasonMenuActions(
-                                            context = LocalContext.current,
-                                            seasonName = seasonNameFor(seasonNum) ?: "SEASON $seasonNum",
+                                            context = seasonSemanticsContext,
+                                            seasonName = tmdbDetail?.displaySeasonName(seasonNum)
+                                                ?: "SEASON $seasonNum",
                                             isSeasonWatched = isSeasonWatched,
                                             wholeSeriesWatched = wholeSeriesWatched,
                                             simklPageUrl = simklPageUrl,
