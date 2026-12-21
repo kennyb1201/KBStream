@@ -197,7 +197,7 @@ class TrackersSectionContractTest {
             )
             assertTrue(
                 "phone: $label is an unconditional row",
-                mobile.contains("connectedAsLabel(\"$label\", $account)") &&
+                mobile.contains("connectedAsLabel(stringResource(R.string.$key), $account)") &&
                     mobile.contains("onClick = onOpen$label")
             )
         }

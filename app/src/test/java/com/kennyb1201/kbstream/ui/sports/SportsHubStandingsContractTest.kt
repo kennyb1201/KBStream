@@ -99,9 +99,7 @@ class SportsHubStandingsContractTest {
                     "ties = ties, columns = columns) }"
             )
         )
-        val headerLine = hub.lines().firstOrNull {
-            it.contains("R.string.sports_w") && it.contains("R.string.sports_strk")
-        }.orEmpty()
+        val headerLine = hub.substringAfter("ties -> listOf(", "").substringBefore(")")
         val headerKeys = listOf(
             "sports_w",
             "sports_l",

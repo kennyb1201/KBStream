@@ -244,7 +244,7 @@ class AnimeConnectDialogsTouchContractTest {
         )
         // The one control MAL does have on every state must be pressable too.
         val close = mal.substringAfter("AnimeDialogButton(phone = phone, onClick = onDismiss)")
-        assertTrue("CLOSE must dismiss", close.contains("CLOSE"))
+        assertTrue("CLOSE must dismiss", close.contains("R.string.action_close"))
     }
 
     @Test

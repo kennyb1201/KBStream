@@ -44,6 +44,7 @@ class PosterMenuOrderAndScrollTest {
                 "Go to Details" -> PosterMenuActionId.GO_TO_DETAILS
                 "Open in Grid" -> PosterMenuActionId.OPEN_IN_GRID
                 "Play Manually" -> PosterMenuActionId.PLAY_MANUALLY
+                "Play from Beginning" -> PosterMenuActionId.PLAY_FROM_BEGINNING
                 "Add to Library" -> PosterMenuActionId.ADD_TO_LIBRARY
                 "In Library", "In Library \u2713" -> PosterMenuActionId.IN_LIBRARY
                 "Add to list\u2026" -> PosterMenuActionId.ADD_TO_LIST

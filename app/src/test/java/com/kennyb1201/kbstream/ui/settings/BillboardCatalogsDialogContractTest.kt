@@ -115,7 +115,7 @@ class BillboardCatalogsDialogContractTest {
         )
         assertTrue(
             "DONE commits the draft - the only path out that writes",
-            d.contains("KBButton(label = \"DONE\", onClick = { onConfirm(draft) })")
+            d.contains("KBButton(label = stringResource(R.string.action_done), onClick = { onConfirm(draft) })")
         )
         val s = section()
         assertTrue(
@@ -145,7 +145,7 @@ class BillboardCatalogsDialogContractTest {
         )
         assertTrue(
             "CANCEL and BACK both dismiss without a write",
-            d.contains("KBButton(label = \"CANCEL\", onClick = onDismiss)") &&
+            d.contains("KBButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)") &&
                 d.contains("androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss)")
         )
         val dismiss = section().substringAfter("onDismiss = {").substringBefore("}")

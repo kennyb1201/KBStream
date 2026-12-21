@@ -431,7 +431,7 @@ class BecauseYouWatchedKidsGateTest {
             // it reads the US-only helper, and the ceiling is decided on that.
             "US only, through the helper that reads just the US iso_3166_1 entry",
             cert.contains("gateCertification(") &&
-                repo.contains("certificationUsOnly(isMovie = !isSeries)")
+                repo.contains("certificationUsOnly(isMovie = !isSeries")
         )
         assertTrue(
             "the fetch is bounded for the player, which cannot wait forever",

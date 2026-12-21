@@ -835,9 +835,9 @@ fun LibraryScreen(
                 // ViewModel's merge, and it is untouched by this line.
                 text = buildList {
                     add("LOCAL")
-                    if (state.traktConnected) add("TRAKT")
-                    if (state.simklConnected) add("SIMKL")
-                    if (state.mdbListConfigured) add("MDBLIST")
+                    if (state.traktConnected) add(stringResource(R.string.library_trakt))
+                    if (state.simklConnected) add(stringResource(R.string.library_simkl))
+                    if (state.mdbListConfigured) add(stringResource(R.string.library_mdblist))
                     // Connected AND mapped: BingeCat is read-only, and an
                     // unmapped profile contributes no rows by design, so
                     // naming it here would advertise a source with nothing

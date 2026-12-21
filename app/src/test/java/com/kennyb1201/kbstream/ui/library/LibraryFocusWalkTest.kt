@@ -46,6 +46,7 @@ import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import java.time.YearMonth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
@@ -329,10 +330,14 @@ private fun LibraryWalkHost(
     var listsFocusSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        // Request focus directly after composition. Do not await frames or
-        // scroll here: under Robolectric the frame clock is driven by the test,
-        // so a suspended withFrameNanos/scrollToItem deadlocks the test.
-        runCatching { stripFocus.filterRequester.requestFocus() }
+        // Retry on the coroutine clock (not withFrameNanos: Robolectric drives
+        // the frame clock from the test thread, so awaiting a frame deadlocks).
+        repeat(20) {
+            if (runCatching { stripFocus.filterRequester.requestFocus() }.getOrDefault(false)) {
+                return@LaunchedEffect
+            }
+            delay(16)
+        }
     }
 
     val returnToSort: () -> Unit = {

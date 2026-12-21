@@ -139,7 +139,8 @@ class SportsLiveStatsContractTest {
         )
         assertTrue(
             "the probability line names the home side beside the number",
-            sheet.contains("text = \"\${game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()} \" +")
+            sheet.contains("R.string.sports_home_percent") &&
+                sheet.contains("game.home.abbreviation.ifBlank { game.home.displayName }.uppercase()")
         )
         assertTrue(
             "and the rows read away | label | home, the score header's own order",

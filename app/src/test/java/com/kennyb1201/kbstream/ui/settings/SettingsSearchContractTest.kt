@@ -76,7 +76,7 @@ class SettingsSearchContractTest {
 
     /** Source with stringResource(...) replaced by the string values it draws. */
     private fun resolvedScreen(): String {
-        val strings = File(sourceRoot, "../../res/values/strings.xml").canonicalFile
+        val strings = File(sourceRoot, "../res/values/strings.xml").canonicalFile
             .readText()
         val byKey = Regex("""<string name="([^"]+)">(.*?)</string>""")
             .findAll(strings)

@@ -121,7 +121,7 @@ class TitleFilterSortContractTest {
             ).filter { it >= 0 }.minOrNull() ?: -1
             val railAt =
                 listOf(
-                    "MobileSearchRail( title = \"Titles\"",
+                    "MobileSearchRail( title = stringResource(R.string.public_lists_titles)",
                     "RailRow( state = titlesRailState"
                 ).map { anchor -> flat.indexOf(anchor) }
                     .filter { at -> at >= 0 }

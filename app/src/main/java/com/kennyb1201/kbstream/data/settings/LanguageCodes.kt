@@ -58,11 +58,11 @@ object LanguageCodes {
         spec("ml", "Malayalam", "മലയാളം", tvdb = "mal", tracks = setOf("ml", "mal"), names = setOf("malayalam")),
         spec("kn", "Kannada", "ಕನ್ನಡ", tvdb = "kan", tracks = setOf("kn", "kan"), names = setOf("kannada")),
         spec("tr", "Turkish", "Türkçe", tvdb = "tur", tracks = setOf("tr", "tur")),
-        spec("nl", "Dutch", "Nederlands", tvdb = "dut", tracks = setOf("nl", "dut", "nld")),
+        spec("nl", "Dutch", "Nederlands", tvdb = "nld", tracks = setOf("nl", "dut", "nld")),
         spec("pl", "Polish", "Polski", tvdb = "pol", tracks = setOf("pl", "pol")),
         spec("uk", "Ukrainian", "Українська", tvdb = "ukr", tracks = setOf("uk", "ukr")),
         spec("cs", "Czech", "Čeština", tvdb = "cze", tracks = setOf("cs", "cze", "ces")),
-        spec("el", "Greek", "Ελληνικά", tvdb = "gre", tracks = setOf("el", "gre", "ell")),
+        spec("el", "Greek", "Ελληνικά", tvdb = "ell", tracks = setOf("el", "gre", "ell")),
         spec("ro", "Romanian", "Română", tvdb = "rum", tracks = setOf("ro", "rum", "ron")),
         spec("hu", "Hungarian", "Magyar", tvdb = "hun", tracks = setOf("hu", "hun")),
         spec("sv", "Swedish", "Svenska", tvdb = "swe", tracks = setOf("sv", "swe")),
@@ -87,6 +87,7 @@ object LanguageCodes {
         BY_CODE[clean]?.let { return it }
         if (clean.equals("zh", ignoreCase = true)) return BY_CODE["zh-Hans"]
         val language = clean.substringBefore('-').substringBefore('_').lowercase()
+        if (language == "zh") return BY_CODE["zh-Hans"]
         return BY_CODE[language]
     }
 
