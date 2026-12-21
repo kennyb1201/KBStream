@@ -66,15 +66,7 @@ class BaselineProfileGenerator {
         rule.collect(packageName = PACKAGE, includeInStartupProfile = true) {
             coldStartToHome()
             firstRailWalk()
-            openDetailAndBack()
-            device.waitForIdle(STEP_IDLE_MS)
-            val play = device.wait(Until.findObject(By.text("PLAY")), CHIP_TIMEOUT_MS)
-                ?: device.wait(Until.findObject(By.text("Play")), CHIP_TIMEOUT_MS)
-            if (play != null) {
-                play.click()
-                device.waitForIdle(DETAIL_IDLE_MS)
-                device.pressBack()
-            }
+            openDetailAndStartPlayer()
         }
     }
 
@@ -114,22 +106,13 @@ class BaselineProfileGenerator {
         }
     }
 
-    /** Player-start journey: opens the first Detail and presses Play when present. */
+    /** Player-start journey: cold path through picker, Detail and the stable Play tag. */
     @Test
     fun playerStartJourney() {
         rule.collect(packageName = PACKAGE, includeInStartupProfile = false) {
             coldStartToHome()
             firstRailWalk()
-            openDetailAndBack()
-            device.waitForIdle(STEP_IDLE_MS)
-            val play = device.wait(Until.findObject(By.text("PLAY")), CHIP_TIMEOUT_MS)
-                ?: device.wait(Until.findObject(By.text("Play")), CHIP_TIMEOUT_MS)
-            if (play != null) {
-                play.click()
-                device.waitForIdle(DETAIL_IDLE_MS)
-                device.pressBack()
-                device.waitForIdle(STEP_IDLE_MS)
-            }
+            openDetailAndStartPlayer()
         }
     }
 
@@ -143,6 +126,49 @@ class BaselineProfileGenerator {
         startActivityAndWait()
         device.wait(Until.hasObject(By.pkg(PACKAGE)), TIMEOUT_MS)
         device.waitForIdle(IDLE_MS)
+        dismissOnboardingIfPresent()
+        selectProfileIfPresent()
+        check(
+            device.wait(Until.hasObject(By.text("SEARCH")), NAV_TIMEOUT_MS)
+        ) { "Home marker SEARCH never appeared after cold launch" }
+        device.waitForIdle(IDLE_MS)
+    }
+
+    private fun MacrobenchmarkScope.dismissOnboardingIfPresent() {
+        val start = device.wait(Until.findObject(By.text("START BROWSING")), CHIP_TIMEOUT_MS)
+        if (start != null) {
+            start.click()
+            check(device.wait(Until.gone(By.text("START BROWSING")), NAV_TIMEOUT_MS)) {
+                "Onboarding START BROWSING did not dismiss"
+            }
+            device.waitForIdle(STEP_IDLE_MS)
+        }
+    }
+
+    private fun MacrobenchmarkScope.selectProfileIfPresent() {
+        if (device.wait(Until.hasObject(By.text("Who's watching?")), CHIP_TIMEOUT_MS)) {
+            val tile = device.wait(
+                Until.findObject(By.res(PACKAGE, "profile_picker_tile")),
+                NAV_TIMEOUT_MS
+            ) ?: error("Profile picker appeared without a profile_picker_tile")
+            tile.click()
+            check(device.wait(Until.gone(By.text("Who's watching?")), NAV_TIMEOUT_MS)) {
+                "Profile picker did not close after selecting a profile"
+            }
+        }
+    }
+
+    private fun MacrobenchmarkScope.openDetailAndStartPlayer() {
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_CENTER)
+        device.waitForIdle(DETAIL_IDLE_MS)
+        val play = device.wait(
+            Until.findObject(By.res(PACKAGE, "detail_play_button")),
+            NAV_TIMEOUT_MS
+        ) ?: error("Detail Play marker detail_play_button never appeared")
+        play.click()
+        device.waitForIdle(DETAIL_IDLE_MS)
+        device.pressKeyCode(KeyEvent.KEYCODE_BACK)
+        device.waitForIdle(STEP_IDLE_MS)
     }
 
     /**

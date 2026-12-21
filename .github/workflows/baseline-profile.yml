@@ -201,6 +201,27 @@ jobs:
           disable-animations: true
           script: ./gradlew :app:generateBaselineProfile -Pkbstream.captureAbi=${{ inputs.device == 'phone' && 'x86_64' || 'x86' }} --stacktrace
 
+      - name: Verify profile classes resolve in capture APK
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          DEX_STRINGS="$(mktemp)"
+          unzip -p "$APK" 'classes*.dex' | strings | sort -u > "$DEX_STRINGS"
+          for PROFILE in \
+            app/src/release/generated/baselineProfiles/baseline-prof.txt \
+            app/src/release/generated/baselineProfiles/startup-prof.txt; do
+            test -s "$PROFILE"
+            while IFS= read -r DESCRIPTOR; do
+              test -z "$DESCRIPTOR" && continue
+              if ! grep -Fqx "$DESCRIPTOR" "$DEX_STRINGS"; then
+                echo "::error::$PROFILE names $DESCRIPTOR which is absent from the capture APK dex"
+                exit 1
+              fi
+            done < <(grep -E '^(HSP)?Lcom/' "$PROFILE" | sed -E 's/^HSP//; s/->.*//' | sort -u)
+          done
+          echo "All profile class descriptors resolve in $APK."
+
       - name: Upload the profile
         uses: actions/upload-artifact@v4
         with:

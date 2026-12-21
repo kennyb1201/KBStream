@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -7486,6 +7487,7 @@ fun DetailScreen(
                             shape = KBShapePill,
                             focusedScale = KBFocusButton,
                             modifier = Modifier
+                                .testTag("detail_play_button")
                                 .padding(end = 8.dp)
                                 .onFocusChanged {
                                     playFocused = it.isFocused || it.hasFocus
