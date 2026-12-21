@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
@@ -330,25 +329,10 @@ private fun LibraryWalkHost(
     var listsFocusSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        // Wait until the LazyRow has laid out before checking visibility: a
-        // scrollToItem before layout suspends forever on Robolectric.
-        var frames = 0
-        while (stripFocus.stripState.layoutInfo.visibleItemsInfo.isEmpty() && frames < 40) {
-            withFrameNanos { }
-            frames++
-        }
-        val index = LibraryFilter.entries.indexOf(state.filter)
-        val visible = stripFocus.stripState.layoutInfo.visibleItemsInfo.any { it.index == index }
-        if (index >= 0 && !visible) {
-            runCatching { stripFocus.stripState.scrollToItem(index) }
-        }
-        var attempts = 0
-        var landed = false
-        while (!landed && attempts < 40) {
-            if (attempts > 0) withFrameNanos { }
-            landed = runCatching { stripFocus.filterRequester.requestFocus() }.getOrDefault(false)
-            attempts++
-        }
+        // Request focus directly after composition. Do not await frames or
+        // scroll here: under Robolectric the frame clock is driven by the test,
+        // so a suspended withFrameNanos/scrollToItem deadlocks the test.
+        runCatching { stripFocus.filterRequester.requestFocus() }
     }
 
     val returnToSort: () -> Unit = {
