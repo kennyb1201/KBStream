@@ -1094,7 +1094,7 @@ class BatchO2StringsContractTest {
             }
         val placeholders = Regex("""%(?:\d+\$)?[A-Za-z%]""")
         fun marks(value: String): List<String> =
-            placeholders.findAll(value).map { it.value }.filter { it != "%%" }.sorted()
+            placeholders.findAll(value).map { it.value }.filter { it != "%%" }.toList().sorted()
         val baseStrings = strings("values")
         val basePlurals = plurals("values")
         full.forEach { (locale, categories) ->
