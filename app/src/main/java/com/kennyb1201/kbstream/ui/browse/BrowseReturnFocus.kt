@@ -305,14 +305,17 @@ internal suspend fun landFocusOn(
     val verdict = FocusLandingVerdict()
     var landed = false
     var attempts = 0
+    // Ask immediately while the target is attached; wait between retries only
+    // after a miss, so a ready node lands without a frame of delay.
+    var waitBeforeAsk = false
     while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
-        delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+        if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
         // C4: entry assistance stops the moment the viewer starts navigating;
         // a still-running landing must never steal focus back.
         if (cancelled()) return false
-        landed = verdict.accepted(
-            runCatching { requester.requestFocus() }.getOrDefault(false)
-        )
+        val asked = runCatching { requester.requestFocus() }.getOrDefault(false)
+        waitBeforeAsk = !asked
+        landed = verdict.accepted(asked)
         attempts++
     }
     return landed

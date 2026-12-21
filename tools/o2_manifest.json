@@ -809,7 +809,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1933,
+      "line": 1937,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",
@@ -817,7 +817,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1935,
+      "line": 1939,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",
@@ -825,7 +825,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1949,
+      "line": 1953,
       "shape": "named:label",
       "literal": "library-glide",
       "category": "ALLOWLIST",
@@ -833,7 +833,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1952,
+      "line": 1956,
       "shape": "named:label",
       "literal": "library-glide",
       "category": "ALLOWLIST",
@@ -841,7 +841,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2409,
+      "line": 2413,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",

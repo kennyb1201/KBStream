@@ -226,11 +226,13 @@ internal fun LibraryCalendarPaneContent(
         if (listLandRequest == 0) return@LaunchedEffect
         var landed = false
         var attempts = 0
+        var waitBeforeAsk = false
         while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
-            delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
             landed = runCatching {
                 firstEpisodeRequester.requestFocus()
             }.getOrDefault(false)
+            waitBeforeAsk = !landed
             attempts++
         }
     }
@@ -247,13 +249,15 @@ internal fun LibraryCalendarPaneContent(
         if (landRequest == 0 || state.loading) return@LaunchedEffect
         var landed = false
         var attempts = 0
+        var waitBeforeAsk = false
         while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
-            delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
             val day = landDay.takeIf { YearMonth.from(it) == state.month }
                 ?: state.selected
             landed = runCatching {
                 dayRequesters[day]?.requestFocus() ?: false
             }.getOrDefault(false)
+            waitBeforeAsk = !landed
             attempts++
         }
     }

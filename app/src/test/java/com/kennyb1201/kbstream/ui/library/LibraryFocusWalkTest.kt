@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,7 +46,6 @@ import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import java.time.YearMonth
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
@@ -113,12 +112,13 @@ class LibraryFocusWalkTest {
             selectedList = list,
             selectedListItems = items
         )
+        val focus = LibraryWalkFocus()
         composeRule.setContent {
             KBStreamTheme {
-                LibraryWalkHost(state = state)
+                LibraryWalkHost(state = state, focusHolder = focus)
             }
         }
-        composeRule.awaitFocusedTag("library-filter-LISTS")
+        composeRule.landInitialFocus(focus, "library-filter-LISTS")
         composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-type-${TitleTypeFilter.ALL.name}")
         composeRule.press(Key.DirectionDown)
@@ -150,12 +150,13 @@ class LibraryFocusWalkTest {
             hasShows = true
         )
         val state = LibraryUiState(filter = LibraryFilter.CALENDAR, loading = false)
+        val focus = LibraryWalkFocus()
         composeRule.setContent {
             KBStreamTheme {
-                LibraryWalkHost(state = state, calendarState = calendar)
+                LibraryWalkHost(state = state, calendarState = calendar, focusHolder = focus)
             }
         }
-        composeRule.awaitFocusedTag("library-filter-CALENDAR")
+        composeRule.landInitialFocus(focus, "library-filter-CALENDAR")
         composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-sort-${LibrarySort.ADDED.name}")
         composeRule.press(Key.DirectionDown)
@@ -173,12 +174,13 @@ class LibraryFocusWalkTest {
         val state = mutableStateOf(
             LibraryUiState(filter = LibraryFilter.MY_LIST, loading = false)
         )
+        val focus = LibraryWalkFocus()
         composeRule.setContent {
             KBStreamTheme {
-                LibraryWalkHost(state = state.value, gridWidth = 200.dp)
+                LibraryWalkHost(state = state.value, gridWidth = 200.dp, focusHolder = focus)
             }
         }
-        composeRule.awaitFocusedTag("library-filter-MY_LIST")
+        composeRule.landInitialFocus(focus, "library-filter-MY_LIST")
         composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-type-${TitleTypeFilter.ALL.name}")
         composeRule.press(Key.DirectionDown)
@@ -216,14 +218,15 @@ class LibraryFocusWalkTest {
             )
             else -> error("not a title-grid filter: $filter")
         }
+        val focus = LibraryWalkFocus()
         composeRule.setContent {
             KBStreamTheme {
                 // A 200dp grid is one adaptive column, so Down from the first
                 // card deterministically reaches the second card's row.
-                LibraryWalkHost(state = state, gridWidth = 200.dp)
+                LibraryWalkHost(state = state, gridWidth = 200.dp, focusHolder = focus)
             }
         }
-        composeRule.awaitFocusedTag("library-filter-${filter.name}")
+        composeRule.landInitialFocus(focus, "library-filter-${filter.name}")
         composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-type-${TitleTypeFilter.ALL.name}")
         composeRule.press(Key.DirectionDown)
@@ -265,6 +268,31 @@ class LibraryFocusWalkTest {
         waitForIdle()
     }
 
+    /**
+     * Entry focus is placed directly on the test thread: the strip's landing
+     * retry loop [landFocusOn] asks an attached target synchronously, and this
+     * helper mirrors that without scheduling a delayed coroutine the paused
+     * Robolectric clock would never run.
+     */
+    private fun ComposeContentTestRule.landInitialFocus(
+        holder: LibraryWalkFocus,
+        tag: String
+    ) {
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < 20) {
+            waitForIdle()
+            landed = runOnIdle {
+                holder.filterRequester?.let { requester ->
+                    runCatching { requester.requestFocus() }.getOrDefault(false)
+                } ?: false
+            }
+            attempts++
+        }
+        check(landed) { "the selected filter chip never took focus" }
+        awaitFocusedTag(tag)
+    }
+
     private fun ComposeContentTestRule.awaitFocusedTag(tag: String) {
         waitUntil(5_000) {
             onAllNodes(isFocused() and hasTestTag(tag), useUnmergedTree = true)
@@ -291,9 +319,15 @@ class LibraryFocusWalkTest {
  * [LibraryScreen]. State is passed in so variants can be seeded and the empty
  * grid can deliver items while focus sits on the sort chip.
  */
+/** Test-side handle to the strip's entry requester, filled in composition. */
+class LibraryWalkFocus {
+    var filterRequester: FocusRequester? = null
+}
+
 @Composable
 private fun LibraryWalkHost(
     state: LibraryUiState,
+    focusHolder: LibraryWalkFocus,
     calendarState: LibraryCalendarUiState = LibraryCalendarUiState(loading = false),
     gridWidth: Dp? = null
 ) {
@@ -328,17 +362,8 @@ private fun LibraryWalkHost(
     val returnFocusRequester = remember { FocusRequester() }
     var calendarFocusSignal by remember { mutableIntStateOf(0) }
     var listsFocusSignal by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        // Retry on the coroutine clock (not withFrameNanos: Robolectric drives
-        // the frame clock from the test thread, so awaiting a frame deadlocks).
-        repeat(20) {
-            if (runCatching { stripFocus.filterRequester.requestFocus() }.getOrDefault(false)) {
-                return@LaunchedEffect
-            }
-            delay(16)
-        }
-    }
+    // Entry focus is placed by the test's landInitialFocus helper (see there).
+    SideEffect { focusHolder.filterRequester = filterRequester }
 
     val returnToSort: () -> Unit = {
         scope.launch { stripFocus.landOnSortChip(state.sort) }

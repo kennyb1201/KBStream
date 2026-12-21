@@ -1296,12 +1296,16 @@ internal suspend fun landOnFirstVisibleGridCard(
 ) {
     if (items.isEmpty()) return
     val keys = items.map { item -> LocalLibraryStore.dedupeKey(item) }
+    if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) {
+        delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+    }
     val firstVisibleIndex = gridState.layoutInfo.visibleItemsInfo
         .minOfOrNull { it.index }
         ?: gridState.firstVisibleItemIndex
     val index = firstVisibleIndex.coerceIn(0, items.lastIndex)
-    withFrameNanos { }
-    runCatching { gridState.scrollToItem(index) }
+    if (gridState.firstVisibleItemIndex != index) {
+        runCatching { gridState.scrollToItem(index) }
+    }
     val key = keys.getOrNull(index) ?: return
     var attempts = 0
     var landed = false
@@ -2414,7 +2418,9 @@ internal fun ListsPane(
 
     suspend fun landOnRailRow() {
         if (lists.isEmpty()) return
-        runCatching { listsRailState.scrollToItem(railLandingIndex) }
+        if (listsRailState.firstVisibleItemIndex != railLandingIndex) {
+            runCatching { listsRailState.scrollToItem(railLandingIndex) }
+        }
         landFocusOn(railLandingRequester)
     }
 
