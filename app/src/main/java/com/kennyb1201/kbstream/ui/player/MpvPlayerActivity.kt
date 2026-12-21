@@ -2770,11 +2770,60 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * playhead is already near it, in which case it is the previous episode.
      */
     private fun setupMediaSession() {
-        PlaybackEngineBridge.attachMpv(episodeTitle.orEmpty(), itemName)
+        val playHandler = {
+            // A finished session stays finished: an external transport play
+            // (Bluetooth remote, headset, assistant, remote app) must not
+            // unpause a file mpv has already run to its end, which replays
+            // it from the top behind the end panel. Replay is an explicit
+            // seek or a fresh session, not a toggle.
+            if (!endedHandled) {
+                pausedByFocusLoss = false
+                surface?.setPaused(false)
+                keepControlsVisible()
+            }
+        }
+        val pauseHandler = {
+            // Same guard as the KEYCODE_MEDIA_PAUSE arm above: an external
+            // transport pause landing before the first frame must not park the
+            // session on frame 1. F1: and the same ten-second window after load.
+            if (sessionHasPlayed() && !spuriousPauseGuardActive()) {
+                pausedByFocusLoss = false
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "pause landed: session"
+                )
+                surface?.setPaused(true)
+                keepControlsVisible()
+            } else {
+                noteSpuriousPauseSwallowed("session")
+            }
+        }
+        val seekHandler: (Long) -> Unit = { position -> seekTo(position) }
+        val stopHandler = {
+            pausedByFocusLoss = false
+            surface?.setPaused(true)
+            keepControlsVisible()
+        }
+        PlaybackEngineBridge.attachMpv(
+            title = episodeTitle.orEmpty(),
+            subtitle = itemName,
+            playing = surface?.isPaused() == false,
+            positionMs = positionMs,
+            onPlay = playHandler,
+            onPause = pauseHandler,
+            onSeek = seekHandler,
+            onStop = stopHandler
+        )
         mediaSession = MpvMediaSession(
             context = this,
             owner = this,
             now = {
+                val playing = surface?.isPaused() == false
+                PlaybackEngineBridge.updateMpv(
+                    episodeTitle.orEmpty(),
+                    itemName,
+                    playing,
+                    positionMs
+                )
                 MpvMediaSession.Now(
                     title = episodeTitle.orEmpty(),
                     showName = itemName,
@@ -2788,52 +2837,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     durationMs = durationMs,
                     positionMs = positionMs,
                     buffering = bufferingView?.visibility == View.VISIBLE,
-                    playing = surface?.isPaused() == false,
+                    playing = playing,
                     speed = playbackSpeed
                 )
             },
             pendingIntent = { pendingIntentForSession() },
-            onPlay = {
-                // A finished session stays finished: an external transport play
-                // (Bluetooth remote, headset, assistant, remote app) must not
-                // unpause a file mpv has already run to its end, which replays
-                // it from the top behind the end panel. Replay is an explicit
-                // seek or a fresh session, not a toggle.
-                if (!endedHandled) {
-                    // A play request is the viewer's: it cancels any pending
-                    // focus resume rather than racing one.
-                    pausedByFocusLoss = false
-                    surface?.setPaused(false)
-                    keepControlsVisible()
-                }
-            },
-            onPause = {
-                // Same guard as the KEYCODE_MEDIA_PAUSE arm above: an external
-                // transport pause (Bluetooth remote, headset, assistant, a
-                // remote app) landing before the first frame must not park the
-                // session on frame 1 - the Fire TV symptom class this guard
-                // exists for. Nothing is on screen to pause yet.
-                //
-                // F1: and the same ten-second window after the load, because
-                // these events keep arriving once the picture is up too.
-                if (sessionHasPlayed() && !spuriousPauseGuardActive()) {
-                    pausedByFocusLoss = false
-                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-                        "pause landed: session"
-                    )
-                    surface?.setPaused(true)
-                    keepControlsVisible()
-                } else {
-                    noteSpuriousPauseSwallowed("session")
-                }
-            },
+            onPlay = { PlaybackEngineBridge.play() },
+            onPause = { PlaybackEngineBridge.pause() },
             onSkipNext = { skipToNextEpisode() },
             onSkipPrevious = {
-                // The same rule the main player's session uses: near the start
-                // of an episode, PREVIOUS means the one before this.
                 if (positionMs > 5_000L) seekTo(0L) else skipToNextEpisode(-1)
             },
-            onSeek = { position -> seekTo(position) }
+            onSeek = { position -> PlaybackEngineBridge.seekTo(position) }
         ).also { it.start() }
     }
 
@@ -10154,6 +10169,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onDestroy() {
+        PlaybackEngineBridge.stop()
+        PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.MPV)
         pipActionReceiver?.let { runCatching { unregisterReceiver(it) } }
         pipActionReceiver = null
         // Back to browsing, in whatever orientation the phone is now held.

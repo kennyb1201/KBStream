@@ -1,28 +1,113 @@
 package com.kennyb1201.kbstream.ui.player
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Batch MediaSession remainders: no private Exo in the service; active-engine bridge + MPV fence. */
+/** Batch G (MediaSession substance): one bridge, no private player, callers present. */
 class BatchMediaSessionRemaindersContractTest {
 
     @Test
-    fun `service has no private ExoPlayer and reads the active engine bridge`() {
+    fun `no private ExoPlayer exists outside the Native player construction`() {
         val root = findMainRoot()
+        val playerDir = File(root, "ui/player")
+        val builders = playerDir.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.readText().contains("ExoPlayer.Builder") }
+            .map { it.name }
+            .toList()
+        assertEquals(listOf("NativePlayerActivity.kt"), builders)
         val service = File(root, "ui/player/PlaybackLibraryService.kt").readText()
-        assertFalse("service still builds its own ExoPlayer", service.contains("ExoPlayer.Builder"))
-        assertTrue("service must read the active engine bridge", service.contains("PlaybackEngineBridge.snapshot()"))
-        assertTrue("service session player comes from the bridge", service.contains("PlaybackEngineBridge.sessionPlayer(this)"))
+        assertFalse(service.contains("ExoPlayer"))
+        assertTrue(service.contains("PlaybackEngineBridge.activePlayer()"))
+        assertFalse(File(playerDir, "PlaybackSessionPlayerFactory.kt").exists())
+    }
+
+    @Test
+    fun `active engines feed the bridge through production callers`() {
+        val root = findMainRoot()
         val bridge = File(root, "ui/player/PlaybackEngineBridge.kt").readText()
-        assertTrue("Native publishes its active player", bridge.contains("attachNative(player: Player)"))
-        assertTrue("MPV publishes metadata-only state", bridge.contains("attachMpv("))
-        assertTrue("MPV gap is documented as a named remainder", bridge.contains("named remainder for Kenny"))
         val nativePlayer = File(root, "ui/player/NativePlayerActivity.kt").readText()
-        assertTrue(nativePlayer.contains("PlaybackEngineBridge.attachNative(sessionPlayer)"))
         val mpv = File(root, "ui/player/MpvPlayerActivity.kt").readText()
-        assertTrue(mpv.contains("PlaybackEngineBridge.attachMpv("))
+        assertTrue(nativePlayer.contains("PlaybackEngineBridge.attachNative(sessionPlayer)"))
+        assertTrue(nativePlayer.contains("PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.NATIVE)"))
+        listOf(
+            "PlaybackEngineBridge.attachMpv(",
+            "PlaybackEngineBridge.updateMpv(",
+            "PlaybackEngineBridge.play()",
+            "PlaybackEngineBridge.pause()",
+            "PlaybackEngineBridge.seekTo(",
+            "PlaybackEngineBridge.stop()",
+            "PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.MPV)"
+        ).forEach { call ->
+            assertTrue("production caller missing: $call", mpv.contains(call))
+        }
+        listOf("fun play(", "fun pause(", "fun seekTo(", "fun stop(", "fun updateMpv(")
+            .forEach { assertTrue("bridge method missing: $it", bridge.contains(it)) }
+    }
+
+    @Test
+    fun `state and controls follow whichever fake engine is active`() {
+        try {
+            var calls = mutableListOf<String>()
+            PlaybackEngineBridge.install(object : PlaybackEngineBridge.Binding {
+                override val engine = PlaybackEngineBridge.Engine.NATIVE
+                override fun snapshot() = PlaybackEngineBridge.Snapshot(
+                    engine = engine,
+                    title = "Native title",
+                    subtitle = "S1 E1",
+                    mediaId = "n:1",
+                    playing = true,
+                    positionMs = 1200L
+                )
+                override fun play(): Boolean = true.also { calls += "native:play" }
+                override fun pause(): Boolean = true.also { calls += "native:pause" }
+                override fun seekTo(positionMs: Long): Boolean =
+                    true.also { calls += "native:seek:$positionMs" }
+                override fun stop(): Boolean = true.also { calls += "native:stop" }
+            })
+            assertEquals("Native title", PlaybackEngineBridge.snapshot().title)
+            assertEquals(true, PlaybackEngineBridge.snapshot().playing)
+            assertEquals(1200L, PlaybackEngineBridge.snapshot().positionMs)
+            assertTrue(PlaybackEngineBridge.play())
+            assertTrue(PlaybackEngineBridge.pause())
+            assertTrue(PlaybackEngineBridge.seekTo(5000L))
+            assertTrue(PlaybackEngineBridge.stop())
+
+            PlaybackEngineBridge.install(object : PlaybackEngineBridge.Binding {
+                override val engine = PlaybackEngineBridge.Engine.MPV
+                override fun snapshot() = PlaybackEngineBridge.Snapshot(
+                    engine = engine,
+                    title = "MPV title",
+                    subtitle = "S1 E2",
+                    mediaId = "m:2",
+                    playing = true,
+                    positionMs = 4200L
+                )
+                override fun play(): Boolean = true.also { calls += "mpv:play" }
+                override fun pause(): Boolean = true.also { calls += "mpv:pause" }
+                override fun seekTo(positionMs: Long): Boolean =
+                    true.also { calls += "mpv:seek:$positionMs" }
+                override fun stop(): Boolean = true.also { calls += "mpv:stop" }
+            })
+            assertEquals(PlaybackEngineBridge.Engine.MPV, PlaybackEngineBridge.snapshot().engine)
+            assertEquals("MPV title", PlaybackEngineBridge.snapshot().title)
+            assertEquals(true, PlaybackEngineBridge.snapshot().playing)
+            assertEquals(4200L, PlaybackEngineBridge.snapshot().positionMs)
+            PlaybackEngineBridge.play()
+            PlaybackEngineBridge.pause()
+            PlaybackEngineBridge.seekTo(9000L)
+            PlaybackEngineBridge.stop()
+            assertTrue(calls.contains("native:play") && calls.contains("native:seek:5000"))
+            assertTrue(calls.contains("mpv:seek:9000") && calls.contains("mpv:stop"))
+
+            PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.MPV)
+            assertEquals(PlaybackEngineBridge.Engine.NONE, PlaybackEngineBridge.snapshot().engine)
+        } finally {
+            PlaybackEngineBridge.install(null)
+        }
     }
 
     private fun findMainRoot(): File {

@@ -32,7 +32,12 @@ class PlaybackLibraryService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        val exo = PlaybackEngineBridge.sessionPlayer(this)
+        // Bind to the active Native player; never create a private ExoPlayer.
+        val exo = PlaybackEngineBridge.activePlayer()
+        if (exo == null) {
+            stopSelf()
+            return
+        }
         player = exo
         val activityIntent = Intent(this, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -105,7 +110,6 @@ class PlaybackLibraryService : MediaLibraryService() {
     override fun onDestroy() {
         session?.release()
         session = null
-        player?.release()
         player = null
         super.onDestroy()
     }

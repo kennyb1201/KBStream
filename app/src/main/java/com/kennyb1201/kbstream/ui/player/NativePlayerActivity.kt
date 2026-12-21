@@ -19112,6 +19112,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onDestroy() {
+        PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.NATIVE)
         pipActionReceiver?.let { runCatching { unregisterReceiver(it) } }
         pipActionReceiver = null
         // Back to browsing, in whatever orientation the phone is now held.

@@ -1,20 +1,12 @@
 package com.kennyb1201.kbstream.ui.player
 
-import android.content.Context
 import androidx.media3.common.Player
 
 /**
  * Single active-engine source for the media session surface (Batch MediaSession
- * remainders). Native publishes its real Media3 [Player] and transport here;
- * MPV publishes metadata + transport callbacks through [MpvMediaSession].
- *
- * Fence (named remainder for Kenny): MPV transport parity cannot bind directly
- * to Media3's MediaLibrarySession yet because the MPV surface is the classic
- * `MPVLib` view (`MpvPlayerActivity.setupMediaSession()` builds
- * [MpvMediaSession] over `MPVLib` callbacks instead of exposing a Media3
- * [Player], and this app's mpv-android AAR has no Player adapter). This batch
- * removes the service's private ExoPlayer, feeds Native through this bridge, and
- * keeps MPV metadata/transport visible through the bridge as the named MPV gap.
+ * substance): Native and MPV both publish snapshot + transport through one
+ * binding. PlaybackLibraryService binds its MediaLibrarySession to the active
+ * Native player; it never creates a private ExoPlayer.
  */
 internal object PlaybackEngineBridge {
 
@@ -25,77 +17,150 @@ internal object PlaybackEngineBridge {
         val title: String = "",
         val subtitle: String = "",
         val mediaId: String = "",
-        val playing: Boolean = false
+        val playing: Boolean = false,
+        val positionMs: Long = 0L
     )
 
-    @Volatile private var nativePlayer: Player? = null
-    @Volatile private var engine: Engine = Engine.NONE
-    @Volatile private var mpvTitle: String = ""
-    @Volatile private var mpvSubtitle: String = ""
-    @Volatile private var mpvPlaying: Boolean = false
+    internal interface Binding {
+        val engine: Engine
+        fun snapshot(): Snapshot
+        fun play(): Boolean
+        fun pause(): Boolean
+        fun seekTo(positionMs: Long): Boolean
+        fun stop(): Boolean
+    }
+
+    @Volatile private var binding: Binding? = null
+
+    val activeEngine: Engine get() = binding?.engine ?: Engine.NONE
+
+    fun activePlayer(): Player? =
+        (binding as? NativeBinding)?.player
 
     fun attachNative(player: Player) {
-        nativePlayer = player
-        engine = Engine.NATIVE
+        binding = NativeBinding(player)
     }
 
-    fun attachMpv(title: String, subtitle: String) {
-        mpvTitle = title
-        mpvSubtitle = subtitle
-        engine = Engine.MPV
+    fun attachMpv(
+        title: String,
+        subtitle: String,
+        playing: Boolean = false,
+        positionMs: Long = 0L,
+        onPlay: () -> Unit = {},
+        onPause: () -> Unit = {},
+        onSeek: (Long) -> Unit = {},
+        onStop: () -> Unit = {}
+    ) {
+        binding = MpvBinding(
+            title = title,
+            subtitle = subtitle,
+            onPlay = onPlay,
+            onPause = onPause,
+            onSeek = onSeek,
+            onStop = onStop,
+            now = { Snapshot(Engine.MPV, title, subtitle, "", playing, positionMs) }
+        )
     }
 
-    fun updateMpv(title: String, subtitle: String, playing: Boolean) {
-        mpvTitle = title
-        mpvSubtitle = subtitle
-        mpvPlaying = playing
+    fun updateMpv(
+        title: String,
+        subtitle: String,
+        playing: Boolean,
+        positionMs: Long = 0L
+    ) {
+        val current = binding as? MpvBinding ?: return
+        binding = MpvBinding(
+            title = title,
+            subtitle = subtitle,
+            onPlay = current.onPlay,
+            onPause = current.onPause,
+            onSeek = current.onSeek,
+            onStop = current.onStop,
+            now = { Snapshot(Engine.MPV, title, subtitle, "", playing, positionMs) }
+        )
     }
 
     fun clear(target: Engine) {
-        if (engine != target) return
-        if (target == Engine.NATIVE) nativePlayer = null
-        engine = Engine.NONE
+        if (activeEngine == target) binding = null
     }
 
-    fun snapshot(): Snapshot = when (engine) {
-        Engine.NATIVE -> {
-            val player = nativePlayer
-            val meta = player?.currentMediaItem?.mediaMetadata
-            Snapshot(
+    fun snapshot(): Snapshot = binding?.snapshot() ?: Snapshot()
+
+    fun play(): Boolean = binding?.play() ?: false
+
+    fun pause(): Boolean = binding?.pause() ?: false
+
+    fun seekTo(positionMs: Long): Boolean = binding?.seekTo(positionMs) ?: false
+
+    fun stop(): Boolean = binding?.stop() ?: false
+
+    /** Test seam for fake Native/MPV engine bindings. */
+    internal fun install(binding: Binding?) {
+        this.binding = binding
+    }
+
+    private class NativeBinding(val player: Player) : Binding {
+        override val engine = Engine.NATIVE
+
+        override fun snapshot(): Snapshot {
+            val meta = player.currentMediaItem?.mediaMetadata
+            return Snapshot(
                 engine = Engine.NATIVE,
                 title = meta?.title?.toString().orEmpty(),
                 subtitle = meta?.subtitle?.toString().orEmpty(),
-                mediaId = player?.currentMediaItem?.mediaId.orEmpty(),
-                playing = player?.isPlaying == true
+                mediaId = player.currentMediaItem?.mediaId.orEmpty(),
+                playing = player.isPlaying,
+                positionMs = player.currentPosition
             )
         }
-        Engine.MPV -> Snapshot(
-            engine = Engine.MPV,
-            title = mpvTitle,
-            subtitle = mpvSubtitle,
-            playing = mpvPlaying
-        )
-        Engine.NONE -> Snapshot()
+
+        override fun play(): Boolean {
+            player.play()
+            return true
+        }
+
+        override fun pause(): Boolean {
+            player.pause()
+            return true
+        }
+
+        override fun seekTo(positionMs: Long): Boolean {
+            player.seekTo(positionMs)
+            return true
+        }
+
+        override fun stop(): Boolean {
+            player.stop()
+            return true
+        }
     }
 
-    /** Native owns transport; MPV parity is the named remainder above. */
-    fun play(): Boolean {
-        val player = nativePlayer ?: return false
-        player.play()
-        return true
+    private class MpvBinding(
+        val title: String,
+        val subtitle: String,
+        val onPlay: () -> Unit,
+        val onPause: () -> Unit,
+        val onSeek: (Long) -> Unit,
+        val onStop: () -> Unit,
+        val now: () -> Snapshot
+    ) : Binding {
+        override val engine = Engine.MPV
+        override fun snapshot(): Snapshot = now()
+        override fun play(): Boolean {
+            onPlay()
+            return true
+        }
+        override fun pause(): Boolean {
+            onPause()
+            return true
+        }
+        override fun seekTo(positionMs: Long): Boolean {
+            onSeek(positionMs)
+            return true
+        }
+        override fun stop(): Boolean {
+            onStop()
+            return true
+        }
     }
-
-    fun pause(): Boolean {
-        val player = nativePlayer ?: return false
-        player.pause()
-        return true
-    }
-
-    fun seekTo(positionMs: Long): Boolean {
-        val player = nativePlayer ?: return false
-        player.seekTo(positionMs)
-        return true
-    }
-
-    fun sessionPlayer(context: Context): Player = PlaybackSessionPlayerFactory.create(context)
 }
