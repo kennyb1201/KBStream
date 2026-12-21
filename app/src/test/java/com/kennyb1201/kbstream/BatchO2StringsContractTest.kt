@@ -1077,7 +1077,9 @@ class BatchO2StringsContractTest {
         assertTrue(locales.contains("android:name=\"en\""))
         assertTrue(locales.contains("android:name=\"es\""))
         assertTrue(locales.contains("android:name=\"de\""))
-        assertTrue(locales.contains("android:name=\"ar\""))
+        // Only FULL locales are offered by the system picker; Arabic lands
+        // with its dedicated translation/RTL batch.
+        assertFalse(locales.contains("android:name=\"ar\""))
         assertTrue(locales.contains("android:name=\"ja\""))
         listOf("values-es", "values-de", "values-ar", "values-ja").forEach { dir ->
             assertTrue("missing locale folder $dir", File(res, dir).isDirectory)

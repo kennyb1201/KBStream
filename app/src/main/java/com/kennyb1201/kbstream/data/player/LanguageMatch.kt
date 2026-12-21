@@ -23,20 +23,9 @@ package com.kennyb1201.kbstream.data.player
  */
 object LanguageMatch {
 
-    /** Canonical (ISO 639-1) code -> every tag that means it. */
-    private val GROUPS: Map<String, Set<String>> = mapOf(
-        "en" to setOf("en", "eng"),
-        "es" to setOf("es", "spa"),
-        "fr" to setOf("fr", "fre", "fra"),
-        "de" to setOf("de", "ger", "deu"),
-        "ja" to setOf("ja", "jpn"),
-        "ko" to setOf("ko", "kor"),
-        "zh" to setOf("zh", "chi", "zho", "cmn", "yue"),
-        "pt" to setOf("pt", "por"),
-        "it" to setOf("it", "ita"),
-        "ru" to setOf("ru", "rus"),
-        "uk" to setOf("uk", "ukr")
-    )
+    /** Canonical code -> every tag that means it, sourced from LanguageCodes. */
+    private val GROUPS: Map<String, Set<String>> =
+        com.kennyb1201.kbstream.data.settings.LanguageCodes.trackGroups
 
     private val BY_TAG: Map<String, String> =
         GROUPS.entries.flatMap { (canonical, tags) -> tags.map { it to canonical } }.toMap()
