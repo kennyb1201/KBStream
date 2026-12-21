@@ -102,8 +102,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.ui.components.KBCustomAction
-import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
@@ -1547,14 +1545,7 @@ fun HomeScreenMobile(
                                                     onClick = cardClick,
                                                     onLongClick = cardLongClick,
                                                     cardWidth = railLandscapeWidth,
-                                                    modifier = landscapeModifier.kbCustomActions(
-                                                        actions = listOf(
-                                                            KBCustomAction(
-                                                                label = stringResource(R.string.action_go_to_details),
-                                                                onAction = cardClick
-                                                            )
-                                                        )
-                                                    )
+                                                    modifier = landscapeModifier
                                                 )
                                             } else {
                                                 PosterCard(

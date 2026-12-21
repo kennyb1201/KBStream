@@ -29,7 +29,10 @@ import com.kennyb1201.kbstream.ui.components.LibraryAdds
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
+import com.kennyb1201.kbstream.ui.components.PosterMenuSpec
 import com.kennyb1201.kbstream.ui.components.contextMenuSectionRank
+import com.kennyb1201.kbstream.ui.components.posterMenuRows
 import com.kennyb1201.kbstream.ui.components.isSeriesType
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
@@ -110,10 +113,27 @@ fun PosterContextMenu(
         )
     }
 
+    val menuSpec = PosterMenuSpec(
+        hasLibrary = libraryTarget != null,
+        hasHide = hideTarget != null,
+        hasReminder = reminderShowId != null,
+        hasTaste = hideTarget != null,
+        librarySaved = librarySaved,
+        reminderOn = reminderOn,
+        preserveOrder = preserveActionOrder
+    )
+    // The shared pure builder orders rows by stable action id; this menu and
+    // TalkBack consume the same model instead of ranking English labels.
+    val builtIds = posterMenuRows(context, menuSpec).map { it.id }
     val rows = buildList {
         libraryTarget?.let { target ->
             add(
                 PosterContextAction(
+                    menuId = if (librarySaved) {
+                        PosterMenuActionId.IN_LIBRARY
+                    } else {
+                        PosterMenuActionId.ADD_TO_LIBRARY
+                    },
                     label = if (librarySaved) stringResource(R.string.app_in_library_2) else stringResource(R.string.app_add_to_library),
                     description = if (librarySaved) {
                         stringResource(R.string.app_already_on_this_profiles_my_list)
@@ -143,6 +163,7 @@ fun PosterContextMenu(
             )
             add(
                 PosterContextAction(
+                    menuId = PosterMenuActionId.ADD_TO_LIST,
                     label = stringResource(R.string.app_add_to_list),
                     description = stringResource(R.string.app_pick_a_personal_list_or_watchlist)
                 ) {
@@ -166,6 +187,11 @@ fun PosterContextMenu(
         if (reminderShowId != null) {
             add(
                 PosterContextAction(
+                    menuId = if (reminderOn) {
+                        PosterMenuActionId.REMINDER_ON
+                    } else {
+                        PosterMenuActionId.REMIND_ME
+                    },
                     label = if (reminderOn) stringResource(R.string.app_reminder_on_2) else stringResource(R.string.app_remind_me_when_it_airs),
                     description = if (reminderOn) {
                         stringResource(R.string.app_youll_be_alerted_on_the_day_a)
@@ -203,6 +229,7 @@ fun PosterContextMenu(
                 if (!alreadyOffered) {
                     add(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.PLAY_MANUALLY,
                             label = stringResource(R.string.detail_play_manually),
                             description = stringResource(R.string.app_pick_a_source_instead_of_auto_selecting)
                         ) {
@@ -213,6 +240,7 @@ fun PosterContextMenu(
                 if (!alreadyOfferedFromBeginning) {
                     add(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                             label = stringResource(R.string.detail_play_from_beginning),
                             description = stringResource(R.string.app_start_this_title_over_ignoring_saved_progress)
                         ) {
@@ -227,6 +255,7 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             add(
                 PosterContextAction(
+                    menuId = PosterMenuActionId.HIDE_EVERYWHERE,
                     label = stringResource(R.string.app_hide_everywhere),
                     description = stringResource(R.string.app_remove_this_title_from_every_screen),
                     isDestructive = true
@@ -259,7 +288,12 @@ fun PosterContextMenu(
         if (preserveActionOrder) {
             rows
         } else {
-            rows.sortedBy { contextMenuSectionRank(it) }
+            rows.sortedWith(
+                compareBy<PosterContextAction> { action ->
+                    action.menuId?.let { builtIds.indexOf(it).takeIf { i -> i >= 0 } }
+                        ?: Int.MAX_VALUE
+                }.thenBy { contextMenuSectionRank(it) }
+            )
         }
     }
 

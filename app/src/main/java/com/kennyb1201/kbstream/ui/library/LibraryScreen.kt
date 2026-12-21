@@ -1,8 +1,6 @@
 package com.kennyb1201.kbstream.ui.library
 
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.ui.components.KBCustomAction
-import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -2881,14 +2879,7 @@ private fun LibraryPosterCard(
                 // navigationId is null for rows with no TMDB id, and those
                 // cannot navigate at all, so the empty key is never a match.
                 .heroSourceElement(item.mediaType, item.navigationId.orEmpty())
-                .kbCustomActions(
-                    actions = listOf(
-                        KBCustomAction(
-                            label = stringResource(R.string.action_go_to_details),
-                            onAction = onClick
-                        )
-                    )
-                )
+
                 .then(if (testTag == null) Modifier else Modifier.testTag(testTag))
         )
 

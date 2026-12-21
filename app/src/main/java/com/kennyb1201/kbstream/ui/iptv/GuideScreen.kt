@@ -125,8 +125,6 @@ import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.mobile.GuideScreenMobile
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.ui.components.KBCustomAction
-import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
@@ -3720,14 +3718,7 @@ private fun GroupChip(
         onLongClick = onLongClick,
         focusedScale = KBFocusChip,
         shape = KBShapePill,
-        modifier = modifier.kbCustomActions(
-            actions = listOf(
-                KBCustomAction(
-                    label = stringResource(R.string.action_go_to_details),
-                    onAction = onClick
-                )
-            )
-        ).onFocusChanged {
+        modifier = modifier.onFocusChanged {
             if (it.isFocused) onFocus()
         }
     ) {

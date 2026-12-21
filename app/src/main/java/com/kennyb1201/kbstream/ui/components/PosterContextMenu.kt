@@ -267,6 +267,7 @@ fun trailerMenuAction(
  */
 data class PosterContextAction(
     val label: String,
+    val menuId: PosterMenuActionId? = null,
     val description: String? = null,
     val isDestructive: Boolean = false,
     /**
@@ -320,27 +321,8 @@ data class PosterContextAction(
  * not by who added the row, so the TV panel and the phone sheet - which build
  * their rows independently - still order them the same way.
  */
-internal fun contextMenuSectionRank(action: PosterContextAction): Int = when {
-    // Checked before the label so "Hide"/"Remove" can never be hoisted by a
-    // prefix match: the one row that takes the title off the screen stays last.
-    action.isDestructive -> 7
-    action.label.startsWith("Mark") -> 0
-    action.label == "Add to Home" ||
-        action.label.startsWith("Go to") ||
-        action.label.startsWith("Open") -> 1
-    action.label.startsWith("Play") || action.label.startsWith("Resume") -> 2
-    action.label.startsWith("Add to Library") ||
-        action.label.startsWith("In Library") ||
-        action.label.startsWith("Add to list") ||
-        action.label.startsWith("Remove from Library") ||
-        action.label.startsWith("Add to My List") ||
-        action.label.startsWith("Remove from My List") -> 3
-    action.label.startsWith("Like") ||
-        action.label.startsWith("Dislike") ||
-        action.label.startsWith("Rate") -> 4
-    action.label.startsWith("Remind") -> 5
-    else -> 6
-}
+internal fun contextMenuSectionRank(action: PosterContextAction): Int =
+    action.menuId?.sectionRank ?: if (action.isDestructive) 7 else 6
 
 /**
  * What a long-press menu needs in order to hide the title it was opened on:
@@ -517,6 +499,7 @@ internal fun tasteMenuActions(
 
     return listOf(
         PosterContextAction(
+            menuId = PosterMenuActionId.LIKE,
             label = context.getString(R.string.detail_like_this_title),
             selected = current == TasteSignals.LIKE,
             description = if (current == TasteSignals.LIKE) {
@@ -526,6 +509,7 @@ internal fun tasteMenuActions(
             }
         ) { press(TasteSignals.LIKE) },
         PosterContextAction(
+            menuId = PosterMenuActionId.DISLIKE,
             label = context.getString(R.string.detail_dislike_this_title),
             selected = current == TasteSignals.DISLIKE,
             description = if (current == TasteSignals.DISLIKE) {
@@ -540,6 +524,7 @@ internal fun tasteMenuActions(
         // the two menus' own hosting). That is what makes a title rateable from
         // a rail: no trip through Detail.
         PosterContextAction(
+            menuId = PosterMenuActionId.RATE,
             label = context.getString(R.string.app_rate_this_title),
             trailing = rating?.let { "$it/10" },
             submenu = true,
@@ -891,6 +876,18 @@ fun PosterContextMenu(
     }
 
     val undoLabel = stringResource(R.string.app_undo)
+    val menuSpec = PosterMenuSpec(
+        hasLibrary = libraryTarget != null,
+        hasHide = hideTarget != null,
+        hasReminder = reminderShowId != null && libraryTarget != null,
+        hasTaste = hideTarget != null,
+        librarySaved = librarySaved,
+        reminderOn = reminderOn,
+        preserveOrder = preserveActionOrder
+    )
+    // The shared pure builder orders rows by stable action id; this menu and
+    // TalkBack consume the same model instead of ranking English labels.
+    val builtIds = posterMenuRows(context, menuSpec).map { it.id }
     val rows = buildList {
         // The library rows are added here, but their PLACE in the menu is
         // decided by [contextMenuSectionRank] (the library section), not by
@@ -907,6 +904,11 @@ fun PosterContextMenu(
         libraryTarget?.let { target ->
             add(
                 PosterContextAction(
+                    menuId = if (librarySaved) {
+                        PosterMenuActionId.IN_LIBRARY
+                    } else {
+                        PosterMenuActionId.ADD_TO_LIBRARY
+                    },
                     label = if (librarySaved) stringResource(R.string.app_in_library) else stringResource(R.string.app_add_to_library),
                     selected = librarySaved,
                     description = if (librarySaved) {
@@ -931,6 +933,7 @@ fun PosterContextMenu(
             )
             add(
                 PosterContextAction(
+                    menuId = PosterMenuActionId.ADD_TO_LIST,
                     label = stringResource(R.string.app_add_to_list),
                     description = stringResource(R.string.app_pick_a_personal_list_or_watchlist),
                     submenu = true
@@ -997,6 +1000,7 @@ fun PosterContextMenu(
                 if (!alreadyOffered) {
                     add(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.PLAY_MANUALLY,
                             label = stringResource(R.string.detail_play_manually),
                             description = stringResource(R.string.app_pick_a_source_instead_of_auto_selecting)
                         ) {
@@ -1007,6 +1011,7 @@ fun PosterContextMenu(
                 if (!alreadyOfferedFromBeginning) {
                     add(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                             label = stringResource(R.string.detail_play_from_beginning),
                             description =
                                 stringResource(R.string.app_start_this_title_over_ignoring_saved_progress)
@@ -1030,6 +1035,7 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             add(
                 PosterContextAction(
+                    menuId = PosterMenuActionId.HIDE_EVERYWHERE,
                     // "everywhere" is what separates this row from a rail's own
                     // "Remove from Continue Watching" / "Remove from Home"
                     // sitting above it: those take the title off ONE row, this
@@ -1076,7 +1082,12 @@ fun PosterContextMenu(
                 }
             )
         }
-    }.sortedBy { contextMenuSectionRank(it) }
+    }.sortedWith(
+        compareBy<PosterContextAction> { action ->
+            action.menuId?.let { builtIds.indexOf(it).takeIf { i -> i >= 0 } }
+                ?: Int.MAX_VALUE
+        }.thenBy { contextMenuSectionRank(it) }
+    )
 
     // One requester per row, indexed exactly like the rows loop below (spec
     // 2026-11-19, F1; identity-keyed 2026-12-18, A5). The menu used to move

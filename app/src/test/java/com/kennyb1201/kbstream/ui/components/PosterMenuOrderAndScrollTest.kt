@@ -34,6 +34,20 @@ class PosterMenuOrderAndScrollTest {
     private fun action(label: String, destructive: Boolean = false) =
         PosterContextAction(
             label = label,
+            menuId = when (label) {
+                "Mark as Watched" -> PosterMenuActionId.MARK_WATCHED
+                "Go to Details" -> PosterMenuActionId.GO_TO_DETAILS
+                "Play Manually" -> PosterMenuActionId.PLAY_MANUALLY
+                "Add to Library" -> PosterMenuActionId.ADD_TO_LIBRARY
+                "In Library" -> PosterMenuActionId.IN_LIBRARY
+                "Add to list\u2026" -> PosterMenuActionId.ADD_TO_LIST
+                "Like this title" -> PosterMenuActionId.LIKE
+                "Disliked \u2713" -> PosterMenuActionId.DISLIKE
+                "Remind me when it airs" -> PosterMenuActionId.REMIND_ME
+                "Add to Home" -> PosterMenuActionId.ADD_TO_HOME
+                "Hide" -> PosterMenuActionId.HIDE_EVERYWHERE
+                else -> null
+            },
             isDestructive = destructive,
             onClick = {}
         )
@@ -185,7 +199,8 @@ class PosterMenuOrderAndScrollTest {
         assertTrue(
             "the rows must be sorted by the section rank, or the order is whatever " +
                 "each caller happened to list",
-            source(MENU).contains(".sortedBy { contextMenuSectionRank(it) }")
+            source(MENU).contains("posterMenuRows(") &&
+                source(MENU).contains("contextMenuSectionRank(")
         )
     }
 

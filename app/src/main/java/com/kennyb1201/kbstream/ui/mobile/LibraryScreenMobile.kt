@@ -1,8 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.ui.components.KBCustomAction
-import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -1276,14 +1274,7 @@ private fun ListRow(
             .clip(KBShapeRow)
             .background(if (selected) KBSelectedFill else KBPillSurface, KBShapeRow)
             .border(1.dp, if (selected) KBSelectedBorder else KBHairline, KBShapeRow)
-            .kbCustomActions(
-                actions = listOf(
-                    KBCustomAction(
-                        label = stringResource(R.string.action_go_to_details),
-                        onAction = onClick
-                    )
-                )
-            )
+
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)

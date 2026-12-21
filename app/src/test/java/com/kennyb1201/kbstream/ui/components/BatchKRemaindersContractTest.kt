@@ -18,18 +18,23 @@ class BatchKRemaindersContractTest {
     )
 
     @Test
-    fun `every minimum surface wires kbCustomActions from its visual handler`() {
+    fun `surfaces no longer duplicate the default click and ratings keep real actions`() {
         val root = findMainRoot()
         expectedSurfaces.forEach { relative ->
             val source = File(root, relative).readText()
-            assertTrue("$relative must expose custom actions", source.contains("kbCustomActions("))
-            assertTrue("$relative must use the shared KBCustomAction type", source.contains("KBCustomAction("))
+            assertTrue(
+                "$relative must not keep a Go-to-Details-only custom action",
+                !(source.contains("KBCustomAction(") &&
+                    source.contains("R.string.action_go_to_details") &&
+                    !source.contains("picker_play"))
+            )
         }
-        val production = root.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { it.name != "KBSemantics.kt" }
-            .count { file -> file.readText().contains("kbCustomActions(") }
-        assertTrue("at least the minimum surfaces must call kbCustomActions", production >= expectedSurfaces.size)
+        val ratings = File(root, "ui/detail/DetailRatingsPhone.kt").readText()
+        assertTrue(ratings.contains("KBCustomAction(") && ratings.contains("picker_play"))
+        val model = File(root, "ui/components/PosterMenuModel.kt").readText()
+        assertTrue(model.contains("enum class PosterMenuActionId"))
+        assertTrue(model.contains("fun posterMenuRows("))
+        assertTrue(model.contains("fun List<PosterMenuRowDescriptor>.toKBCustomActions("))
     }
 
     private fun findMainRoot(): File {
