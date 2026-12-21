@@ -84,6 +84,7 @@ fun LandscapeCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    semanticsActions: List<KBCustomAction> = emptyList(),
     isPartiallyWatched: Boolean = false,
     rank: Int? = null,
     /**
@@ -254,6 +255,7 @@ fun LandscapeCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.then(spotlightModifier).onFocusChanged { focused = it.hasFocus },
+        semanticsActions = semanticsActions,
         shape = posterEdgeShape()
     ) {
         // The scrim is a pure function of KBVoid; rebuilding the Brush plus its

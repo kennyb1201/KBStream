@@ -75,6 +75,8 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
+import com.kennyb1201.kbstream.ui.components.isSeriesType
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.PrefetchLandscapeAhead
@@ -1316,6 +1318,28 @@ private fun LibraryTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = LibraryAddTarget(
+            mediaType = item.mediaType,
+            imdbId = item.imdbId,
+            tmdbId = item.tmdbId,
+            title = item.title,
+            year = item.year,
+            posterUrl = item.posterUrl
+        ),
+        hideTarget = hideTarget(
+            item.title,
+            item.mediaType,
+            item.posterUrl,
+            listOf(item.imdbId, item.tmdbId?.toString()),
+            year = item.year
+        ),
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched,
+        hasReminder = isSeriesType(item.mediaType),
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1329,6 +1353,7 @@ private fun LibraryTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             artId = item.tmdbId?.toString() ?: item.imdbId,
             artType = item.mediaType,
             modifier = Modifier.fillMaxWidth()

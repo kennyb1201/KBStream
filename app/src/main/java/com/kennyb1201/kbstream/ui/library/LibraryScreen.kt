@@ -138,6 +138,8 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
+import com.kennyb1201.kbstream.ui.components.isSeriesType
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.search.successorIndexAfter
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
@@ -2848,6 +2850,28 @@ private fun LibraryPosterCard(
     modifier: Modifier = Modifier
 ) {
     val posterSize = rememberPosterSize()
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = LibraryAddTarget(
+            mediaType = item.mediaType,
+            imdbId = item.imdbId,
+            tmdbId = item.tmdbId,
+            title = item.title,
+            year = item.year,
+            posterUrl = item.posterUrl
+        ),
+        hideTarget = hideTarget(
+            item.title,
+            item.mediaType,
+            item.posterUrl,
+            listOf(item.imdbId, item.tmdbId?.toString()),
+            year = item.year
+        ),
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched,
+        hasReminder = isSeriesType(item.mediaType),
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     // The tile's own focus drives the caption marquee below.
     var focused by remember { mutableStateOf(false) }
     Column(
@@ -2867,6 +2891,7 @@ private fun LibraryPosterCard(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             // A tracker row carries only a poster URL; the shared resolver

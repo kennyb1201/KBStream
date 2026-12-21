@@ -247,6 +247,13 @@ import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuModal
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+import com.kennyb1201.kbstream.ui.components.PosterMenuSpec
+import com.kennyb1201.kbstream.ui.components.WatchedState
+import com.kennyb1201.kbstream.ui.components.posterCardMenuActions
+import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
+import com.kennyb1201.kbstream.ui.components.rememberPosterMenuLabelBundle
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberTitlePosterArt
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
@@ -4266,6 +4273,13 @@ private fun LibraryListHomeRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
+                                semanticsActions = homeCardMenuActions(
+                                    meta = meta,
+                                    watched = isWatched(meta),
+                                    partiallyWatched = isPartiallyWatched(meta),
+                                    onClick = cardClick,
+                                    onLongClick = cardLongClick
+                                ),
                                 modifier = cardModifier
                             )
                         } else {
@@ -4287,6 +4301,13 @@ private fun LibraryListHomeRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
+                                semanticsActions = homeCardMenuActions(
+                                    meta = meta,
+                                    watched = isWatched(meta),
+                                    partiallyWatched = isPartiallyWatched(meta),
+                                    onClick = cardClick,
+                                    onLongClick = cardLongClick
+                                ),
                                 modifier = cardModifier
                             )
                         }
@@ -4295,6 +4316,58 @@ private fun LibraryListHomeRail(
             }
         }
     }
+}
+
+@Composable
+private fun homeCardMenuActions(
+    meta: MetaPreview,
+    watched: Boolean,
+    partiallyWatched: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+): List<KBCustomAction> {
+    val host = LocalPosterMenuHost.current
+    val labels = rememberPosterMenuLabelBundle()
+    val feedback = rememberKBFeedback()
+    val libraryTarget = LibraryAddTarget(
+        mediaType = meta.type,
+        imdbId = null,
+        tmdbId = meta.id.toIntOrNull(),
+        title = meta.name,
+        year = null,
+        posterUrl = meta.poster
+    )
+    val hide = hideTarget(
+        meta.name,
+        meta.type,
+        meta.poster,
+        listOf(meta.id),
+        year = null
+    )
+    val spec = PosterMenuSpec(
+        hasLibrary = true,
+        hasHide = hide != null,
+        hasReminder = meta.type == "series",
+        hasTaste = hide != null,
+        hasGoToDetails = true,
+        hasWatchedToggle = true,
+        watched = when {
+            partiallyWatched -> WatchedState.PARTLY
+            watched -> WatchedState.FULLY
+            else -> WatchedState.NONE
+        }
+    )
+    return posterCardMenuActions(
+        context = LocalContext.current,
+        labels = labels,
+        spec = spec,
+        host = host,
+        feedback = feedback,
+        libraryTarget = libraryTarget,
+        hideTarget = hide,
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -4524,6 +4597,13 @@ private fun BuiltinTopPicksRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
+                                semanticsActions = homeCardMenuActions(
+                                    meta = meta,
+                                    watched = isWatched(meta),
+                                    partiallyWatched = isPartiallyWatched(meta),
+                                    onClick = cardClick,
+                                    onLongClick = cardLongClick
+                                ),
                                 modifier = cardModifier
                             )
                         } else {
@@ -4539,6 +4619,13 @@ private fun BuiltinTopPicksRail(
                                 isPartiallyWatched = isPartiallyWatched(meta),
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
+                                semanticsActions = homeCardMenuActions(
+                                    meta = meta,
+                                    watched = isWatched(meta),
+                                    partiallyWatched = isPartiallyWatched(meta),
+                                    onClick = cardClick,
+                                    onLongClick = cardLongClick
+                                ),
                                 modifier = cardModifier
                             )
                         }

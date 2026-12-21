@@ -400,6 +400,17 @@ private fun RatingPhoneCell(
                     KBCustomAction(
                         label = stringResource(R.string.detail_play_manually),
                         onAction = onLongClick
+                    ),
+                    KBCustomAction(
+                        label = stringResource(
+                            if (watched) R.string.detail_mark_as_unwatched
+                            else R.string.detail_mark_as_watched
+                        ),
+                        onAction = onLongClick
+                    ),
+                    KBCustomAction(
+                        label = stringResource(R.string.action_go_to_details),
+                        onAction = onClick
                     )
                 )
             )

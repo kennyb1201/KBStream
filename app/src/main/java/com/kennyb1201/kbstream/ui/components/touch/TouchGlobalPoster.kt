@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 
 import androidx.compose.foundation.layout.aspectRatio
@@ -59,6 +60,7 @@ fun TouchGlobalPosterCard(
     onLongClick: (() -> Unit)? = null,
     onPosterError: ((Throwable?) -> Unit)? = null,
     /** Override for a surface with its own rule; null asks the global pref. */
+    semanticsActions: List<KBCustomAction> = emptyList(),
     landscape: Boolean? = null
 ) {
     val context = LocalContext.current
@@ -100,6 +102,7 @@ fun TouchGlobalPosterCard(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = semanticsActions,
             cardWidth = landscapeTileWidth(posterWidth),
             modifier = modifier
                 .width(landscapeTileWidth(posterWidth))
@@ -118,6 +121,7 @@ fun TouchGlobalPosterCard(
             onClick = onClick,
             onLongClick = onLongClick,
             onPosterError = onPosterError,
+            semanticsActions = semanticsActions,
             modifier = modifier
                 .width(posterWidth)
                 .height(posterHeight)
@@ -149,6 +153,7 @@ fun TouchGlobalPosterTile(
     onLongClick: (() -> Unit)? = null,
     onPosterError: ((Throwable?) -> Unit)? = null,
     /** Override for a surface with its own rule; null asks the global pref. */
+    semanticsActions: List<KBCustomAction> = emptyList(),
     landscape: Boolean? = null
 ) {
     val context = LocalContext.current
@@ -186,6 +191,7 @@ fun TouchGlobalPosterTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = semanticsActions,
             modifier = shaped
         )
     } else {
@@ -201,6 +207,7 @@ fun TouchGlobalPosterTile(
             onClick = onClick,
             onLongClick = onLongClick,
             onPosterError = onPosterError,
+            semanticsActions = semanticsActions,
             modifier = shaped
         )
     }

@@ -108,6 +108,8 @@ import androidx.tv.material3.SurfaceDefaults
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
@@ -2948,6 +2950,20 @@ private fun ProgramCell(
                 }
                 onKey(event.key)
             }
+            .kbCustomActions(
+                actions = listOf(
+                    KBCustomAction(
+                        label = stringResource(R.string.guide_watch_now),
+                        enabled = !cell.isGap,
+                        onAction = { onKey(Key.DirectionCenter) }
+                    ),
+                    KBCustomAction(
+                        label = stringResource(R.string.guide_search_channels),
+                        enabled = !cell.isGap,
+                        onAction = { onKey(Key.DirectionCenter) }
+                    )
+                )
+            )
             .focusable()
             .clip(KBShapeCard)
             .background(

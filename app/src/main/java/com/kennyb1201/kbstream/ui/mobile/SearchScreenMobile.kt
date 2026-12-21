@@ -89,6 +89,7 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.heroSourceOnPress
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -1548,6 +1549,28 @@ private fun SearchTile(
     // used to pin 112dp, which is why the size switch did nothing here.
     val landscape = rememberGlobalLandscape()
     val posterSize = rememberTouchPosterSize()
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = LibraryAddTarget(
+            mediaType = result.type,
+            imdbId = null,
+            tmdbId = result.id.toIntOrNull(),
+            title = result.name,
+            year = result.year,
+            posterUrl = result.poster
+        ),
+        hideTarget = hideTarget(
+            result.name,
+            result.type,
+            result.poster,
+            listOf(result.id),
+            year = result.year
+        ),
+        watched = watched,
+        partiallyWatched = partiallyWatched,
+        hasReminder = result.type == "series",
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     Column(
         modifier = modifier.width(
             if (landscape) landscapeTileWidth(posterSize.width) else posterSize.width
@@ -1563,6 +1586,7 @@ private fun SearchTile(
             isPartiallyWatched = partiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             artId = result.id,
             artType = result.type,
             posterWidth = posterSize.width,

@@ -105,6 +105,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.data.reporting.SeasonRowRevealTrace
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
+import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+import com.kennyb1201.kbstream.ui.components.hideTarget
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
@@ -215,7 +219,6 @@ import com.kennyb1201.kbstream.ui.components.heroSharedElement
 import com.kennyb1201.kbstream.ui.player.randomAiredEpisode
 import com.kennyb1201.kbstream.ui.home.UNKNOWN_SHOW_NAME
 import com.kennyb1201.kbstream.ui.home.upNextDisplayTitleOrNull
-import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAdds
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
@@ -226,13 +229,11 @@ import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
-import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
-import com.kennyb1201.kbstream.ui.components.TvTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
@@ -11368,15 +11369,21 @@ fun DetailScreen(
                 // - and its own Add to Library / In Library row is this
                 // button's long form. Nothing is spelled out again: the menu
                 // builds both library rows itself from the target.
-                if (ratingDialog) {
-                    TvTitleRatingDialog(
-                        title = libraryButtonTarget.title,
-                        rating = tasteRating,
-                        hasSignal = tasteRating != null || tasteSignal != null,
-                        onPick = ::pressRating,
-                        onRemove = ::removeTaste,
-                        onCancel = { ratingDialog = false }
-                    )
+                val ratingHost = LocalPosterMenuHost.current
+                LaunchedEffect(ratingDialog) {
+                    if (ratingDialog) {
+                        ratingHost.openRating(
+                            target = HideTarget(
+                                title = libraryButtonTarget.title,
+                                mediaType = libraryButtonTarget.mediaType,
+                                posterUrl = libraryButtonTarget.posterUrl,
+                                ids = listOf(libraryButtonTarget.imdbId, libraryButtonTarget.tmdbId?.toString()),
+                                year = libraryButtonTarget.year
+                            ),
+                            invokerKey = "detail_library_button",
+                            onDismiss = { ratingDialog = false }
+                        )
+                    }
                 }
 
                 if (libraryButtonMenu) {
@@ -12021,6 +12028,14 @@ private fun EpisodeCard(
                         label = stringResource(R.string.detail_play_manually),
                         enabled = !isUnavailable,
                         onAction = { (onLongClick ?: posterClick)() }
+                    ),
+                    KBCustomAction(
+                        label = stringResource(
+                            if (isWatched) R.string.detail_mark_as_unwatched
+                            else R.string.detail_mark_as_watched
+                        ),
+                        enabled = !isUnavailable,
+                        onAction = { (onLongClick ?: posterClick)() }
                     )
                 )
             )
@@ -12588,6 +12603,28 @@ private fun PosterGridCard(
     // Follow the app-wide Settings poster size so these rails match every
     // other poster surface.
     val posterSize = rememberPosterSize()
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = LibraryAddTarget(
+            mediaType = artType ?: "movie",
+            imdbId = null,
+            tmdbId = artId?.toIntOrNull(),
+            title = contentDescription,
+            year = captionYear?.toIntOrNull(),
+            posterUrl = posterPath?.let { TmdbRepository.POSTER_BASE + it }
+        ),
+        hideTarget = hideTarget(
+            contentDescription,
+            artType ?: "movie",
+            posterPath?.let { TmdbRepository.POSTER_BASE + it },
+            listOf(artId),
+            year = captionYear?.toIntOrNull()
+        ),
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched,
+        hasReminder = artType == "series",
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     // Landscape tiles are wider than the poster they replace, so the tile's own
     // container follows the shape the card is about to draw.
     val tileWidth = rememberPosterTileWidth(posterSize.width)
@@ -12608,6 +12645,7 @@ private fun PosterGridCard(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             artId = artId,

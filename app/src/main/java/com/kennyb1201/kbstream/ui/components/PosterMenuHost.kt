@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
  * Screen-level owner for the two dialogs that poster menu rows can open.
@@ -20,21 +21,55 @@ class PosterMenuHostState {
         private set
     var revision by mutableStateOf(0)
         private set
+    private var onListDialogDismiss: (() -> Unit)? = null
+    private var onRatingDialogDismiss: (() -> Unit)? = null
+    private var listReturnFocus: (() -> Unit)? = null
+    private var ratingReturnFocus: (() -> Unit)? = null
+    var lastInvokerKey: String? = null
+        private set
 
-    fun openListPicker(target: LibraryAddTarget) {
+    fun openListPicker(
+        target: LibraryAddTarget,
+        invokerKey: String? = null,
+        onDismiss: (() -> Unit)? = null,
+        onReturnFocus: (() -> Unit)? = null
+    ) {
         libraryPickTarget = target
+        lastInvokerKey = invokerKey
+        onListDialogDismiss = onDismiss
+        listReturnFocus = onReturnFocus
     }
 
-    fun clearListPicker() {
+    fun clearListPicker(notify: Boolean = true) {
         libraryPickTarget = null
+        if (notify) {
+            onListDialogDismiss?.invoke()
+            listReturnFocus?.invoke()
+        }
+        onListDialogDismiss = null
+        listReturnFocus = null
     }
 
-    fun openRating(target: HideTarget) {
+    fun openRating(
+        target: HideTarget,
+        invokerKey: String? = null,
+        onDismiss: (() -> Unit)? = null,
+        onReturnFocus: (() -> Unit)? = null
+    ) {
         ratingTarget = target
+        lastInvokerKey = invokerKey
+        onRatingDialogDismiss = onDismiss
+        ratingReturnFocus = onReturnFocus
     }
 
-    fun clearRating() {
+    fun clearRating(notify: Boolean = true) {
         ratingTarget = null
+        if (notify) {
+            onRatingDialogDismiss?.invoke()
+            ratingReturnFocus?.invoke()
+        }
+        onRatingDialogDismiss = null
+        ratingReturnFocus = null
     }
 
     /** Reminder state is keyed on the store revision so a toggle reloads rows. */
@@ -45,6 +80,14 @@ class PosterMenuHostState {
 
 @Composable
 fun rememberPosterMenuHostState(): PosterMenuHostState = remember { PosterMenuHostState() }
+
+/**
+ * The screen's host. Reading this without a provider fails loudly so a menu
+ * can never silently recreate menu-local dialog ownership.
+ */
+val LocalPosterMenuHost = staticCompositionLocalOf<PosterMenuHostState> {
+    error("PosterMenuHost is not composed for this screen")
+}
 
 /**
  * Screen-level dialog owner. TV and touch screens compose this once above

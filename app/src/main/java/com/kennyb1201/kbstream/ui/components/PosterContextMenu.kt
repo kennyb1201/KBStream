@@ -751,12 +751,10 @@ fun PosterContextMenu(
      * nearest remaining card, which is what the Hide row's own hand-back has
      * always relied on.
      */
-    onBeforeHide: (() -> Unit)? = null,
-    /** Screen-level dialog owner; defaults to a local owner for legacy callers. */
-    hostState: PosterMenuHostState? = null
+    onBeforeHide: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val host = hostState ?: rememberPosterMenuHostState()
+    val host = LocalPosterMenuHost.current
 
     // Tell the shell/Home/glide that a modal menu is up for as long as this
     // menu is composed (Batch A4). Released on dispose so normal summon and
@@ -933,7 +931,7 @@ fun PosterContextMenu(
                     description = stringResource(R.string.app_pick_a_personal_list_or_watchlist),
                     submenu = true
                 ) {
-                    host.openListPicker(target)
+                    host.openListPicker(target, onDismiss = dismiss)
                 }
             )
         }
@@ -946,7 +944,7 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             addAll(
                 tasteMenuActions(context, target, feedback, dismiss) {
-                    host.openRating(target)
+                    host.openRating(target, onDismiss = dismiss)
                 }
             )
         }
@@ -1498,92 +1496,6 @@ fun PosterContextMenu(
         }
     }
 
-    // The rating dialog behind "Rate this title", hosted here so the row can
-    // never be offered without it (the list picker's own single-owner rule).
-    // Committing or cancelling closes the dialog AND the menu: the viewer asked
-    // for the dialog and lands on the screen behind it, not back in the menu.
-    ratingTarget?.let { target ->
-        val rating = TasteSignals.ratingFor(
-            context = context,
-            mediaType = target.mediaType,
-            title = target.title,
-            year = target.year,
-            ids = target.ids
-        )
-        val signal = TasteSignals.signalFor(
-            context = context,
-            mediaType = target.mediaType,
-            title = target.title,
-            year = target.year,
-            ids = target.ids
-        )
-        fun closeRating() {
-            host.clearRating()
-            dismiss()
-        }
-        TvTitleRatingDialog(
-            title = target.title,
-            rating = rating,
-            hasSignal = rating != null || signal != null,
-            onPick = { number ->
-                val stored = TasteSignals.setRating(
-                    context = context,
-                    mediaType = target.mediaType,
-                    title = target.title,
-                    posterUrl = target.posterUrl,
-                    year = target.year,
-                    ids = target.ids,
-                    rating = number
-                )
-                closeRating()
-                feedback.show(
-                    text = if (stored) {
-                        context.getString(R.string.poster_rated_title, number, target.title)
-                    } else {
-                        context.getString(R.string.settings_couldnt_save_your_rating)
-                    },
-                    isError = !stored
-                )
-            },
-            onRemove = {
-                val cleared = TasteSignals.clearSignal(
-                    context = context,
-                    mediaType = target.mediaType,
-                    title = target.title,
-                    year = target.year,
-                    ids = target.ids
-                )
-                closeRating()
-                feedback.show(
-                    text = if (cleared) {
-                        context.getString(R.string.settings_rating_removed, target.title)
-                    } else {
-                        context.getString(R.string.settings_couldnt_save_your_rating)
-                    },
-                    isError = !cleared
-                )
-            },
-            onCancel = { closeRating() }
-        )
-    }
-
-    // The picker behind the row above, hosted here so a menu can never offer
-    // "Add to list…" without it. Ten per-screen copies meant ten chances for
-    // one to be composed somewhere its own row's dismissal took it with it.
-    libraryPickTarget?.let { target ->
-        LibraryAddToListDialog(
-            mediaType = target.mediaType,
-            imdbId = target.imdbId,
-            tmdbId = target.tmdbId,
-            title = target.title,
-            year = target.year,
-            posterUrl = target.posterUrl,
-            onDismiss = {
-                host.clearListPicker()
-                dismiss()
-            }
-        )
-    }
 }
 
 @Composable

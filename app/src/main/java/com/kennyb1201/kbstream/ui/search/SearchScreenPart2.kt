@@ -68,6 +68,9 @@ import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
+import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.hideTarget
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
@@ -750,6 +753,28 @@ internal fun TitlePosterTile(
     isPartiallyWatched: Boolean = false
 ) {
     val posterSize = rememberPosterSize()
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = LibraryAddTarget(
+            mediaType = result.meta.type,
+            imdbId = null,
+            tmdbId = result.meta.id.toIntOrNull(),
+            title = result.name,
+            year = result.year,
+            posterUrl = result.poster
+        ),
+        hideTarget = hideTarget(
+            result.name,
+            result.meta.type,
+            result.poster,
+            listOf(result.meta.id),
+            year = result.year
+        ),
+        watched = watched,
+        partiallyWatched = isPartiallyWatched,
+        hasReminder = result.meta.type == "series",
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     // Landscape tiles are wider than the poster they replace, so the tile's own
     // container follows the shape the card is about to draw.
     val tileWidth = rememberPosterTileWidth(posterSize.width)
@@ -768,6 +793,7 @@ internal fun TitlePosterTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             // The add-on art above is usually present; the resolver still fills

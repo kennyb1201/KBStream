@@ -19,12 +19,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.HiddenTitles
-import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.ui.components.HideTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
-import com.kennyb1201.kbstream.ui.components.LibraryAddToListDialog
 import com.kennyb1201.kbstream.ui.components.LibraryAdds
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
@@ -35,7 +33,6 @@ import com.kennyb1201.kbstream.ui.components.contextMenuSectionRank
 import com.kennyb1201.kbstream.ui.components.posterMenuRows
 import com.kennyb1201.kbstream.ui.components.isSeriesType
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
-import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.tasteMenuActions
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -88,12 +85,10 @@ fun PosterContextMenu(
     libraryTarget: LibraryAddTarget? = null,
     onBeforeHide: (() -> Unit)? = null,
     /** Keeps the caller's row order instead of the canonical section sort. */
-    preserveActionOrder: Boolean = false,
-    /** Screen-level dialog owner; defaults to a local owner for legacy callers. */
-    hostState: PosterMenuHostState? = null
+    preserveActionOrder: Boolean = false
 ) {
     val context = LocalContext.current
-    val host = hostState ?: rememberPosterMenuHostState()
+    val host = LocalPosterMenuHost.current
 
     // Every screen's poster menu shares this one channel, so an add or a hide
     // confirms in the same place app-wide (and a screen-reader user hears it).
@@ -166,7 +161,7 @@ fun PosterContextMenu(
                     label = stringResource(R.string.app_add_to_list),
                     description = stringResource(R.string.app_pick_a_personal_list_or_watchlist)
                 ) {
-                    host.openListPicker(target)
+                    host.openListPicker(target, onDismiss = onDismiss)
                 }
             )
         }
@@ -178,7 +173,7 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             addAll(
                 tasteMenuActions(context, target, feedback, onDismiss) {
-                    host.openRating(target)
+                    host.openRating(target, onDismiss = onDismiss)
                 }
             )
         }
@@ -342,87 +337,6 @@ fun PosterContextMenu(
         }
     }
 
-    // The rating dialog behind "Rate this title", hosted here so the row can
-    // never be offered without it. Committing or cancelling closes the dialog
-    // AND the menu: the viewer asked for the dialog, and lands on the screen
-    // behind it rather than back in the menu.
-    ratingTarget?.let { target ->
-        val rating = TasteSignals.ratingFor(
-            context = context,
-            mediaType = target.mediaType,
-            title = target.title,
-            year = target.year,
-            ids = target.ids
-        )
-        val signal = TasteSignals.signalFor(
-            context = context,
-            mediaType = target.mediaType,
-            title = target.title,
-            year = target.year,
-            ids = target.ids
-        )
-        fun close() {
-            host.clearRating()
-            onDismiss()
-        }
-        TouchTitleRatingDialog(
-            title = target.title,
-            rating = rating,
-            hasSignal = rating != null || signal != null,
-            onPick = { number ->
-                val stored = TasteSignals.setRating(
-                    context = context,
-                    mediaType = target.mediaType,
-                    title = target.title,
-                    posterUrl = target.posterUrl,
-                    year = target.year,
-                    ids = target.ids,
-                    rating = number
-                )
-                close()
-                feedback.show(
-                    text = if (stored) {
-                        context.getString(R.string.poster_rated_score, number)
-                    } else {
-                        context.getString(R.string.settings_couldnt_save_your_rating)
-                    },
-                    isError = !stored
-                )
-            },
-            onRemove = {
-                val cleared = TasteSignals.clearSignal(
-                    context = context,
-                    mediaType = target.mediaType,
-                    title = target.title,
-                    year = target.year,
-                    ids = target.ids
-                )
-                close()
-                feedback.show(
-                    text = if (cleared) context.getString(R.string.app_rating_removed) else context.getString(R.string.settings_couldnt_save_your_rating),
-                    isError = !cleared
-                )
-            },
-            onCancel = { close() }
-        )
-    }
-
-    // The picker behind "Add to list…", hosted here so a menu can never offer
-    // that row without it - the same single-owner rule as the TV menu.
-    libraryPickTarget?.let { target ->
-        LibraryAddToListDialog(
-            mediaType = target.mediaType,
-            imdbId = target.imdbId,
-            tmdbId = target.tmdbId,
-            title = target.title,
-            year = target.year,
-            posterUrl = target.posterUrl,
-            onDismiss = {
-                host.clearListPicker()
-                onDismiss()
-            }
-        )
-    }
 }
 
 @Composable

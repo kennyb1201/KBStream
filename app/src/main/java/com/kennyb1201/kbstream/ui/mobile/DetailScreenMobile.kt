@@ -115,21 +115,21 @@ import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
 import com.kennyb1201.kbstream.ui.components.heroSharedElement
 import com.kennyb1201.kbstream.ui.components.LibraryAdds
-import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+import com.kennyb1201.kbstream.ui.components.hideTarget
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
 import com.kennyb1201.kbstream.ui.components.RatingChipSource
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.data.library.TasteSignals
-import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.mobileRatingSources
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
-import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
@@ -2407,15 +2407,21 @@ fun DetailScreenMobile(
                             }
                         }
 
-                        if (ratingDialog) {
-                            TouchTitleRatingDialog(
-                                title = libraryTarget.title,
-                                rating = tasteRating,
-                                hasSignal = tasteRating != null || tasteSignal != null,
-                                onPick = ::pressRating,
-                                onRemove = ::removeTaste,
-                                onCancel = { ratingDialog = false }
-                            )
+                        val ratingHost = LocalPosterMenuHost.current
+                        LaunchedEffect(ratingDialog) {
+                            if (ratingDialog) {
+                                ratingHost.openRating(
+                                    target = HideTarget(
+                                        title = libraryTarget.title,
+                                        mediaType = libraryTarget.mediaType,
+                                        posterUrl = libraryTarget.posterUrl,
+                                        ids = listOf(libraryTarget.imdbId, libraryTarget.tmdbId?.toString()),
+                                        year = libraryTarget.year
+                                    ),
+                                    invokerKey = "detail_library_button",
+                                    onDismiss = { ratingDialog = false }
+                                )
+                            }
                         }
                         if (
                             normalizedType == "movie" &&
@@ -4583,6 +4589,28 @@ private fun RecommendationTile(
 ) {
     val posterSize = rememberTouchPosterSize()
     val tileWidth = rememberPosterTileWidth(posterSize.width)
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = LibraryAddTarget(
+            mediaType = mediaType,
+            imdbId = null,
+            tmdbId = item.id,
+            title = item.title ?: item.name,
+            year = (item.releaseDate ?: item.firstAirDate)?.take(4)?.toIntOrNull(),
+            posterUrl = item.posterPath?.let { TmdbRepository.POSTER_BASE + it }
+        ),
+        hideTarget = hideTarget(
+            item.title ?: item.name ?: "Untitled",
+            mediaType,
+            item.posterPath?.let { TmdbRepository.POSTER_BASE + it },
+            listOf(item.id.toString()),
+            year = (item.releaseDate ?: item.firstAirDate)?.take(4)?.toIntOrNull()
+        ),
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched,
+        hasReminder = mediaType == "series",
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     Column(
         modifier = modifier.width(tileWidth),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -4595,6 +4623,7 @@ private fun RecommendationTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             artId = item.id.toString(),
             artType = mediaType,
             posterWidth = posterSize.width,

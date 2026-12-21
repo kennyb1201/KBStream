@@ -91,6 +91,7 @@ fun GlobalPosterCard(
      * Home-rails landscape mode does not also reshape the Grid - the original
      * "Grid keeps posters" behaviour - while the new global setting does.
      */
+    semanticsActions: List<KBCustomAction> = emptyList(),
     landscape: Boolean? = null
 ) {
     val context = LocalContext.current
@@ -151,6 +152,7 @@ fun GlobalPosterCard(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = semanticsActions,
             modifier = modifier
                 .width(landscapeTileWidth(posterWidth))
                 .height(landscapeTileHeight(posterWidth))
@@ -168,6 +170,7 @@ fun GlobalPosterCard(
             onClick = onClick,
             onLongClick = onLongClick,
             onPosterError = onPosterError,
+            semanticsActions = semanticsActions,
             modifier = modifier
                 .width(posterWidth)
                 .height(posterHeight)

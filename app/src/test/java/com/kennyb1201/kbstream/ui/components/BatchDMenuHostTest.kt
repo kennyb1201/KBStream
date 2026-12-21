@@ -55,8 +55,8 @@ class BatchDMenuHostTest {
         val phone = File(root, "ui/components/touch/TouchContextMenu.kt").readText()
         listOf(tv, phone).forEach { source ->
             assertTrue(source.contains("rememberPosterMenuHostState()"))
-            assertTrue(source.contains("host.openListPicker(target)"))
-            assertTrue(source.contains("host.openRating(target)"))
+            assertTrue(source.contains("host.openListPicker(target"))
+            assertTrue(source.contains("host.openRating(target"))
             assertTrue(source.contains("host.clearListPicker()"))
             assertTrue(source.contains("host.clearRating()"))
             assertTrue(source.contains("host.noteStoreRevision()"))

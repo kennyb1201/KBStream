@@ -191,6 +191,7 @@ import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchTileWidth
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
+import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.detail.StreamsTarget
 import com.kennyb1201.kbstream.ui.home.BILLBOARD_CONTENT_REVEAL_MS
 import com.kennyb1201.kbstream.ui.home.BILLBOARD_CONTENT_RISE_DP
@@ -1141,6 +1142,28 @@ fun HomeScreenMobile(
                                                             .width(railPosterSize.width)
                                                             .height(railPosterSize.height)
                                                     }
+                                                    val menuActions = rememberPosterCardMenuActions(
+                                                        libraryTarget = LibraryAddTarget(
+                                                            mediaType = meta.type,
+                                                            imdbId = null,
+                                                            tmdbId = meta.id.toIntOrNull(),
+                                                            title = meta.name,
+                                                            year = null,
+                                                            posterUrl = meta.poster
+                                                        ),
+                                                        hideTarget = hideTarget(
+                                                            meta.name,
+                                                            meta.type,
+                                                            meta.poster,
+                                                            listOf(meta.id),
+                                                            year = null
+                                                        ),
+                                                        watched = watched,
+                                                        partiallyWatched = partiallyWatched,
+                                                        hasReminder = meta.type == "series",
+                                                        onClick = cardClick,
+                                                        onPlayManually = cardLongClick
+                                                    )
                                                     if (landscapeCards) {
                                                         val art = topPicksArt[
                                                             meta.landscapeArtKey()
@@ -1164,6 +1187,7 @@ fun HomeScreenMobile(
                                                                 partiallyWatched,
                                                             onClick = cardClick,
                                                             onLongClick = cardLongClick,
+                                                            semanticsActions = menuActions,
                                                             cardWidth = railLandscapeWidth,
                                                             modifier = landscapeModifier
                                                         )
@@ -1180,6 +1204,7 @@ fun HomeScreenMobile(
                                                             isPartiallyWatched =
                                                                 partiallyWatched,
                                                             onClick = cardClick,
+                                                            semanticsActions = menuActions,
                                                             // No owning Rail: this row
                                                             // is not a catalog, so the
                                                             // menu offers its own
@@ -1470,6 +1495,28 @@ fun HomeScreenMobile(
                                                     .width(railPosterSize.width)
                                                     .height(railPosterSize.height)
                                             }
+                                            val menuActions = rememberPosterCardMenuActions(
+                                                libraryTarget = LibraryAddTarget(
+                                                    mediaType = meta.type,
+                                                    imdbId = null,
+                                                    tmdbId = meta.id.toIntOrNull(),
+                                                    title = meta.name,
+                                                    year = null,
+                                                    posterUrl = meta.poster
+                                                ),
+                                                hideTarget = hideTarget(
+                                                    meta.name,
+                                                    meta.type,
+                                                    meta.poster,
+                                                    listOf(meta.id),
+                                                    year = null
+                                                ),
+                                                watched = watched,
+                                                partiallyWatched = partiallyWatched,
+                                                hasReminder = meta.type == "series",
+                                                onClick = cardClick,
+                                                onPlayManually = cardLongClick
+                                            )
                                             if (landscapeCards) {
                                                 // Landscape rows carry their own
                                                 // resolved backdrop + clearlogo
@@ -1560,6 +1607,7 @@ fun HomeScreenMobile(
                                                         partiallyWatched,
                                                     onClick = cardClick,
                                                     onLongClick = cardLongClick,
+                                                    semanticsActions = menuActions,
                                                     modifier = cardModifier
                                                 )
                                             }

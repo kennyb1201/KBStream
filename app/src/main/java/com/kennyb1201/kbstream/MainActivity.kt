@@ -1496,12 +1496,23 @@ class MainActivity : ComponentActivity() {
                             // collected by every poster tile - a 24-card rail
                             // opened 24 subscriptions on the same StateFlows and
                             // opened the mirror's load per tile.
-                            PosterTileHost {
-                                AppRoot(
-                                    incomingIntent = incomingIntent,
-                                    onIncomingIntentConsumed = { consumeIncomingIntent() },
-                                    coldLaunch = coldLaunch,
-                                    launcherRelaunch = launcherRelaunch
+                            val appPosterMenuHost =
+                                com.kennyb1201.kbstream.ui.components.rememberPosterMenuHostState()
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+                                    provides appPosterMenuHost
+                            ) {
+                                PosterTileHost {
+                                    AppRoot(
+                                        incomingIntent = incomingIntent,
+                                        onIncomingIntentConsumed = { consumeIncomingIntent() },
+                                        coldLaunch = coldLaunch,
+                                        launcherRelaunch = launcherRelaunch
+                                    )
+                                }
+                                com.kennyb1201.kbstream.ui.components.PosterMenuHost(
+                                    state = appPosterMenuHost,
+                                    tv = com.kennyb1201.kbstream.FormFactor.isTv
                                 )
                             }
                         }
