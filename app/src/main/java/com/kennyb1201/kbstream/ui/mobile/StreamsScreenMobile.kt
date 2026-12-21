@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.mobile
 
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
@@ -685,7 +687,58 @@ fun StreamsScreenMobile(
                             episodeStreamId = streamId,
                             runtimeMinutes = runtimeMinutes
                         )
+                        val streamMediaKey = DownloadIdentity.mediaKey(
+                            parentId,
+                            parentId
+                        )
+                        val streamRecord = downloadFor(downloads, streamMediaKey, season, episode)
+                        val streamPlan = when (gate) {
+                            DownloadGate.Hidden -> emptyList()
+                            is DownloadGate.Disabled -> downloadPlan(
+                                record = streamRecord,
+                                idleLabel = DownloadLabel,
+                                disabledReason = gate.reason,
+                                inert = false
+                            )
+                            DownloadGate.Offline -> downloadPlan(
+                                record = streamRecord,
+                                idleLabel = DownloadGates.CONNECT_TO_DOWNLOAD,
+                                disabledReason = null,
+                                inert = true
+                            )
+                            is DownloadGate.Allowed -> downloadPlan(
+                                record = streamRecord,
+                                idleLabel = DownloadLabel,
+                                disabledReason = null,
+                                inert = false
+                            )
+                        }
+                        val streamActions = streamPlan.map { item ->
+                            KBCustomAction(
+                                label = item.label,
+                                enabled = item.enabled && item.kind != DownloadActionKind.STATE,
+                                destructive = item.kind == DownloadActionKind.DELETE
+                            ) {
+                                when (item.kind) {
+                                    DownloadActionKind.DOWNLOAD -> downloadPress(
+                                        context = context,
+                                        scope = resolveScope,
+                                        stream = stream,
+                                        record = streamRecord,
+                                        target = target
+                                    )
+                                    DownloadActionKind.PLAY ->
+                                        streamRecord?.let { playDownloaded(context, it) }
+                                    DownloadActionKind.RESUME ->
+                                        streamRecord?.let { DownloadsManager.resume(context, it.id) }
+                                    DownloadActionKind.DELETE ->
+                                        streamRecord?.let { DownloadsManager.delete(context, it.id) }
+                                    DownloadActionKind.STATE -> Unit
+                                }
+                            }
+                        }
                         MobileStreamCard(
+                            semanticsActions = streamActions,
                             stream = stream,
                             badgesAbove = AppPreferences.getBadgesAboveFile(context),
                             declaredLabel = declaredLabelFor(
@@ -1069,13 +1122,15 @@ private fun MobileStreamCard(
     badgesAbove: Boolean,
     declaredLabel: String?,
     onLongClick: (() -> Unit)?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     KBCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = Modifier
             .fillMaxWidth()
+            .kbCustomActions(semanticsActions)
             .padding(horizontal = 16.dp, vertical = 5.dp)
     ) {
         Column(

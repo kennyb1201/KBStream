@@ -1,8 +1,10 @@
 package com.kennyb1201.kbstream.ui.detail
 
 import android.content.Context
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -13,6 +15,9 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+
+internal fun Modifier.episodeRowSemantics(actions: List<KBCustomAction>): Modifier =
+    kbCustomActions(actions)
 
 /** The episode row's mark watched/unwatched action, shared with its menu. */
 internal fun episodeRowSemanticsActions(

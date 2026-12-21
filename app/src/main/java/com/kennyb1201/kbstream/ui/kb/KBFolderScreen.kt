@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -444,4 +443,18 @@ fun KBFolderScreen(
         // the menu's own "Show as Rails" is now where that choice is made.
         onBack()
     }
+}
+
+/** Semantics actions for one folder card, shared with its long-press menu. */
+@Composable
+internal fun folderItemSemanticsActions(
+    item: KBContentItem,
+    onClick: () -> Unit
+): List<KBCustomAction> {
+    val semanticsActions = listOf(
+        KBCustomAction(
+            label = stringResource(R.string.action_go_to_details)
+        ) { onClick() }
+    )
+    return semanticsActions
 }

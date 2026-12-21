@@ -7489,6 +7489,24 @@ fun DetailScreen(
                             shape = KBShapePill,
                             focusedScale = KBFocusButton,
                             modifier = Modifier
+                                .kbCustomActions(
+                                    listOf(
+                                        KBCustomAction(
+                                            label = stringResource(R.string.detail_play_from_beginning)
+                                        ) {
+                                            startOver = true
+                                            autoPlayed = false
+                                            playPress++
+                                        },
+                                        KBCustomAction(
+                                            label = stringResource(R.string.detail_play_manually)
+                                        ) {
+                                            manualPick = true
+                                            autoPlayed = false
+                                            playPress++
+                                        }
+                                    )
+                                )
                                 .testTag("detail_play_button")
                                 .padding(end = 8.dp)
                                 .onFocusChanged {
