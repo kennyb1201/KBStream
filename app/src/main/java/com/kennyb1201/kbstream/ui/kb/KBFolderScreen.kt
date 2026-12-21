@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +30,15 @@ import com.kennyb1201.kbstream.ui.browse.browseReturnDecision
 import com.kennyb1201.kbstream.ui.browse.kbFolderBrowseScreenKey
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+import com.kennyb1201.kbstream.ui.components.PosterMenuCallerRow
+import com.kennyb1201.kbstream.ui.components.PosterMenuSpec
+import com.kennyb1201.kbstream.ui.components.WatchedState
+import com.kennyb1201.kbstream.ui.components.posterCardMenuActions
+import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
+import com.kennyb1201.kbstream.ui.components.rememberPosterMenuLabelBundle
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -267,6 +278,78 @@ fun KBFolderScreen(
     }
 
     val folder = state.folder
+    val menuContext = LocalContext.current
+    val menuLabels = rememberPosterMenuLabelBundle()
+    val menuHost = LocalPosterMenuHost.current
+    val menuFeedback = rememberKBFeedback()
+    val itemSemantics: (KBContentItem) -> List<KBCustomAction> = { item ->
+        val normalizedType = when (item.type.lowercase()) {
+            "series", "tv" -> "series"
+            else -> "movie"
+        }
+        val ids = LibraryIds.split(item.id)
+        val libraryTarget = LibraryAddTarget(
+            mediaType = normalizedType,
+            imdbId = ids.imdbId ?: item.tmdbId?.let { resolvedIds["$normalizedType::$it"] },
+            tmdbId = ids.tmdbId ?: item.tmdbId,
+            title = item.title ?: "Untitled",
+            year = item.year?.take(4)?.toIntOrNull(),
+            posterUrl = item.posterUrl
+        )
+        val hide = hideTarget(
+            item.title ?: "Untitled",
+            item.type,
+            item.posterUrl,
+            listOf(item.id, item.tmdbId?.toString())
+        )
+        val watched = item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
+            viewModel.watchedKey(imdbId, normalizedType) in watchedKeys
+        } ?: item.tmdbId?.let { tmdbId ->
+            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
+            (imdbId != null && viewModel.watchedKey(imdbId, normalizedType) in watchedKeys) ||
+                viewModel.watchedKey(
+                    WatchedStatusKeys.tmdbKeyId(tmdbId),
+                    normalizedType
+                ) in watchedKeys
+        } ?: false
+        val spec = PosterMenuSpec(
+            hasLibrary = true,
+            hasHide = hide != null,
+            hasTaste = hide != null,
+            hasGoToDetails = true,
+            hasWatchedToggle = true,
+            watched = if (watched) WatchedState.FULLY else WatchedState.NONE,
+            callerRows = listOf(
+                PosterMenuCallerRow(
+                    handlerKey = "grid_toggle",
+                    label = if (showAsGrid) "Show as Rails" else "Open in Grid"
+                )
+            )
+        )
+        posterCardMenuActions(
+            context = menuContext,
+            labels = menuLabels,
+            spec = spec,
+            host = menuHost,
+            feedback = menuFeedback,
+            libraryTarget = libraryTarget,
+            hideTarget = hide,
+            onClick = {
+                viewModel.resolveAndNavigate(item) { type, imdbId ->
+                    onItemClick(type, imdbId, item.posterUrl, item.backdropUrl, item.title)
+                }
+            },
+            onWatched = {
+                if (watched) viewModel.markUnwatched(item) else viewModel.markAsWatched(item)
+            },
+            callers = mapOf(
+                "grid_toggle" to {
+                    showAsGrid = !showAsGrid
+                    viewModel.setGridOverride(if (showAsGrid) folderId else null)
+                }
+            )
+        )
+    }
     val layoutMode = if (showAsGrid) {
         KBLayoutModes.Mode.GRID
     } else {
@@ -278,6 +361,7 @@ fun KBFolderScreen(
             .fillMaxSize()
             .background(KBVoid)
     ) {
+        CompositionLocalProvider(LocalKBFolderItemMenuActions provides itemSemantics) {
         KBFolderBody(
             layoutMode = layoutMode,
             viewModel = viewModel,
@@ -318,6 +402,7 @@ fun KBFolderScreen(
             // resolve can answer (see KBFolderViewModel.retry).
             onRetryFolder = { viewModel.retry(folderId) }
         )
+        }
     }
 
     menuTarget?.let { item ->
@@ -445,16 +530,6 @@ fun KBFolderScreen(
     }
 }
 
-/** Semantics actions for one folder card, shared with its long-press menu. */
-@Composable
-internal fun folderItemSemanticsActions(
-    item: KBContentItem,
-    onClick: () -> Unit
-): List<KBCustomAction> {
-    val semanticsActions = listOf(
-        KBCustomAction(
-            label = stringResource(R.string.action_go_to_details)
-        ) { onClick() }
-    )
-    return semanticsActions
-}
+/** Per-card menu actions for the folder bodies, provided by KBFolderScreen. */
+internal val LocalKBFolderItemMenuActions =
+    staticCompositionLocalOf<(KBContentItem) -> List<KBCustomAction>> { { emptyList() } }

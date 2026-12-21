@@ -1027,15 +1027,27 @@ private fun CalendarDayList(
                     imdbId = episode.openId.takeIf { it.startsWith("tt", ignoreCase = true) },
                     tmdbId = episode.showId.removePrefix("tmdb:").toIntOrNull()
                 )
+                var reminderArmed by remember(reminderShowId) {
+                    mutableStateOf(
+                        reminderShowId != null &&
+                            AirReminderStore(reminderContext).isFlagged(reminderShowId)
+                    )
+                }
                 val episodeActions = if (reminderShowId != null) {
                     listOf(
-                        KBCustomAction(label = "Remind me when it airs") {
+                        KBCustomAction(
+                            label = if (reminderArmed) {
+                                stringResource(R.string.app_reminder_on_2)
+                            } else {
+                                stringResource(R.string.app_remind_me_when_it_airs)
+                            }
+                        ) {
                             toggleCalendarReminder(
                                 context = reminderContext,
                                 feedback = reminderFeedback,
                                 episode = episode,
                                 showId = reminderShowId
-                            ) {}
+                            ) { reminderArmed = it }
                         }
                     )
                 } else {
@@ -1224,7 +1236,11 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
     } else {
         listOf(
             PosterContextAction(
-                label = if (reminderOn) "Reminder on ✓" else "Remind me when it airs",
+                label = if (reminderOn) {
+                    stringResource(R.string.app_reminder_on_2)
+                } else {
+                    stringResource(R.string.app_remind_me_when_it_airs)
+                },
                 selected = reminderOn,
                 description = if (reminderOn) {
                     "You'll be alerted on the day a new episode airs"

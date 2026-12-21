@@ -55,6 +55,7 @@ import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBSkeletonGrid
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
@@ -345,6 +346,7 @@ private fun FolderItemCard(
             contentAlignment = Alignment.Center
         ) {
             val cardModifier = focusModifier
+                .kbCustomActions(LocalKBFolderItemMenuActions.current(item))
                 .focusRequester(cardFocusRequester)
                 .then(
                     when {
