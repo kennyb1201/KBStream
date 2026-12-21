@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.player
 
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 
 /**
  * In-memory holder for the season episodes a Detail page already loaded.
@@ -21,6 +22,11 @@ object EpisodePanelStore {
         override fun removeEldestEntry(
             eldest: MutableMap.MutableEntry<String, List<ResolvedEpisode>>
         ): Boolean = size > KEEP_SEASONS
+    }
+
+    private val details = object : LinkedHashMap<String, TmdbDetail>(KEEP_SEASONS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TmdbDetail>): Boolean =
+            size > KEEP_SEASONS
     }
 
     private fun key(routeId: String, season: Int): String = "$routeId|$season"
@@ -45,5 +51,19 @@ object EpisodePanelStore {
     fun season(routeId: String?, season: Int?): List<ResolvedEpisode> {
         if (routeId.isNullOrBlank() || season == null || season < 0) return emptyList()
         return seasons[key(routeId, season)].orEmpty()
+    }
+
+    /** Publishes the parsed TMDB detail for title-level panel sections. */
+    @Synchronized
+    fun publishDetail(routeId: String, detail: TmdbDetail?) {
+        if (routeId.isBlank() || detail == null) return
+        details[routeId] = detail
+    }
+
+    /** The parsed TMDB detail in hand for [routeId], or null for a cold launch. */
+    @Synchronized
+    fun detail(routeId: String?): TmdbDetail? {
+        if (routeId.isNullOrBlank()) return null
+        return details[routeId]
     }
 }

@@ -2757,6 +2757,7 @@ class DetailViewModel @Inject constructor(
                 tmdbDetailResult.onSuccess { earlyDetail ->
                     if (earlyDetail != null && _tmdbDetail.value == null) {
                         _tmdbDetail.value = earlyDetail
+                        EpisodePanelStore.publishDetail(id, earlyDetail)
                     }
                 }
                 recordDetailTagsDiagnostics()
@@ -3308,6 +3309,7 @@ for ((metaAddon, response, error) in probeResults) {
                     )
                 }
             )
+            EpisodePanelStore.publishDetail(id, _tmdbDetail.value)
             _isSyntheticDetail.value = true
             lastDetailSource = "none"
             lastDetailCompleteness = null
@@ -3362,6 +3364,7 @@ for ((metaAddon, response, error) in probeResults) {
                     // seasons, keywords and the meta line are not invalidated by
                     // a change to one rail.
                     _tmdbDetail.value = detail
+                    EpisodePanelStore.publishDetail(id, detail)
                     refreshGenreTags(detail, _meta.value)
                     recordDetailTagsDiagnostics()
                     _recommendations.value = shownRecommendations
@@ -4091,6 +4094,7 @@ for ((metaAddon, response, error) in probeResults) {
             if (generation != detailRepairGeneration || imdbId != routeId) return@launch
             if (seedId > 0 && _tmdbDetail.value?.id != seedId) return@launch
             _tmdbDetail.value = repaired
+            EpisodePanelStore.publishDetail(imdbId, repaired)
             refreshGenreTags(repaired, _meta.value)
             recordDetailTagsDiagnostics()
         }

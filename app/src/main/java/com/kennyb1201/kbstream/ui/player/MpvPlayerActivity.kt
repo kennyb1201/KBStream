@@ -59,8 +59,11 @@ import com.kennyb1201.kbstream.data.cache.DiskSweep
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
+import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
+import com.kennyb1201.kbstream.data.player.PlayerPanelData
+import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
 import com.kennyb1201.kbstream.data.player.AudioLanguageMismatchMemory
@@ -639,6 +642,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** The cast band's members, from the cast_json extra. */
     private var castMembers: List<PlayerCastMember> = emptyList()
+    private var panelData: PlayerPanelData = PlayerPanelData()
 
     /**
      * Result of a manual handoff back to ExoPlayer (see [switchToExoPlayer]).
@@ -2414,6 +2418,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         // The cast band's members, the same payload the main player renders.
         castMembers = parseCastJson(intent.playerPayload(this, "cast_json"))
+        panelData = PlayerPanelData.parse(intent.playerPayload(this, "panel_json")) ?: PlayerPanelData()
 
         // A title started "from the beginning" must not become a resume.
         startFromBeginning = intent.getBooleanExtra("from_beginning", false)
@@ -2899,6 +2904,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // toggle does, the session is theirs again from here.
         pausedByFocusLoss = false
         surface?.togglePause()
+        chrome?.refreshPanelContext()
         return false
     }
 
@@ -6425,6 +6431,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpThumb?.setImageDrawable(null)
         }
 
+        val nextGuestsStrip = findViewById<LinearLayout>(R.id.mpv_next_up_guests)
+        bindNextUpGuests(
+            nextGuestsStrip,
+            EpisodePanelStore.episode(parentId, targetSeason, targetEpisode)?.guestCast.orEmpty()
+        )
         panel.visibility = View.VISIBLE
         btnNextPlay?.requestFocus()
 
@@ -10497,6 +10508,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onChromePlayPause() {
         // Swallowed at the end of playback (see togglePlayPauseFromControls).
         togglePlayPauseFromControls()
+        chrome?.refreshPanelContext()
     }
 
     override fun onChromeSeekTo(positionMs: Long) {
@@ -10640,8 +10652,38 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         episodeTitle = episodeTitle,
         overview = overview,
         badges = currentBadges,
-        cast = castMembers
+        cast = castMembers,
+        panel = panelData
     )
+
+    override fun chromeSegment(positionMs: Long): PanelSegment? {
+        val stamp = effectiveIntroStamps().firstOrNull { AutoSkipRules.isInside(it, positionMs) }
+            ?: return null
+        return when (stamp.type) {
+            IntroDbMarkerType.Intro -> PanelSegment.Intro
+            IntroDbMarkerType.Recap -> PanelSegment.Recap
+            IntroDbMarkerType.Credits -> PanelSegment.Credits
+            IntroDbMarkerType.PostCredits -> PanelSegment.PostCredits
+            else -> null
+        }
+    }
+
+    override fun onChromeBonusVideoPressed(video: PlayerPanelVideo) {
+        com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch.play(
+            context = this,
+            scope = lifecycleScope,
+            video = com.kennyb1201.kbstream.data.tmdb.TmdbVideo(
+                key = video.key,
+                site = video.site,
+                type = video.type,
+                name = video.name.takeIf { it.isNotBlank() }
+            ),
+            imdbId = panelData.imdbId,
+            tmdbId = panelData.tmdbId,
+            type = panelData.type,
+            titleName = panelData.title
+        )
+    }
 
     override fun onChromeCastPressed(member: PlayerCastMember) = navigateToActor(member)
 

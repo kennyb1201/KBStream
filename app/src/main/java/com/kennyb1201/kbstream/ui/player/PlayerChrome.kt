@@ -1,18 +1,29 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import coil3.load
+import com.kennyb1201.kbstream.data.player.PlayerPanelData
+import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
+import com.kennyb1201.kbstream.ui.detail.formatUsd
+import java.time.LocalDate
+import java.util.Locale
 import com.kennyb1201.kbstream.ui.components.loadLogo
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.badges.StreamBadge
@@ -34,8 +45,12 @@ data class ChromeTitleInfo(
     val episodeTitle: String? = null,
     val overview: String? = null,
     val badges: List<StreamBadge> = emptyList(),
-    val cast: List<PlayerCastMember> = emptyList()
+    val cast: List<PlayerCastMember> = emptyList(),
+    val panel: PlayerPanelData = PlayerPanelData()
 )
+
+/** The IntroDB segment the context line may name at the playhead. */
+enum class PanelSegment { Intro, Recap, Credits, PostCredits }
 
 /**
  * The activity side of the shared overlay.
@@ -101,6 +116,16 @@ interface PlayerChromeHost {
 
     // Info the overlay draws
     fun chromeTitleInfo(): ChromeTitleInfo
+
+    /**
+     * IntroDB segment under the playhead, for the panel's first line. The
+     * default names none, which keeps test doubles and cold runs unchanged;
+     * the panel then shows the chapter alone, or nothing.
+     */
+    fun chromeSegment(positionMs: Long): PanelSegment? = null
+
+    /** A bonus video row was pressed; the host launches it in the trailer player. */
+    fun onChromeBonusVideoPressed(video: PlayerPanelVideo) {}
 
     /**
      * A cast tile was pressed: open that actor's page (spec 2026-11-30, F1.4).
@@ -327,6 +352,20 @@ class PlayerChrome(
     private val infoButton: View? = root.findViewById(R.id.chrome_btn_info)
     private val settingsButton: View? = root.findViewById(R.id.chrome_btn_settings)
 
+    // ── below-cast panel extension ───────────────────────────────────────
+    private val panelExtension: FrameLayout? = root.findViewById(R.id.chrome_panel_extension)
+    private var panelScroll: ScrollView? = null
+    private var panelContent: LinearLayout? = null
+    private var panelContextView: TextView? = null
+    private var panelContextSlot: LinearLayout? = null
+    private val panelInteractive: MutableList<View> = mutableListOf()
+    private val panelChapterRows: MutableList<Pair<View, Long>> = mutableListOf()
+    private var panelShown = false
+    private var lastCastTile: View? = null
+    private var lastPanelFocused: View? = null
+    private var chapterMarks: List<ChapterMark> = emptyList()
+    private var chapterDurationMs: Long = 0L
+
     /**
      * The D-pad's label, in the bar's own spacer (spec 2026-11-17, F3).
      *
@@ -408,6 +447,8 @@ class PlayerChrome(
         // reachable instead of being clipped. The television - the screen this
         // chrome is really for - gets the fixed layout, straight from the XML.
         if (!com.kennyb1201.kbstream.FormFactor.isTv) makeInfoBlockScrollable()
+        buildPanelExtension()
+        wirePanelGesture()
         wireButtons()
         wireLabels()
         wireSeekBar()
@@ -475,6 +516,7 @@ class PlayerChrome(
         // The chapter strip's own links are re-asserted on the same pass, so the
         // UP-target re-pointing above can never orphan them (F2.1.2).
         applyChapterFocusLinks()
+        refreshPanelContext()
         focusControls()
         keepVisible()
     }
@@ -493,6 +535,7 @@ class PlayerChrome(
         // The label belongs to the bar, so it goes with it (F3/S4) - not with
         // the overlay's fade, which would leave a word floating over the video.
         hideFocusLabel()
+        hidePanel(returnFocus = false)
         KbViewMotion.fadeOut(overlay) { hiding = false }
         KbViewMotion.fadeOut(seekRow)
         KbViewMotion.fadeOut(clock)
@@ -744,6 +787,7 @@ class PlayerChrome(
 
         badgeRow?.let { PickerAdapter.bindBadgeRow(it, info.badges) }
         bindCast(info.cast)
+        bindPanel(info)
     }
 
     /**
@@ -772,6 +816,15 @@ class PlayerChrome(
      */
     fun refreshCastBand() {
         bindCast(host.chromeTitleInfo().cast)
+    }
+
+    /**
+     * Re-binds ONLY the panel extension from the host's current facts. The setup
+     * paint uses this after the launch payload is parsed so the extension is
+     * populated without issuing a second logo request.
+     */
+    fun refreshPanel() {
+        bindPanel(host.chromeTitleInfo())
     }
 
     /** The skip prompt, driven by the activity's own segment logic. */
@@ -830,7 +883,14 @@ class PlayerChrome(
      * the bar then looks exactly like the stock SeekBar it replaces.
      */
     fun setChapters(marks: List<ChapterMark>, durationMs: Long) {
+        chapterMarks = marks
+        chapterDurationMs = durationMs
         seekBar?.setChapters(marks, durationMs)
+        if (panelShown) {
+            refreshPanelContext()
+        } else if (panelExtension?.visibility == View.VISIBLE || panelContent != null) {
+            bindPanel(host.chromeTitleInfo())
+        }
     }
 
     // ── wiring ───────────────────────────────────────────────────────────
@@ -878,6 +938,7 @@ class PlayerChrome(
     private fun wireButtons() {
         playPauseButton?.setOnClickListener {
             host.onChromePlayPause()
+            refreshPanelContext()
             keepVisible()
         }
         nextButton?.setOnClickListener {
@@ -996,6 +1057,7 @@ class PlayerChrome(
                     host.onChromeSeekTo(durationMs * (bar?.progress ?: 0) / SEEKBAR_MAX)
                 }
                 host.onChromeScrubEnd()
+                refreshPanelContext()
                 keepVisible()
             }
         })
@@ -1335,6 +1397,698 @@ class PlayerChrome(
         handler.postDelayed(hideRunnable, autoHideMs)
     }
 
+    // ── below-cast panel extension ───────────────────────────────────────
+
+    private fun panelDp(value: Int): Int =
+        (value * root.resources.displayMetrics.density).toInt()
+
+    private fun buildPanelExtension() {
+        val container = panelExtension ?: return
+        if (panelScroll != null) return
+        val ctx = root.context
+        val scroller = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            background = ctx.getDrawable(R.drawable.panel_bg)
+            setPadding(panelDp(16), panelDp(12), panelDp(16), panelDp(12))
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_BACK -> {
+                        hidePanel(returnFocus = true)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (panelInteractive.isEmpty()) {
+                            hidePanel(returnFocus = true)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) {
+                    root.post {
+                        if (panelShown && panelScroll?.findFocus() == null) hidePanel(returnFocus = false)
+                    }
+                }
+            }
+        }
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroller.addView(
+            content,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        container.addView(
+            scroller,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                panelDp(198)
+            )
+        )
+        panelScroll = scroller
+        panelContent = content
+    }
+
+    /** Vertical swipe up/down on the chrome background opens/closes the panel (phone). */
+    private fun wirePanelGesture() {
+        val ctx = root.context
+        val slop = ViewConfiguration.get(ctx).scaledTouchSlop * 3
+        fun install(view: View?) {
+            view ?: return
+            var startX = 0f
+            var startY = 0f
+            var startAt = 0L
+            view.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = event.x
+                        startY = event.y
+                        startAt = SystemClock.uptimeMillis()
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = event.x - startX
+                        val dy = event.y - startY
+                        val elapsed = SystemClock.uptimeMillis() - startAt
+                        if (elapsed < 600 && kotlin.math.abs(dy) > slop &&
+                            kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f
+                        ) {
+                            if (dy < 0f) showPanelFromSwipe() else if (panelShown) hidePanel(true)
+                        }
+                    }
+                }
+                false
+            }
+        }
+        install(overlay)
+        install(castSection)
+        install(castRow)
+        install(infoBlock)
+        install(panelExtension)
+    }
+
+    private fun panelFont(resId: Int): Typeface? =
+        runCatching { ResourcesCompat.getFont(root.context, resId) }.getOrNull()
+
+    private fun panelText(
+        textRes: Int,
+        sizeSp: Float,
+        colorRes: Int,
+        fontRes: Int = R.font.inter_regular,
+        heading: Boolean = false
+    ): TextView = TextView(root.context).apply {
+        text = root.context.getString(textRes)
+        textSize = sizeSp
+        setTextColor(root.context.getColor(colorRes))
+        panelFont(fontRes)?.let { typeface = it }
+        if (heading) letterSpacing = 0.16f
+    }
+
+    private fun panelBody(
+        value: String,
+        sizeSp: Float = 12f,
+        colorRes: Int = R.color.kb_text_lo,
+        maxLines: Int = 4,
+        fontRes: Int = R.font.inter_regular
+    ): TextView = TextView(root.context).apply {
+        text = value
+        textSize = sizeSp
+        setTextColor(root.context.getColor(colorRes))
+        panelFont(fontRes)?.let { typeface = it }
+        this.maxLines = maxLines
+        ellipsize = TextUtils.TruncateAt.END
+        setLineSpacing(0f, 1.15f)
+    }
+
+    private fun addPanelSectionHeading(content: LinearLayout, resId: Int) {
+        val heading = panelText(resId, 10f, R.color.kb_accent, R.font.inter_medium, heading = true)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = panelDp(12)
+        content.addView(heading, lp)
+    }
+
+    private fun addPanelText(
+        content: LinearLayout,
+        view: TextView,
+        topMarginDp: Int = 4
+    ) {
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = panelDp(topMarginDp)
+        content.addView(view, lp)
+    }
+
+    private fun panelSeparator(): String = root.context.getString(R.string.panel_separator)
+
+    private fun panelChapterClock(ms: Long): String {
+        val total = (ms.coerceAtLeast(0L) / 1000L)
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%d:%02d", m, s)
+    }
+
+    private fun episodeTypeBadge(type: String?): Int? {
+        val key = type?.trim()?.lowercase(Locale.US) ?: return null
+        return when {
+            key.contains("mid") && key.contains("season") -> R.string.panel_badge_mid_season
+            key.contains("series") -> R.string.panel_badge_series
+            key.contains("season") && key.contains("final") -> R.string.panel_badge_season
+            key == "finale" -> R.string.panel_badge_season
+            else -> null
+        }
+    }
+
+    private fun bindPanel(info: ChromeTitleInfo) {
+        val content = panelContent ?: return
+        hidePanel(returnFocus = false)
+        content.removeAllViews()
+        panelInteractive.clear()
+        panelChapterRows.clear()
+        panelContextView = null
+        panelContextSlot = null
+        val ctx = root.context
+        val data = info.panel
+        val sep = panelSeparator()
+
+        val contextText = TextView(ctx).apply {
+            textSize = 11f
+            setTextColor(ctx.getColor(R.color.kb_text_lo))
+            panelFont(R.font.inter_medium)?.let { typeface = it }
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        val contextSlot = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        contextSlot.addView(
+            contextText,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        content.addView(
+            contextSlot,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        panelContextSlot = contextSlot
+        panelContextView = contextText
+
+        // About (episode or title).
+        val badgeRes = episodeTypeBadge(data.episodeType)
+        if (data.title != null || data.overview != null || data.stillUrl != null || badgeRes != null) {
+            addPanelSectionHeading(content, if (data.isMovie) R.string.panel_about_title else R.string.panel_about)
+            if (data.stillUrl != null) {
+                val still = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    contentDescription = data.title
+                    runCatching { load(data.stillUrl) }
+                }
+                val lp = LinearLayout.LayoutParams(panelDp(144), panelDp(81))
+                lp.topMargin = panelDp(6)
+                content.addView(still, lp)
+            }
+            val titleParts = ArrayList<String>()
+            if (!data.isMovie) {
+                val season = data.season
+                val episode = data.episode
+                if (season != null && episode != null) {
+                    titleParts += ctx.getString(
+                        R.string.detail_season_episode_padded,
+                        season.toString().padStart(2, '0'),
+                        episode.toString().padStart(2, '0')
+                    )
+                }
+                data.episodeName?.let { titleParts += it }
+            } else {
+                data.title?.let { titleParts += it }
+            }
+            badgeRes?.let { titleParts += ctx.getString(it) }
+            if (titleParts.isNotEmpty()) {
+                val title = panelBody(
+                    titleParts.joinToString(sep),
+                    sizeSp = 13f,
+                    colorRes = R.color.kb_text_hi,
+                    maxLines = 2,
+                    fontRes = R.font.inter_medium
+                )
+                addPanelText(content, title, topMarginDp = 6)
+            }
+            val metaParts = ArrayList<String>()
+            data.airDate?.let { raw ->
+                metaParts += runCatching {
+                    LocalDate.parse(raw).format(DateFormats.DISPLAY_DATE)
+                }.getOrDefault(raw)
+            }
+            data.runtimeMinutes?.let { mins ->
+                metaParts += ctx.getString(R.string.panel_runtime, mins)
+            }
+            val rating = data.voteAverage
+            val ratingCount = data.voteCount
+            if (rating != null && rating > 0.0 && (ratingCount == null || ratingCount > 0)) {
+                metaParts += ctx.getString(R.string.panel_rating, rating)
+            }
+            if (metaParts.isNotEmpty()) {
+                val meta = panelBody(
+                    metaParts.joinToString(sep),
+                    sizeSp = 11f,
+                    colorRes = R.color.kb_text_lo,
+                    maxLines = 2,
+                    fontRes = R.font.inter_medium
+                )
+                addPanelText(content, meta, topMarginDp = 3)
+            }
+            data.overview?.let { overview ->
+                addPanelText(content, panelBody(overview, maxLines = 4), topMarginDp = 5)
+            }
+            // Guest recurrence: bounded note per recurring guest, from the
+            // season payload already in hand.
+            data.guests.forEach { guest ->
+                val count = data.guestSeasonCounts[guest.id] ?: 0
+                if (count > 1) {
+                    val line = ctx.getString(
+                        R.string.panel_label_value,
+                        guest.name,
+                        ctx.getString(R.string.panel_guest_also, count)
+                    )
+                    addPanelText(content, panelBody(line, sizeSp = 11f, maxLines = 2), topMarginDp = 2)
+                }
+            }
+        }
+
+        // Crew (episode Director/Writer, or movie Director/Writer).
+        if (data.crew.isNotEmpty()) {
+            addPanelSectionHeading(content, R.string.panel_crew)
+            val crewRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            data.crew.forEach { member ->
+                val itemView = crewRow.inflateCastTile()
+                itemView.id = View.generateViewId()
+                itemView.nextFocusDownId = R.id.chrome_seekbar
+                itemView.findViewById<TextView>(R.id.cast_member_name).text = member.name
+                val jobs = member.jobs.map { job ->
+                    when (job.trim().lowercase(Locale.US)) {
+                        "director" -> ctx.getString(R.string.panel_director)
+                        "writer" -> ctx.getString(R.string.panel_writer)
+                        else -> job
+                    }
+                }.filter { it.isNotBlank() }.joinToString(sep)
+                itemView.findViewById<TextView>(R.id.cast_member_character).apply {
+                    text = jobs
+                    visibility = if (jobs.isBlank()) View.GONE else View.VISIBLE
+                }
+                itemView.findViewById<ImageView>(R.id.cast_member_image).apply {
+                    val url = member.profilePath
+                    if (url.isNullOrBlank()) {
+                        setImageResource(R.drawable.ic_cast_placeholder)
+                    } else {
+                        runCatching { load(url) }
+                            .onFailure { setImageResource(R.drawable.ic_cast_placeholder) }
+                    }
+                }
+                itemView.setOnClickListener {
+                    hidePanel(returnFocus = false)
+                    host.onChromeCastPressed(
+                        PlayerCastMember(
+                            id = member.id,
+                            name = member.name,
+                            character = jobs.takeIf { it.isNotBlank() },
+                            profilePath = member.profilePath
+                        )
+                    )
+                }
+                crewRow.addView(itemView)
+                panelInteractive += itemView
+            }
+            retintPlayerChrome(crewRow, ctx)
+            val hsv = HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                isFocusable = false
+                addView(
+                    crewRow,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = panelDp(6)
+            content.addView(hsv, lp)
+        }
+
+        // Keywords (hidden for kids profiles).
+        if (data.keywords.isNotEmpty()) {
+            addPanelSectionHeading(content, R.string.panel_keywords)
+            val chips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            data.keywords.forEach { keyword ->
+                val chip = TextView(ctx).apply {
+                    text = keyword
+                    textSize = 10f
+                    setTextColor(ctx.getColor(R.color.kb_text_hi))
+                    panelFont(R.font.inter_medium)?.let { typeface = it }
+                    background = ctx.getDrawable(R.drawable.pill_chip_bg)
+                    setPadding(panelDp(10), panelDp(5), panelDp(10), panelDp(5))
+                }
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginEnd = panelDp(6)
+                chips.addView(chip, lp)
+            }
+            val hsv = HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                isFocusable = false
+                addView(
+                    chips,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = panelDp(6)
+            content.addView(hsv, lp)
+        }
+
+        // Awards.
+        data.awards?.let { awards ->
+            addPanelSectionHeading(content, R.string.panel_awards)
+            addPanelText(content, panelBody(awards, maxLines = 3), topMarginDp = 5)
+        }
+
+        // Review snippet (first non-spoiler review only).
+        data.reviewContent?.let { review ->
+            addPanelSectionHeading(content, R.string.panel_review)
+            data.reviewAuthor?.let { author ->
+                addPanelText(
+                    content,
+                    panelBody(author, sizeSp = 11f, colorRes = R.color.kb_text_hi, maxLines = 1, fontRes = R.font.inter_medium),
+                    topMarginDp = 5
+                )
+            }
+            addPanelText(content, panelBody(review, maxLines = 4), topMarginDp = 2)
+        }
+
+        // Origin.
+        if (data.originCountries.isNotEmpty()) {
+            addPanelSectionHeading(content, R.string.panel_origin)
+            addPanelText(
+                content,
+                panelBody(data.originCountries.joinToString(sep), maxLines = 2),
+                topMarginDp = 5
+            )
+        }
+
+        // Production (networks and production companies).
+        if (data.networks.isNotEmpty() || data.productionCompanies.isNotEmpty()) {
+            addPanelSectionHeading(content, R.string.panel_production)
+            if (data.networks.isNotEmpty()) {
+                val line = ctx.getString(
+                    R.string.panel_label_value,
+                    ctx.getString(R.string.detail_network),
+                    data.networks.joinToString(sep)
+                )
+                addPanelText(content, panelBody(line, maxLines = 2), topMarginDp = 5)
+            }
+            if (data.productionCompanies.isNotEmpty()) {
+                val line = ctx.getString(
+                    R.string.panel_label_value,
+                    ctx.getString(R.string.detail_production),
+                    data.productionCompanies.joinToString(sep)
+                )
+                addPanelText(content, panelBody(line, maxLines = 2), topMarginDp = 2)
+            }
+        }
+
+        // Movie facts.
+        if (data.isMovie && (
+                data.tagline != null || data.certification != null || data.budget != null ||
+                    data.revenue != null || data.collectionName != null || data.originalLanguage != null
+                )
+        ) {
+            addPanelSectionHeading(content, R.string.panel_facts)
+            data.tagline?.let { tagline ->
+                addPanelText(
+                    content,
+                    panelBody(tagline, sizeSp = 12f, colorRes = R.color.kb_text_hi, maxLines = 2, fontRes = R.font.inter_medium),
+                    topMarginDp = 5
+                )
+            }
+            data.certification?.let { cert ->
+                addPanelText(content, panelBody(cert, sizeSp = 11f, maxLines = 1), topMarginDp = 2)
+            }
+            data.budget?.let { budget ->
+                addPanelText(
+                    content,
+                    panelBody(ctx.getString(R.string.panel_budget, formatUsd(budget)), sizeSp = 11f, maxLines = 1),
+                    topMarginDp = 2
+                )
+            }
+            data.revenue?.let { revenue ->
+                addPanelText(
+                    content,
+                    panelBody(ctx.getString(R.string.panel_revenue, formatUsd(revenue)), sizeSp = 11f, maxLines = 1),
+                    topMarginDp = 2
+                )
+            }
+            data.collectionName?.let { collection ->
+                addPanelText(
+                    content,
+                    panelBody(ctx.getString(R.string.panel_collection, collection), sizeSp = 11f, maxLines = 2),
+                    topMarginDp = 2
+                )
+            }
+            data.originalLanguage?.let { code ->
+                val language = runCatching {
+                    Locale(code).getDisplayLanguage(Locale.getDefault())
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: code
+                addPanelText(
+                    content,
+                    panelBody(ctx.getString(R.string.panel_original_language, language), sizeSp = 11f, maxLines = 2),
+                    topMarginDp = 2
+                )
+            }
+        }
+
+        // Previously on (previous episode in the stored season order).
+        data.previousOverview?.let { previous ->
+            addPanelSectionHeading(content, R.string.panel_previously_on)
+            addPanelText(content, panelBody(previous, maxLines = 4), topMarginDp = 5)
+        }
+
+        // Chapter jump list (only when a titled chapter exists).
+        val titledChapters = chapterMarks.filter { it.title.isNotBlank() }
+        if (titledChapters.isNotEmpty()) {
+            addPanelSectionHeading(content, R.string.panel_chapters)
+            titledChapters.forEach { mark ->
+                val rowText = mark.title.trim() + sep + panelChapterClock(mark.timeMs)
+                val row = panelBody(
+                    rowText,
+                    sizeSp = 12f,
+                    colorRes = R.color.kb_text_hi,
+                    maxLines = 2,
+                    fontRes = R.font.inter_medium
+                ).apply {
+                    id = View.generateViewId()
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    background = ctx.getDrawable(R.drawable.picker_item_bg)
+                    setPadding(panelDp(10), panelDp(7), panelDp(10), panelDp(7))
+                    setOnClickListener {
+                        hidePanel(returnFocus = false)
+                        host.onChromeSeekTo(mark.timeMs)
+                        refreshPanelContext()
+                        keepVisible()
+                    }
+                }
+                addPanelText(content, row, topMarginDp = 4)
+                panelInteractive += row
+                panelChapterRows += row to mark.timeMs
+            }
+        }
+
+        // Bonus videos.
+        if (data.videos.isNotEmpty()) {
+            addPanelSectionHeading(content, R.string.panel_bonus_videos)
+            data.videos.forEach { video ->
+                val label = video.name.ifBlank { video.type }.ifBlank { video.key }
+                val row = panelBody(
+                    label,
+                    sizeSp = 12f,
+                    colorRes = R.color.kb_text_hi,
+                    maxLines = 2,
+                    fontRes = R.font.inter_medium
+                ).apply {
+                    id = View.generateViewId()
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    background = ctx.getDrawable(R.drawable.picker_item_bg)
+                    setPadding(panelDp(10), panelDp(7), panelDp(10), panelDp(7))
+                    setOnClickListener {
+                        hidePanel(returnFocus = false)
+                        host.onChromeBonusVideoPressed(video)
+                    }
+                }
+                addPanelText(content, row, topMarginDp = 4)
+                panelInteractive += row
+            }
+        }
+
+        // The TV focus chain matches the painted order: each interactive row
+        // links to the one before/after it; the first goes up to the cast tile
+        // that opened the panel (or the seek bar when nothing cast is in hand),
+        // the last goes down to the seek bar.
+        panelInteractive.forEach { row -> row.id = View.generateViewId() }
+        panelInteractive.forEachIndexed { index, row ->
+            row.nextFocusUpId = if (index == 0) {
+                lastCastTile?.id ?: R.id.chrome_seekbar
+            } else {
+                panelInteractive[index - 1].id
+            }
+            row.nextFocusDownId = if (index == panelInteractive.lastIndex) {
+                R.id.chrome_seekbar
+            } else {
+                panelInteractive[index + 1].id
+            }
+            row.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    lastPanelFocused = row
+                } else {
+                    root.post {
+                        if (panelShown && panelScroll?.findFocus() == null) hidePanel(returnFocus = false)
+                    }
+                }
+            }
+            row.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+                    hidePanel(returnFocus = true)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        refreshPanelContext()
+    }
+
+    private fun panelSegmentLabel(segment: PanelSegment?): String? = when (segment) {
+        PanelSegment.Intro -> root.context.getString(R.string.panel_segment_intro)
+        PanelSegment.Recap -> root.context.getString(R.string.panel_segment_recap)
+        PanelSegment.Credits -> root.context.getString(R.string.panel_segment_credits)
+        PanelSegment.PostCredits -> root.context.getString(R.string.panel_segment_post_credits)
+        null -> null
+    }
+
+    private fun panelContextText(): String {
+        val position = host.chromePositionMs()
+        val sep = panelSeparator()
+        val parts = ArrayList<String>()
+        currentChapter(position, chapterMarks)?.title?.trim()?.takeIf { it.isNotBlank() }?.let { parts += it }
+        panelSegmentLabel(host.chromeSegment(position))?.let { parts += it }
+        return parts.joinToString(sep)
+    }
+
+    /** Recomputes the context line on show, pause, seek-paused and chapter changes. */
+    fun refreshPanelContext() {
+        val contextText = panelContextText()
+        panelContextView?.let { view ->
+            view.text = contextText
+            view.visibility = if (contextText.isBlank()) View.GONE else View.VISIBLE
+        }
+        panelContextSlot?.visibility = if (contextText.isBlank()) View.GONE else View.VISIBLE
+        val current = currentChapter(host.chromePositionMs(), chapterMarks)
+        panelChapterRows.forEach { (row, timeMs) ->
+            val selected = current != null && current.timeMs == timeMs
+            (row as? TextView)?.setTextColor(
+                root.context.getColor(if (selected) R.color.kb_accent else R.color.kb_text_hi)
+            )
+        }
+        if (!panelShown) {
+            val hasSections = (panelContent?.childCount ?: 0) > 0 &&
+                (contextText.isNotBlank() || panelInteractive.isNotEmpty() ||
+                    (panelContent?.childCount ?: 0) > 1)
+            if (!hasSections) panelExtension?.visibility = View.GONE
+        }
+    }
+
+    private fun panelHasContent(): Boolean {
+        if (panelContextText().isNotBlank()) return true
+        return panelInteractive.isNotEmpty() || (panelContent?.childCount ?: 0) > 1
+    }
+
+    private fun showPanelFromCast(castTile: View): Boolean {
+        lastCastTile = castTile
+        if (!panelHasContent()) return false
+        return showPanel(returnFocus = true)
+    }
+
+    private fun showPanelFromSwipe(): Boolean {
+        if (!panelHasContent()) return false
+        return showPanel(returnFocus = false)
+    }
+
+    private fun showPanel(returnFocus: Boolean): Boolean {
+        val container = panelExtension ?: return false
+        val scroller = panelScroll ?: return false
+        if (!panelHasContent()) return false
+        refreshPanelContext()
+        val rootHeight = root.height
+        val cap = if (rootHeight > 0) (rootHeight * 0.48f).toInt() else panelDp(198)
+        val height = minOf(panelDp(198), cap).coerceAtLeast(panelDp(120))
+        scroller.layoutParams = (scroller.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height)).apply {
+            this.height = height
+        }
+        container.visibility = View.VISIBLE
+        panelShown = true
+        val firstTarget = panelInteractive.firstOrNull() ?: scroller
+        firstTarget.requestFocus()
+        if (returnFocus) keepVisible()
+        return true
+    }
+
+    private fun hidePanel(returnFocus: Boolean) {
+        val container = panelExtension ?: return
+        if (container.visibility == View.GONE && !panelShown) return
+        val hadFocus = panelShown && (panelScroll?.findFocus() != null || container.findFocus() != null)
+        panelShown = false
+        container.visibility = View.GONE
+        if (returnFocus && hadFocus) {
+            val target = lastCastTile?.takeIf { it.visibility == View.VISIBLE }
+                ?: castRow?.getChildAt(0)?.takeIf { it.visibility == View.VISIBLE }
+                ?: seekBar
+            target?.requestFocus()
+        }
+    }
+
     private fun bindCast(cast: List<PlayerCastMember>) {
         val section = castSection ?: return
         val row = castRow ?: return
@@ -1347,6 +2101,17 @@ class PlayerChrome(
         cast.forEach { member ->
             val itemView = row.inflateCastTile()
             itemView.nextFocusDownId = R.id.chrome_seekbar
+            itemView.id = View.generateViewId()
+            itemView.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) lastCastTile = v
+            }
+            itemView.setOnKeyListener { v, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+                    showPanelFromCast(v)
+                } else {
+                    false
+                }
+            }
             itemView.findViewById<TextView>(R.id.cast_member_name).text = member.name
             itemView.findViewById<TextView>(R.id.cast_member_character).apply {
                 val character = member.character

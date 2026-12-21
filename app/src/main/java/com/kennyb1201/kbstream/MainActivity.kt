@@ -104,6 +104,7 @@ import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
 import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.data.player.EpisodePanelStore
+import com.kennyb1201.kbstream.data.player.buildLaunchPanelJson
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.PlayedLinkDebridRules
@@ -6490,6 +6491,10 @@ fun AppRoot(
                         current.episode
                     )
                     val bandCast = episodeBandCast(storedEpisode, current.cast)
+                    launchPayloads["panel_json"] = buildLaunchPanelJson(
+                        current.parentId, current.parentType, current.season, current.episode,
+                        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null
+                    )
                     val castArray = JSONArray()
                     bandCast.forEach { member ->
                         val obj = JSONObject().apply {

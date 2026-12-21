@@ -114,8 +114,11 @@ import com.kennyb1201.kbstream.ui.iptv.GuideScreen
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.ui.player.PickerAdapter.Companion.bindBadgeRow
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
+import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
+import com.kennyb1201.kbstream.data.player.PlayerPanelData
+import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.LanePoolDataSourceFactory
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
@@ -3253,6 +3256,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private val wrongLanguageWarnedUrls = mutableSetOf<String>()
     private var lastAudioVerdictKey = ""
     private var castMembers: List<PlayerCastMember> = emptyList()
+    private var panelData: PlayerPanelData = PlayerPanelData()
     /*
      * Episode count of the season being played — the season's FULL list, not
      * just the aired ones, so `nextEpisodeTarget()` (below, past the tooling's
@@ -5102,6 +5106,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
 
+        panelData = PlayerPanelData.parse(intent.playerPayload(this, "panel_json")) ?: PlayerPanelData()
+
         // The band is NOT populated here any more (spec 2026-11-30, F1.2). The
         // shared chrome's `bindCast` is the one population path on both engines:
         // this block attached its own listener and rebuilt nothing on a repaint,
@@ -5113,6 +5119,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // band is populated and pressable from setup all the same, and every
         // repaint re-binds it through the same path.
         chrome?.refreshCastBand()
+        chrome?.refreshPanel()
 
         initBingeScheme()
         // The stream id names the FILE; the scheme maps the file to its TMDB
@@ -14368,6 +14375,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // Resuming — hide overlay instantly
                 hideControls()
             }
+            chrome?.refreshPanelContext()
         }
     }
 
@@ -17156,6 +17164,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpThumb.setImageDrawable(null)
         }
 
+        val nextGuestsStrip = findViewById<LinearLayout>(R.id.next_up_guests)
+        bindNextUpGuests(
+            nextGuestsStrip,
+            EpisodePanelStore.episode(parentId, targetSeason, targetEpisode)?.guestCast.orEmpty()
+        )
         applyPlayerPanelTheme()
         // The end of every episode: the panel used to appear in one frame and
         // snatch focus in the same one. It now fades up where it is, with the
@@ -20225,8 +20238,38 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         episodeTitle = episodeTitle,
         overview = overview,
         badges = currentBadges,
-        cast = castMembers
+        cast = castMembers,
+        panel = panelData
     )
+
+    override fun chromeSegment(positionMs: Long): PanelSegment? {
+        val stamp = effectiveIntroStamps().firstOrNull { AutoSkipRules.isInside(it, positionMs) }
+            ?: return null
+        return when (stamp.type) {
+            IntroDbMarkerType.Intro -> PanelSegment.Intro
+            IntroDbMarkerType.Recap -> PanelSegment.Recap
+            IntroDbMarkerType.Credits -> PanelSegment.Credits
+            IntroDbMarkerType.PostCredits -> PanelSegment.PostCredits
+            else -> null
+        }
+    }
+
+    override fun onChromeBonusVideoPressed(video: PlayerPanelVideo) {
+        DetailTrailerLaunch.play(
+            context = this,
+            scope = lifecycleScope,
+            video = com.kennyb1201.kbstream.data.tmdb.TmdbVideo(
+                key = video.key,
+                site = video.site,
+                type = video.type,
+                name = video.name.takeIf { it.isNotBlank() }
+            ),
+            imdbId = panelData.imdbId,
+            tmdbId = panelData.tmdbId,
+            type = panelData.type,
+            titleName = panelData.title
+        )
+    }
 
     /**
      * A cast tile in the overlay's band was pressed (spec 2026-11-30, F1.1).

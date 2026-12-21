@@ -281,7 +281,7 @@
   "sites": [
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7358,
+      "line": 7383,
       "shape": "named:placeholder",
       "literal": "••••",
       "category": "ALLOWLIST",
@@ -641,7 +641,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt",
-      "line": 3588,
+      "line": 3592,
       "shape": "named:label",
       "literal": "detail.load",
       "category": "ALLOWLIST",
@@ -865,7 +865,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-      "line": 334,
+      "line": 335,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -873,7 +873,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-      "line": 2361,
+      "line": 2362,
       "shape": "named:text",
       "literal": "KBSTREAM",
       "category": "ALLOWLIST",
@@ -921,7 +921,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt",
-      "line": 4924,
+      "line": 4925,
       "shape": "named:label",
       "literal": "-0.5",
       "category": "ALLOWLIST",
@@ -929,7 +929,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt",
-      "line": 4938,
+      "line": 4939,
       "shape": "named:label",
       "literal": "+0.5",
       "category": "ALLOWLIST",

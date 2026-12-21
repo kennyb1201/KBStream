@@ -591,6 +591,21 @@
          is down. Declared after the overlay so it paints above it, and anchored
          to the layer rather than the overlay so it keeps the exact bottom-start
          placement it had as a direct child of the activity's FrameLayout. -->
+    <!-- Below-cast episode panel extension. Empty here on purpose: PlayerChrome
+         builds its scroll view in code, because the fixed television chrome must
+         not become a scrolling page (see PlayerOverlayFitContractTest). It is
+         GONE at summon and only overlays the lower area while focus is inside
+         it, so existing chrome geometry is unchanged. -->
+    <FrameLayout
+        android:id="@+id/chrome_panel_extension"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginHorizontal="48dp"
+        android:layout_marginBottom="16dp"
+        android:elevation="8dp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/chrome_skip_intro"
         android:layout_width="wrap_content"
