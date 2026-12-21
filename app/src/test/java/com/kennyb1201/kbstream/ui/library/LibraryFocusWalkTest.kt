@@ -45,8 +45,10 @@ import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import java.io.File
 import java.time.YearMonth
 import kotlinx.coroutines.launch
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +82,34 @@ class LibraryFocusWalkTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Before
+    fun watchForHang() {
+        val watchdog = Thread({
+            try {
+                Thread.sleep(45_000)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            val trace = Thread.getAllStackTraces().entries.joinToString("\n\n") { (thread, stack) ->
+                "Thread \"${thread.name}\" state=${thread.state}\n" +
+                    stack.joinToString("\n") { "    at $it" }
+            }
+            val dirs = listOf(
+                File("build/reports/tests/testDebugUnitTest"),
+                File("app/build/reports/tests/testDebugUnitTest")
+            )
+            dirs.forEach { dir ->
+                runCatching {
+                    dir.mkdirs()
+                    File(dir, "hang.txt").writeText(trace)
+                }
+            }
+            Runtime.getRuntime().halt(1)
+        }, "library-focus-walk-watchdog")
+        watchdog.isDaemon = true
+        watchdog.start()
+    }
 
     @Test
     fun `ALL walks filter to type to sort to grid and back`() {
