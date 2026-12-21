@@ -1067,6 +1067,17 @@ private fun CollectionPosterTile(
             .width(tileWidth)
             .onFocusChanged { focused = it.hasFocus }
     ) {
+        val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+            title = part.title ?: part.name ?: "Collection movie",
+            tmdbId = part.id,
+            mediaType = "movie",
+            year = null,
+            posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
+            watched = isWatched,
+            partiallyWatched = isPartiallyWatched,
+            onClick = onClick,
+            onPlayManually = onLongClick
+        )
         GlobalPosterCard(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
             contentDescription = part.title
@@ -1076,6 +1087,7 @@ private fun CollectionPosterTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             // A collection part carries only a poster; the shared resolver

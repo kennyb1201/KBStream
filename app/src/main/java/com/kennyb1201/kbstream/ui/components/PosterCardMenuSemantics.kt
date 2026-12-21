@@ -200,3 +200,65 @@ fun rememberPosterCardMenuActions(
         onHide = onHide
     )
 }
+
+/** Title-target overload for grid/rail cards that only carry title metadata. */
+@Composable
+fun rememberPosterCardMenuActions(
+    title: String,
+    tmdbId: Int?,
+    mediaType: String,
+    year: Int?,
+    posterUrl: String?,
+    imdbId: String? = null,
+    watched: Boolean = false,
+    partiallyWatched: Boolean = false,
+    onClick: () -> Unit,
+    onPlayManually: (() -> Unit)? = null,
+    callerRows: List<PosterMenuCallerRow> = emptyList(),
+    callers: Map<String, () -> Unit> = emptyMap()
+): List<KBCustomAction> {
+    val host = LocalPosterMenuHost.current
+    val labels = rememberPosterMenuLabelBundle()
+    val feedback = rememberKBFeedback()
+    val libraryTarget = LibraryAddTarget(
+        mediaType = mediaType,
+        imdbId = imdbId,
+        tmdbId = tmdbId,
+        title = title,
+        year = year,
+        posterUrl = posterUrl
+    )
+    val hide = hideTarget(
+        title,
+        mediaType,
+        posterUrl,
+        listOf(imdbId, tmdbId?.toString()),
+        year = year
+    )
+    val spec = PosterMenuSpec(
+        hasLibrary = true,
+        hasHide = hide != null,
+        hasReminder = mediaType == "series",
+        hasTaste = hide != null,
+        hasGoToDetails = true,
+        hasWatchedToggle = true,
+        watched = when {
+            partiallyWatched -> WatchedState.PARTLY
+            watched -> WatchedState.FULLY
+            else -> WatchedState.NONE
+        },
+        callerRows = callerRows
+    )
+    return posterCardMenuActions(
+        context = LocalContext.current,
+        labels = labels,
+        spec = spec,
+        host = host,
+        feedback = feedback,
+        libraryTarget = libraryTarget,
+        hideTarget = hide,
+        callers = callers,
+        onClick = onClick,
+        onPlayManually = onPlayManually
+    )
+}

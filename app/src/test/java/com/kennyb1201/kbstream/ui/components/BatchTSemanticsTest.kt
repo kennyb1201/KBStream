@@ -157,84 +157,74 @@ class BatchTSemanticsTest {
     }
 
     @Test
-    fun `home tv family matches rows and caller spy fires`() {
-        assertFamily("home_tv", PosterMenuSpec(
-            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
-            hasWatchedToggle = true, watched = WatchedState.PARTLY,
-            callerRows = listOf(PosterMenuCallerRow(handlerKey = "remove_cw", label = "Remove from Continue Watching"))
-        ))
+    fun `TV PosterCard exposes menu labels and dispatches host and caller rows`() {
+        assertProductionCard(phone = false, watched = WatchedState.PARTLY, tag = "tv_card")
     }
 
     @Test
-    fun `home phone family matches rows and caller spy fires`() {
-        assertFamily("home_phone", PosterMenuSpec(
-            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
-            hasWatchedToggle = true, watched = WatchedState.FULLY,
-            callerRows = listOf(PosterMenuCallerRow(handlerKey = "remove_cw", label = "Remove from Continue Watching"))
-        ))
+    fun `phone TouchPosterCard exposes menu labels and dispatches host and caller rows`() {
+        assertProductionCard(phone = true, watched = WatchedState.FULLY, tag = "phone_card")
     }
 
-    @Test fun `library tv family matches rows`() = assertLibraryFamily("library_tv", WatchedState.NONE)
-
-    @Test fun `library phone family matches rows`() = assertLibraryFamily("library_phone", WatchedState.PARTLY)
-
-    @Test fun `search tv family matches rows`() = assertLibraryFamily("search_tv", WatchedState.FULLY)
-
-    @Test fun `search phone family matches rows`() = assertLibraryFamily("search_phone", WatchedState.NONE)
-
-    @Test fun `detail related tv family matches rows`() = assertLibraryFamily("detail_tv", WatchedState.PARTLY)
-
-    @Test fun `detail related phone family matches rows`() = assertLibraryFamily("detail_phone", WatchedState.FULLY)
-
-    @Test fun `ratings grid tv family matches rows`() = assertLibraryFamily("ratings_tv", WatchedState.NONE)
-
-    @Test fun `ratings grid phone family matches rows`() = assertLibraryFamily("ratings_phone", WatchedState.PARTLY)
-
-    @Test fun `actor collection tag grid tv family matches rows`() = assertLibraryFamily("grid_tv", WatchedState.FULLY)
-
-    @Test fun `actor collection tag grid phone family matches rows`() = assertLibraryFamily("grid_phone", WatchedState.NONE)
-
-    private fun assertLibraryFamily(tag: String, watched: WatchedState) {
-        assertFamily(tag, PosterMenuSpec(
-            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
-            hasWatchedToggle = true, watched = watched
-        ))
-    }
-
-    private fun assertFamily(tag: String, spec: PosterMenuSpec) {
+    private fun assertProductionCard(phone: Boolean, watched: WatchedState, tag: String) {
         val calls = mutableListOf<String>()
         val host = PosterMenuHostState()
-        val expected = posterMenuRows(labels, spec).map { it.label }
-        val derived = buildMap<PosterMenuActionId, () -> Unit> {
-            PosterMenuActionId.entries.forEach { id ->
-                put(id) { calls += id.name }
-            }
-        }
-        val callers = spec.callerRows.associate { row -> row.handlerKey to ({ calls += row.handlerKey }) }
-        val actions = posterMenuRows(labels, spec).toKBCustomActions(
-            PosterMenuHandlers(derived = derived, callers = callers)
+        val listTarget = LibraryAddTarget("movie", "tt1", 1, "Seed", 2026, null)
+        val hide = HideTarget("Seed", "movie", null, listOf("tt1", "1"), 2026)
+        val spec = PosterMenuSpec(
+            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
+            hasWatchedToggle = true, watched = watched,
+            callerRows = listOf(PosterMenuCallerRow(handlerKey = "remove_cw", label = "Remove from Continue Watching"))
+        )
+        val actions = posterCardMenuActions(
+            context = androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            labels = labels,
+            spec = spec,
+            host = host,
+            feedback = KBFeedbackState(),
+            libraryTarget = listTarget,
+            hideTarget = hide,
+            callers = mapOf("remove_cw" to { calls += "remove_cw" }),
+            onClick = { calls += "click" },
+            onPlayManually = { calls += "long" }
         )
         composeRule.setContent {
             CompositionLocalProvider(LocalPosterMenuHost provides host) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .testTag(tag)
-                        .kbCustomActions(actions = actions)
-                )
+                if (phone) {
+                    com.kennyb1201.kbstream.ui.components.touch.PosterCard(
+                        posterUrl = null,
+                        contentDescription = "Seed",
+                        isWatched = watched == WatchedState.FULLY,
+                        isPartiallyWatched = watched == WatchedState.PARTLY,
+                        onClick = {},
+                        onLongClick = {},
+                        modifier = Modifier.size(100.dp, 150.dp).testTag(tag),
+                        semanticsActions = actions
+                    )
+                } else {
+                    PosterCard(
+                        posterUrl = null,
+                        contentDescription = "Seed",
+                        isWatched = watched == WatchedState.FULLY,
+                        isPartiallyWatched = watched == WatchedState.PARTLY,
+                        onClick = {},
+                        onLongClick = {},
+                        modifier = Modifier.size(100.dp, 150.dp).testTag(tag),
+                        semanticsActions = actions
+                    )
+                }
             }
         }
         composeRule.waitForIdle()
         val exposed = composeRule.onNodeWithTag(tag)
             .fetchSemanticsNode().config[SemanticsProperties.CustomActions]
-        assertEquals(expected, exposed.map { it.label })
+        assertEquals(posterMenuRows(labels, spec).map { it.label }, exposed.map { it.label })
         actions.first { it.label == "Add to list…" }.onAction()
-        assertEquals(PosterMenuActionId.ADD_TO_LIST.name, calls.last())
-        val caller = spec.callerRows.firstOrNull()
-        if (caller != null) {
-            actions.first { it.label == caller.label }.onAction()
-            assertEquals(caller.handlerKey, calls.last())
-        }
+        assertNotNull(host.libraryPickTarget)
+        actions.first { it.label == "Rate this title" }.onAction()
+        assertNotNull(host.ratingTarget)
+        actions.first { it.label == "Remove from Continue Watching" }.onAction()
+        assertEquals(listOf("remove_cw"), calls)
     }
 
     private fun findMainRoot(): File {

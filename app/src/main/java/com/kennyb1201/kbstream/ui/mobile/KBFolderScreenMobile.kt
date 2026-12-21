@@ -371,6 +371,17 @@ fun KBFolderScreenMobile(
                                     { menuTarget = item }
                                 }
                                 val tileModifier = remember { Modifier.fillMaxWidth() }
+                                val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+                                    title = item.title ?: "Untitled",
+                                    tmdbId = item.tmdbId,
+                                    mediaType = item.type,
+                                    year = item.year?.take(4)?.toIntOrNull(),
+                                    posterUrl = item.posterUrl,
+                                    watched = mobileKbWatchedKeys(item, resolvedIds).any { it in watchedKeys },
+                                    partiallyWatched = mobileKbWatchedKeys(item, resolvedIds).any { it in partialWatchedKeys },
+                                    onClick = tileClick,
+                                    onPlayManually = tileLongClick
+                                )
                                 TouchGlobalPosterTile(
                                     posterUrl = item.posterUrl,
                                     backdropUrl = item.backdropUrl,
@@ -384,6 +395,7 @@ fun KBFolderScreenMobile(
                                             .any { it in partialWatchedKeys },
                                     onClick = tileClick,
                                     onLongClick = tileLongClick,
+                                    semanticsActions = menuActions,
                                     modifier = tileModifier
                                 )
                                 // The grid's captions honour the same three

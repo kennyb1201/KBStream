@@ -667,6 +667,19 @@ fun CatalogGridScreen(
                                 )
                                 .onFocusChanged { focused = it.hasFocus }
                         ) {
+                            val isWatched = viewModel.watchedKey(meta.id, meta.type) in watchedKeys
+                            val isPartial = viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
+                            val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+                                title = meta.name,
+                                tmdbId = meta.id.toIntOrNull(),
+                                mediaType = meta.type,
+                                year = meta.releaseInfo?.take(4)?.toIntOrNull(),
+                                posterUrl = meta.poster,
+                                watched = isWatched,
+                                partiallyWatched = isPartial,
+                                onClick = tileClick,
+                                onPlayManually = tileLongClick
+                            )
                             GlobalPosterCard(
                                 posterUrl = meta.poster,
                                 backdropUrl = meta.background,
@@ -685,6 +698,7 @@ fun CatalogGridScreen(
                                 // that are remembered here.
                                 onClick = tileClick,
                                 onLongClick = tileLongClick,
+                                semanticsActions = menuActions,
                                 posterWidth = posterSize.width,
                                 posterHeight = posterSize.height,
                                 // The add-on art above may be present; the

@@ -1864,6 +1864,17 @@ private fun ActorCreditCard(
             .padding(end = 12.dp)
             .onFocusChanged { focused = it.hasFocus }
     ) {
+        val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+            title = credit.title ?: credit.name ?: "",
+            tmdbId = credit.id,
+            mediaType = credit.mediaType ?: "movie",
+            year = null,
+            posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
+            watched = isWatched,
+            partiallyWatched = isPartiallyWatched,
+            onClick = onClick,
+            onPlayManually = onLongClick
+        )
         GlobalPosterCard(
             posterUrl = remember(credit.posterPath) { credit.posterPath?.let { TmdbRepository.POSTER_BASE + it } },
             contentDescription = credit.title ?: credit.name ?: "",
@@ -1871,6 +1882,7 @@ private fun ActorCreditCard(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             // A credit carries only a poster; the shared resolver fills in the

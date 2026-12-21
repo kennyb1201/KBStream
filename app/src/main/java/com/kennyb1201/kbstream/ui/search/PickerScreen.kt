@@ -658,6 +658,17 @@ private fun PickerTile(
                 if (it.hasFocus) onFocus()
             }
     ) {
+        val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+            title = candidate.name,
+            tmdbId = candidate.id.toIntOrNull(),
+            mediaType = candidate.type,
+            year = null,
+            posterUrl = posterUrlOf(candidate),
+            watched = candidate.completeWatched,
+            partiallyWatched = candidate.partiallyWatched,
+            onClick = { onOpen(candidate) },
+            onPlayManually = onLongPress
+        )
         GlobalPosterCard(
             posterUrl = posterUrlOf(candidate),
             contentDescription = candidate.name,
@@ -672,6 +683,7 @@ private fun PickerTile(
             // The hold is the menu, the press stays the Detail page: the card
             // tells the two apart itself, so a long press never also clicks.
             onLongClick = onLongPress,
+            semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             // Its own id and type, so the shared art resolver fills in the

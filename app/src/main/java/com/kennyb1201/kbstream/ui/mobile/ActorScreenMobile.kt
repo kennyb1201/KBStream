@@ -800,6 +800,17 @@ private fun CreditTile(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+            title = credit.title ?: credit.name ?: "",
+            tmdbId = credit.id,
+            mediaType = credit.mediaType ?: if (credit.firstAirDate != null) "tv" else "movie",
+            year = (credit.releaseDate ?: credit.firstAirDate)?.take(4)?.toIntOrNull(),
+            posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
+            watched = isWatched,
+            partiallyWatched = isPartiallyWatched,
+            onClick = onClick,
+            onPlayManually = onLongClick
+        )
         // Shape follows Settings' global landscape switch ("Landscape Posters
         // Everywhere"), like every other catalog surface on the phone.
         TouchGlobalPosterTile(
@@ -809,6 +820,7 @@ private fun CreditTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             artId = credit.id.toString(),
             artType = credit.mediaType
                 ?: if (credit.firstAirDate != null) "tv" else "movie",

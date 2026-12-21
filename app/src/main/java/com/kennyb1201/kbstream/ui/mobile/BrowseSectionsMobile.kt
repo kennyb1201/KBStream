@@ -845,6 +845,17 @@ private fun BrowseTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+        title = item.item.title ?: item.item.name ?: "",
+        tmdbId = item.item.id,
+        mediaType = item.mediaType,
+        year = (item.item.releaseDate ?: item.item.firstAirDate)?.take(4)?.toIntOrNull(),
+        posterUrl = item.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched,
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     Column(
         modifier = Modifier.width(width),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -859,6 +870,7 @@ private fun BrowseTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             artId = item.item.id.toString(),
             artType = item.mediaType,
             posterWidth = posterSize.width,

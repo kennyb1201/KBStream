@@ -686,6 +686,17 @@ private fun CatalogTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+        title = meta.name,
+        tmdbId = meta.id.toIntOrNull(),
+        mediaType = meta.type,
+        year = meta.releaseInfo?.take(4)?.toIntOrNull(),
+        posterUrl = meta.poster,
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched,
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     Column(modifier = modifier.fillMaxWidth()) {
         // The shared touch tile: it takes the grid cell's width and sets the
         // height, so a landscape cell is a real 16:9 card rather than a poster
@@ -700,6 +711,7 @@ private fun CatalogTile(
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
+            semanticsActions = menuActions,
             backdropUrl = meta.background,
             artId = meta.id,
             artType = meta.type,

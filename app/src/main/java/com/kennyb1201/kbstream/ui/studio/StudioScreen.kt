@@ -1250,6 +1250,17 @@ private fun StudioRailRow(
                         .padding(end = 12.dp)
                         .onFocusChanged { focused = it.hasFocus }
                 ) {
+                    val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+                        title = studioItem.item.title ?: studioItem.item.name ?: "",
+                        tmdbId = studioItem.item.id,
+                        mediaType = rawMediaType,
+                        year = (studioItem.item.releaseDate ?: studioItem.item.firstAirDate)?.take(4)?.toIntOrNull(),
+                        posterUrl = studioItem.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
+                        watched = watched,
+                        partiallyWatched = watchedPartially,
+                        onClick = cardClick,
+                        onPlayManually = cardLongClick
+                    )
                     GlobalPosterCard(
                         posterUrl = studioItem.item.posterPath
                             ?.let { "${TmdbRepository.POSTER_BASE}$it" },
@@ -1261,6 +1272,7 @@ private fun StudioRailRow(
                         isPartiallyWatched = watchedPartially,
                         onClick = cardClick,
                         onLongClick = cardLongClick,
+                        semanticsActions = menuActions,
                         posterWidth = posterSize.width,
                         posterHeight = posterSize.height,
                         // The discover item ships a backdrop; the resolver adds

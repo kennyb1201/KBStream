@@ -644,6 +644,17 @@ private fun CollectionPartTile(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
+            title = part.title ?: part.name ?: "Collection movie",
+            tmdbId = part.id,
+            mediaType = "movie",
+            year = null,
+            posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
+            watched = isWatched,
+            partiallyWatched = isPartiallyWatched,
+            onClick = onClick,
+            onPlayManually = onLongClick
+        )
         // A collection PART is a real title (always a movie), so it follows the
         // global landscape switch like every other title tile.
         Box {
@@ -654,6 +665,7 @@ private fun CollectionPartTile(
                 isPartiallyWatched = isPartiallyWatched,
                 onClick = onClick,
                 onLongClick = onLongClick,
+                semanticsActions = menuActions,
                 artId = part.id.toString(),
                 artType = "movie",
                 modifier = Modifier.fillMaxWidth()
