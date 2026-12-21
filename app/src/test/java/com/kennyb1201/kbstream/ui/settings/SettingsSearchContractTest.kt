@@ -84,7 +84,13 @@ class SettingsSearchContractTest {
         return resolveEscapes(screen()).replace(
             Regex("""stringResource\(\s*R\.string\.(\w+)[^)]*\)""")
         ) { match ->
-            val value = byKey[match.groupValues[1]] ?: match.value
+            val value = byKey[match.groupValues[1]]
+                ?.replace("&amp;", "&")
+                ?.replace("&lt;", "<")
+                ?.replace("&gt;", ">")
+                ?.replace("&apos;", "'")
+                ?.replace("&quot;", "\"")
+                ?: match.value
             "\"" + value.replace("\\'", "'").replace("\\\"", "\\\"") + "\""
         }
     }
@@ -138,10 +144,19 @@ class SettingsSearchContractTest {
         // focusable and reachable by scrolling, yet no query can ever name it.
         // The label literal is read with its escapes resolved, so a row written
         // with an arrow escape is matched as the arrow it draws.
-        val drawn = Regex("""ToggleRow\(\s*label = \x22([^\x22]+)\x22""")
-            .findAll(resolvedScreen())
-            .map { resolveEscapes(it.groupValues[1]) }
+        val resolved = resolvedScreen()
+        val rows = Regex("""ToggleRow\((?s).*?onToggle =""")
+            .findAll(resolved)
+            .map { call ->
+                val label = Regex("""label = \x22([^\x22]+)\x22""")
+                    .find(call.value)?.groupValues?.get(1)
+                val searchLabel = Regex("""searchLabel = \x22([^\x22]+)\x22""")
+                    .find(call.value)?.groupValues?.get(1)
+                label to searchLabel
+            }
+            .filter { it.first != null }
             .toList()
+        val drawn = rows.map { it.first!!.let(::resolveEscapes) }
         assertTrue(
             "the pattern no longer finds known rows, so it proves nothing",
             drawn.containsAll(
@@ -149,10 +164,13 @@ class SettingsSearchContractTest {
             )
         )
         val indexed = SettingsSearchIndex.entries.map { it.label }.toSet()
+        val unindexed = rows.filter { (label, searchLabel) ->
+            !indexed.contains(resolveEscapes(searchLabel ?: label!!))
+        }.map { it.first!! }
         assertEquals(
             "these rows are drawn but no query can find them",
             emptyList<String>(),
-            drawn.filterNot { indexed.contains(it) }
+            unindexed
         )
     }
 
@@ -398,7 +416,10 @@ class SettingsSearchContractTest {
         // the ROW - it jumps to the NavigationRow that opens the stats screen, not
         // to the heading. What this test guards is a heading carrying an entry of
         // its own that jumps nowhere, and that is still true of every heading here.
-        val namedLikeItsOnlyRow = setOf("viewing stats")
+        // "App Language" and "Region" follow the same shape: each heading opens
+        // a pane whose single NavigationRow carries the heading's own name, and
+        // the index entry is that row (the field the Language pane labels).
+        val namedLikeItsOnlyRow = setOf("viewing stats", "app language", "region")
         assertEquals(
             "a heading text is also an index label, so the heading would show up as a result",
             emptySet<String>(),

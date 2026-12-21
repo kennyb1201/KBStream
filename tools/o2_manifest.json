@@ -961,7 +961,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6069,
+      "line": 6070,
       "shape": "named:label",
       "literal": "settings-list-glide",
       "category": "ALLOWLIST",
@@ -969,7 +969,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6072,
+      "line": 6073,
       "shape": "named:label",
       "literal": "settings-list-glide",
       "category": "ALLOWLIST",
@@ -977,7 +977,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6120,
+      "line": 6121,
       "shape": "named:label",
       "literal": "settings",
       "category": "ALLOWLIST",
@@ -985,7 +985,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6151,
+      "line": 6152,
       "shape": "named:label",
       "literal": "settings-glide",
       "category": "ALLOWLIST",
@@ -993,7 +993,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6154,
+      "line": 6155,
       "shape": "named:label",
       "literal": "settings-glide",
       "category": "ALLOWLIST",

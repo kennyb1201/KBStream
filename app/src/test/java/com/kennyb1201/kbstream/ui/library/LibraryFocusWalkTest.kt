@@ -1,6 +1,9 @@
 package com.kennyb1201.kbstream.ui.library
 
 import android.app.Application
+import android.app.UiModeManager
+import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +38,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
 import com.kennyb1201.kbstream.ui.components.rememberPosterMenuHostState
@@ -47,9 +52,11 @@ import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import java.time.YearMonth
 import kotlinx.coroutines.launch
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -80,6 +87,19 @@ class LibraryFocusWalkTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    /**
+     * The walk is the TV walk. Other Robolectric tests share this sandbox and
+     * the manifest application calls FormFactor.init on a phone-shaped device,
+     * so pin the cached answer back to TV before composing the library.
+     */
+    @Before
+    fun forceTvFormFactor() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val uiMode = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        shadowOf(uiMode).setCurrentModeType(Configuration.UI_MODE_TYPE_TELEVISION)
+        FormFactor.init(context)
+    }
 
     @Test
     fun `ALL walks filter to type to sort to grid and back`() {

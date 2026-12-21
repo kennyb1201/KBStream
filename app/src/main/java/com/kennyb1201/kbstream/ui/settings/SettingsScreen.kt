@@ -4958,6 +4958,7 @@ fun SettingsScreen(
                         R.string.settings_limit_browse_chips_to_language_catalogs,
                         AppLanguage.filterLanguageName(appLanguage)
                     ),
+                    searchLabel = stringResource(R.string.settings_english_only_browse_discover),
                     checked = browseEnglishOnly,
                     onToggle = {
                         browseEnglishOnly = it
