@@ -335,7 +335,10 @@ private fun LibraryWalkHost(
         // selected chip is outside the first composed window.
         withFrameNanos { }
         val index = LibraryFilter.entries.indexOf(state.filter)
-        if (index >= 0) runCatching { stripFocus.stripState.scrollToItem(index) }
+        val visible = stripFocus.stripState.layoutInfo.visibleItemsInfo.any { it.index == index }
+        if (index >= 0 && !visible) {
+            runCatching { stripFocus.stripState.scrollToItem(index) }
+        }
         var attempts = 0
         var landed = false
         while (!landed && attempts < 40) {
