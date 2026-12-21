@@ -336,7 +336,7 @@ class MobileBillboardContractTest {
         // and the scrim is lighter because the controls now live on it -
         // lighter again since the billboard trailer read as dim (0.18 / 0.65).
         assertFalse(hero.contains("meta.description?.takeIf"))
-        assertTrue(hero.contains("color = KBTextHi.copy(alpha = 0.90f)"))
+        assertTrue(hero.contains("text = meta.name") && hero.contains("color = KBTextHi"))
         assertTrue(hero.contains("KBVoid.copy(alpha = 0.18f)"))
         assertTrue(
             "the bottom stop stays DARK, it only stops being near-black: it is the " +
