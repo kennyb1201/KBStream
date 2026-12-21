@@ -1903,11 +1903,11 @@ class PlayerChrome(
         }
 
         // Chapter jump list (only when a titled chapter exists).
-        val titledChapters = chapterMarks.filter { it.title.isNotBlank() }
+        val titledChapters = chapterMarks.filter { !it.title.isNullOrBlank() }
         if (titledChapters.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_chapters)
             titledChapters.forEach { mark ->
-                val rowText = mark.title.trim() + sep + panelChapterClock(mark.timeMs)
+                val rowText = mark.title.orEmpty().trim() + sep + panelChapterClock(mark.timeMs)
                 val row = panelBody(
                     rowText,
                     sizeSp = 12f,

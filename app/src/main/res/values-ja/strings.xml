@@ -2160,7 +2160,6 @@
     <string name="panel_facts">情報</string>
     <string name="panel_director">監督</string>
     <string name="panel_writer">脚本</string>
-    <string name="panel_dot">%1$s · %2$s</string>
     <string name="panel_label_value">%1$s: %2$s</string>
     <string name="panel_badge_mid_season">シーズン中盤の最終回</string>
     <string name="panel_badge_season">シーズンフィナーレ</string>

@@ -2378,7 +2378,6 @@
     <string name="panel_facts">FACTS</string>
     <string name="panel_director">Director</string>
     <string name="panel_writer">Writer</string>
-    <string name="panel_dot">%1$s · %2$s</string>
     <string name="panel_label_value">%1$s: %2$s</string>
     <string name="panel_badge_mid_season">MID-SEASON FINALE</string>
     <string name="panel_badge_season">SEASON FINALE</string>

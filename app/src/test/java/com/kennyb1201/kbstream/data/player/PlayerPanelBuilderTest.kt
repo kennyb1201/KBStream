@@ -45,8 +45,7 @@ class PlayerPanelBuilderTest {
     )
 
     private fun detail(
-        isMovie: Boolean = false,
-        kids: Boolean = false
+        isMovie: Boolean = false
     ) = TmdbDetail(
         id = 77,
         title = if (isMovie) "Film" else null,
@@ -214,7 +213,11 @@ class PlayerPanelBuilderTest {
         assertEquals("fr", panel.originalLanguage)
         assertEquals("2024-05-01", panel.airDate)
         assertEquals(
-            listOf("Director Person" to listOf("Director", "Writer"), "Extra Director" to listOf("Director")),
+            listOf(
+                "Director Person" to listOf("Director", "Writer"),
+                "Extra Director" to listOf("Director"),
+                "Writer Person" to listOf("Writer")
+            ),
             panel.crew.map { it.name to it.jobs }
         )
         // The helper only returns a certification when TMDB has one; with none

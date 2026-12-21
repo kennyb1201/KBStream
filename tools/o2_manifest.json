@@ -281,7 +281,7 @@
   "sites": [
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7383,
+      "line": 7375,
       "shape": "named:placeholder",
       "literal": "••••",
       "category": "ALLOWLIST",

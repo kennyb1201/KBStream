@@ -2173,7 +2173,6 @@
     <string name="panel_facts">FAKTEN</string>
     <string name="panel_director">Regie</string>
     <string name="panel_writer">Drehbuch</string>
-    <string name="panel_dot">%1$s · %2$s</string>
     <string name="panel_label_value">%1$s: %2$s</string>
     <string name="panel_badge_mid_season">MID-SEASON-FINALE</string>
     <string name="panel_badge_season">STAFFELFINALE</string>
