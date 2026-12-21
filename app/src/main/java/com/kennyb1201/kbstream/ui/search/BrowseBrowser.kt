@@ -651,7 +651,7 @@ private fun BrowseCategoryTab(
                         // amber wash the label just left, and an accent count
                         // there was the other half of the unreadable chip.
                         color = when {
-                            focused -> KBTextHi.copy(alpha = 0.8f)
+                            focused -> KBTextHi
                             selected -> KBAccent
                             else -> KBTextLo
                         },

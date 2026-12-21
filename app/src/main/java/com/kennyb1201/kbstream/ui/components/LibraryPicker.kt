@@ -1120,7 +1120,7 @@ private fun PickerAction(
             shape = KBShapePill,
             colors = androidx.tv.material3.SurfaceDefaults.colors(
                 containerColor = KBSurface.copy(alpha = 0.50f),
-                contentColor = KBTextLo.copy(alpha = 0.50f)
+                contentColor = KBTextLo
             )
         ) {
             Box(
@@ -1131,7 +1131,7 @@ private fun PickerAction(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBTextLo.copy(alpha = 0.50f)
+                    color = KBTextLo
                 )
             }
         }

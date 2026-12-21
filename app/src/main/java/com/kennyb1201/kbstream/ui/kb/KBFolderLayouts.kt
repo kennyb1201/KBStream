@@ -264,7 +264,7 @@ private fun RailTitle(
 
     Text(
         text = parts.joinToString(" · "),
-        color = KBTextHi.copy(alpha = 0.94f),
+        color = KBTextHi,
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(
             start = FolderSafeHorizontal,

@@ -2616,7 +2616,7 @@ internal fun ListsPane(
                             // the OTHER line that goes dim now that the fill is
                             // dark again.
                             color = if (focused || selected) {
-                                KBTextHi.copy(alpha = 0.82f)
+                                KBTextHi
                             } else {
                                 KBTextLo
                             }

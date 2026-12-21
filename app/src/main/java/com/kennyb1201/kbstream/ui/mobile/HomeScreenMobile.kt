@@ -2703,7 +2703,7 @@ private fun MobileHero(
                     // Near-white rather than the secondary gray: with the plot block
                     // gone this line is the only copy left on the art, so it carries
                     // the hero's identity instead of annotating it.
-                    color = KBTextHi.copy(alpha = 0.90f),
+                    color = KBTextHi,
                     style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Clip
@@ -4372,7 +4372,7 @@ private fun BillboardPageChevron(
                     Icons.Filled.ChevronLeft
                 },
                 contentDescription = if (forward) "Next title" else "Previous title",
-                tint = KBTextHi.copy(alpha = glyphAlpha),
+                tint = KBTextHi,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -4808,7 +4808,7 @@ private fun ContinueWatchingCard(
             episodeLabel?.let { label ->
                 Text(
                     text = label,
-                    color = KBTextHi.copy(alpha = 0.78f),
+                    color = KBTextHi,
                     style = com.kennyb1201.kbstream.ui.theme.KBType.cardMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -4822,7 +4822,7 @@ private fun ContinueWatchingCard(
                     ?.let { episodeTitle ->
                         Text(
                             text = episodeTitle,
-                            color = KBTextHi.copy(alpha = 0.88f),
+                            color = KBTextHi,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -4856,7 +4856,7 @@ private fun ContinueWatchingCard(
         timeLeft?.let { label ->
             Text(
                 text = label,
-                color = KBTextHi.copy(alpha = 0.90f),
+                color = KBTextHi,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -4957,7 +4957,7 @@ private fun UpcomingCard(
                 ?.let { fullDate ->
                     Text(
                         text = fullDate,
-                        color = KBTextHi.copy(alpha = 0.80f),
+                        color = KBTextHi,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
@@ -4976,7 +4976,7 @@ private fun UpcomingCard(
                 // episode the same way: `S2 E8`, unpadded. An Upcoming row
                 // always names a real pair, so the rule cannot answer null.
                 text = tvUpNextEpisodeLabel(episode.season, episode.episode).orEmpty(),
-                color = KBTextHi.copy(alpha = 0.78f),
+                color = KBTextHi,
                 style = com.kennyb1201.kbstream.ui.theme.KBType.cardMeta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -4989,7 +4989,7 @@ private fun UpcomingCard(
                     ?.let { episodeTitle ->
                         Text(
                             text = episodeTitle,
-                            color = KBTextHi.copy(alpha = 0.88f),
+                            color = KBTextHi,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

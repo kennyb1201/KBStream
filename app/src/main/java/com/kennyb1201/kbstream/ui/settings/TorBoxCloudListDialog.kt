@@ -542,7 +542,7 @@ private fun TorBoxItemRow(
                 ) {
                     Text(
                         text = item.name,
-                        color = if (inert) KBTextHi.copy(alpha = 0.55f) else KBTextHi,
+                        color = if (inert) KBTextLo else KBTextHi,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis

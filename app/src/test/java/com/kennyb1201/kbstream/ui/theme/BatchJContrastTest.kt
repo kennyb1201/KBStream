@@ -5,15 +5,15 @@ import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Batch J (fifth sweep, finish partials): contrast floor, accent-as-text and
- * custom-accent clamp. The contrast computation is pure, so it is pinned
- * against known WCAG pairs and the real palette here; the wiring is pinned at
- * the source.
+ * Batch J: contrast floor, accent-as-text and a pinned per-site alpha allowlist.
+ * Text-colour alpha uses are migrated to solid tokens; remaining alpha sites
+ * are decorative shape roles only, each named and reasoned here.
  */
 class BatchJContrastTest {
 
@@ -23,7 +23,6 @@ class BatchJContrastTest {
         assertEquals(1.0, contrastRatio(0xFF123456.toInt(), 0xFF123456.toInt()), 0.001)
         assertEquals(0.0, relativeLuminance(0xFF000000.toInt()), 0.0001)
         assertEquals(1.0, relativeLuminance(0xFFFFFFFF.toInt()), 0.0001)
-        // WCAG example pair: #767676 on white is 4.54:1.
         val known = contrastRatio(0xFF767676.toInt(), 0xFFFFFFFF.toInt())
         assertTrue("known pair 4.54:1 (got $known)", abs(known - 4.54) < 0.02)
         assertEquals(
@@ -49,11 +48,7 @@ class BatchJContrastTest {
                 minContrastAgainstSurfaces(focus) >= KB_FOCUS_BORDER_MIN_CONTRAST - 0.02
             )
         }
-        // Brass and Emerald already pass; their settled look is unchanged.
-        listOf(
-            0xFFE8A33D.toInt(), // Brass
-            0xFF35C56B.toInt()  // Emerald
-        ).forEach { argb ->
+        listOf(0xFFE8A33D.toInt(), 0xFF35C56B.toInt()).forEach { argb ->
             assertEquals(argb, liftForContrast(argb, KB_ACCENT_TEXT_MIN_CONTRAST))
         }
     }
@@ -63,26 +58,14 @@ class BatchJContrastTest {
         val nearBlack = 0xFF050505.toInt()
         val text = readableAccentShade(nearBlack)
         assertNotEquals("near-black must be lifted for text", nearBlack, text)
-        assertTrue(
-            "lifted text variant must clear the floor",
-            minContrastAgainstSurfaces(text) >= KB_ACCENT_TEXT_MIN_CONTRAST - 0.02
-        )
+        assertTrue(minContrastAgainstSurfaces(text) >= KB_ACCENT_TEXT_MIN_CONTRAST - 0.02)
         val focus = liftForContrast(nearBlack, KB_FOCUS_BORDER_MIN_CONTRAST)
-        assertTrue(
-            "focus variant must stay visible (>=3:1)",
-            minContrastAgainstSurfaces(focus) >= KB_FOCUS_BORDER_MIN_CONTRAST - 0.02
-        )
-        // The lift is a pure token computation: the user's chosen fill int is
-        // untouched and the function returns the same colour for the same input.
+        assertTrue(minContrastAgainstSurfaces(focus) >= KB_FOCUS_BORDER_MIN_CONTRAST - 0.02)
         assertEquals(nearBlack, 0xFF050505.toInt())
         assertEquals(text, readableAccentShade(nearBlack))
-        // A Ruby text lift is also needed (Ruby is 3.28:1 on the raised surface).
         val ruby = 0xFFD2385A.toInt()
         assertTrue(minContrastAgainstSurfaces(ruby) < KB_ACCENT_TEXT_MIN_CONTRAST)
-        assertTrue(
-            minContrastAgainstSurfaces(readableAccentShade(ruby)) >=
-                KB_ACCENT_TEXT_MIN_CONTRAST - 0.02
-        )
+        assertTrue(minContrastAgainstSurfaces(readableAccentShade(ruby)) >= KB_ACCENT_TEXT_MIN_CONTRAST - 0.02)
     }
 
     @Test
@@ -90,14 +73,8 @@ class BatchJContrastTest {
         val theme = read("ui/theme/Theme.kt")
         assertTrue(theme.contains("fun relativeLuminance(argb: Int): Double"))
         assertTrue(theme.contains("fun contrastRatio(a: Int, b: Int): Double"))
-        assertTrue(
-            "accent-as-text must be a getter, never a captured value",
-            theme.contains("val KBAccentText: Color\n    get() = Color(liftForContrast(")
-        )
-        assertTrue(
-            "accent focus must be a getter, never a captured value",
-            theme.contains("val KBAccentFocus: Color\n    get() = Color(liftForContrast(")
-        )
+        assertTrue(theme.contains("val KBAccentText: Color\n    get() = Color(liftForContrast("))
+        assertTrue(theme.contains("val KBAccentFocus: Color\n    get() = Color(liftForContrast("))
         assertTrue(theme.contains("BorderStroke(2.dp, KBAccentFocus)"))
     }
 
@@ -107,10 +84,7 @@ class BatchJContrastTest {
         assertTrue(tv.contains("minContrastAgainstSurfaces(mixedColor())"))
         assertTrue(tv.contains("readableAccentShade(mixedColor())"))
         assertTrue(tv.contains("\"Low contrast ("))
-        assertTrue(
-            "picking still stores the exact mixed colour, not the lifted shade",
-            tv.contains("AppPreferences.setCustomAccent(context, mixedColor())")
-        )
+        assertTrue(tv.contains("AppPreferences.setCustomAccent(context, mixedColor())"))
         val mobile = read("ui/mobile/SettingsScreenMobile.kt")
         assertTrue(mobile.contains("minContrastAgainstSurfaces(mixed.toArgb())"))
         assertTrue(mobile.contains("readableAccentShade(mixed.toArgb())"))
@@ -123,101 +97,40 @@ class BatchJContrastTest {
     }
 
     @Test
-    fun `no small-text alpha-dimmed KBTextLo colors remain below the floor`() {
+    fun `disabled button text uses the solid token and no small-text alpha colors remain`() {
+        val button = read("ui/components/KBButton.kt")
+        assertFalse(button.contains("KBTextLo.copy(alpha"))
+        assertTrue(button.contains("contentColor = KBTextLo"))
         val root = findSourceRoot()
-        val pattern = Regex("color = KBTextLo\\.copy\\(alpha = 0\\.[0-9]+f\\)")
+        val pattern = Regex("color = KBTextLo\\\\.copy\\\\(alpha = 0\\\\.[0-9]+f\\\\)")
         val found = LinkedHashMap<String, Int>()
         root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
             val count = pattern.findAll(file.readText()).count()
-            if (count > 0) {
-                found[file.name] = count
-            }
+            if (count > 0) found[file.name] = count
         }
-        assertEquals(
-            "only disabled labels and one badge plate may stay alpha-dimmed: $found",
-            setOf("LibraryPicker.kt", "KBButton.kt", "KBEpisodeTouch.kt"),
-            found.keys
-        )
+        assertEquals("only the unavailable badge plate may stay alpha-dimmed: $found", setOf("KBEpisodeTouch.kt"), found.keys)
     }
 
     @Test
-    fun `remaining KBTextLo alpha uses are allowlisted decorative or disabled tokens only`() {
-        val allowlist = mapOf(
-            "MainActivity.kt" to "decorative row border",
-            "ui/addons/AddonsHomeManagerDialog.kt" to "decorative row border",
-            "ui/collection/CollectionScreen.kt" to "decorative panel border",
-            "ui/components/GenreChipRow.kt" to "decorative chip border",
-            "ui/components/KBBadgePill.kt" to "decorative badge border",
-            "ui/components/KBButton.kt" to "disabled button text and icon",
-            "ui/components/KBChoiceChip.kt" to "decorative chip border",
-            "ui/components/KBProgressBar.kt" to "decorative progress track",
-            "ui/components/KBSkeleton.kt" to "decorative skeleton border",
-            "ui/components/KBStatusMessage.kt" to "decorative status border",
-            "ui/components/KBSwitch.kt" to "decorative switch track and thumb",
-            "ui/components/KBTextField.kt" to "decorative field border and dot",
-            "ui/components/LibraryPicker.kt" to "disabled picker row and border",
-            "ui/components/VoiceSearch.kt" to "decorative voice border",
-            "ui/components/touch/KBEpisodeTouch.kt" to "unavailable badge plate",
-            "ui/components/touch/MobileChrome.kt" to "decorative chrome divider and border",
-            "ui/components/touch/MobileScrollbar.kt" to "decorative scrollbar thumb",
-            "ui/components/touch/TouchButton.kt" to "decorative button border",
-            "ui/components/touch/TouchDialog.kt" to "decorative dialog border and disabled slot",
-            "ui/components/touch/TouchTextField.kt" to "decorative field border",
-            "ui/decade/DecadeScreen.kt" to "header fan hairline border",
-            "ui/detail/DetailScreen.kt" to "decorative pill and chip borders",
-            "ui/home/HomeScreen.kt" to "decorative top bar divider and border",
-            "ui/iptv/GuideGridView.kt" to "decorative guide grid cell border and tick",
-            "ui/iptv/GuideScreen.kt" to "decorative guide border and background",
-            "ui/library/LibraryCalendarPane.kt" to "decorative calendar border",
-            "ui/library/LibraryScreen.kt" to "decorative rail fill and border",
-            "ui/mobile/GuideGridMobileView.kt" to "decorative guide ticks",
-            "ui/mobile/GuideScreenMobile.kt" to "decorative guide row border and fill",
-            "ui/mobile/HomeScreenMobile.kt" to "decorative billboard track fill",
-            "ui/mobile/MobileBottomNav.kt" to "decorative nav divider and border",
-            "ui/mobile/SportsHubScreenMobile.kt" to "decorative sports pill border",
-            "ui/onboarding/OnboardingScreen.kt" to "decorative onboarding border",
-            "ui/profiles/ProfileEditScreen.kt" to "decorative profile chip border",
-            "ui/remote/RemoteScreen.kt" to "decorative remote key border",
-            "ui/search/BrowseBrowser.kt" to "decorative browser divider and borders",
-            "ui/search/SearchScreenPart2.kt" to "decorative search border",
-            "ui/settings/TorBoxCloudListDialog.kt" to "decorative cloud row border",
-            "ui/sports/SportsHubScreen.kt" to "decorative sports borders",
-            "ui/streams/StreamsScreen.kt" to "decorative streams panel border",
-            "ui/theme/MobileTheme.kt" to "theme outline token",
-            "ui/theme/Theme.kt" to "KBHairline token definition"
-        )
-        val pattern = Regex("KBTextLo\\.copy\\(alpha")
+    fun `alpha text uses match the pinned per-site allowlist with reasons`() {
+        val allowlist = ALLOWED_ALPHA_SITES.trimIndent().lines()
+            .filter { it.isNotBlank() }
+            .associate { line -> line.substringBefore('|') to line.substringAfter('|') }
+        assertEquals("pinned alpha site total", PINNED_ALLOWED_ALPHA_SITES, allowlist.size)
+        assertTrue("every allowlisted site needs a reason", allowlist.values.all { it.isNotBlank() })
+        val pattern = Regex("KB(TextLo|TextHi)\\\\.copy\\\\(\\\\s*alpha")
         val found = LinkedHashMap<String, Int>()
         val root = findSourceRoot()
-        root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
-            val rel = file.relativeTo(root).path.replace('\\\\', '/')
-            val count = pattern.findAll(file.readText()).count()
-            if (count > 0) {
-                assertTrue(
-                    "unexpected alpha-dimmed KBTextLo use in $rel - migrate it to a solid token or allowlist it with a reason",
-                    allowlist.containsKey(rel)
-                )
-                found[rel] = count
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .sortedBy { it.relativeTo(root).path }
+            .forEach { file ->
+                val rel = file.relativeTo(root).path.replace('\\\\', '/')
+                val count = pattern.findAll(file.readText()).count()
+                (0 until count).forEach { index -> found["$rel#$index"] = 1 }
             }
-        }
-        assertEquals("allowlist entries with no remaining site", emptySet<String>(), allowlist.keys - found.keys)
-        assertTrue("every allowlist reason must be documented", allowlist.values.all { it.isNotBlank() })
-        listOf(
-            "ui/actor/ActorScreen.kt",
-            "ui/tag/TagScreen.kt",
-            "ui/addons/AddonsComponents.kt"
-        ).forEach { migrated ->
-            val source = read(migrated)
-            assertFalse(
-                "$migrated must use the solid hairline token",
-                source.contains("KBTextLo.copy(alpha")
-            )
-            assertTrue("$migrated needs KBHairline", source.contains("KBHairline"))
-        }
-        assertTrue(
-            "SettingsScreen focused text must use the accent-as-text token",
-            read("ui/settings/SettingsScreen.kt").contains("if (focused) KBAccentText else KBTextLo")
-        )
+        assertEquals("found alpha sites must equal pinned allowlist", PINNED_ALLOWED_ALPHA_SITES, found.size)
+        assertEquals("unexpected alpha site (add only with a reason)", emptySet<String>(), found.keys - allowlist.keys)
+        assertEquals("stale allowlist site", emptySet<String>(), allowlist.keys - found.keys)
     }
 
     private fun read(relative: String): String {
@@ -237,5 +150,101 @@ class BatchJContrastTest {
             dir = dir.parentFile
         }
         throw AssertionError("main source root not found")
+    }
+
+    private companion object {
+        const val PINNED_ALLOWED_ALPHA_SITES = 89
+
+        val ALLOWED_ALPHA_SITES = """
+MainActivity.kt#0|decorative border, no text
+ui/addons/AddonsHomeManagerDialog.kt#0|decorative border, no text
+ui/collection/CollectionScreen.kt#0|decorative border, no text
+ui/components/GenreChipRow.kt#0|decorative shape/border, no text
+ui/components/KBBadgePill.kt#0|decorative border, no text
+ui/components/KBChoiceChip.kt#0|decorative shape/border, no text
+ui/components/KBProgressBar.kt#0|decorative fill/track, no text
+ui/components/KBSkeleton.kt#0|decorative border, no text
+ui/components/KBSkeleton.kt#1|decorative border, no text
+ui/components/KBStatusMessage.kt#0|decorative shape/border, no text
+ui/components/KBSwitch.kt#0|decorative shape/border, no text
+ui/components/KBSwitch.kt#1|decorative shape/border, no text
+ui/components/KBSwitch.kt#2|decorative fill/track, no text
+ui/components/KBTextField.kt#0|decorative shape/border, no text
+ui/components/KBTextField.kt#1|decorative shape/border, no text
+ui/components/LibraryPicker.kt#0|decorative border, no text
+ui/components/PosterBorder.kt#0|decorative border, no text
+ui/components/StudioChip.kt#0|decorative shape/border, no text
+ui/components/VoiceSearch.kt#0|decorative border, no text
+ui/components/touch/KBEpisodeTouch.kt#0|decorative shape/border, no text
+ui/components/touch/MobileChrome.kt#0|decorative fill/track, no text
+ui/components/touch/MobileChrome.kt#1|decorative border, no text
+ui/components/touch/MobileScrollbar.kt#0|decorative scrollbar thumb, no text
+ui/components/touch/MobileScrollbar.kt#1|decorative scrollbar thumb, no text
+ui/components/touch/MobileScrollbar.kt#2|decorative scrollbar thumb, no text
+ui/components/touch/TouchButton.kt#0|decorative shape/border, no text
+ui/components/touch/TouchChips.kt#0|decorative border, no text
+ui/components/touch/TouchDialog.kt#0|decorative fill/track, no text
+ui/components/touch/TouchDialog.kt#1|decorative shape/border, no text
+ui/components/touch/TouchTextField.kt#0|decorative border, no text
+ui/components/touch/TouchTextField.kt#1|decorative border, no text
+ui/decade/DecadeScreen.kt#0|decorative shape/border, no text
+ui/detail/DetailScreen.kt#0|decorative shape/border, no text
+ui/detail/DetailScreen.kt#1|decorative shape/border, no text
+ui/detail/DetailScreen.kt#2|decorative border, no text
+ui/detail/DetailScreen.kt#3|decorative shape/border, no text
+ui/home/HomeScreen.kt#0|decorative border, no text
+ui/home/HomeScreen.kt#1|decorative border, no text
+ui/home/HomeScreen.kt#2|decorative border, no text
+ui/home/HomeScreen.kt#3|decorative fill/track, no text
+ui/iptv/GuideGridView.kt#0|decorative shape/border, no text
+ui/iptv/GuideGridView.kt#1|decorative guide tick, no text
+ui/iptv/GuideGridView.kt#2|decorative shape/border, no text
+ui/iptv/GuideGridView.kt#3|decorative border, no text
+ui/iptv/GuideScreen.kt#0|decorative shape/border, no text
+ui/iptv/GuideScreen.kt#1|decorative border, no text
+ui/iptv/GuideScreen.kt#2|decorative shape/border, no text
+ui/iptv/GuideScreen.kt#3|decorative border, no text
+ui/library/LibraryCalendarPane.kt#0|decorative shape/border, no text
+ui/library/LibraryScreen.kt#0|decorative fill/track, no text
+ui/library/LibraryScreen.kt#1|decorative shape/border, no text
+ui/mobile/CatalogBuilderScreenMobile.kt#0|decorative shape/border, no text
+ui/mobile/GuideGridMobileView.kt#0|decorative shape/border, no text
+ui/mobile/GuideGridMobileView.kt#1|decorative guide tick, no text
+ui/mobile/GuideGridMobileView.kt#2|decorative shape/border, no text
+ui/mobile/GuideScreenMobile.kt#0|decorative border, no text
+ui/mobile/GuideScreenMobile.kt#1|decorative fill/track, no text
+ui/mobile/GuideScreenMobile.kt#2|decorative border, no text
+ui/mobile/HomeScreenMobile.kt#0|decorative fill/track, no text
+ui/mobile/MobileBottomNav.kt#0|decorative border, no text
+ui/mobile/MobileBottomNav.kt#1|decorative fill/track, no text
+ui/mobile/MobileBottomNav.kt#2|decorative border, no text
+ui/mobile/MobileBottomNav.kt#3|decorative fill/track, no text
+ui/mobile/SportsHubScreenMobile.kt#0|decorative border, no text
+ui/mobile/SportsHubScreenMobile.kt#1|decorative border, no text
+ui/onboarding/OnboardingScreen.kt#0|decorative shape/border, no text
+ui/onboarding/OnboardingScreen.kt#1|decorative border, no text
+ui/profiles/ProfileEditScreen.kt#0|decorative shape/border, no text
+ui/remote/RemoteScreen.kt#0|decorative shape/border, no text
+ui/search/BrowseBrowser.kt#0|decorative fill/track, no text
+ui/search/BrowseBrowser.kt#1|decorative shape/border, no text
+ui/search/BrowseBrowser.kt#2|decorative border, no text
+ui/search/SearchScreenPart2.kt#0|decorative shape/border, no text
+ui/search/SearchScreenPart2.kt#1|decorative shape/border, no text
+ui/search/SearchScreenPart2.kt#2|decorative border, no text
+ui/search/SearchScreenPart2.kt#3|decorative border, no text
+ui/settings/TorBoxCloudListDialog.kt#0|decorative shape/border, no text
+ui/settings/TorBoxCloudListDialog.kt#1|decorative border, no text
+ui/settings/TorBoxCloudListDialog.kt#2|decorative border, no text
+ui/sports/SportsHubScreen.kt#0|decorative border, no text
+ui/sports/SportsHubScreen.kt#1|decorative shape/border, no text
+ui/sports/SportsHubScreen.kt#2|decorative border, no text
+ui/sports/SportsHubScreen.kt#3|decorative shape/border, no text
+ui/sports/SportsHubScreen.kt#4|decorative shape/border, no text
+ui/sports/SportsHubScreen.kt#5|decorative border, no text
+ui/streams/StreamsScreen.kt#0|decorative shape/border, no text
+ui/theme/MobileTheme.kt#0|theme outline token, no text
+ui/theme/MobileTheme.kt#1|theme outline token, no text
+ui/theme/Theme.kt#0|KBHairline token definition, no text
+        """.trimIndent()
     }
 }

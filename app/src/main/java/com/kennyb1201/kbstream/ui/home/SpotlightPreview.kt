@@ -544,7 +544,7 @@ internal fun SpotlightPreviewPanel(
             },
             // Meta ranks above the synopsis: its own role, not the synopsis
             // labelSmall it used to share (U1).
-            color = KBTextHi.copy(alpha = 0.94f),
+            color = KBTextHi,
             style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
             // Two lines is the whole meta line, not an ellipsis'd start of it.
             maxLines = 2,

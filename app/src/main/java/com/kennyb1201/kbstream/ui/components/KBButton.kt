@@ -67,7 +67,7 @@ fun KBButton(
             shape = KBShapePill,
             colors = SurfaceDefaults.colors(
                 containerColor = KBSurface.copy(alpha = 0.50f),
-                contentColor = KBTextLo.copy(alpha = 0.50f)
+                contentColor = KBTextLo
             )
         ) {
             Row(
@@ -79,7 +79,7 @@ fun KBButton(
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        tint = KBTextLo.copy(alpha = 0.50f),
+                        tint = KBTextLo,
                         modifier = Modifier.size(KBIconSize.sm)
                     )
                 }
@@ -87,7 +87,7 @@ fun KBButton(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBTextLo.copy(alpha = 0.50f),
+                    color = KBTextLo,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

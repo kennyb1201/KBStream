@@ -3189,7 +3189,7 @@ private fun scoreColor(
     if (team.score.isNullOrBlank()) return KBTextLo
     return when (game.state) {
         GameState.LIVE -> KBTextHi
-        GameState.FINAL -> KBTextHi.copy(alpha = 0.72f)
+        GameState.FINAL -> KBTextHi
         GameState.UPCOMING -> KBTextHi
     }
 }

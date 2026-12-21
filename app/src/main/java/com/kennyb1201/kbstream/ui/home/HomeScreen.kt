@@ -3164,7 +3164,7 @@ private fun HomeHero(
             if (heroInfo.isNotBlank()) {
                 Text(
                     text = heroInfo,
-                    color = KBTextHi.copy(alpha = 0.94f),
+                    color = KBTextHi,
                     style = com.kennyb1201.kbstream.ui.theme.KBType.heroMeta,
                     maxLines = 1,
                     // Never ellipsis-cut: the builder already dropped optional
@@ -3195,7 +3195,7 @@ private fun HomeHero(
                         if (index > 0) {
                             Text(
                                 text = stringResource(R.string.home_copy),
-                                color = KBTextHi.copy(alpha = 0.94f),
+                                color = KBTextHi,
                                 style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary
                             )
                         }
@@ -3216,7 +3216,7 @@ private fun HomeHero(
                         } else {
                             Text(
                                 text = part,
-                                color = KBTextHi.copy(alpha = 0.94f),
+                                color = KBTextHi,
                                 style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
                                 maxLines = 1,
                                 softWrap = false,
@@ -3277,7 +3277,7 @@ private fun HomeHero(
             continueTimeLeft?.let { label ->
                 Text(
                     text = label,
-                    color = KBTextHi.copy(alpha = 0.70f),
+                    color = KBTextHi,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 5.dp)
@@ -3287,7 +3287,7 @@ private fun HomeHero(
             continueEpisodeCount?.let { label ->
                 Text(
                     text = label,
-                    color = KBTextHi.copy(alpha = 0.70f),
+                    color = KBTextHi,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 5.dp)
@@ -3310,7 +3310,7 @@ private fun HomeHero(
                 ?.let { fullDate ->
                     Text(
                         text = fullDate,
-                        color = KBTextHi.copy(alpha = 0.70f),
+                        color = KBTextHi,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         modifier = Modifier.padding(top = 5.dp)
@@ -3343,7 +3343,7 @@ private fun HomeHero(
             ?.let { description ->
                 Text(
                     text = description,
-                    color = KBTextHi.copy(alpha = 0.80f),
+                    color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
@@ -3365,7 +3365,7 @@ private fun HomeHero(
         ?.let { description ->
             Text(
                 text = description,
-                color = KBTextHi.copy(alpha = 0.80f),
+                color = KBTextHi,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
@@ -3601,7 +3601,7 @@ private fun UpcomingEpisodeCard(
                         Text(
                             text = fullDate,
                             color = if (focused) {
-                                KBTextHi.copy(alpha = 0.80f)
+                                KBTextHi
                             } else {
                                 KBTextLo
                             },
@@ -3635,7 +3635,7 @@ private fun UpcomingEpisodeCard(
                 Text(
                     text = seLabel,
                     color = if (focused) {
-                        KBTextHi.copy(alpha = 0.78f)
+                        KBTextHi
                     } else {
                         KBTextLo
                     },
@@ -3656,7 +3656,7 @@ private fun UpcomingEpisodeCard(
                             Text(
                                 text = episodeTitle,
                                 color = if (focused) {
-                                    KBTextHi.copy(alpha = 0.88f)
+                                    KBTextHi
                                 } else {
                                     KBTextLo
                                 },
@@ -5653,7 +5653,7 @@ private fun CompactUpNextCard(
                     Text(
                         text = label,
                         color = if (focused) {
-                            KBTextHi.copy(alpha = 0.78f)
+                            KBTextHi
                         } else {
                             KBTextLo
                         },
@@ -5674,7 +5674,7 @@ private fun CompactUpNextCard(
                             Text(
                                 text = episodeTitle,
                                 color = if (focused) {
-                                    KBTextHi.copy(alpha = 0.88f)
+                                    KBTextHi
                                 } else {
                                     KBTextLo
                                 },
@@ -5733,7 +5733,7 @@ private fun CompactUpNextCard(
             timeLeft?.let { label ->
                 Text(
                     text = label,
-                    color = KBTextHi.copy(alpha = 0.90f),
+                    color = KBTextHi,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

@@ -3044,9 +3044,9 @@ private fun scoreColor(game: SportsGame, team: SportsTeam): Color {
             val mine = team.score?.trim()?.toIntOrNull()
             val theirs = (if (team.isHome) game.away else game.home).score?.trim()?.toIntOrNull()
             when {
-                mine != null && theirs != null && mine > theirs -> KBTextHi.copy(alpha = 0.95f)
+                mine != null && theirs != null && mine > theirs -> KBTextHi
                 mine != null && theirs != null && mine < theirs -> KBTextLo
-                else -> KBTextHi.copy(alpha = 0.72f)
+                else -> KBTextHi
             }
         }
         GameState.UPCOMING -> KBTextHi
