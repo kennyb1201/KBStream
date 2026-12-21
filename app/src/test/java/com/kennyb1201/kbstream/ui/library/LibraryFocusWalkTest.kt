@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
@@ -329,9 +330,19 @@ private fun LibraryWalkHost(
     var listsFocusSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
+        // Wait for the first layout before asking the LazyRow to scroll: a
+        // scrollToItem before layout suspends forever on Robolectric when the
+        // selected chip is outside the first composed window.
+        withFrameNanos { }
         val index = LibraryFilter.entries.indexOf(state.filter)
         if (index >= 0) runCatching { stripFocus.stripState.scrollToItem(index) }
-        runCatching { stripFocus.filterRequester.requestFocus() }
+        var attempts = 0
+        var landed = false
+        while (!landed && attempts < 40) {
+            if (attempts > 0) withFrameNanos { }
+            landed = runCatching { stripFocus.filterRequester.requestFocus() }.getOrDefault(false)
+            attempts++
+        }
     }
 
     val returnToSort: () -> Unit = {
