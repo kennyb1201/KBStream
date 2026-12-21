@@ -151,6 +151,7 @@ import com.kennyb1201.kbstream.ui.home.HeroLogoWidth
 import com.kennyb1201.kbstream.ui.home.LibraryHomeRailUi
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatReconnectNotice
+import com.kennyb1201.kbstream.ui.home.rememberBingeCatRingLocked
 import com.kennyb1201.kbstream.ui.home.libraryRailUnreadableLine
 import com.kennyb1201.kbstream.ui.home.rememberLibraryHomeRailsState
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
@@ -418,6 +419,7 @@ fun HomeScreenMobile(
         // Pinned BingeCat rails wait on a reconnect instead of being unpinned
         // (see rememberBingeCatReconnectNotice).
         val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()
+        val bingecatRingLocked = rememberBingeCatRingLocked()
 
         // Settings' hide-watched switch, applied to the catalog rails exactly as
         // the television applies it (see HomeScreen): finished titles leave the
@@ -1648,7 +1650,13 @@ fun HomeScreenMobile(
                 if (bingecatNeedsReconnect) {
                     item(key = "bingecat_reconnect", contentType = "status") {
                         Text(
-                            text = stringResource(R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails),
+                            text = stringResource(
+                                if (bingecatRingLocked) {
+                                    R.string.library_bingecat_needs_sync_unlocked_to_recover
+                                } else {
+                                    R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails
+                                }
+                            ),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier

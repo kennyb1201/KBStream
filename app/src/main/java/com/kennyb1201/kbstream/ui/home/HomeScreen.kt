@@ -6162,6 +6162,7 @@ fun HomeScreen(
     // reconnect: the rail is kept (pins are stored by list identity) but it
     // draws nothing, so this LINE says why and where the fix is.
     val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()
+    val bingecatRingLocked = rememberBingeCatRingLocked()
     val railsAfterHiddenTitles = remember(railsRawForProfile, hiddenTitleKeys) {
         // Nothing hidden is the common case, so do not walk every rail just to
         // prove it: HiddenTitles.hides early-outs per item, but the pass still
@@ -8516,7 +8517,13 @@ fun HomeScreen(
                             if (bingecatNeedsReconnect) {
                                 item(key = "bingecat_reconnect", contentType = "status") {
                                     KBStatusMessage(
-                                        message = stringResource(R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails),
+                                        message = stringResource(
+                                            if (bingecatRingLocked) {
+                                                R.string.library_bingecat_needs_sync_unlocked_to_recover
+                                            } else {
+                                                R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails
+                                            }
+                                        ),
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )
                                 }

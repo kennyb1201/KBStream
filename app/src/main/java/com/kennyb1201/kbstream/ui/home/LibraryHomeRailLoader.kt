@@ -24,6 +24,7 @@ import com.kennyb1201.kbstream.data.reporting.PinnedRailTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -104,7 +105,10 @@ internal fun rememberLibraryHomeRailsState(
     val revision by PinnedRailFeed.revision.collectAsState()
     val bingecat = remember(context) { BingeCatRepository.getInstance(context) }
     val ready = bingecat.isReady()
-    val mappedId = if (ready) bingecat.mappedProfileId() else null
+    // Hold identity is the real mapping, refused token or not. `ready` stays a
+    // reload key so recovery re-fires the load, but it must never null the
+    // identity: a refused session still owns the holds stored for its mapping.
+    val mappedId = bingecat.mappedProfileId()
     // The two filters can be applied only off the main thread (they ask TMDB),
     // so a held rail is published synchronously only when neither is on. With
     // one on, the held cards wait for the first off-main pass rather than
@@ -186,7 +190,7 @@ private fun heldOnly(
     val rails = mutableListOf<LibraryHomeRailUi>()
     pins.forEach { pin ->
         if (pin.key in hidden) return@forEach
-        val hold = held.firstOrNull { it.key == pin.key && it.mappedId == mappedId && it.cards.isNotEmpty() }
+        val hold = held.firstOrNull { PinnedRailHoldStore.matches(pin, it, mappedId) }
             ?: return@forEach
         val cards = hold.cards.mapNotNull { it.toMeta() }
         if (cards.isEmpty()) return@forEach
@@ -223,7 +227,7 @@ private suspend fun loadPinnedRails(
     val rails = LinkedHashMap<String, LibraryHomeRailUi>()
     val unreadable = LinkedHashSet<String>()
 
-    fun snapshot(): LibraryHomeRailsState {
+    fun snapshot(settled: Boolean = false): LibraryHomeRailsState {
         val outcomes = LinkedHashMap<String, PinnedRailTrace.PinOutcome>()
         val hiddenPins = mutableListOf<LibraryHomeRailPin>()
         val drawn = mutableListOf<LibraryHomeRailUi>()
@@ -235,6 +239,8 @@ private suspend fun loadPinnedRails(
                 pin = pin,
                 outcome = rail?.outcome ?: if (pin.key in hidden) {
                     PinnedRailTrace.OUTCOME_HIDDEN
+                } else if (settled) {
+                    PinnedRailTrace.OUTCOME_UNREADABLE
                 } else {
                     PinnedRailTrace.OUTCOME_LOADING
                 },
@@ -292,7 +298,7 @@ private suspend fun loadPinnedRails(
             }
         }
     }
-    snapshot()
+    snapshot(settled = true)
 }
 
 /** One pin's answer: a rail to draw (fresh or held), or nothing at all. */
@@ -319,9 +325,8 @@ private suspend fun heldFiltered(
     val rails = mutableListOf<LibraryHomeRailUi>()
     pins.forEach { pin ->
         if (pin.key in hidden) return@forEach
-        val hold = holds.firstOrNull {
-            it.key == pin.key && it.mappedId == mappedId && it.cards.isNotEmpty()
-        } ?: return@forEach
+        val hold = holds.firstOrNull { PinnedRailHoldStore.matches(pin, it, mappedId) }
+            ?: return@forEach
         val metas = hold.cards.mapNotNull { it.toMeta() }
         val items = filtered(metas, tmdb).items
         if (items.isEmpty()) return@forEach
@@ -470,10 +475,10 @@ private fun outcomeOf(
         pin.key in arranged -> "placed"
         else -> "unplaced"
     },
-    reason = rail?.reason ?: if (outcome == PinnedRailTrace.OUTCOME_EMPTY) {
-        PinnedRailTrace.REASON_EMPTY
-    } else {
-        null
+    reason = rail?.reason ?: when (outcome) {
+        PinnedRailTrace.OUTCOME_EMPTY -> PinnedRailTrace.REASON_EMPTY
+        PinnedRailTrace.OUTCOME_UNREADABLE -> PinnedRailTrace.REASON_NOT_READY
+        else -> null
     }
 )
 
@@ -516,9 +521,20 @@ internal fun libraryRailUnreadableLine(names: List<String>): String {
 internal fun rememberBingeCatReconnectNotice(): Boolean {
     val context = LocalContext.current
     val pins = LibraryHomeRails.pins(context)
-    return remember(pins) {
+    val revision by PinnedRailFeed.revision.collectAsState()
+    val activeProfile by ProfileManager.activeProfile.collectAsState()
+    return remember(pins, revision, activeProfile?.id) {
         pins.any { it.source == LibrarySource.BINGECAT_LIST.name } &&
             BingeCatRepository.getInstance(context).needsReconnect()
+    }
+}
+
+/** True when BingeCat adoption is blocked by this device's locked sync key ring. */
+@Composable
+internal fun rememberBingeCatRingLocked(): Boolean {
+    val revision by PinnedRailFeed.revision.collectAsState()
+    return remember(revision) {
+        SyncKeyRing.state != SyncKeyRing.State.UNLOCKED
     }
 }
 

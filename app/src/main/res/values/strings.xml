@@ -1952,6 +1952,7 @@
     <string name="library_all_rails_are_hidden">All rails are hidden.</string>
     <string name="library_all_titles_on_your_rails_are_hidden">All titles on your rails are hidden.</string>
     <string name="library_bingecat_needs_reconnecting_your_pinned_bingecat_rails">BingeCat needs reconnecting: your pinned BingeCat rails are kept but cannot load until you sign in again (Settings &gt; BingeCat).</string>
+    <string name="library_bingecat_needs_sync_unlocked_to_recover">BingeCat needs your sync unlocked on this device to recover — Settings &gt; Sync. Your pinned BingeCat rails are kept.</string>
     <string name="library_browse_chip">Browse chip</string>
     <string name="library_browse_this_whole_catalog_as_a_poster">Browse this whole catalog as a poster grid</string>
     <string name="library_browse_this_whole_list_as_a_poster">Browse this whole list as a poster grid</string>

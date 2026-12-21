@@ -102,6 +102,11 @@ class BingeCatViewModel @Inject constructor(
                 // The field report's state: mapped, reporting connected, reading
                 // nothing. Name it and offer the way out - the profile choice and
                 // the pinned rails survive a reconnect.
+                needsReconnect &&
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.state !=
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.State.UNLOCKED ->
+                    "BingeCat needs your sync unlocked on this device to recover — " +
+                        "Settings > Sync. Your profile choice and pinned rails are kept."
                 needsReconnect ->
                     "BingeCat needs reconnecting: this device no longer has a " +
                         "working session, so nothing can be read. Your profile choice " +

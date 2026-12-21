@@ -227,6 +227,13 @@ class BingeCatRepository private constructor(private val context: Context?) {
          */
         private const val REFUSED_RETRY_INTERVAL_MS = 6L * 3_600_000L
 
+        private val companionRefusedRetryAtMs = AtomicLong(0L)
+
+        /** A newer pair or an unlocked ring just made recovery possible; do not wait out 6h. */
+        internal fun resetRefusedRetry() {
+            companionRefusedRetryAtMs.set(0L)
+        }
+
         private const val PAGE_SIZE = 100
 
         /**
@@ -349,7 +356,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
     private val refreshMutex = Mutex()
 
     /** When this process last re-attempted a pair the marker calls refused. */
-    private val refusedRetryAtMs = AtomicLong(0L)
+    private val refusedRetryAtMs get() = companionRefusedRetryAtMs
 
     /**
      * Claims the one re-attempt a refused pair may make in this window.
@@ -621,7 +628,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
         if (!store.needsReconnect()) return false
         ensureFreshToken()
         val usable = hasToken()
-        if (usable) BingeCatTrace.recordSession(true)
+        if (usable) {
+            BingeCatTrace.recordSession(true)
+            BingeCatTrace.recordError(BingeCatRefreshRecovery.RECOVERED)
+            com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+        }
         return usable
     }
 
@@ -659,6 +670,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
      */
     fun onSyncedSessionChanged() {
         forgetCache()
+        // A newer-generation account pair landed: a refused-pair retry must not
+        // wait out the old six-hour bound before it can try the new pair.
+        refusedRetryAtMs.set(0L)
         // A session that just changed is a pinned rail's evidence changing with
         // it (spec 2026-12-10, F4); the loader re-runs rather than waiting for
         // the viewer to leave Home and come back.
@@ -2509,6 +2523,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 "cache" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_CACHE)
                 "backoff" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_BACKOFF)
                 "notReady" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_NOT_READY)
+                "notReadyHeld" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_NOT_READY)
             }
             return rows
         }
@@ -2521,12 +2536,19 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // Comedy" outcome=loading rows=0 listRows=notReady` and `Latest
         // Digitally Released` the same, while the snapshot line read
         // `connected=yes ... needs_reconnect=no`.
-        if (!tokenOrRecoverRefusal() || mappedProfileId() == null) {
-            return done("notReady", null)
-        }
         val nowMs = System.currentTimeMillis()
         val token = cacheToken()
         val stored = token?.let { diskCache.readRows(it, ref) }
+        if (!tokenOrRecoverRefusal() || mappedProfileId() == null) {
+            // Stored rows are the floor: a refused token, missing token or
+            // failed adoption must not hide the last good walk. Null only when
+            // this device holds nothing for the list.
+            return if (stored != null) {
+                done("notReadyHeld", stored.rows)
+            } else {
+                done("notReady", null)
+            }
+        }
         // Rule 1: a list's rows are the expensive half of this file (one paged
         // walk per page, up to fifty of them), and a pinned Home rail asked for
         // them on every load. Inside the TTL the stored walk is the answer.
@@ -4118,6 +4140,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // save() is what retires the marker: it clears `needsReconnect` and the
         // refused token, and writes the pair to this profile AND the account.
         if (runCatching { store.save(pair) }.isFailure) return null
+        refusedRetryAtMs.set(0L)
         return pair
     }
 
@@ -4233,6 +4256,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // ask it to reconnect out of a clean "not connected" state.
         if (store.read() != null) store.markNeedsReconnect()
         forgetCache()
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
         val reconnect = needsReconnect()
         BingeCatTrace.recordSession(false)
         BingeCatTrace.recordNeedsReconnect(reconnect)

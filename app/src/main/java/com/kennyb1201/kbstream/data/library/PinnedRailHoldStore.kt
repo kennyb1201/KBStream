@@ -92,9 +92,21 @@ object PinnedRailHoldStore {
      * Both null is the unmapped case, which is its own answer.
      */
     fun held(context: Context, pin: LibraryHomeRailPin, mappedId: Long?): PinnedRailHold? =
-        holds(context).firstOrNull { hold ->
-            hold.key == pin.key && hold.cards.isNotEmpty() && hold.mappedId == mappedId
-        }
+        holds(context).firstOrNull { hold -> matches(pin, hold, mappedId) }
+
+    /**
+     * Whether [hold] belongs to [pin] for the current BingeCat [mappedId].
+     *
+     * Only BingeCat pins carry a mapping identity. Every other source is keyed
+     * by its pin key and profile alone, so a BingeCat outage or remap can never
+     * invalidate another source's hold. Legacy non-BingeCat holds with a stored
+     * mappedId still match; BingeCat holds still require their own mapping.
+     */
+    fun matches(pin: LibraryHomeRailPin, hold: PinnedRailHold, mappedId: Long?): Boolean {
+        if (hold.key != pin.key || hold.cards.isEmpty()) return false
+        if (pin.source != LibrarySource.BINGECAT_LIST.name) return true
+        return hold.mappedId == mappedId
+    }
 
     /**
      * Stores [cards] as [pin]'s last good rows.
@@ -111,13 +123,14 @@ object PinnedRailHoldStore {
     ) {
         if (cards.isEmpty()) return
         val current = holds(context).filterNot { it.key == pin.key }
+        val identityMappedId = if (pin.source == LibrarySource.BINGECAT_LIST.name) mappedId else null
         val next = (
             current +
                 PinnedRailHold(
                     source = pin.source,
                     id = pin.id,
                     name = pin.name,
-                    mappedId = mappedId,
+                    mappedId = identityMappedId,
                     savedAtMs = nowMs,
                     cards = cards.take(MAX_CARDS)
                 )

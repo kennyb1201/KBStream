@@ -254,7 +254,9 @@ class BingeCatRefreshVerdictContractTest {
     fun `a marked pair is retried once per window, not once per read`() {
         assertTrue(
             "the claim is process-wide state",
-            repository.contains("private val refusedRetryAtMs = AtomicLong(0L)")
+            repository.contains("private val refusedRetryAtMs get() = companionRefusedRetryAtMs") &&
+                repository.contains("private val companionRefusedRetryAtMs = AtomicLong(0L)") &&
+                repository.contains("fun resetRefusedRetry()")
         )
         // Six hours, spelled as six times an hour rather than `6 * 60 * 60 *
         // 1_000`: BingeCatRequestVolumeContractTest forbids this file from

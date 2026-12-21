@@ -69,8 +69,13 @@ internal object SyncKeyRing {
     @Volatile
     var state: State = State.LOCKED
         private set(value) {
+            val was = field
             field = value
             _state.value = value
+            if (value == State.UNLOCKED && was != State.UNLOCKED) {
+                com.kennyb1201.kbstream.data.bingecat.BingeCatRepository.resetRefusedRetry()
+                com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+            }
         }
 
     /**
