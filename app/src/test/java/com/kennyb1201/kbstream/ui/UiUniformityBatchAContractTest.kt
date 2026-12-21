@@ -286,7 +286,7 @@ class UiUniformityBatchAContractTest {
                 browser.contains(
                     "focused = runCatching { requester.requestFocus() }.getOrDefault(false)"
                 ) &&
-                browser.contains("modifier = Modifier.focusRequester(tabFocusRequester)")
+                browser.contains(".focusRequester(tabFocusRequester)")
         )
         assertTrue(
             "and a tab that has not REGISTERED yet is an arrival, not a missed " +

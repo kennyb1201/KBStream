@@ -162,7 +162,8 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "and the list itself is reachable from the same pane",
-            source(TV_SETTINGS).contains("label = \"TorBox cloud files\"") &&
+            (source(TV_SETTINGS).contains("label = \"TorBox cloud files\"") ||
+                source(TV_SETTINGS).contains("R.string.settings_torbox_cloud_files")) &&
                 source(TV_SETTINGS).contains("TorBoxCloudListDialog(")
         )
         assertTrue(

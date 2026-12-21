@@ -221,7 +221,7 @@ class SportsHubMinorsContractTest {
         )
         assertTrue(
             "F2: a league tab still polls and still wakes on the whole section",
-            rules.contains("return if (hasLive(section) || hasKickoffArmed(section, nowMs)) {")
+            rules.contains("hasLive(section) || hasKickoffArmed(section, nowMs)")
         )
     }
 

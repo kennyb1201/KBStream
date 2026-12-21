@@ -179,7 +179,8 @@ class SportsDayNavigationContractTest {
         val phone = source(PHONE)
         assertTrue(
             "and the wait names the day it is waiting for",
-            phone.contains("Fetching \${SportsDayRules.label(selectedDay).lowercase()}'s games…")
+            phone.contains("R.string.sports_fetching_day_games") &&
+                phone.contains("SportsDayRules.label(selectedDay).lowercase()")
         )
     }
 

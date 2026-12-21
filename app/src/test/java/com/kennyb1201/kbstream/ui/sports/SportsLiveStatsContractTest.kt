@@ -133,9 +133,9 @@ class SportsLiveStatsContractTest {
         assertTrue(
             "the three parts are drawn in reading order: probability, stats, last play",
             sheet.indexOf("WinProbabilityBar(game = game, homePercent = chance)") <
-                sheet.indexOf("StatCompareRow(") &&
-                sheet.indexOf("StatCompareRow(") <
-                sheet.indexOf("text = \"Last: \$play\"")
+                sheet.indexOf("StatCompareRow(", sheet.indexOf("WinProbabilityBar(game = game, homePercent = chance)")) &&
+                sheet.indexOf("StatCompareRow(", sheet.indexOf("WinProbabilityBar(game = game, homePercent = chance)")) <
+                sheet.indexOf("summary.lastPlay?.takeIf { it.isNotBlank() }?.let { play ->")
         )
         assertTrue(
             "the probability line names the home side beside the number",

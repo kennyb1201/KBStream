@@ -103,7 +103,8 @@ class WarmCoverageWiringContractTest {
             // The rail's call is one argument per line since the rails took a
             // glide (see SearchRail's RailGlide), so the chip is pinned where it
             // is drawn: the keyword's own label, and the action it runs.
-            search.contains("label = \"#${'$'}{keyword.name}\"") &&
+            search.contains("R.string.detail_hash_name") &&
+                search.contains("keyword.name") &&
                 search.contains("viewModel.onKeywordOpened(keyword)")
         )
     }

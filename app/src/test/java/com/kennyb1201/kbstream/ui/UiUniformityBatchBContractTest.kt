@@ -166,10 +166,10 @@ class UiUniformityBatchBContractTest {
         // Medium, so pin the headings themselves - reintroducing a hand-rolled
         // one fails these, and the cards are free to name a title a title.
         val normalized = detail.replace(Regex("\\s+"), " ")
-        listOf("NETWORK", "PRODUCTION").forEach { label ->
+        listOf("detail_network", "detail_production").forEach { key ->
             assertTrue(
-                "Detail's \"$label\" heading is not the shared section header",
-                normalized.contains("KBSectionHeader( title = \"$label\",")
+                "Detail's \"$key\" heading is not the shared section header",
+                normalized.contains("KBSectionHeader( title = stringResource(R.string.$key),")
             )
         }
         assertTrue(

@@ -272,8 +272,14 @@ class SearchScreenMobileContractTest {
     @Test
     fun `the result rails are the tv rails, with the same badges and titles`() {
         val mobile = mobileSearch()
-        listOf("Titles", "Collections", "Keywords", "People", "Studios").forEach { rail ->
-            assertTrue("the phone must keep the $rail rail", mobile.contains("\"$rail\""))
+        listOf(
+            "public_lists_titles",
+            "search_collections_2",
+            "addons_keywords",
+            "search_people",
+            "addons_studios"
+        ).forEach { key ->
+            assertTrue("the phone must keep the $key rail", mobile.contains("R.string.$key"))
         }
         assertTrue(
             "the watched badges come from the shared helpers, not a second rule",

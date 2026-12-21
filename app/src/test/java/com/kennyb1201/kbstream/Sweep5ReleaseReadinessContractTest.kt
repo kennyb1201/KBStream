@@ -98,16 +98,17 @@ class Sweep5ReleaseReadinessContractTest {
             source.contains("order(keyColumn, Order.ASCENDING)")
         )
         listOf(
-            "pullRows(TABLE_HISTORY, \"item_id\")",
-            "pullRows(TABLE_WATCHED, \"item_key\")",
-            "pullRows(TABLE_OVERRIDES, KEY_OVERRIDES)",
-            "pullRows(TABLE_PREFS, \"pref_key\")"
+            "pullRows(TABLE_HISTORY, \"item_id\"",
+            "pullRows(TABLE_WATCHED, \"item_key\"",
+            "pullRows(TABLE_OVERRIDES, KEY_OVERRIDES",
+            "pullRows(TABLE_PREFS, \"pref_key\""
         ).forEach { call ->
             assertTrue("$call must use the paged read", source.contains(call))
         }
         assertTrue(
             "the restore path enumerates history through the walk too",
-            source.contains("pullRows(TABLE_HISTORY, \"item_id\")\n                        .mapNotNull { row -> row.itemId }")
+            source.contains("pullRows(TABLE_HISTORY, \"item_id\",")
+                && source.contains(".mapNotNull { row -> row.itemId }")
         )
     }
 

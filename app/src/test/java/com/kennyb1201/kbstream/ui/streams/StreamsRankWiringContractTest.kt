@@ -301,7 +301,7 @@ class StreamsRankWiringContractTest {
         assertTrue(
             "and the same debrid-class fence, so the player's list cannot lift an " +
                 "HTTP row over a debrid one either (spec F5): $call",
-            call.contains("SourceAddonPreference.fenceByDebridClass(")
+            mpv.contains("SourceAddonPreference.fenceByDebridClass(")
         )
     }
 

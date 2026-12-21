@@ -508,7 +508,8 @@ class MobileBillboardContractTest {
         assertTrue(home.contains("startTrailer(pagerState.currentPage)"))
         // Manual is the only mode that draws a Trailer affordance.
         assertTrue(home.contains("trailerMode == BillboardTrailerMode.MANUAL &&"))
-        assertTrue(home.contains("label = if (playback != null) \"Stop\" else \"Trailer\""))
+        assertTrue(home.contains("label = if (playback != null) stringResource(R.string.home_stop)") &&
+            home.contains("stringResource(R.string.home_trailer)"))
         // Off draws none: the row's Other two buttons are unconditional, so a
         // trailer button outside that gate would show in every mode.
         assertTrue(
@@ -763,8 +764,8 @@ class MobileBillboardContractTest {
         val dialog = managerDialog()
 
         assertTrue(dialog.contains("item(key = \"billboard\") { BillboardSectionMobile(rows = rows) }"))
-        assertTrue(dialog.contains("TouchChoiceChip( label = \"On\","))
-        assertTrue(dialog.contains("TouchChoiceChip( label = \"Off\","))
+        assertTrue(dialog.contains("R.string.autoplay_addons_on"))
+        assertTrue(dialog.contains("R.string.autoplay_addons_off"))
         // Trending today plus every catalog the manager lists: built-ins, add-on
         // catalogs and built catalogs (collections and browse rows have no items).
         assertTrue(dialog.contains("BILLBOARD_DEFAULT_FEED_LABEL"))
