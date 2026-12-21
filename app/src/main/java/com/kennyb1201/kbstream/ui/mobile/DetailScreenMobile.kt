@@ -4596,7 +4596,7 @@ private fun RecommendationTile(
             mediaType = mediaType,
             imdbId = null,
             tmdbId = item.id,
-            title = item.title ?: item.name,
+            title = item.title ?: item.name ?: "Untitled",
             year = (item.releaseDate ?: item.firstAirDate)?.take(4)?.toIntOrNull(),
             posterUrl = item.posterPath?.let { TmdbRepository.POSTER_BASE + it }
         ),

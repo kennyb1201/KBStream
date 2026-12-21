@@ -2315,6 +2315,10 @@ internal fun GuideGridView(
                                 pendingCellId = pendingScrollCellId,
                                 onCellFocus = stableOnCellFocus,
                                 onKey = stableOnCellKey,
+                                onToggleReminder = onToggleReminder,
+                                onToggleFavorite = onToggleFavorite,
+                                onCatchup = onCatchup,
+                                onHideChannel = onHideChannel,
                             )
                         }
                     }
@@ -2755,6 +2759,10 @@ private fun ProgramRow(
     pendingCellId: String?,
     onCellFocus: (Int, GridCell) -> Unit,
     onKey: (Int, GridCell, Key) -> Boolean,
+    onToggleReminder: (IptvChannelWithEpg, GridCell) -> Unit,
+    onToggleFavorite: ((IptvChannelWithEpg) -> Unit)? = null,
+    onCatchup: ((IptvChannelWithEpg, GridCell) -> Unit)? = null,
+    onHideChannel: ((IptvChannelWithEpg) -> Unit)? = null,
 ) {
     val focusedCellId = if (isFocusedRow) focusedCellIdProvider() else null
     val currentFocusedCellId = rememberUpdatedState(focusedCellId)
