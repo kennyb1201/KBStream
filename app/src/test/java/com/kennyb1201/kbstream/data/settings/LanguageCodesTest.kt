@@ -14,7 +14,6 @@ class LanguageCodesTest {
         assertEquals("zh", LanguageCodes.byCode("zh-Hans")?.tmdbOriginal)
         assertEquals("b+zh+Hans", LanguageCodes.byCode("zh-Hans")?.resourceQualifier)
         assertEquals("pt-BR", LanguageCodes.byCode("pt")?.tmdbMetadata)
-        assertEquals("package", "package")
         assertEquals("nb", LanguageCodes.byCode("no")?.resourceQualifier)
         assertEquals("tl", LanguageCodes.byCode("fil")?.tmdbOriginal)
         assertEquals("tgl", LanguageCodes.byCode("fil")?.tvdb)
