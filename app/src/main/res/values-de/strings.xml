@@ -2158,4 +2158,5 @@
     <string name="bingecat_public_breadcrumb">%1$s · %2$s</string>
     <string name="streams_live_tv">Live-TV</string>
     <string name="player_play_next_to_continue_or_press_back_dismiss">PLAY NEXT zum Fortfahren oder BACK zum Ausblenden</string>
+    <string name="library_bingecat_needs_sync_unlocked_to_recover">BingeCat benötigt eine entsperrte Synchronisierung auf diesem Gerät zur Wiederherstellung — Einstellungen &gt; Synchronisierung. Deine angehefteten BingeCat-Reihen bleiben erhalten.</string>
 </resources>

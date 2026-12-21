@@ -155,8 +155,7 @@ class BatchDMenuModelTest {
         val root = findMainRoot()
         val thin = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.filter { file ->
             val text = file.readText()
-            text.contains("KBCustomAction(") &&
-                text.contains("R.string.action_go_to_details") &&
+            Regex("KBCustomAction\\(\\s*label = (?:stringResource\\(R\\.string\\.action_go_to_details\\)|context\\.getString\\(R\\.string\\.action_go_to_details\\))").containsMatchIn(text) &&
                 !text.contains("picker_play") &&
                 !text.contains("posterMenuRows(") &&
                 !text.contains("posterCardMenuActions(") &&

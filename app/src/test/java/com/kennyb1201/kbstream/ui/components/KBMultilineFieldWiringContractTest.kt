@@ -234,7 +234,12 @@ class KBMultilineFieldWiringContractTest {
     private fun fieldBlock(source: String, anchor: String): String {
         val start = source.indexOf(anchor)
         assertTrue("source missing field: $anchor", start >= 0)
-        val open = source.lastIndexOf('(', start)
+        val setup = source.lastIndexOf("SetupField(", start)
+        val open = if (setup >= 0 && setup + "SetupField".length > source.lastIndexOf('(', start)) {
+            setup + "SetupField".length
+        } else {
+            source.lastIndexOf('(', start)
+        }
         if (open < 0) return source.substring(start)
         var depth = 0
         var inString = false

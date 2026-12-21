@@ -80,7 +80,7 @@ class BatchDMenuHostTest {
         }.map { it.name }
         assertEquals(listOf("MainActivity.kt"), compositions)
         val providers = sources.filter { file ->
-            file.readText().contains("LocalPosterMenuHost provides")
+            file.readText().replace(Regex("\\s+"), " ").contains("LocalPosterMenuHost provides")
         }.map { it.name }
         assertEquals(listOf("MainActivity.kt"), providers)
     }

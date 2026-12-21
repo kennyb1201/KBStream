@@ -329,7 +329,9 @@ private fun LibraryWalkHost(
     var listsFocusSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        stripFocus.landOnFilterChip(state.filter)
+        val index = LibraryFilter.entries.indexOf(state.filter)
+        if (index >= 0) runCatching { stripFocus.stripState.scrollToItem(index) }
+        runCatching { stripFocus.filterRequester.requestFocus() }
     }
 
     val returnToSort: () -> Unit = {

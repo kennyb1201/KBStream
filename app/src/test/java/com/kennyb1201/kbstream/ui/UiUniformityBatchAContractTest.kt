@@ -171,7 +171,8 @@ class UiUniformityBatchAContractTest {
         )
         assertTrue(
             "and the count line keeps the half of the old fix that worked",
-            pane.contains("KBTextHi.copy(alpha = 0.82f)")
+            pane.contains("contentColor = KBTextHi") &&
+                pane.contains("focusedContentColor = KBTextHi")
         )
         // The clipping half: room at both ends INSIDE the clip, and a landing
         // computed from the DRAWN (scaled + glowing) row instead of its layout

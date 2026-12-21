@@ -305,7 +305,7 @@ class LibraryListSyncContractTest {
         )
         // Every level the TV surface draws, so the phone cannot browse into a
         // dead end: categories, lists, search, detail, and the import confirm.
-        assertContains(publicPhone, "SectionHeaderMobile(\"Categories\")", "categories")
+        assertContains(publicPhone, "R.string.bingecat_lists_categories", "categories")
         assertContains(publicPhone, "onOpenCard = vm::openDetail", "list cards open")
         assertContains(publicPhone, "BingeCatPublicListRules.searchEnabled(", "search")
         assertContains(publicPhone, "fun DetailBodyMobile(", "detail")

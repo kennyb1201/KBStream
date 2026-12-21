@@ -223,7 +223,7 @@ class BatchTSemanticsTest {
         assertEquals(
             posterMenuRows(labels, spec).map {
                 it.label + if (it.destructive) " (destructive)" else ""
-            },
+            } + "More actions",
             exposed.map { it.label }
         )
         actions.first { it.label == "Add to list…" }.onAction()

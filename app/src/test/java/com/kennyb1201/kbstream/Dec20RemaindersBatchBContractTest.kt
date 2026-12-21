@@ -67,7 +67,7 @@ class Dec20RemaindersBatchBContractTest {
             val source = read(path)
             assertTrue("$path must thread preferred language", source.contains("AppLanguage.preferredContentLanguage(this)"))
         }
-        val english = Stream(title = "Show 1080p", name = "Show 1080p")
+        val english = Stream(title = "Show [English] 1080p", name = "Show [English] 1080p")
         val spanish = Stream(title = "Serie [Español] 1080p", name = "Serie [Español] 1080p")
         assertTrue(StreamRanker.isKnownBadStream(english, "es"))
         assertTrue(!StreamRanker.isKnownBadStream(spanish, "es"))
@@ -110,13 +110,13 @@ class Dec20RemaindersBatchBContractTest {
             BROWSE_KEYWORD_NAMES.all { pinnedKeywordId(it) != null }
         )
         assertTrue(pinnedCollectionId(BROWSE_COLLECTION_NAMES.first()) != null)
-        val localized = BrowseEntry(1, "guerra", canonicalName = "war")
+        val localized = BrowseEntry(1, "zombi", canonicalName = "zombie")
         val merged = mergeBrowseEntries(
             cached = listOf(localized),
             resolved = emptyList(),
-            nameOrder = listOf("war")
+            nameOrder = listOf("zombie")
         )
-        assertEquals(listOf("guerra"), merged.map { it.name })
+        assertEquals(listOf("zombi"), merged.map { it.name })
         assertEquals(1, browseEntriesFor("keywords", listOf(localized), isKidsMode = false).size)
         val vm = read("ui/search/SearchViewModel.kt")
         assertTrue(vm.contains("tmdbRepository.getKeywordById(id)"))

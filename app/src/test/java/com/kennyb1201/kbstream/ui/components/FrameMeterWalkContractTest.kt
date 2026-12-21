@@ -192,11 +192,11 @@ class FrameMeterWalkContractTest {
         )
         assertTrue(
             "and metered under the screen's own label",
-            pane.contains("TrackScrollFrames(label = \"library\", state = listsRailState)")
+            library.contains("TrackScrollFrames(label = \"library\", state = listsRailState)")
         )
         assertTrue(
             "the rail is then DRAWN with that state, not with one of its own",
-            pane.contains("state = listsRailState,")
+            library.contains("state = listsRailState,")
         )
         val rail = block(library, "fun RailListColumn(")
         assertTrue(

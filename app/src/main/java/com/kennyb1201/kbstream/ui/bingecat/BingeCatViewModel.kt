@@ -105,8 +105,9 @@ class BingeCatViewModel @Inject constructor(
                 needsReconnect &&
                     com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.state !=
                     com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.State.UNLOCKED ->
-                    "BingeCat needs your sync unlocked on this device to recover — " +
-                        "Settings > Sync. Your profile choice and pinned rails are kept."
+                    appContext.getString(
+                        com.kennyb1201.kbstream.R.string.library_bingecat_needs_sync_unlocked_to_recover
+                    )
                 needsReconnect ->
                     "BingeCat needs reconnecting: this device no longer has a " +
                         "working session, so nothing can be read. Your profile choice " +

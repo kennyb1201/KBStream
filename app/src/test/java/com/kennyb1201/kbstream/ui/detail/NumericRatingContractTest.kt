@@ -100,8 +100,8 @@ class NumericRatingContractTest {
             menu.contains("onRate: () -> Unit") && menu.contains("{ onRate() }")
         )
         assertTrue(
-            "the taste section's rank is extended by the label prefix, for every caller",
-            menu.contains("action.label.startsWith(\"Rate\")")
+            "the rate row carries the shared taste-section id, for every caller",
+            menu.contains("PosterMenuActionId.RATE")
         )
     }
 

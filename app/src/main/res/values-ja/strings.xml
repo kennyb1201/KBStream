@@ -2158,4 +2158,5 @@
     <string name="bingecat_public_breadcrumb">%1$s · %2$s</string>
     <string name="streams_live_tv">ライブTV</string>
     <string name="player_play_next_to_continue_or_press_back_dismiss">続けるにはPLAY NEXT、閉じるにはBACKを押してください</string>
+    <string name="library_bingecat_needs_sync_unlocked_to_recover">BingeCat を復旧するには、このデバイスで同期のロックを解除してください — 設定 &gt; 同期。固定した BingeCat の行は保持されます。</string>
 </resources>

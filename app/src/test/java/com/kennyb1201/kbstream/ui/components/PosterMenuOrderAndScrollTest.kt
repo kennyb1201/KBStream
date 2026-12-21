@@ -46,9 +46,10 @@ class PosterMenuOrderAndScrollTest {
                 "Add to Library" -> PosterMenuActionId.ADD_TO_LIBRARY
                 "In Library" -> PosterMenuActionId.IN_LIBRARY
                 "Add to list\u2026" -> PosterMenuActionId.ADD_TO_LIST
-                "Like this title" -> PosterMenuActionId.LIKE
+                "Like this title", "Liked \u2713" -> PosterMenuActionId.LIKE
                 "Disliked \u2713" -> PosterMenuActionId.DISLIKE
                 "Remind me when it airs" -> PosterMenuActionId.REMIND_ME
+                "Reminder on \u2713" -> PosterMenuActionId.REMINDER_ON
                 "Add to Home" -> PosterMenuActionId.ADD_TO_HOME
                 "Hide" -> PosterMenuActionId.HIDE_EVERYWHERE
                 else -> null

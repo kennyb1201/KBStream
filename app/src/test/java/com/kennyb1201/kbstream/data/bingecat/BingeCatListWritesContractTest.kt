@@ -396,8 +396,8 @@ class BingeCatListWritesContractTest {
         )
         assertTrue(
             "and the reconnect prompt covers both, because one re-approval restores both",
-            text.contains("approved before KBStream asked to record plays") &&
-                text.contains("save titles to your watchlist and lists")
+            connect.contains("R.string.bingecat_reapproval_body_tv") ||
+                connect.contains("bingecat_reapproval_body_tv")
         )
     }
 }

@@ -401,7 +401,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/data/bingecat/BingeCatRepository.kt",
-      "line": 1588,
+      "line": 1602,
       "shape": "named:label",
       "literal": "replay ${entry.label}",
       "category": "ALLOWLIST",
@@ -665,7 +665,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 6664,
+      "line": 6665,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -673,7 +673,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 6706,
+      "line": 6707,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -865,7 +865,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-      "line": 333,
+      "line": 334,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -873,7 +873,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-      "line": 2353,
+      "line": 2361,
       "shape": "named:text",
       "literal": "KBSTREAM",
       "category": "ALLOWLIST",

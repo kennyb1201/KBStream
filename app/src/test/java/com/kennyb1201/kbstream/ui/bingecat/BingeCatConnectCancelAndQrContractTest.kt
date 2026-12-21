@@ -149,7 +149,7 @@ class BingeCatConnectCancelAndQrContractTest {
         )
         assertTrue(
             "copy leads with scanning now: $panel",
-            panel.contains("title = \"Scan to connect BingeCat\"")
+            panel.contains("R.string.bingecat_scan_title")
         )
     }
 
