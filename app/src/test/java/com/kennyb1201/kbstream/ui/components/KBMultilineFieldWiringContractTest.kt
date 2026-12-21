@@ -235,7 +235,7 @@ class KBMultilineFieldWiringContractTest {
         val start = source.indexOf(anchor)
         assertTrue("source missing field: $anchor", start >= 0)
         val setup = source.lastIndexOf("SetupField(", start)
-        val open = if (setup >= 0 && setup + "SetupField".length > source.lastIndexOf('(', start)) {
+        val open = if (setup >= 0) {
             setup + "SetupField".length
         } else {
             source.lastIndexOf('(', start)

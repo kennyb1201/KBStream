@@ -330,10 +330,13 @@ private fun LibraryWalkHost(
     var listsFocusSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        // Wait for the first layout before asking the LazyRow to scroll: a
-        // scrollToItem before layout suspends forever on Robolectric when the
-        // selected chip is outside the first composed window.
-        withFrameNanos { }
+        // Wait until the LazyRow has laid out before checking visibility: a
+        // scrollToItem before layout suspends forever on Robolectric.
+        var frames = 0
+        while (stripFocus.stripState.layoutInfo.visibleItemsInfo.isEmpty() && frames < 40) {
+            withFrameNanos { }
+            frames++
+        }
         val index = LibraryFilter.entries.indexOf(state.filter)
         val visible = stripFocus.stripState.layoutInfo.visibleItemsInfo.any { it.index == index }
         if (index >= 0 && !visible) {

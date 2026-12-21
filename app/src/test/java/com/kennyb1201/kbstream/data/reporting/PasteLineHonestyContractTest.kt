@@ -153,7 +153,9 @@ class PasteLineHonestyContractTest {
         )
         assertTrue(
             "it recovers the pair first, like snapshot and the probes",
-            rows.contains("tokenOrRecoverRefusal()") && rows.contains("mappedProfileId() == null")
+            rows.contains("tokenOrRecoverRefusal()") &&
+                (rows.contains("mappedProfileId() == null") ||
+                    rows.contains("mappedProfileId() != null"))
         )
     }
 

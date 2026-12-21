@@ -42,12 +42,13 @@ class PosterMenuOrderAndScrollTest {
                 "Mark as Unwatched",
                 "Mark Entire Series as Unwatched" -> PosterMenuActionId.MARK_UNWATCHED
                 "Go to Details" -> PosterMenuActionId.GO_TO_DETAILS
+                "Open in Grid" -> PosterMenuActionId.OPEN_IN_GRID
                 "Play Manually" -> PosterMenuActionId.PLAY_MANUALLY
                 "Add to Library" -> PosterMenuActionId.ADD_TO_LIBRARY
                 "In Library" -> PosterMenuActionId.IN_LIBRARY
                 "Add to list\u2026" -> PosterMenuActionId.ADD_TO_LIST
                 "Like this title", "Liked \u2713" -> PosterMenuActionId.LIKE
-                "Disliked \u2713" -> PosterMenuActionId.DISLIKE
+                "Dislike this title", "Disliked \u2713" -> PosterMenuActionId.DISLIKE
                 "Remind me when it airs" -> PosterMenuActionId.REMIND_ME
                 "Reminder on \u2713" -> PosterMenuActionId.REMINDER_ON
                 "Add to Home" -> PosterMenuActionId.ADD_TO_HOME
