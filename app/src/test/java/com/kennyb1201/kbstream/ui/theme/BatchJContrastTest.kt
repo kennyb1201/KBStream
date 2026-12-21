@@ -153,7 +153,7 @@ class BatchJContrastTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWED_ALPHA_SITES = 89
+        const val PINNED_ALLOWED_ALPHA_SITES = 91
 
         val ALLOWED_ALPHA_SITES = """
 MainActivity.kt#0|decorative border, no text
@@ -192,6 +192,7 @@ ui/detail/DetailScreen.kt#0|decorative shape/border, no text
 ui/detail/DetailScreen.kt#1|decorative shape/border, no text
 ui/detail/DetailScreen.kt#2|decorative border, no text
 ui/detail/DetailScreen.kt#3|decorative shape/border, no text
+ui/detail/DetailScreen.kt#4|decorative shape/border, no text
 ui/home/HomeScreen.kt#0|decorative border, no text
 ui/home/HomeScreen.kt#1|decorative border, no text
 ui/home/HomeScreen.kt#2|decorative border, no text
@@ -235,6 +236,7 @@ ui/search/SearchScreenPart2.kt#3|decorative border, no text
 ui/settings/TorBoxCloudListDialog.kt#0|decorative shape/border, no text
 ui/settings/TorBoxCloudListDialog.kt#1|decorative border, no text
 ui/settings/TorBoxCloudListDialog.kt#2|decorative border, no text
+ui/settings/TorBoxCloudListDialog.kt#3|decorative border, no text
 ui/sports/SportsHubScreen.kt#0|decorative border, no text
 ui/sports/SportsHubScreen.kt#1|decorative shape/border, no text
 ui/sports/SportsHubScreen.kt#2|decorative border, no text
