@@ -225,21 +225,24 @@ object ImageOverrides {
         val generation = choiceGeneration.get()
         val result = runCatchingCancellable {
             WatchHistoryDatabase.withImageOverrideDao(app, name) { dao ->
-                val rows = ArrayList<ImageOverrideEntity>()
+                // Working set: the published key->path map, one entry per
+                // override row (the map itself is the state this class owns);
+                // no page list is retained.
+                val paths = HashMap<String, String>()
                 var offset = 0
                 while (true) {
                     val page = dao.getAllPaged(
                         com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
                         offset
                     )
-                    rows += page
+                    page.forEach { row -> paths[row.key] = row.mirrorValue() }
                     if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
                     offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
                 }
-                rows
+                paths
             }
         }
-        val rows = result.getOrElse { error ->
+        val paths = result.getOrElse { error ->
             Log.w(TAG, "image overrides could not be read", error)
             releaseClaimIfSwitched(app, name)
             return
@@ -253,7 +256,7 @@ object ImageOverrides {
             return
         }
         if (choiceGeneration.get() != generation) return
-        _paths.value = rows.associate { row -> row.key to row.mirrorValue() }
+        _paths.value = paths
         _version.value++
     }
 

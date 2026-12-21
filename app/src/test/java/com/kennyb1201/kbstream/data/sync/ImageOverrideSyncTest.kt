@@ -442,7 +442,7 @@ class ImageOverrideSyncTest {
         assertEquals(
             "and the mirror the surfaces read is loaded from exactly these rows",
             mapOf(POSTER_KEY to "/chosen.jpg"),
-            dao.getAll().associate { it.key to it.imagePath }
+            dao.getAllPaged(1000, 0).associate { it.key to it.imagePath }
         )
     }
 
@@ -460,7 +460,7 @@ class ImageOverrideSyncTest {
 
         // The apply path for a tombstone: clear using the LOCAL row's own
         // columns, so no parsing of the composed key is needed.
-        val local = dao.getAll().firstOrNull { it.key == POSTER_KEY }
+        val local = dao.getAllPaged(1000, 0).firstOrNull { it.key == POSTER_KEY }
         assertNotNull(local)
         dao.clear(local!!.tmdbId, local.type, local.screen)
 
@@ -482,7 +482,7 @@ class ImageOverrideSyncTest {
             )
         )
 
-        assertEquals(2, dao.getAll().size)
+        assertEquals(2, dao.getAllPaged(1000, 0).size)
     }
 
     private fun JsonObject.str(field: String): String =

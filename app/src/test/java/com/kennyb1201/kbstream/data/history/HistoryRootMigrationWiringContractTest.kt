@@ -111,7 +111,7 @@ class HistoryRootMigrationWiringContractTest {
         assertTrue(
             "the rows must come from the whole table: the launcher's own read skips every row " +
                 "with no saved position, and a stale root is just as wrong there",
-            src.contains("dao.getAllRows()")
+            src.contains("dao.getAllRowsPaged(")
         )
         val apply = src.indexOf("dao.applyRootMigration(")
         val tombstone = src.indexOf("SupabaseSync.deleteHistoryRows(")

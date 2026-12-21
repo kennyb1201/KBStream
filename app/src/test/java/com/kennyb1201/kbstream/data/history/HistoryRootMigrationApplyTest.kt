@@ -78,7 +78,7 @@ class HistoryRootMigrationApplyTest {
     )
 
     private suspend fun planForStale() =
-        planHistoryRootMigration(dao.getAllRows()) { verified }
+        planHistoryRootMigration(dao.getAllRowsPaged(1000, 0)) { verified }
 
     @Test
     fun `a stale row becomes the canonical one, and its old id is gone`() = runBlocking {
@@ -88,7 +88,7 @@ class HistoryRootMigrationApplyTest {
         assertFalse("the row is stale, so there is work", plan.isEmpty)
         dao.applyRootMigration(plan.deletedIds, plan.writes)
 
-        val after = dao.getAllRows()
+        val after = dao.getAllRowsPaged(1000, 0)
         assertEquals(listOf("$verified:7:3"), after.map { it.id })
         assertEquals(verified, after.single().parentId)
         assertEquals("$verified:7:3", after.single().episodeStreamId)
@@ -107,7 +107,7 @@ class HistoryRootMigrationApplyTest {
         val second = planForStale()
         assertTrue("a second pass over the same rows is a no-op", second.isEmpty)
         assertTrue(second.tombstonedIds.isEmpty())
-        assertEquals(1, dao.getAllRows().size)
+        assertEquals(1, dao.getAllRowsPaged(1000, 0).size)
     }
 
     @Test
@@ -123,7 +123,7 @@ class HistoryRootMigrationApplyTest {
         assertEquals(listOf("$stale:7:3", "$verified:7:3"), plan.deletedIds.sorted())
         dao.applyRootMigration(plan.deletedIds, plan.writes)
 
-        val after = dao.getAllRows()
+        val after = dao.getAllRowsPaged(1000, 0)
         assertEquals(listOf("$verified:7:3"), after.map { it.id })
         assertEquals(90_000L, after.single().positionMs)
     }
@@ -131,18 +131,18 @@ class HistoryRootMigrationApplyTest {
     @Test
     fun `the migration sees rows the launcher read skips`() = runBlocking {
         dao.upsertRaw(row("$stale:7:3", parentId = stale, positionMs = 0L))
-        assertTrue("no saved position: getAll is not the whole table", dao.getAll().isEmpty())
-        assertEquals(1, dao.getAllRows().size)
+        assertTrue("no saved position: getAll is not the whole table", dao.getAllPaged(1000, 0).isEmpty())
+        assertEquals(1, dao.getAllRowsPaged(1000, 0).size)
         assertEquals(listOf("$verified:7:3"), planForStale().writes.map { it.id })
     }
 
     @Test
     fun `a film row is re-rooted as itself`() = runBlocking {
         dao.upsertRaw(row("tmdb:550", type = "movie"))
-        val plan = planHistoryRootMigration(dao.getAllRows()) { "tt0137523" }
+        val plan = planHistoryRootMigration(dao.getAllRowsPaged(1000, 0)) { "tt0137523" }
         dao.applyRootMigration(plan.deletedIds, plan.writes)
 
-        val after = dao.getAllRows()
+        val after = dao.getAllRowsPaged(1000, 0)
         assertEquals(listOf("tt0137523"), after.map { it.id })
         assertEquals("tt0137523", after.single().parentId)
     }

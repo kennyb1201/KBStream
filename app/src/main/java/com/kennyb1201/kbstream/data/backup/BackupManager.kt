@@ -148,39 +148,47 @@ object BackupManager {
     /** The document this class exports, and the two counts its summary reads. */
     data class Document(val text: String, val titles: Int, val markers: Int)
 
-    private suspend fun allHistoryRows(dao: WatchHistoryDao): List<WatchHistoryEntity> {
-        val rows = ArrayList<WatchHistoryEntity>()
+    /**
+     * Streams history rows straight into the JSON array: one page is retained
+     * at a time and each page is written before the next page is requested.
+     */
+    private suspend fun appendHistoryJson(out: StringBuilder, dao: WatchHistoryDao): Int {
+        var count = 0
         var offset = 0
         while (true) {
             val page = dao.getAllRowsPaged(DB_PAGE_SIZE, offset)
-            rows += page
+            page.forEach { entity ->
+                if (count > 0) out.append(',')
+                // F3: a stale signed stream URL is a credential with no restore
+                // value; resume re-resolves. Export drops it, import sets null.
+                out.append(entity.toJson().also { row -> row.remove("streamUrl") })
+                count++
+            }
             if (page.size < DB_PAGE_SIZE) break
             offset += DB_PAGE_SIZE
         }
-        return rows
+        return count
     }
 
-    private suspend fun allWatchedRows(dao: WatchedStatusDao): List<WatchedStatusEntity> {
-        val rows = ArrayList<WatchedStatusEntity>()
+    /** Streams watched rows page by page into the JSON array. */
+    private suspend fun appendWatchedJson(out: StringBuilder, dao: WatchedStatusDao): Int {
+        var count = 0
         var offset = 0
         while (true) {
             val page = dao.getAllPaged(DB_PAGE_SIZE, offset)
-            rows += page
+            page.forEach { entity ->
+                if (count > 0) out.append(',')
+                out.append(entity.toJson())
+                count++
+            }
             if (page.size < DB_PAGE_SIZE) break
             offset += DB_PAGE_SIZE
         }
-        return rows
+        return count
     }
 
     private suspend fun exportDocument(context: Context): Document {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
-        // getAllRows(): completions are stored with positionMs = 0, so the
-        // launcher-shaped getAll() left every finished title out of the
-        // archive - and a restore (clear-all + import) therefore deleted the
-        // history it was supposed to carry over.
-        val history = allHistoryRows(db.watchHistoryDao())
-        val watched = allWatchedRows(db.watchedStatusDao())
-
         val sections = PrefsPayloadBuilder.buildAll(context)
             .filter { (key, _) ->
                 key !in BackupDocument.EXCLUDED_SECTIONS && key !in PREFS_MEMBERS
@@ -230,17 +238,17 @@ object BackupManager {
                         .forEach { put(it) }
                 })
             })
-            put("watchHistory", JSONArray().apply {
-                // F3: a stale signed stream URL is a credential with no restore
-                // value; resume re-resolves. Export drops it, import sets null.
-                history.forEach { put(it.toJson().also { row -> row.remove("streamUrl") }) }
-            })
-            put("watchedStatus", JSONArray().apply {
-                watched.forEach { put(it.toJson()) }
-            })
         }
+        val head = json.toString()
+        val out = StringBuilder(head.length + 1024)
+        out.append(head, 0, head.length - 1)
+        out.append(",\"watchHistory\":[")
+        val historyCount = appendHistoryJson(out, db.watchHistoryDao())
+        out.append("],\"watchedStatus\":[")
+        val watchedCount = appendWatchedJson(out, db.watchedStatusDao())
+        out.append("]}")
 
-        return Document(json.toString(), history.size, watched.size)
+        return Document(out.toString(), historyCount, watchedCount)
     }
 
     /** Reads [uri], validates it, and replaces local state with its contents. */
@@ -368,8 +376,31 @@ object BackupManager {
     internal suspend fun apply(context: Context, plan: Plan): String = withContext(Dispatchers.IO) {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         val profileId = ProfileManager.activeProfile.value?.id
-        val localHistory = allHistoryRows(db.watchHistoryDao())
-        val localWatched = allWatchedRows(db.watchedStatusDao())
+        // Working set: kept ids/keys from the import plan plus the ids/keys
+        // removed from the local table (one string per removed row). No local
+        // row entity outlives a page.
+        val keptIds = plan.history.map { it.id }.toSet()
+        val keptKeys = plan.watched.map { it.key }.toSet()
+        val removedIds = LinkedHashSet<String>()
+        var offset = 0
+        while (true) {
+            val page = db.watchHistoryDao().getAllRowsPaged(DB_PAGE_SIZE, offset)
+            page.forEach { row -> if (row.id !in keptIds) removedIds.add(row.id) }
+            if (page.size < DB_PAGE_SIZE) break
+            offset += DB_PAGE_SIZE
+        }
+        val removedKeys = LinkedHashSet<String>()
+        offset = 0
+        while (true) {
+            val page = db.watchedStatusDao().getAllPaged(DB_PAGE_SIZE, offset)
+            page.forEach { row ->
+                if ((row.isWatched || row.isPartiallyWatched) && row.key !in keptKeys) {
+                    removedKeys.add(row.key)
+                }
+            }
+            if (page.size < DB_PAGE_SIZE) break
+            offset += DB_PAGE_SIZE
+        }
 
         restorePrefsMap(context, PLAYER_PREFS, plan.parsed.playerPrefs)
         restoreAddons(context, plan.parsed.addonsJson)
@@ -391,13 +422,6 @@ object BackupManager {
         // F5: rows the restore removed are TOMBSTONED before the survivors are
         // enqueued. The local rows are already gone, so without this the next
         // pull (or a sibling's next push) puts them straight back.
-        val keptIds = plan.history.map { it.id }.toSet()
-        val keptKeys = plan.watched.map { it.key }.toSet()
-        val removedIds = localHistory.map { it.id }.filter { it !in keptIds }
-        val removedKeys = localWatched
-            .filter { it.isWatched || it.isPartiallyWatched }
-            .map { it.key }
-            .filter { it !in keptKeys }
         // Durable first (both awaits), then the survivors' enqueues.
         SupabaseSync.deleteHistoryRows(removedIds, profileId)
         SupabaseSync.supersedeWatchedMarkers(removedKeys, profileId)

@@ -14,10 +14,7 @@ import androidx.room.Query
  */
 @Dao
 interface SyncOutboxDao {
-    @Query("SELECT * FROM sync_outbox")
-    suspend fun getAll(): List<SyncOutboxEntity>
-
-    /** Paged read for outbox hydration (Batch G). */
+    /** Paged read for outbox hydration. */
     @Query("SELECT * FROM sync_outbox ORDER BY id ASC LIMIT :limit OFFSET :offset")
     suspend fun getAllPaged(limit: Int, offset: Int): List<SyncOutboxEntity>
 

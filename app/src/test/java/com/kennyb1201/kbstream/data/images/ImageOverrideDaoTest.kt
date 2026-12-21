@@ -93,7 +93,7 @@ class ImageOverrideDaoTest {
         assertEquals(
             "and it is one row, not two",
             1,
-            dao.getAll().size
+            dao.getAllPaged(1000, 0).size
         )
     }
 
@@ -133,7 +133,7 @@ class ImageOverrideDaoTest {
             )
         )
 
-        val all = dao.getAll().associate { it.key to it.imagePath }
+        val all = dao.getAllPaged(1000, 0).associate { it.key to it.imagePath }
         assertEquals(
             mapOf(
                 "603:backdrop:detail" to "/detail.jpg",

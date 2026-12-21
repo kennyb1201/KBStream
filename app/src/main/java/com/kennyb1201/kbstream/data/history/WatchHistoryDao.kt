@@ -328,37 +328,12 @@ interface WatchHistoryDao {
     )
     fun observeCompletedForParents(parentIds: List<String>): Flow<List<WatchHistoryEntity>>
 
-    /**
-     * Unbounded compatibility read for tests only. Production callers use
-     * [getAllPaged] (Batch G paging contract).
-     */
-    @Query(
-        """
-        SELECT * FROM watch_history
-        WHERE positionMs > 0
-        ORDER BY updatedAt DESC
-        """
-    )
-    suspend fun getAll(): List<WatchHistoryEntity>
-
     /** For diagnostics counts: materializing every history row just to size it
      *  allocated thousands of entities per sync flush. */
     @Query("SELECT COUNT(*) FROM watch_history")
     suspend fun count(): Int
 
-    /**
-     * Every stored row, filters and all: what the one-shot root migration has
-     * to see.
-     *
-     * Deliberately not [getAll], which is the launcher and viewing-stats read
-     * and skips rows with no saved position. A stale root is exactly as wrong
-     * on a row that never moved off 0, and the point of the migration is that
-     * no row keeps an id the rest of the app no longer names.
-     */
-    @Query("SELECT * FROM watch_history")
-    suspend fun getAllRows(): List<WatchHistoryEntity>
-
-    /** Paged [getAll] for whole-table readers (Batch G): fixed LIMIT/OFFSET chunks. */
+    /** Paged resume-row read for whole-table readers (fixed LIMIT/OFFSET chunks). */
     @Query(
         """
         SELECT * FROM watch_history

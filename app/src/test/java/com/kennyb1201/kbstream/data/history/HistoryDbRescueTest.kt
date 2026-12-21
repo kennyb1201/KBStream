@@ -196,7 +196,7 @@ class HistoryDbRescueTest {
             assertEquals(
                 "the row lands in the fresh history",
                 1,
-                db.watchHistoryDao().getAllRows().size
+                db.watchHistoryDao().getAllRowsPaged(10000, 0).size
             )
         } finally {
             db.close()

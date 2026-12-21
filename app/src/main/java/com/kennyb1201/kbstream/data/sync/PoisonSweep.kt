@@ -825,6 +825,9 @@ internal object PoisonSweep {
         if (pid == ProfileManager.activeProfile.value?.id) {
             return runCatchingCancellable {
                 val dao = WatchHistoryDatabase.getInstanceScoped(context).watchHistoryDao()
+                // Working set: one LocalWrite per history row for the active
+                // profile, needed by the cross-row duplicate detector; each
+                // page is converted before the next page is requested.
                 val writes = ArrayList<PoisonDetector.LocalWrite>()
                 var offset = 0
                 while (true) {
@@ -832,7 +835,7 @@ internal object PoisonSweep {
                         com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
                         offset
                     )
-                    page.forEach { writes += it.toPoisonWrite() }
+                    page.forEach { row -> writes.add(row.toPoisonWrite()) }
                     if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
                     offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
                 }

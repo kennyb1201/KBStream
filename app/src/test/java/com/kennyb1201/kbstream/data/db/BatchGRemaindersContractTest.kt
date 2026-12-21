@@ -26,12 +26,37 @@ class BatchGRemaindersContractTest {
         val dao = read("data/history/WatchHistoryDao.kt")
         assertTrue(dao.contains("suspend fun getAllPaged(limit: Int, offset: Int)"))
         assertTrue(dao.contains("suspend fun getAllRowsPaged(limit: Int, offset: Int)"))
+        listOf(
+            "data/history/WatchHistoryDao.kt",
+            "data/cache/WatchedStatusDao.kt",
+            "data/cache/SyncOutboxDao.kt",
+            "data/images/ImageOverrideDao.kt"
+        ).forEach { file ->
+            val src = read(file)
+            assertFalse(
+                "$file must not define an unbounded whole-table read",
+                Regex("suspend fun getAll(Rows)?\\s*\\(\\s*\\)\\s*:\\s*List<").containsMatchIn(src)
+            )
+        }
         assertTrue(read("data/cache/WatchedStatusDao.kt").contains("suspend fun getAllPaged("))
         assertTrue(read("data/cache/SyncOutboxDao.kt").contains("suspend fun getAllPaged("))
         assertTrue(read("data/images/ImageOverrideDao.kt").contains("suspend fun getAllPaged("))
         val backup = read("data/backup/BackupManager.kt")
         assertTrue(backup.contains("dao.getAllRowsPaged(DB_PAGE_SIZE, offset)"))
         assertTrue(backup.contains("dao.getAllPaged(DB_PAGE_SIZE, offset)"))
+        val consumers = listOf(
+            "data/backup/BackupManager.kt",
+            "data/history/WatchHistoryRepository.kt",
+            "data/history/HistoryRootMigration.kt",
+            "data/images/ImageOverrides.kt",
+            "data/sync/PoisonSweep.kt",
+            "data/sync/SupabaseSync.kt"
+        )
+        consumers.forEach { file ->
+            val src = read(file)
+            assertFalse("$file accumulates a page list", Regex("\\+=\\s*page\\b").containsMatchIn(src))
+            assertFalse("$file accumulates a page list", src.contains("addAll(page)"))
+        }
         val launcher = read("MainActivity.kt")
         assertFalse(launcher.contains("dao.getAll()"))
         assertTrue(launcher.contains("dao.getResumeRowsForLauncher()"))

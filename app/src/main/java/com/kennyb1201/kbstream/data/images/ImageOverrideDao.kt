@@ -24,11 +24,7 @@ interface ImageOverrideDao {
     )
     suspend fun get(tmdbId: Int, type: String, screen: String): ImageOverrideEntity?
 
-    /** Every choice, for the in-memory mirror the UI reads (see [ImageOverrides]). */
-    @Query("SELECT * FROM image_overrides")
-    suspend fun getAll(): List<ImageOverrideEntity>
-
-    /** Paged read for the in-memory mirror and sync readers (Batch G). */
+    /** Paged read for the in-memory mirror and sync readers. */
     @Query("SELECT * FROM image_overrides ORDER BY key ASC LIMIT :limit OFFSET :offset")
     suspend fun getAllPaged(limit: Int, offset: Int): List<ImageOverrideEntity>
 

@@ -287,7 +287,20 @@ object HistoryRootMigration {
             }
             try {
                 val dao = db.watchHistoryDao()
-                val rows = dao.getAllRows()
+                // Working set: one row per history item for this profile; the
+                // migration plan compares rows across the profile, so pagination
+                // reads one page at a time and keeps only that plan input.
+                val rows = ArrayList<com.kennyb1201.kbstream.data.history.WatchHistoryEntity>()
+                var offset = 0
+                while (true) {
+                    val page = dao.getAllRowsPaged(
+                        com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                        offset
+                    )
+                    page.forEach { row -> rows.add(row) }
+                    if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                    offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+                }
                 if (rows.isEmpty()) continue
                 // Roots first, then the plan: the resolver suspends (it is
                 // TMDB-backed), and the plan is a pure function over the rows

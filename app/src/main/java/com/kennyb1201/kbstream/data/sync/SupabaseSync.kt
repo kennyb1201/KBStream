@@ -1636,37 +1636,38 @@ object SupabaseSync {
      */
     private suspend fun hydrateOutbox() {
         appContextRef?.get()?.let { loadOutboxRetry(it) }
-        val rows = runCatchingCancellable {
+        val items = runCatchingCancellable {
             val dao = outboxDao()
             if (dao == null) {
                 emptyList()
             } else {
-                val all = ArrayList<SyncOutboxEntity>()
+                val outboxItems = ArrayList<OutboxItem>()
                 var offset = 0
                 while (true) {
                     val page = dao.getAllPaged(
                         com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
                         offset
                     )
-                    all += page
+                    page.forEach { row ->
+                        runCatching {
+                            outboxItems.add(
+                                OutboxItem(
+                                    table = row.tableName,
+                                    keyColumn = row.keyColumn,
+                                    key = row.itemKey,
+                                    payload = Json.parseToJsonElement(row.payloadJson).jsonObject,
+                                    enqueuedAtMs = row.enqueuedAtMs
+                                )
+                            )
+                        }
+                    }
                     if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
                     offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
                 }
-                all
+                outboxItems
             }
         }.getOrNull().orEmpty()
-        if (rows.isEmpty()) return
-        val items = rows.mapNotNull { row ->
-            runCatching {
-                OutboxItem(
-                    table = row.tableName,
-                    keyColumn = row.keyColumn,
-                    key = row.itemKey,
-                    payload = Json.parseToJsonElement(row.payloadJson).jsonObject,
-                    enqueuedAtMs = row.enqueuedAtMs
-                )
-            }.getOrNull()
-        }
+        if (items.isEmpty()) return
         outbox.seed(items)
         Log.i(TAG, "outbox hydrated: ${items.size} pending write(s)")
     }
@@ -3684,18 +3685,6 @@ object SupabaseSync {
         val c = client ?: return false
         val pid = currentProfileId()
         val overrideDao = WatchHistoryDatabase.getInstanceScoped(context).imageOverrideDao()
-        val all = ArrayList<ImageOverrideEntity>()
-        var offset = 0
-        while (true) {
-            val page = overrideDao.getAllPaged(
-                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
-                offset
-            )
-            all += page
-            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
-            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
-        }
-        if (all.isEmpty()) return true
         val cloudKeys = runCatching {
             pullRows(TABLE_OVERRIDES, KEY_OVERRIDES, scope = SyncPullScopes.forProfile(pid))
                 .mapNotNull { row -> row.overrideKey }
@@ -3707,10 +3696,30 @@ object SupabaseSync {
             return false
         }
         if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) return false
-        val missing = all.filter { entity -> entity.key !in cloudKeys }
-        if (missing.isEmpty()) return true
         val now = System.currentTimeMillis()
-        missing.forEach { entity -> enqueueImageOverride(entity, pid, now) }
+        var enqueued = 0
+        var aborted = false
+        var offset = 0
+        while (true) {
+            val page = overrideDao.getAllPaged(
+                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                offset
+            )
+            if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) {
+                aborted = true
+                break
+            }
+            page.forEach { entity ->
+                if (entity.key !in cloudKeys) {
+                    enqueueImageOverride(entity, pid, now)
+                    enqueued++
+                }
+            }
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
+        if (aborted) return false
+        if (enqueued == 0) return true
         flushOutbox()
         return true
     }
@@ -3833,17 +3842,6 @@ object SupabaseSync {
         // pull deleted it again. Rows are what push carries; position is not
         // the filter.
         val historyDao = db.watchHistoryDao()
-        val all = ArrayList<com.kennyb1201.kbstream.data.history.WatchHistoryEntity>()
-        var historyOffset = 0
-        while (true) {
-            val page = historyDao.getAllRowsPaged(
-                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
-                historyOffset
-            )
-            all += page
-            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
-            historyOffset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
-        }
         // A row this account already TOMBSTONED must never be re-uploaded. The
         // tombstone loses its race the moment a sibling that still holds the
         // row re-pushes it, which is how a deleted title came back; publishing
@@ -3852,18 +3850,35 @@ object SupabaseSync {
         // AGAIN after the delete carries a newer stamp and publishes normally,
         // which is what clears the tombstone.
         val cloudTombstones = cloudHistoryTombstones(pid)
-        val toPublish =
-            all.filter { entity ->
+        var published = 0
+        var aborted = false
+        var historyOffset = 0
+        while (true) {
+            val page = historyDao.getAllRowsPaged(
+                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                historyOffset
+            )
+            if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) {
+                aborted = true
+                break
+            }
+            page.forEach { entity ->
                 val deletedAt = cloudTombstones[scopedKey(entity.id, pid)]
-                deletedAt == null ||
+                if (deletedAt == null ||
                     HistoryTombstoneRules.shouldPublishOverTombstone(
                         localUpdatedAt = entity.updatedAt,
                         cloudDeletedAt = deletedAt
                     )
+                ) {
+                    enqueueHistory(entity, pid)
+                    published++
+                }
             }
-        if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) return false
-        toPublish.forEach { enqueueHistory(it, pid) }
-        flushOutbox()
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            historyOffset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
+        if (aborted) return false
+        if (published > 0) flushOutbox()
         return true
     }
 
@@ -3898,17 +3913,6 @@ object SupabaseSync {
         val pid = currentProfileId()
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         val watchedDao = db.watchedStatusDao()
-        val all = ArrayList<WatchedStatusEntity>()
-        var offset = 0
-        while (true) {
-            val page = watchedDao.getAllPaged(
-                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
-                offset
-            )
-            all += page
-            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
-            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
-        }
         // Only markers, never this device's derived "nothing watched here"
         // rows: every preloaded rail item gets one, and publishing them makes
         // a sibling device's correct badge lose the last-write-wins race to a
@@ -3918,17 +3922,34 @@ object SupabaseSync {
         // have pulled the sibling's newer answer yet (see
         // [WatchedMarkerRules.shouldPush]).
         val cloudTimestamps = cloudMarkerTimestamps(pid)
-        val toPublish =
-            all.filter { WatchedMarkerRules.shouldPublish(it.isWatched, it.isPartiallyWatched) }
-                .filter { entity ->
+        var published = 0
+        var aborted = false
+        var offset = 0
+        while (true) {
+            val page = watchedDao.getAllPaged(
+                com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                offset
+            )
+            if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) {
+                aborted = true
+                break
+            }
+            page.forEach { entity ->
+                if (WatchedMarkerRules.shouldPublish(entity.isWatched, entity.isPartiallyWatched) &&
                     WatchedMarkerRules.shouldPush(
                         localUpdatedAt = entity.updatedAt,
                         cloudUpdatedAt = cloudTimestamps[scopedKey(entity.key, pid)]
                     )
+                ) {
+                    enqueueWatched(entity, pid)
+                    published++
                 }
-        if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) return false
-        toPublish.forEach { enqueueWatched(it, pid) }
-        flushOutbox()
+            }
+            if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+            offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+        }
+        if (aborted) return false
+        if (published > 0) flushOutbox()
         return true
     }
 

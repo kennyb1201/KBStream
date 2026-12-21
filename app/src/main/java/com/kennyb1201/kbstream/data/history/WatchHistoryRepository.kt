@@ -89,20 +89,19 @@ class WatchHistoryRepository(private val appContext: Context) {
         }
 
     /**
-     * Every row with a saved resume position - used for backup/restore and
-     * viewing stats, which genuinely need the whole table.
+     * Streams every resume row page by page to [onPage]. The page is delivered
+     * and processed before the next page is requested; callers keep only the
+     * working set their algorithm needs.
      */
-    suspend fun getAll(): List<WatchHistoryEntity> =
+    suspend fun forEachResumePage(onPage: suspend (List<WatchHistoryEntity>) -> Unit) =
         WatchHistoryDatabase.withScopedDao(appContext) { dao ->
-            val all = ArrayList<WatchHistoryEntity>()
             var offset = 0
             while (true) {
                 val page = dao.getAllPaged(com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE, offset)
-                all += page
+                onPage(page)
                 if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
                 offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
             }
-            all
         }
 
     /**
