@@ -1727,3 +1727,14 @@ internal fun menuMoveTarget(currentIndex: Int, delta: Int, lastIndex: Int): Int 
     if (lastIndex < 0) return -1
     return (currentIndex + delta).coerceIn(0, lastIndex)
 }
+
+/** Mirrors menu rows as TalkBack actions from the same row objects. */
+fun List<PosterContextAction>.toMenuSemanticsActions(): List<KBCustomAction> =
+    map { row ->
+        KBCustomAction(
+            label = row.label,
+            enabled = row.isEnabled,
+            destructive = row.isDestructive,
+            onAction = row.onClick
+        )
+    }

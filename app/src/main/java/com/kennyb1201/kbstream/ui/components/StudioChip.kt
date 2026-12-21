@@ -51,7 +51,8 @@ fun StudioChip(
     logoPath: String?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val cardShape = KBShapeChip
     // A chip recomposes on every focus move - that is what a rail walk is - and
@@ -113,6 +114,7 @@ fun StudioChip(
         modifier = modifier
             .width(120.dp)
             .height(54.dp)
+            .kbCustomActions(semanticsActions)
             .then(rememberLongPressModifier(onLongClick))
             .onFocusChanged { chipFocused = it.isFocused || it.hasFocus }
             .padding(end = 8.dp)

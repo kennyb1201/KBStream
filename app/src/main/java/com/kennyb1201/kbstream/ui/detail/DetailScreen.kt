@@ -232,6 +232,7 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.toMenuSemanticsActions
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
@@ -7665,6 +7666,46 @@ fun DetailScreen(
                         // bookmark that fills in once it is saved, and turns the
                         // page's own title into a one-press toggle instead of
                         // only offering an add somewhere else in the app.
+                        val libraryMenuHost = LocalPosterMenuHost.current
+                        val libraryActions = com.kennyb1201.kbstream.ui.components
+                            .simklStatusActions(
+                                context = context,
+                                target = libraryButtonTarget,
+                                knownStatus = simklKnownStatus,
+                                onPicked = { picked ->
+                                    simklKnownStatus = picked
+                                    libraryButtonMenu = false
+                                },
+                                onCompleted = {
+                                    libraryButtonTarget.tmdbId?.let { tmdbId ->
+                                        viewModel.markPosterWatched(
+                                            tmdbId,
+                                            libraryButtonTarget.mediaType
+                                        )
+                                    }
+                                }
+                            )
+                            .toMenuSemanticsActions() + listOf(
+                            KBCustomAction(
+                                label = stringResource(
+                                    if (inLibrary) {
+                                        R.string.app_in_library
+                                    } else {
+                                        R.string.app_add_to_library
+                                    }
+                                )
+                            ) {
+                                LibraryAdds.toggle(context, libraryButtonTarget) {}
+                            },
+                            KBCustomAction(
+                                label = stringResource(R.string.app_add_to_list)
+                            ) {
+                                libraryMenuHost.openListPicker(
+                                    libraryButtonTarget,
+                                    invokerKey = "detail_library_button"
+                                )
+                            }
+                        )
                         KBCard(
                             onClick = {
                                 val wasSaved = inLibrary
@@ -7695,6 +7736,7 @@ fun DetailScreen(
                             shape = KBShapePill,
                             focusedScale = KBFocusButton,
                             modifier = Modifier
+                                .kbCustomActions(libraryActions)
                                 .padding(start = 8.dp)
                                 .onFocusChanged {
                                     libraryFocused = it.isFocused || it.hasFocus
@@ -8946,6 +8988,40 @@ fun DetailScreen(
                                                 episodeNumbers =
                                                     episodeNumbers
                                             )
+                                    },
+                                    seasonSemanticsActions = { seasonNum ->
+                                        val numbers = seasonEpisodeNumbersFor(seasonNum).orEmpty()
+                                        val watchedSet = WatchedEpisodeState
+                                            .effectiveWatchedEpisodesForSeason(
+                                                parentId = id,
+                                                season = seasonNum,
+                                                simklWatchedEpisodes = simklWatchedEpisodes,
+                                                watchedEpisodeKeys = watchedEpisodeKeys
+                                            )
+                                        val isSeasonWatched = numbers.isNotEmpty() &&
+                                            numbers.all { it in watchedSet }
+                                        seasonMenuActions(
+                                            context = LocalContext.current,
+                                            seasonName = seasonNameFor(seasonNum) ?: "SEASON $seasonNum",
+                                            isSeasonWatched = isSeasonWatched,
+                                            wholeSeriesWatched = wholeSeriesWatched,
+                                            simklPageUrl = simklPageUrl,
+                                            onToggleSeason = {
+                                                if (isSeasonWatched) {
+                                                    viewModel.markSeasonUnwatched(seasonNum, numbers)
+                                                } else {
+                                                    viewModel.markSeasonWatched(seasonNum, numbers)
+                                                }
+                                            },
+                                            onToggleSeries = {
+                                                if (wholeSeriesWatched) {
+                                                    viewModel.markSeriesUnwatched()
+                                                } else {
+                                                    viewModel.markSeriesWatched(wholeSeriesEpisodeNumbers)
+                                                }
+                                            },
+                                            onSimklOpened = {}
+                                        ).toMenuSemanticsActions()
                                     }
                                 )
                             }
@@ -9811,6 +9887,21 @@ fun DetailScreen(
                                         )
 
                                         StudioChip(
+                                            semanticsActions = studioChipMenuActions(
+                                                context = chipMenuContext,
+                                                target = StudioChipMenuTarget(
+                                                    categoryKey = "services",
+                                                    id = n.id,
+                                                    name = n.name,
+                                                    onHome = BrowseHomeShortcuts.contains(
+                                                        BrowseHomeShortcuts.list(chipMenuContext),
+                                                        "services",
+                                                        n.id,
+                                                        n.name
+                                                    )
+                                                ),
+                                                onDone = {}
+                                            ).toMenuSemanticsActions(),
                                             name = n.name,
                                             logoPath = n.logoPath,
                                             onClick = {
@@ -9932,6 +10023,21 @@ fun DetailScreen(
                                         )
 
                                         StudioChip(
+                                            semanticsActions = studioChipMenuActions(
+                                                context = chipMenuContext,
+                                                target = StudioChipMenuTarget(
+                                                    categoryKey = "studios",
+                                                    id = c.id,
+                                                    name = c.name,
+                                                    onHome = BrowseHomeShortcuts.contains(
+                                                        BrowseHomeShortcuts.list(chipMenuContext),
+                                                        "studios",
+                                                        c.id,
+                                                        c.name
+                                                    )
+                                                ),
+                                                onDone = {}
+                                            ).toMenuSemanticsActions(),
                                             name = c.name,
                                             logoPath = c.logoPath,
                                             onClick = {
@@ -10684,6 +10790,25 @@ fun DetailScreen(
                                         val requester = remember(card.id) {
                                             FocusRequester()
                                         }
+                                        val mediaItemContext = LocalContext.current
+                                        val mediaSemanticsType = when (mediaTab) {
+                                            MediaTab.POSTERS -> ImageOverrides.TYPE_POSTER
+                                            MediaTab.CLEARART, MediaTab.CHARACTER_ART -> ImageOverrides.TYPE_LOGO
+                                            else -> ImageOverrides.TYPE_BACKDROP
+                                        }
+                                        val mediaSemantics = mediaOverrideMenuActions(
+                                            context = mediaItemContext,
+                                            card = card,
+                                            tab = mediaTab,
+                                            menuType = mediaSemanticsType,
+                                            hasOverride = ImageOverrides.hasOverride(
+                                                paths = overridePaths,
+                                                tmdbId = overrideTmdbId,
+                                                type = mediaSemanticsType
+                                            ),
+                                            overrideTmdbId = overrideTmdbId,
+                                            onDone = {}
+                                        ).toMenuSemanticsActions()
                                         // Filed by column like every other rail,
                                         // so a press into this one from the
                                         // review rail above it (More Like This
@@ -10696,6 +10821,7 @@ fun DetailScreen(
                                         )
 
                                         MediaThumbCard(
+                                            semanticsActions = mediaSemantics,
                                             imageUrl = card.imageUrl,
                                             badge = card.badge,
                                             contentDescription = card.title,
@@ -10957,57 +11083,19 @@ fun DetailScreen(
                             ?: upNextDisplayTitleOrNull(tmdbDetail?.name)
                             ?: UNKNOWN_SHOW_NAME,
                         subtitle = mediaTab?.label,
-                        actions = DetailMediaRow
-                            .overrideRows(
-                                tab = mediaTab,
-                                hasOverride = ImageOverrides.hasOverride(
-                                    paths = overridePaths,
-                                    tmdbId = overrideTmdbId,
-                                    type = menuType
-                                ),
-                                viewOnlyReason = card.viewOnlyReason
-                            )
-                            .map { row ->
-                                PosterContextAction(
-                                    label = row.label(context),
-                                    description = row.description(context),
-                                    isDestructive = row.isDestructive,
-                                    isEnabled = row.isEnabled,
-                                    onClick = {
-                                        val path = card.imagePath
-                                        val targetId = overrideTmdbId
-                                        if (row.isEnabled && targetId != null) {
-                                            val surface = row.screen
-                                            if (surface == null) {
-                                                ImageOverrides.reset(
-                                                    context = context,
-                                                    tmdbId = targetId,
-                                                    type = menuType
-                                                )
-                                            } else if (card.remoteUrl != null) {
-                                                ImageOverrides.choose(
-                                                    context = context,
-                                                    tmdbId = targetId,
-                                                    type = menuType,
-                                                    screen = surface,
-                                                    imagePath = "",
-                                                    source = ImageOverrides.SOURCE_FANART,
-                                                    remoteUrl = card.remoteUrl
-                                                )
-                                            } else if (path != null) {
-                                                ImageOverrides.choose(
-                                                    context = context,
-                                                    tmdbId = targetId,
-                                                    type = menuType,
-                                                    screen = surface,
-                                                    imagePath = path
-                                                )
-                                            }
-                                        }
-                                        dismissMediaImageMenu()
-                                    }
-                                )
-                            },
+                        actions = mediaOverrideMenuActions(
+                            context = context,
+                            card = card,
+                            tab = mediaTab,
+                            menuType = menuType,
+                            hasOverride = ImageOverrides.hasOverride(
+                                paths = overridePaths,
+                                tmdbId = overrideTmdbId,
+                                type = menuType
+                            ),
+                            overrideTmdbId = overrideTmdbId,
+                            onDone = { dismissMediaImageMenu() }
+                        ),
                         onDismiss = { dismissMediaImageMenu() }
                     )
                 }
@@ -11069,11 +11157,6 @@ fun DetailScreen(
                 // menu having to choose one. A press already opens the chip's
                 // screen, so this menu holds only what a press cannot say.
                 studioChipMenu?.let { target ->
-                    val railTitle =
-                        com.kennyb1201.kbstream.data.kb
-                            .browseShortcutRail(target.categoryKey)
-                            ?.title
-                            ?: "Browse"
                     PosterContextMenu(
                         title = target.name,
                         subtitle = if (target.categoryKey == "studios") {
@@ -11081,39 +11164,10 @@ fun DetailScreen(
                         } else {
                             "Network"
                         },
-                        actions = listOf(
-                            PosterContextAction(
-                                label = if (target.onHome) {
-                                    "Remove from Home"
-                                } else {
-                                    "Add to Home"
-                                },
-                                description = if (target.onHome) {
-                                    "Take this chip off the $railTitle rail on Home"
-                                } else {
-                                    "Keep this chip on Home, in the $railTitle rail"
-                                },
-                                isDestructive = target.onHome
-                            ) {
-                                if (target.onHome) {
-                                    BrowseHomeShortcuts.remove(
-                                        chipMenuContext,
-                                        target.categoryKey,
-                                        target.id,
-                                        target.name
-                                    )
-                                } else {
-                                    BrowseHomeShortcuts.add(
-                                        chipMenuContext,
-                                        BrowseHomeShortcut(
-                                            categoryKey = target.categoryKey,
-                                            id = target.id,
-                                            name = target.name
-                                        )
-                                    )
-                                }
-                                dismissStudioChipMenu()
-                            }
+                        actions = studioChipMenuActions(
+                            context = chipMenuContext,
+                            target = target,
+                            onDone = { dismissStudioChipMenu() }
                         ),
                         onDismiss = {
                             dismissStudioChipMenu()
@@ -11262,14 +11316,13 @@ fun DetailScreen(
                             "Untitled"
                         },
                         subtitle = target.seasonName,
-                        actions = listOf(
-                            PosterContextAction(
-                                label = if (isSeasonWatched) {
-                                    "Mark as Unwatched"
-                                } else {
-                                    "Mark as Watched"
-                                }
-                            ) {
+                        actions = seasonMenuActions(
+                            context = menuContext,
+                            seasonName = target.seasonName,
+                            isSeasonWatched = isSeasonWatched,
+                            wholeSeriesWatched = wholeSeriesWatched,
+                            simklPageUrl = simklPageUrl,
+                            onToggleSeason = {
                                 val selected = target
                                 seasonMenu = null
                                 if (isSeasonWatched) {
@@ -11287,53 +11340,18 @@ fun DetailScreen(
                                     seasonFocusRequesters[target.seasonNumber]
                                 }
                             },
-                            PosterContextAction(
-                                label = if (wholeSeriesWatched) {
-                                    "Mark Entire Series as Unwatched"
-                                } else {
-                                    "Mark Entire Series as Watched"
-                                },
-                                description = if (wholeSeriesWatched) {
-                                    "Clear every season on this device and your trackers"
-                                } else {
-                                    "Every season at once, not just this one"
-                                }
-                            ) {
+                            onToggleSeries = {
                                 seasonMenu = null
                                 if (wholeSeriesWatched) {
                                     viewModel.markSeriesUnwatched()
                                 } else {
-                                    viewModel.markSeriesWatched(
-                                        wholeSeriesEpisodeNumbers
-                                    )
+                                    viewModel.markSeriesWatched(wholeSeriesEpisodeNumbers)
                                 }
                                 handFocusBack("season menu", lastSeasonFocusRequester) {
                                     seasonFocusRequesters[target.seasonNumber]
                                 }
-                            }
-                        ) + listOfNotNull(
-                            // Simkl's attribution rule, at the one place on this
-                            // screen where their data is what the menu is about:
-                            // the season it is marking is watched ACCORDING TO
-                            // SIMKL when those ticks came from the account. Null
-                            // (no Simkl record, no account, or a movie) means
-                            // there is no item to link to.
-                            simklPageUrl?.let { url ->
-                                PosterContextAction(
-                                    label = stringResource(R.string.detail_view_on_simkl),
-                                    description = "Open this title's page on simkl.com"
-                                ) {
-                                    dismissSeasonMenu()
-                                    try {
-                                        menuContext.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                        )
-                                    } catch (_: ActivityNotFoundException) {
-                                        // No browser on this box: the row is a
-                                        // link out, so there is nothing to show.
-                                    }
-                                }
-                            }
+                            },
+                            onSimklOpened = { dismissSeasonMenu() }
                         ),
                         onDismiss = {
                             dismissSeasonMenu()
@@ -11596,7 +11614,8 @@ private fun SeasonPosterRow(
     // rather than decided here: what UP and DOWN mean in this section is a
     // chain question (see seasonChipVerticalFocus), and the row must not grow
     // a second idea of where the rows around it are.
-    chipVerticalFocus: (KeyEvent) -> Boolean
+    chipVerticalFocus: (KeyEvent) -> Boolean,
+    seasonSemanticsActions: ((Int) -> List<KBCustomAction>)? = null
 ) {
     // The seasons as POSTERS (spec 2026-11-15, the poster season picker): one
     // item per season, its own poster and a caption under it, and the whole row
@@ -11738,6 +11757,9 @@ private fun SeasonPosterRow(
                     .clickable {
                         onSeasonSelected(season)
                     }
+                    .kbCustomActions(
+                        seasonSemanticsActions?.invoke(season).orEmpty()
+                    )
                     .padding(vertical = 2.dp)
             ) {
                 SeasonPosterArt(
@@ -13215,6 +13237,140 @@ private fun MediaTabStrip(
  * surface in the app uses) instead of a 16:9 crop through the middle of it.
  */
 @Composable
+internal fun mediaOverrideMenuActions(
+    context: Context,
+    card: MediaCardItem,
+    tab: MediaTab?,
+    menuType: String,
+    hasOverride: Boolean,
+    overrideTmdbId: Int?,
+    onDone: () -> Unit
+): List<PosterContextAction> = DetailMediaRow
+    .overrideRows(
+        tab = tab,
+        hasOverride = hasOverride,
+        viewOnlyReason = card.viewOnlyReason
+    )
+    .map { row ->
+        PosterContextAction(
+            label = row.label(context),
+            description = row.description(context),
+            isDestructive = row.isDestructive,
+            isEnabled = row.isEnabled,
+            onClick = {
+                val path = card.imagePath
+                if (row.isEnabled && overrideTmdbId != null) {
+                    val surface = row.screen
+                    if (surface == null) {
+                        ImageOverrides.reset(context, overrideTmdbId, menuType)
+                    } else if (card.remoteUrl != null) {
+                        ImageOverrides.choose(
+                            context = context,
+                            tmdbId = overrideTmdbId,
+                            type = menuType,
+                            screen = surface,
+                            imagePath = "",
+                            source = ImageOverrides.SOURCE_FANART,
+                            remoteUrl = card.remoteUrl
+                        )
+                    } else if (path != null) {
+                        ImageOverrides.choose(
+                            context = context,
+                            tmdbId = overrideTmdbId,
+                            type = menuType,
+                            screen = surface,
+                            imagePath = path
+                        )
+                    }
+                }
+                onDone()
+            }
+        )
+    }
+
+private fun studioChipMenuActions(
+    context: Context,
+    target: StudioChipMenuTarget,
+    onDone: () -> Unit
+): List<PosterContextAction> {
+    val railTitle = com.kennyb1201.kbstream.data.kb
+        .browseShortcutRail(target.categoryKey)
+        ?.title
+        ?: "Browse"
+    return listOf(
+        PosterContextAction(
+            label = if (target.onHome) "Remove from Home" else "Add to Home",
+            description = if (target.onHome) {
+                "Take this chip off the $railTitle rail on Home"
+            } else {
+                "Keep this chip on Home, in the $railTitle rail"
+            },
+            isDestructive = target.onHome
+        ) {
+            if (target.onHome) {
+                BrowseHomeShortcuts.remove(
+                    context,
+                    target.categoryKey,
+                    target.id,
+                    target.name
+                )
+            } else {
+                BrowseHomeShortcuts.add(
+                    context,
+                    BrowseHomeShortcut(
+                        categoryKey = target.categoryKey,
+                        id = target.id,
+                        name = target.name
+                    )
+                )
+            }
+            onDone()
+        }
+    )
+}
+
+private fun seasonMenuActions(
+    context: Context,
+    seasonName: String,
+    isSeasonWatched: Boolean,
+    wholeSeriesWatched: Boolean,
+    simklPageUrl: String?,
+    onToggleSeason: () -> Unit,
+    onToggleSeries: () -> Unit,
+    onSimklOpened: () -> Unit
+): List<PosterContextAction> = listOf(
+    PosterContextAction(
+        label = if (isSeasonWatched) "Mark as Unwatched" else "Mark as Watched"
+    ) { onToggleSeason() },
+    PosterContextAction(
+        label = if (wholeSeriesWatched) {
+            "Mark Entire Series as Unwatched"
+        } else {
+            "Mark Entire Series as Watched"
+        },
+        description = if (wholeSeriesWatched) {
+            "Clear every season on this device and your trackers"
+        } else {
+            "Every season at once, not just this one"
+        }
+    ) { onToggleSeries() }
+) + listOfNotNull(
+    simklPageUrl?.let { url ->
+        PosterContextAction(
+            label = "View on Simkl",
+            description = "Open this title's page on simkl.com"
+        ) {
+            onSimklOpened()
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: ActivityNotFoundException) {
+                // No browser on this box: the row is a link out.
+            }
+        }
+    }
+)
+
+@Composable
 private fun MediaThumbCard(
     imageUrl: String?,
     badge: String?,
@@ -13242,7 +13398,8 @@ private fun MediaThumbCard(
     /** Letterbox art (banners) or fit-contained art (cutouts/discs). */
     fitContained: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val posterSize = rememberPosterSize()
     val tileWidth = if (portrait) posterSize.width else 240.dp
@@ -13257,7 +13414,7 @@ private fun MediaThumbCard(
         // spoken by the ring and the glow here rather than by the lift (see
         // KBCard).
         focusedScale = KBFocusNone,
-        modifier = modifier.width(tileWidth)
+        modifier = modifier.width(tileWidth).kbCustomActions(semanticsActions)
     ) {
         Box(
             modifier = Modifier
