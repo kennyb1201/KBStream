@@ -708,9 +708,8 @@ class ScreensaverWiringContractTest {
             "the toggle's description agrees - Library and Browse joined the list on " +
                 "2026-11-29, and a description that stops at Settings would read as if " +
                 "those pages were exempt",
-            copy(settings).contains(
-                "Show title artwork when Home, Library, Browse, a title's page or Settings " +
-                    "is left idle."
+            settings.contains(
+                "R.string.settings_show_title_artwork_when_home_library_browse"
             )
         )
         assertTrue(

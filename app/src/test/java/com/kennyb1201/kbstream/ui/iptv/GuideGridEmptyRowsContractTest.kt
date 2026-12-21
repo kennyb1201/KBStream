@@ -228,11 +228,11 @@ class GuideGridEmptyRowsContractTest {
         )
         assertTrue(
             "a pending row still says Loading guide…",
-            grid.contains("guideState == GuideRowGuideState.LOADING -> \"Loading guide…\"")
+            grid.contains("R.string.guide_grid_loading")
         )
         assertTrue(
             "a finished-empty row says it has no guide data",
-            grid.contains("guideState == GuideRowGuideState.NO_GUIDE_DATA -> \"No guide data\"")
+            grid.contains("R.string.guide_grid_no_guide")
         )
         assertTrue(
             "the channel number still wins when the playlist carries one",

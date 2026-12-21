@@ -89,10 +89,17 @@ class TitleFilterSortContractTest {
     @Test
     fun `both rails carry the same chip row, above the rail`() {
         listOf("TV" to tvScreen, "phone" to phoneScreen).forEach { (which, src) ->
-            listOf("ALL", "MOVIES", "SERIES", "BEST MATCH", "NEWEST", "A-Z").forEach { label ->
+            listOf(
+                "search_all",
+                "actor_movies",
+                "public_lists_series",
+                "search_best_match",
+                "search_newest",
+                "search_a_z"
+            ).forEach { label ->
                 assertTrue(
                     "$which chip row is missing $label",
-                    src.contains("label = \"$label\",")
+                    src.contains("R.string.$label")
                 )
             }
             assertTrue(

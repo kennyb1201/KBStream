@@ -536,16 +536,16 @@ class SettingsScreenMobileContractTest {
         // preference is left untouched, so a profile shared with a TV keeps the
         // TV's own answer.
         listOf(
-            "Match Content Frame Rate" to "AppPreferences.setMatchFrameRate",
-            "Tunneled Playback" to "AppPreferences.setEnableTunneling"
-        ).forEach { (label, write) ->
+            "R.string.settings_match_content_frame_rate" to "AppPreferences.setMatchFrameRate",
+            "R.string.settings_tunneled_playback" to "AppPreferences.setEnableTunneling"
+        ).forEach { (labelKey, write) ->
             assertTrue(
-                "the TV page must still offer \"$label\"",
-                tv.contains(label) && tv.contains(write)
+                "the TV page must still offer $labelKey",
+                tv.contains(labelKey) && tv.contains(write)
             )
             assertFalse(
-                "the phone page must not offer \"$label\"",
-                mobile.contains("label = \"$label\"")
+                "the phone page must not offer $labelKey",
+                mobile.contains(labelKey)
             )
             assertFalse(
                 "and must not write $write",

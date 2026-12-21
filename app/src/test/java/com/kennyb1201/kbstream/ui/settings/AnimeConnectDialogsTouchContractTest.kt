@@ -240,7 +240,7 @@ class AnimeConnectDialogsTouchContractTest {
         )
         assertTrue(
             "the phone's no-browser fallback sentence is unchanged",
-            mal.contains("This device has no browser to open the authorize page.")
+            mal.contains("R.string.mal_no_browser")
         )
         // The one control MAL does have on every state must be pressable too.
         val close = mal.substringAfter("AnimeDialogButton(phone = phone, onClick = onDismiss)")

@@ -119,10 +119,10 @@ class FrameRateOpenItemsContractTest {
     @Test
     fun `the row is drawn, findable, and writes the preference`() {
         val screen = settingsScreen()
-        val label = "Prefer 24 Hz Over 23.976 Hz"
+        val labelKey = "R.string.settings_prefer_24_hz_over_23_976_hz"
         assertTrue(
             "the row has to be next to the switch it refines, got none in SettingsScreen",
-            screen.contains("label = \"$label\"")
+            screen.contains("label = stringResource($labelKey)")
         )
         assertTrue(
             "and toggling it has to persist, or it does nothing at all",
@@ -130,7 +130,7 @@ class FrameRateOpenItemsContractTest {
         )
         assertTrue(
             "a drawn row no query can name is the SE-2 shape the search index exists for",
-            settingsSearch().contains("\"$label\"")
+            settingsSearch().contains(labelKey) || settingsSearch().contains("Prefer 24 Hz Over 23.976 Hz")
         )
     }
 

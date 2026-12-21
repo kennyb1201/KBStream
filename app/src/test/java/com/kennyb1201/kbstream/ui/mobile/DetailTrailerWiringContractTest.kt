@@ -50,8 +50,8 @@ class DetailTrailerWiringContractTest {
     fun `TV Settings keeps hero rows and has no Detail rows`() {
         val tv = read("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt")
         listOf(
-            "Hero Trailer Autoplay",
-            "Mute Hero Trailers"
+            "R.string.settings_hero_trailer_autoplay",
+            "R.string.settings_mute_hero_trailers"
         ).forEach { text ->
             assertTrue("TV Settings must keep $text", tv.contains(text))
         }

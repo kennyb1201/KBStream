@@ -88,6 +88,7 @@ class HdrChromeDimSettingContractTest {
         const val PHONE_SETTINGS = "com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt"
         const val SEARCH = "com/kennyb1201/kbstream/ui/settings/SettingsSearch.kt"
         const val LABEL = "Dim Controls on HDR"
+        const val LABEL_KEY = "R.string.settings_dim_controls_on_hdr"
         const val KEY = "hdr_chrome_dim"
     }
 
@@ -192,7 +193,7 @@ class HdrChromeDimSettingContractTest {
             val text = squash(source(path))
             assertTrue(
                 "$path has no \"$LABEL\" row, so the setting exists with no way to turn it on",
-                text.contains("\"$LABEL\"")
+                text.contains(LABEL_KEY)
             )
             assertTrue(
                 "$path's row must write through the setter",

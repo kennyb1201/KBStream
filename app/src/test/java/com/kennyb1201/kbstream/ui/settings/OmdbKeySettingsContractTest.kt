@@ -27,7 +27,7 @@ class OmdbKeySettingsContractTest {
     fun `the integrations pane offers an OMDb key field`() {
         assertTrue(
             "the row the viewer looks for",
-            source.contains("\"OMDb API Key\"")
+            source.contains("R.string.settings_omdb_api_key")
         )
         assertTrue(
             "seeded from the stored key, like every other credential field",
@@ -47,15 +47,15 @@ class OmdbKeySettingsContractTest {
         )
         assertTrue(
             "and the saved state is reflected back to the viewer",
-            source.contains("\"Saved — the AWARDS fact appears on the next title you open.\"")
+            source.contains("R.string.settings_saved_the_awards_fact_appears_on_the")
         )
     }
 
     @Test
     fun `the field lives in the API Keys section, beside the other credentials`() {
         val header = source.indexOf("SettingsSectionHeader(\"API Keys\")")
-        val row = source.indexOf("\"OMDb API Key\"")
-        val next = source.indexOf("\"OpenSubtitles API Key\"")
+        val row = source.indexOf("R.string.settings_omdb_api_key")
+        val next = source.indexOf("R.string.settings_opensubtitles_api_key")
 
         assertTrue("the API Keys section is missing", header >= 0)
         assertTrue("the OMDb row is missing", row >= 0)

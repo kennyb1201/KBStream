@@ -171,7 +171,7 @@ class KeywordWaveTest {
         assertTrue(
             "the count line names them too",
             source(TV).contains("keywordCount = keywordResults.size") &&
-                source(TV_PART2).contains("if (keywordCount > 0) add(\"\$keywordCount keywords\")")
+                source(TV_PART2).contains("R.string.search_keywords, keywordCount")
         )
         assertTrue(
             "and the phone's line does as well",

@@ -217,7 +217,7 @@ class AutoplayAddonsTvFocusContractTest {
         )
         assertTrue(
             "and still says what it is set to",
-            phone.contains("\$autoplayAddonsValue - autoplay asks only these; the source ")
+            phone.contains("R.string.settings_autoplay_addons_summary")
         )
     }
 

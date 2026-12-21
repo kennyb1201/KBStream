@@ -170,7 +170,7 @@
     <string name="resume_source_label">Resume Source</string>
     <string name="resume_source_caption">Which tracker\'s position Continue Watching shows when more than one knows a title. Every linked tracker still scrobbles and gets your watched marks; the others fill in titles this one has not seen.</string>
     <string name="screensaver_after_label">Screensaver After</string>
-    <string name="screensaver_after_caption">How long Home, Library, Browse, a title\'s page or Settings must sit untouched before the screensaver takes the screen. Any press on the remote brings the screen straight back, exactly where it was. Trailers stop while it is up, and a title without both a backdrop and a logo is skipped rather than shown as a poster.</string>
+    <string name="screensaver_after_caption">"How long Home, Library, Browse, a title's page or Settings must sit untouched before the screensaver takes the screen. Any press on the remote brings the screen straight back, exactly where it was. Trailers stop while it is up, and a title without both a backdrop and a logo is skipped rather than shown as a poster."</string>
     <string name="hero_trailer_delay_label">Hero Trailer Delay</string>
     <string name="hero_trailer_delay_caption">How long focus must rest on a title before the hero starts its trailer, on Home and in a KB folder. A longer wait means scrolling a rail never starts one by accident. \"Now\" starts it the moment a title is focused — and follows every title the focus touches.</string>
     <string name="dialogue_boost_label">Dialogue Boost</string>
@@ -1198,7 +1198,7 @@
     <string name="settings_show_the_star_rating_under_posters">Show the star rating under posters.</string>
     <string name="settings_show_the_systems_own_chooser_for_each">Show the system\'s own chooser for each title instead of going straight to the app picked above.</string>
     <string name="settings_show_the_title_under_posters">Show the title under posters.</string>
-    <string name="settings_show_title_artwork_when_home_library_browse">Show title artwork when Home, Library, Browse, a title\'s page or Settings is left idle.</string>
+    <string name="settings_show_title_artwork_when_home_library_browse">"Show title artwork when Home, Library, Browse, a title's page or Settings is left idle."</string>
     <string name="settings_show_where_this_title_is_available_on">Show where this title is available on Detail</string>
     <string name="settings_simkl">Simkl</string>
     <string name="settings_simkl_connected_legacy">Simkl: connected (legacy)</string>

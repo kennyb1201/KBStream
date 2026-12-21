@@ -132,7 +132,7 @@ class UiUniformityBatchFContractTest {
             "a keyword chip's label is a chip label (labelMedium), like the genre " +
                 "chip beside it",
             source("ui/detail/DetailScreen.kt")
-                .contains("\"#\$name\", // A chip label, like the genre chip beside it.")
+                .contains("stringResource(R.string.detail_hash_name, name)")
         )
         assertTrue(
             "the player's SKIP INTRO grows by the button step of the focus scale",
