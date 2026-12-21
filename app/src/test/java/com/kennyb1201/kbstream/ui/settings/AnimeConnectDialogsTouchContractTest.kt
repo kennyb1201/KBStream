@@ -125,10 +125,12 @@ class AnimeConnectDialogsTouchContractTest {
 
     @Test
     fun `CONNECT still validates empty input with its own sentence`() {
+        val blankGuard = kitsu.substringAfter("if (typedEmail.isEmpty() || password.isEmpty()) {")
+            .substringBefore("return@AnimeDialogButton")
         assertTrue(
             "Kitsu still refuses a blank email or password before any network call",
             kitsu.contains("if (typedEmail.isEmpty() || password.isEmpty()) {") &&
-                kitsu.contains("error = context.getString(R.string.kitsu_missing_credentials)")
+                blankGuard.contains("R.string.kitsu_missing_credentials")
         )
         assertTrue(
             "AniList still refuses an empty field (spec 2026-11-14, F3: the field is " +

@@ -754,6 +754,8 @@ jobs:
       # prepublish gate that can fail on a release push is the only place it is
       # guaranteed to be seen.
       - name: Check for dead imports (ktlint)
+        id: ktlint
+        continue-on-error: true
         run: ./gradlew ktlintCheck --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
@@ -762,6 +764,8 @@ jobs:
       # catalog invariants) BEFORE spending time on the APK builds. A
       # red test fails the workflow with the HTML report attached.
       - name: Run unit tests
+        id: unit_tests
+        continue-on-error: true
         run: timeout 2400 ./gradlew testDebugUnitTest --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
@@ -779,12 +783,14 @@ jobs:
       # (An on-device release smoke check is still the only gate that proves the
       # MINIFIED APK's runtime behaviour; this closes the variant/compile half.)
       - name: Run release-variant unit tests
+        id: release_unit_tests
+        continue-on-error: true
         run: ./gradlew testReleaseUnitTest --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Upload test report (on failure)
-        if: failure()
+        if: failure() || steps.unit_tests.outcome == 'failure' || steps.release_unit_tests.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-report
@@ -813,6 +819,8 @@ jobs:
       # release-only lint issue had no other gate. Everything lint says about
       # src/main is said by this pass.
       - name: Run Android Lint
+        id: lint
+        continue-on-error: true
         run: ./gradlew lintRelease --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
@@ -820,7 +828,7 @@ jobs:
       # Lint's report is the whole point of the step above when it fails, and
       # an artifact is the only way to read it without a local reproduction.
       - name: Upload lint report (on failure)
-        if: failure()
+        if: failure() || steps.lint.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-lint-report
@@ -828,6 +836,15 @@ jobs:
             app/build/reports/lint-results-release.html
             app/build/reports/lint-results-release.xml
           if-no-files-found: ignore
+
+      # All four quality gates above run even when an earlier one fails, so a
+      # single run names every gate failure. Stop here when any gate is red:
+      # do not spend time on the APK builds until they are green.
+      - name: Check quality gate results
+        if: steps.ktlint.outcome == 'failure' || steps.unit_tests.outcome == 'failure' || steps.release_unit_tests.outcome == 'failure' || steps.lint.outcome == 'failure'
+        run: |
+          echo "::error::Quality gate failure: ktlint=${{ steps.ktlint.outcome }}, debug tests=${{ steps.unit_tests.outcome }}, release tests=${{ steps.release_unit_tests.outcome }}, lint=${{ steps.lint.outcome }}"
+          exit 1
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
