@@ -167,4 +167,86 @@ class MechanismSemanticsTest {
         actions.first { it.label.startsWith("Remind me") }.action()
         assertEquals(listOf("remind"), calls)
     }
+
+    @Test
+    fun `ProgramCell gap has no actions and armed reminder flips label and catch-up is gated`() {
+        val now = 1_000_000L
+        val gap = GridCell(
+            id = "gap",
+            channelKey = "ch1",
+            startUtcMillis = now,
+            endUtcMillis = now + 1_800_000L,
+            title = null
+        )
+        var gapComposed = false
+        composeRule.setContent {
+            gapComposed = true
+            ProgramCell(
+                cell = gap,
+                channelName = "Channel One",
+                gapOnlyRow = true,
+                isFocused = false,
+                nowMsState = mutableStateOf(now),
+                channelId = "ch1",
+                scores = emptyList(),
+                windowStartUtcMillis = now,
+                reminderKeys = emptySet(),
+                requester = FocusRequester(),
+                onKey = { true },
+                onFocus = {},
+                isFavorite = false,
+                hasCatchup = false,
+                onToggleReminder = {},
+                onToggleFavorite = {},
+                onOpenCatchup = {},
+                onHideChannel = {}
+            )
+        }
+        composeRule.waitForIdle()
+        assertTrue(gapComposed)
+        assertTrue(
+            composeRule.onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.CustomActions)
+            ).fetchSemanticsNodes().isEmpty()
+        )
+        val armed = gap.copy(
+            id = "armed",
+            title = "Armed Show",
+            startUtcMillis = now + 60_000L,
+            endUtcMillis = now + 1_800_000L
+        )
+        composeRule.setContent {
+            ProgramCell(
+                cell = armed,
+                channelName = "Channel One",
+                gapOnlyRow = false,
+                isFocused = false,
+                nowMsState = mutableStateOf(now),
+                channelId = "ch1",
+                scores = emptyList(),
+                windowStartUtcMillis = now,
+                reminderKeys = setOf(
+                    com.kennyb1201.kbstream.data.notifications.ReminderRules.reminderKey(
+                        "ch1",
+                        armed.startUtcMillis
+                    )
+                ),
+                requester = FocusRequester(),
+                onKey = { true },
+                onFocus = {},
+                isFavorite = false,
+                hasCatchup = false,
+                onToggleReminder = {},
+                onToggleFavorite = {},
+                onOpenCatchup = {},
+                onHideChannel = {}
+            )
+        }
+        composeRule.waitForIdle()
+        val actions = composeRule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.CustomActions)
+        ).fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+        assertTrue(actions.any { it.label.contains("Remove reminder", ignoreCase = true) })
+        assertTrue(actions.none { it.label.contains("catch", ignoreCase = true) })
+    }
 }

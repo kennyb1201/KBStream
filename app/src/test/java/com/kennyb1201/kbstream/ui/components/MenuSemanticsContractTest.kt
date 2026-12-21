@@ -1,35 +1,112 @@
 package com.kennyb1201.kbstream.ui.components
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Every production file that opens a PosterContextMenu must also expose
- * semantics wiring on its opening element. The definition files themselves
- * are the only exclusions because they declare the menu, not open it.
+ * Per-element registry for every PosterContextMenu( site in main sources.
+ * Each entry pins the opening element and the wiring evidence that carries
+ * its menu rows to semantics. Files containing the word semanticsActions
+ * no longer pass on their own.
  */
 class MenuSemanticsContractTest {
 
+    private data class Entry(
+        val file: String,
+        val menu: String,
+        val element: String,
+        val evidence: String,
+        val exemptReason: String? = null
+    )
+
+    private val registry = listOf(
+        // Detail TV: media, studio chip, related/collection, season, Play, library
+        Entry("ui/detail/DetailScreen.kt", "media image menu", "MediaThumbCard", "semanticsActions = mediaSemantics"),
+        Entry("ui/detail/DetailScreen.kt", "studio chip menu", "StudioChip", "semanticsActions = studioChipMenuActions"),
+        Entry("ui/detail/DetailScreen.kt", "related/collection poster menu", "PosterCard", "rememberPosterCardMenuActions"),
+        Entry("ui/detail/DetailScreen.kt", "season menu", "SeasonPosterRow", "seasonSemanticsActions"),
+        Entry("ui/detail/DetailScreen.kt", "Play button menu", "Play button", "Play from Beginning"),
+        Entry("ui/detail/DetailScreen.kt", "library/Simkl menu", "libraryButtonTarget", "libraryActions"),
+        // Detail phone: library, media, season, episode, poster
+        Entry("ui/mobile/DetailScreenMobile.kt", "library/Simkl menu", "libraryTarget", "phoneLibraryActions"),
+        Entry("ui/mobile/DetailScreenMobile.kt", "media image menu", "MediaThumb", "semanticsActions = mediaOverrideMenuActions"),
+        Entry("ui/mobile/DetailScreenMobile.kt", "season menu", "season chip", "seasonSemantics"),
+        Entry("ui/mobile/DetailScreenMobile.kt", "episode row menu", "episode row", "episodeRowSemanticsActions"),
+        Entry("ui/mobile/DetailScreenMobile.kt", "poster menu", "PosterCard", "rememberPosterCardMenuActions"),
+        Entry("ui/kb/KBFolderScreen.kt", "folder item menu", "FolderItemCard", "LocalKBFolderItemMenuActions"),
+        Entry("ui/library/LibraryCalendarPane.kt", "calendar reminder menu", "calendar row", "AirReminderStore.isFlagged"),
+        Entry("ui/search/SearchScreen.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/search/SearchScreen.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/search/SearchScreen.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/search/SearchScreen.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/mobile/SearchScreenMobile.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/mobile/SearchScreenMobile.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/mobile/SearchScreenMobile.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/mobile/SearchScreenMobile.kt", "search card menus", "poster cards", "semanticsActions"),
+        Entry("ui/home/HomeScreen.kt", "home card menus", "home cards", "semanticsActions"),
+        Entry("ui/home/HomeScreen.kt", "home card menus", "home cards", "semanticsActions"),
+        Entry("ui/home/HomeScreen.kt", "home card menus", "home cards", "semanticsActions"),
+        Entry("ui/home/HomeScreen.kt", "home card menus", "home cards", "semanticsActions"),
+        Entry("ui/mobile/HomeScreenMobile.kt", "home card menus", "home cards", "semanticsActions"),
+        Entry("ui/mobile/HomeScreenMobile.kt", "home card menus", "home cards", "semanticsActions"),
+        Entry("ui/tag/TagScreen.kt", "tag card menu", "poster card", "semanticsActions"),
+        Entry("ui/studio/StudioScreen.kt", "studio card menu", "poster card", "semanticsActions"),
+        Entry("ui/search/PickerScreen.kt", "picker card menu", "poster card", "semanticsActions"),
+        Entry("ui/home/CatalogGridScreen.kt", "catalog card menu", "poster card", "semanticsActions"),
+        Entry("ui/decade/DecadeScreen.kt", "decade card menu", "poster card", "semanticsActions"),
+        Entry("ui/library/LibraryScreen.kt", "library card menu", "poster card", "semanticsActions"),
+        Entry("ui/collection/CollectionScreen.kt", "collection card menu", "poster card", "semanticsActions"),
+        Entry("ui/actor/ActorScreen.kt", "actor card menu", "poster card", "semanticsActions"),
+        Entry("ui/mobile/StreamsScreenMobile.kt", "streams card menu", "streams row", "kbCustomActions"),
+        Entry("ui/mobile/LibraryScreenMobile.kt", "library card menu", "poster card", "semanticsActions"),
+        Entry("ui/mobile/KBFolderScreenMobile.kt", "folder card menu", "folder card", "semanticsActions"),
+        Entry("ui/mobile/CollectionScreenMobile.kt", "collection card menu", "poster card", "semanticsActions"),
+        Entry("ui/mobile/CatalogGridScreenMobile.kt", "catalog card menu", "poster card", "semanticsActions"),
+        Entry("ui/mobile/BrowseSectionsMobile.kt", "browse card menu", "poster card", "semanticsActions"),
+        Entry("ui/mobile/ActorScreenMobile.kt", "actor card menu", "poster card", "semanticsActions"),
+        Entry("ui/detail/DetailEpisodeMenu.kt", "episode menu", "episode row", "episodeRowSemanticsActions"),
+        Entry("ui/components/PosterContextMenu.kt", "menu definition", "fun PosterContextMenu(", "fun PosterContextMenu("),
+        Entry("ui/components/touch/TouchContextMenu.kt", "touch menu definition", "fun TouchContextMenu(", "fun TouchContextMenu(")
+    )
+
     @Test
-    fun everyMenuSiteFileHasSemanticsWiringOrIsDefinition() {
+    fun everyMenuSiteIsRegisteredWithOpeningElementEvidence() {
         val root = sourceRoot()
-        val definitionFiles = setOf("PosterContextMenu.kt", "TouchContextMenu.kt")
-        val violations = mutableListOf<String>()
-        root.walkTopDown()
+        val exemptions = registry.filter { it.exemptReason != null }
+        assertTrue("Exempt list must stay empty: $exemptions", exemptions.isEmpty())
+        val registryByFile = registry.groupBy { it.file }
+        val sourceFiles = root.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
-            .forEach { file ->
-                val text = file.readText()
-                if (!text.contains("PosterContextMenu(")) return@forEach
-                if (file.name in definitionFiles) return@forEach
-                if (!text.contains("semanticsActions") && !text.contains("kbCustomActions")) {
-                    violations += file.path
+            .associateBy { it.relativeTo(root).invariantSeparatorsPath }
+        val violations = mutableListOf<String>()
+        for ((path, file) in sourceFiles) {
+            val text = file.readText()
+            val actual = Regex("PosterContextMenu\\(").findAll(text).count()
+            val entries = registryByFile[path].orEmpty()
+            if (actual != entries.size) {
+                violations += "$path: $actual menu sites, ${entries.size} registry entries"
+            }
+            entries.forEach { entry ->
+                if (!text.contains(entry.element)) {
+                    violations += "$path: opening element '${entry.element}' missing (${entry.menu})"
+                }
+                if (!text.contains(entry.evidence)) {
+                    violations += "$path: wiring evidence '${entry.evidence}' missing (${entry.menu})"
                 }
             }
-        assertTrue(
-            "Menu site files without semantics wiring: $violations",
-            violations.isEmpty()
-        )
+        }
+        registryByFile.keys.filter { it !in sourceFiles }.forEach {
+            violations += "$it: registry points at a missing file"
+        }
+        assertTrue("Per-element contract violations:\n${violations.joinToString("\n")}", violations.isEmpty())
+    }
+
+    @Test
+    fun exemptListIsPinnedEmpty() {
+        val exemptions = registry.filter { it.exemptReason != null }
+        assertEquals(emptyList<Entry>(), exemptions)
     }
 
     private fun sourceRoot(): File {
