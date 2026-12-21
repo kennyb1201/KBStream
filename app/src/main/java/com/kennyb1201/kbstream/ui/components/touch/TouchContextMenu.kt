@@ -88,26 +88,25 @@ fun PosterContextMenu(
     libraryTarget: LibraryAddTarget? = null,
     onBeforeHide: (() -> Unit)? = null,
     /** Keeps the caller's row order instead of the canonical section sort. */
-    preserveActionOrder: Boolean = false
+    preserveActionOrder: Boolean = false,
+    /** Screen-level dialog owner; defaults to a local owner for legacy callers. */
+    hostState: PosterMenuHostState? = null
 ) {
     val context = LocalContext.current
+    val host = hostState ?: rememberPosterMenuHostState()
 
     // Every screen's poster menu shares this one channel, so an add or a hide
     // confirms in the same place app-wide (and a screen-reader user hears it).
     val feedback = rememberKBFeedback()
 
     val librarySaved = libraryTarget != null && LibraryAdds.inMyList(context, libraryTarget)
-    var libraryPickTarget by remember { mutableStateOf<LibraryAddTarget?>(null) }
-
-    // The title the rating dialog is open for, if any. The dialog is hosted
-    // here rather than at each caller for the same reason the list picker is:
-    // the "Rate this title" row and its dialog cannot be composed apart.
-    var ratingTarget by remember { mutableStateOf<HideTarget?>(null) }
+    val libraryPickTarget = host.libraryPickTarget
+    val ratingTarget = host.ratingTarget
 
     val reminderShowId = libraryTarget
         ?.takeIf { isSeriesType(it.mediaType) }
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
-    var reminderOn by remember(reminderShowId) {
+    var reminderOn by remember(reminderShowId, host.revision) {
         mutableStateOf(
             reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
         )
@@ -167,7 +166,7 @@ fun PosterContextMenu(
                     label = stringResource(R.string.app_add_to_list),
                     description = stringResource(R.string.app_pick_a_personal_list_or_watchlist)
                 ) {
-                    libraryPickTarget = target
+                    host.openListPicker(target)
                 }
             )
         }
@@ -179,7 +178,7 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             addAll(
                 tasteMenuActions(context, target, feedback, onDismiss) {
-                    ratingTarget = target
+                    host.openRating(target)
                 }
             )
         }
@@ -201,6 +200,7 @@ fun PosterContextMenu(
                 ) {
                     val nowOn = AirReminderStore(context).toggle(reminderShowId)
                     reminderOn = nowOn
+                    host.noteStoreRevision()
                     runCatching {
                         NewEpisodeWorker.syncScheduleForPrefs(context, runImmediate = nowOn)
                     }
@@ -362,7 +362,7 @@ fun PosterContextMenu(
             ids = target.ids
         )
         fun close() {
-            ratingTarget = null
+            host.clearRating()
             onDismiss()
         }
         TouchTitleRatingDialog(
@@ -418,7 +418,7 @@ fun PosterContextMenu(
             year = target.year,
             posterUrl = target.posterUrl,
             onDismiss = {
-                libraryPickTarget = null
+                host.clearListPicker()
                 onDismiss()
             }
         )

@@ -751,9 +751,12 @@ fun PosterContextMenu(
      * nearest remaining card, which is what the Hide row's own hand-back has
      * always relied on.
      */
-    onBeforeHide: (() -> Unit)? = null
+    onBeforeHide: (() -> Unit)? = null,
+    /** Screen-level dialog owner; defaults to a local owner for legacy callers. */
+    hostState: PosterMenuHostState? = null
 ) {
     val context = LocalContext.current
+    val host = hostState ?: rememberPosterMenuHostState()
 
     // Tell the shell/Home/glide that a modal menu is up for as long as this
     // menu is composed (Batch A4). Released on dispose so normal summon and
@@ -775,16 +778,8 @@ fun PosterContextMenu(
     // [LibraryAdds]'s own scope, because the menu is dismissed as the row is
     // pressed; see `LibraryAdds.runAdd`.
     val librarySaved = libraryTarget != null && LibraryAdds.inMyList(context, libraryTarget)
-    var libraryPickTarget by remember {
-        mutableStateOf<LibraryAddTarget?>(null)
-    }
-
-    // The title the rating dialog is open for, if any. Hosted here beside the
-    // list picker, for the same reason: the "Rate this title" row and the
-    // dialog it opens must be composed together, once.
-    var ratingTarget by remember {
-        mutableStateOf<HideTarget?>(null)
-    }
+    val libraryPickTarget = host.libraryPickTarget
+    val ratingTarget = host.ratingTarget
 
     // The air reminder row, only for series (a movie has no air date). State is
     // kept here, above the row builder, so the label can flip in place as the
@@ -792,7 +787,7 @@ fun PosterContextMenu(
     val reminderShowId = libraryTarget
         ?.takeIf { isSeriesType(it.mediaType) }
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
-    var reminderOn by remember(reminderShowId) {
+    var reminderOn by remember(reminderShowId, host.revision) {
         mutableStateOf(
             reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
         )
@@ -938,7 +933,7 @@ fun PosterContextMenu(
                     description = stringResource(R.string.app_pick_a_personal_list_or_watchlist),
                     submenu = true
                 ) {
-                    libraryPickTarget = target
+                    host.openListPicker(target)
                 }
             )
         }
@@ -951,7 +946,7 @@ fun PosterContextMenu(
         hideTarget?.let { target ->
             addAll(
                 tasteMenuActions(context, target, feedback, dismiss) {
-                    ratingTarget = target
+                    host.openRating(target)
                 }
             )
         }
@@ -969,6 +964,7 @@ fun PosterContextMenu(
                 ) {
                     val nowOn = AirReminderStore(context).toggle(reminderShowId)
                     reminderOn = nowOn
+                    host.noteStoreRevision()
                     // The pref alone schedules nothing: re-arm the round so a
                     // show flagged for an episode airing today is checked now,
                     // and a removed flag can drop the work when it was the last
@@ -1522,7 +1518,7 @@ fun PosterContextMenu(
             ids = target.ids
         )
         fun closeRating() {
-            ratingTarget = null
+            host.clearRating()
             dismiss()
         }
         TvTitleRatingDialog(
@@ -1583,7 +1579,7 @@ fun PosterContextMenu(
             year = target.year,
             posterUrl = target.posterUrl,
             onDismiss = {
-                libraryPickTarget = null
+                host.clearListPicker()
                 dismiss()
             }
         )
