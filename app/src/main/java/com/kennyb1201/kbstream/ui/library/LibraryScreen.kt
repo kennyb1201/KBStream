@@ -199,7 +199,8 @@ internal class LibraryStripFocus(
         requester: FocusRequester
     ) {
         if (index >= 0) {
-            runCatching { rowState.scrollToItem(index) }
+            val visible = rowState.layoutInfo.visibleItemsInfo.any { it.index == index }
+            if (!visible) runCatching { rowState.scrollToItem(index) }
         }
         landFocusOn(requester)
     }
