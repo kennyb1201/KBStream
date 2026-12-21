@@ -118,13 +118,13 @@ class BatchJContrastTest {
             .associate { line -> line.substringBefore('|') to line.substringAfter('|') }
         assertEquals("pinned alpha site total", PINNED_ALLOWED_ALPHA_SITES, allowlist.size)
         assertTrue("every allowlisted site needs a reason", allowlist.values.all { it.isNotBlank() })
-        val pattern = Regex("KB(TextLo|TextHi)\\\\.copy\\\\(\\\\s*alpha")
+        val pattern = Regex("""KB(TextLo|TextHi)\.copy\(\s*alpha""")
         val found = LinkedHashMap<String, Int>()
         val root = findSourceRoot()
         root.walkTopDown().filter { it.isFile && it.extension == "kt" }
             .sortedBy { it.relativeTo(root).path }
             .forEach { file ->
-                val rel = file.relativeTo(root).path.replace('\\\\', '/')
+                val rel = file.relativeTo(root).invariantSeparatorsPath
                 val count = pattern.findAll(file.readText()).count()
                 (0 until count).forEach { index -> found["$rel#$index"] = 1 }
             }

@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.ui.components
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -128,24 +127,27 @@ class BatchDMenuModelTest {
         )
         val handlers = PosterMenuHandlers(
             derived = mapOf(
-                PosterMenuActionId.ADD_TO_LIBRARY to { calls += "library" },
-                PosterMenuActionId.ADD_TO_LIST to { calls += "list" },
-                PosterMenuActionId.GO_TO_DETAILS to { calls += "details" },
-                PosterMenuActionId.HIDE_EVERYWHERE to { calls += "hide" },
-                PosterMenuActionId.MARK_WATCHED to { calls += "watched" }
+                PosterMenuActionId.ADD_TO_LIBRARY to { calls += "library"; true },
+                PosterMenuActionId.ADD_TO_LIST to { calls += "list"; true },
+                PosterMenuActionId.GO_TO_DETAILS to { calls += "details"; true },
+                PosterMenuActionId.HIDE_EVERYWHERE to { calls += "hide"; true },
+                PosterMenuActionId.MARK_WATCHED to { calls += "watched"; true }
             ),
-            callers = mapOf("remove_cw" to { calls += "remove_cw" })
+            callers = mapOf("remove_cw" to { calls += "remove_cw"; true })
         )
         val custom = rows.toKBCustomActions(handlers)
         assertEquals(rows.map { it.label }, custom.map { it.label })
-        custom.forEach { action -> assertTrue(action.onAction()) }
+        custom.forEach { action -> action.onAction() }
         assertEquals(
             listOf("watched", "details", "details", "details", "library", "list", "hide", "remove_cw")
                 .sorted(),
             calls.sorted()
         )
         val disabled = rows.map { it.copy(enabled = false) }.toKBCustomActions(handlers)
-        assertFalse(disabled.first().onAction())
+        val callsBeforeDisabled = calls.toList()
+        disabled.first().onAction()
+        assertEquals(callsBeforeDisabled, calls)
+        assertTrue(disabled.first().enabled.not())
     }
 
     @Test

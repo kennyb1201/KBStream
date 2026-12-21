@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -94,7 +94,7 @@ class BatchTSemanticsTest {
             }
             composeRule.waitForIdle()
             val config = composeRule.onNodeWithTag("seed_card")
-                .fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
             assertEquals(expected, config.map { it.label })
             assertTrue(config.any { it.label == watchedLabel })
             actions.first { it.label == "Go to Details" }.onAction()
@@ -217,7 +217,7 @@ class BatchTSemanticsTest {
         }
         composeRule.waitForIdle()
         val exposed = composeRule.onNodeWithTag(tag)
-            .fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertEquals(posterMenuRows(labels, spec).map { it.label }, exposed.map { it.label })
         actions.first { it.label == "Add to list…" }.onAction()
         assertNotNull(host.libraryPickTarget)

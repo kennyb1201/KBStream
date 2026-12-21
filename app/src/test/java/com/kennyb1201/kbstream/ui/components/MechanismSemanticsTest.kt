@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -70,7 +70,7 @@ class MechanismSemanticsTest {
         }
         composeRule.waitForIdle()
         val actions = composeRule.onNodeWithTag("episode_row")
-            .fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertTrue(actions.any { it.label == "Mark as Watched" })
         actions.first { it.label == "Mark as Watched" }.action()
         assertEquals(listOf("watched"), calls)
@@ -93,7 +93,7 @@ class MechanismSemanticsTest {
         }
         composeRule.waitForIdle()
         val actions = composeRule.onNodeWithTag("recent_row")
-            .fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertTrue(actions.any { it.label.startsWith("Remove from recents") })
         actions.first { it.label.startsWith("Remove from recents") }.action()
         assertEquals(1, removed)
@@ -113,9 +113,9 @@ class MechanismSemanticsTest {
         }
         composeRule.waitForIdle()
         val node = composeRule.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.CustomActions)
+            SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
         )
-        val actions = node.fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+        val actions = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertTrue(actions.any { it.label == "Play" })
         assertTrue(actions.any { it.label == "Play Manually" })
         actions.first { it.label == "Play" }.action()
@@ -158,8 +158,8 @@ class MechanismSemanticsTest {
         }
         composeRule.waitForIdle()
         val actions = composeRule.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.CustomActions)
-        ).fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+            SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
+        ).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertTrue(actions.any { it.label.startsWith("Remind me") })
         assertTrue(actions.any { it.label.contains("favorite", ignoreCase = true) })
         assertTrue(actions.any { it.label.contains("Catch") })
@@ -206,7 +206,7 @@ class MechanismSemanticsTest {
         assertTrue(gapComposed)
         assertTrue(
             composeRule.onAllNodes(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.CustomActions)
+                SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
             ).fetchSemanticsNodes().isEmpty()
         )
         val armed = gap.copy(
@@ -244,8 +244,8 @@ class MechanismSemanticsTest {
         }
         composeRule.waitForIdle()
         val actions = composeRule.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.CustomActions)
-        ).fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+            SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
+        ).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertTrue(actions.any { it.label.contains("Remove reminder", ignoreCase = true) })
         assertTrue(actions.none { it.label.contains("catch", ignoreCase = true) })
     }

@@ -13,7 +13,7 @@ class BatchDMenuHostTest {
     private val listTarget = LibraryAddTarget(
         mediaType = "movie",
         imdbId = "tt1",
-        tmdbId = "1",
+        tmdbId = 1,
         title = "Seed",
         year = 2026,
         posterUrl = null
