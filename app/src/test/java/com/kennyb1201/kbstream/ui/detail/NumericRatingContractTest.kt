@@ -78,18 +78,18 @@ class NumericRatingContractTest {
     @Test
     fun `the rate control is on the two Detail rows and in the shared menu builder`() {
         val tv = source(TV_DETAIL)
-        assertTrue("the TV page opens the dialog", tv.contains("TvTitleRatingDialog("))
+        assertTrue("the TV page opens the dialog", tv.contains("ratingHost.openRating("))
         assertTrue(
             "and its pill carries the number it would change",
             tv.contains("\"\$it/10\"")
         )
 
         val mobile = source(MOBILE_DETAIL)
-        assertTrue("so does the phone page", mobile.contains("TouchTitleRatingDialog("))
+        assertTrue("so does the phone page", mobile.contains("ratingHost.openRating("))
         assertTrue(mobile.contains("\"\$it/10\""))
 
         val menu = source(MENU)
-        assertTrue("the menu row is built once for both menus", menu.contains("\"Rate this title\""))
+        assertTrue("the menu row is built once for both menus", menu.contains("R.string.app_rate_this_title"))
         assertTrue(
             "with its rated value trailing pill",
             menu.contains("trailing = rating?.let { \"\$it/10\" }") &&

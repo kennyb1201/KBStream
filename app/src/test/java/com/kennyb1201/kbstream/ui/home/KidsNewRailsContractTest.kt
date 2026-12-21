@@ -161,7 +161,7 @@ class KidsNewRailsContractTest {
         // And the rail has to be identifiable: a stable catalog id (which is
         // also its arrangement key) under the kids add-on name.
         assertTrue(home.contains("catalogId = query.catalogId"))
-        assertTrue(home.contains("catalogName = query.catalogName"))
+        assertTrue(home.contains("query.catalogName") && home.contains("builtinCatalogTitle("))
         assertTrue(home.contains("addonName = KIDS_ADDON_NAME"))
         // A rail that comes back empty after filtering is omitted, as the
         // standing rows are.

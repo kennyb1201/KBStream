@@ -145,7 +145,7 @@ class KidsTrendingRailsContractTest {
         assertTrue(home.contains("sortBy = query.sortBy"))
         assertTrue(home.contains("filters = query.filters"))
         assertTrue(home.contains("catalogId = query.catalogId"))
-        assertTrue(home.contains("catalogName = query.catalogName"))
+        assertTrue(home.contains("query.catalogName") && home.contains("builtinCatalogTitle("))
         assertTrue(home.contains("addonName = KIDS_ADDON_NAME"))
         assertTrue(home.contains("if (filtered.isEmpty()) return@async null"))
     }

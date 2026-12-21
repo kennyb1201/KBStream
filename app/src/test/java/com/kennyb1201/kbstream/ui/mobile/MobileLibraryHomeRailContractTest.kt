@@ -221,7 +221,7 @@ class MobileLibraryHomeRailContractTest {
         assertTrue(
             "the row list recomputes when the pins change, or a new pin never appears",
             dialog.contains(
-                "remember(configurations, collectionsState, homeOrderVersion, libraryPins)"
+                "remember(configurations, collectionsState, homeOrderVersion, libraryPins, managerContext)"
             )
         )
         assertTrue(

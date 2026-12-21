@@ -132,7 +132,7 @@ class HomeRailManagerLibraryRowsContractTest {
         assertTrue(
             "a newly pinned list appears without reopening the dialog, on the TV too",
             dialog.contains(
-                "remember(configurations, collectionsState, homeOrderVersion, libraryPins)"
+                "remember(configurations, collectionsState, homeOrderVersion, libraryPins, managerContext)"
             )
         )
         assertTrue(

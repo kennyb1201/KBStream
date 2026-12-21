@@ -215,7 +215,8 @@ class ImageOverrideSyncWiringContractTest {
             "the local table carries no per-row timestamp, so a full push would " +
                 "have to stamp every row with now() - and an older local choice " +
                 "would then overwrite a sibling's newer one",
-            push.contains("all.filter { entity -> entity.key !in cloudKeys }")
+            push.contains("if (entity.key !in cloudKeys)") &&
+                push.contains("getAllPaged(")
         )
     }
 

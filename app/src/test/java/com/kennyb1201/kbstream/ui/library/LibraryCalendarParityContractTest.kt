@@ -337,11 +337,13 @@ class LibraryCalendarParityContractTest {
         )
         assertTrue(
             "the same toggle - per SHOW, so one flag covers future airings",
-            menu.contains("AirReminderStore(context).toggle(reminderShowId)")
+            menu.contains("AirReminderStore(context).toggle(showId)") &&
+                menu.contains("toggleCalendarReminder(")
         )
         assertTrue(
             "the same two labels as the poster row",
-            menu.contains("label = if (reminderOn) \"Reminder on ✓\" else \"Remind me when it airs\"") &&
+            menu.contains("R.string.app_reminder_on_2") &&
+                menu.contains("R.string.app_remind_me_when_it_airs") &&
                 menu.contains("selected = reminderOn")
         )
         assertTrue(

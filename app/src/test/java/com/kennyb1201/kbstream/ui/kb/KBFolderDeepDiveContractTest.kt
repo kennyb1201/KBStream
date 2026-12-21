@@ -148,7 +148,7 @@ class KBFolderDeepDiveContractTest {
         assertEquals(
             "the tile press and the menu's Go to Details are the SAME call, so neither can " +
                 "be fixed without the other",
-            2,
+            3,
             screen.split("viewModel.resolveAndNavigate(").size - 1
         )
         assertEquals(

@@ -168,7 +168,7 @@ class PlaybackEndedKeyGuardContractTest {
             keys.contains("if (endedHandled) return true")
         )
 
-        val onPlay = source.substringAfter("onPlay = {").substringBefore("onPause = {")
+        val onPlay = source.substringAfter("val playHandler = {").substringBefore("val pauseHandler = {")
         val guard = onPlay.indexOf("if (!endedHandled)")
         val unpause = onPlay.indexOf("surface?.setPaused(false)")
         assertTrue(

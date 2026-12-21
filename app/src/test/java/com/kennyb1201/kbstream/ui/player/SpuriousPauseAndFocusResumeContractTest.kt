@@ -375,7 +375,7 @@ class SpuriousPauseAndFocusResumeContractTest {
             keyArm.contains("if (!sessionHasPlayed() || spuriousPauseGuardActive()) {") &&
                 keyArm.contains("noteSpuriousPauseSwallowed(\"media-pause-key\")")
         )
-        val sessionPause = mpv.slice("onPause = {", "onSkipNext =")
+        val sessionPause = mpv.slice("val pauseHandler = {", "val seekHandler")
         assertTrue(
             "and so does the MediaSession's pause - the same Fire OS events arrive through it",
             sessionPause.contains("if (sessionHasPlayed() && !spuriousPauseGuardActive()) {")
@@ -434,11 +434,11 @@ class SpuriousPauseAndFocusResumeContractTest {
         )
         assertTrue(
             "the MediaSession's play",
-            mpv.slice("onPlay = {", "onPause = {").contains("pausedByFocusLoss = false")
+            mpv.slice("val playHandler = {", "val pauseHandler = {").contains("pausedByFocusLoss = false")
         )
         assertTrue(
             "the MediaSession's pause",
-            mpv.slice("onPause = {", "onSkipNext =").contains("pausedByFocusLoss = false")
+            mpv.slice("val pauseHandler = {", "val seekHandler").contains("pausedByFocusLoss = false")
         )
         assertTrue(
             "and the background pause, which is not a focus pause at all",

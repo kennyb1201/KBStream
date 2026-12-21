@@ -167,7 +167,7 @@ class KeyFieldMaskingContractTest {
         assertTrue(
             "and the status line still reads off the real key's saved state",
             settings.contains("if (mdbListKeySaved)") &&
-                settings.contains("\"MDBList — Connected\"") &&
+                settings.contains("R.string.settings_mdblist_connected") &&
                 settings.contains("if (subsKeySaved)") &&
                 settings.contains("if (torboxKeySaved)")
         )

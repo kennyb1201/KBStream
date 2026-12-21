@@ -68,7 +68,7 @@ class CardClickStabilitySweepContractTest {
             "each of the phone's three arranged rails remembers ONE click and " +
                 "shares it with both of its branches, the hero arm lives in it, " +
                 "and Continue Watching and Upcoming remember their own",
-            8,
+            10,
             count(phone, "onClick = cardClick")
         )
         assertEquals(
@@ -93,7 +93,7 @@ class CardClickStabilitySweepContractTest {
             // The phone's Library grid.
             Site(PHONE_LIBRARY, "tileClick", 1),
             // The phone's KB folder grid.
-            Site(PHONE_KB_FOLDER, "tileClick", 1),
+            Site(PHONE_KB_FOLDER, "tileClick", 2),
             // The phone's catalog grid and its browse rails.
             Site(PHONE_CATALOG, "tileClick", 1),
             Site(PHONE_BROWSE, "tileClick", 1),
@@ -265,13 +265,13 @@ class CardClickStabilitySweepContractTest {
         val SITES = listOf(
             // The three search rails: titles, add-ons and collections.
             Site(SEARCH, "tileClick", 5),
-            Site(CATALOG_GRID, "tileClick", 1),
+            Site(CATALOG_GRID, "tileClick", 2),
             Site(KB_FOLDER, "itemClick", 1),
             Site(COLLECTION, "tileClick", 1),
             // Only the episode card is remembered here; the page's other cards
             // (cast, crew, the season rail) are not part of this item.
             Site(DETAIL, "posterClick", 1),
-            Site(PHONE_HOME, "cardClick", 8)
+            Site(PHONE_HOME, "cardClick", 10)
         )
     }
 }

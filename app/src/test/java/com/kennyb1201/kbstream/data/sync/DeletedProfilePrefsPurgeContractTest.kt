@@ -65,7 +65,7 @@ class DeletedProfilePrefsPurgeContractTest {
         val body = functionBody("suspend fun clearPrefsForProfile(")
         assertTrue(
             "F1: the cloud rows are enumerated by pref_key",
-            body.contains("pullRows(TABLE_PREFS, \"pref_key\")")
+            body.contains("pullRows(TABLE_PREFS, \"pref_key\",")
         )
         assertTrue(
             "F1: and filtered to THIS profile's rows, the pull filter's own rule",

@@ -237,7 +237,7 @@ class ProfileReadSafetyContractTest {
                 "$label: a null create means \"the list could not be read\", not " +
                     "\"a profile exists\"",
                 create.contains("if (created == null)") &&
-                    create.contains("couldn't be read") &&
+                    create.contains("profile_edit_unreadable") &&
                     create.contains("return@save")
             )
         }

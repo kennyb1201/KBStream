@@ -219,6 +219,7 @@ class SyncAuthContractTest {
         }
         assertTrue(
             mobileSettings.contains("LINK GOOGLE") ||
+                mobileSettings.contains("R.string.settings_link_google") ||
                 mobileSettings.contains("R.string.sync_link_google")
         )
         val mobileOnboarding = source(

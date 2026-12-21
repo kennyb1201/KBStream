@@ -175,7 +175,7 @@ class SettingsPublicListsSectionTest {
         // The connect page keeps its contextual shortcut, and it opens the
         // same activity-scoped browser.
         val connect = source(CONNECT)
-        assertTrue(connect.contains("label = \"BROWSE PUBLIC LISTS\""))
+        assertTrue(connect.contains("R.string.bingecat_browse_public_lists"))
         assertTrue(connect.contains("{ onBrowsePublicLists() }"))
         assertTrue(
             "the browser the settings row opens is the one the route drives",

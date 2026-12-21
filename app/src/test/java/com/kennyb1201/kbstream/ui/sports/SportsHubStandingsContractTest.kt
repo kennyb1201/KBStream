@@ -99,6 +99,9 @@ class SportsHubStandingsContractTest {
                     "ties = ties, columns = columns) }"
             )
         )
+        val headerLine = hub.lines().firstOrNull {
+            it.contains("R.string.sports_w") && it.contains("R.string.sports_strk")
+        }.orEmpty()
         val headerKeys = listOf(
             "sports_w",
             "sports_l",
@@ -106,7 +109,7 @@ class SportsHubStandingsContractTest {
             "sports_pct",
             "sports_gb",
             "sports_strk"
-        ).map { hub.indexOf("R.string.$it") }
+        ).map { headerLine.indexOf("R.string.$it") }
         assertTrue("the labels are the spec's, in order", headerKeys.all { it >= 0 })
         assertEquals(headerKeys.sorted(), headerKeys)
         assertTrue(

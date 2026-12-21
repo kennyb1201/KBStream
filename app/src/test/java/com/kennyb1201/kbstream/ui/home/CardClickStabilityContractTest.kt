@@ -69,7 +69,7 @@ class CardClickStabilityContractTest {
         )
         assertEquals(
             "every card site must pass that instance, not a rebuild of it",
-            6,
+            10,
             Regex("""onClick = cardClick""").findAll(home).count()
         )
     }
@@ -91,7 +91,7 @@ class CardClickStabilityContractTest {
         assertEquals(
             "and every site that has a long press passes the remembered one, " +
                 "including both card shapes of the pinned Library rail",
-            6,
+            10,
             Regex("""onLongClick = cardLongClick""").findAll(home).count()
         )
     }
