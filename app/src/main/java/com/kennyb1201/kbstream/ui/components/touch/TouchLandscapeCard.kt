@@ -83,6 +83,7 @@ fun LandscapeCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    semanticsActions: List<KBCustomAction> = emptyList(),
     isPartiallyWatched: Boolean = false,
     rank: Int? = null,
     /**
@@ -142,6 +143,7 @@ fun LandscapeCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,
+        semanticsActions = semanticsActions,
         shape = posterEdgeShape()
     ) {
         // Batch E (fifth sweep): the rail already knows each card's width;

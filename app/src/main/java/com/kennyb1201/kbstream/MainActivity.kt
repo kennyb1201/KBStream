@@ -1498,6 +1498,11 @@ class MainActivity : ComponentActivity() {
                             // opened the mirror's load per tile.
                             val appPosterMenuHost =
                                 com.kennyb1201.kbstream.ui.components.rememberPosterMenuHostState()
+                            androidx.compose.runtime.LaunchedEffect(Unit) {
+                                com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.collect {
+                                    appPosterMenuHost.clearForShellReset()
+                                }
+                            }
                             androidx.compose.runtime.CompositionLocalProvider(
                                 com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
                                     provides appPosterMenuHost

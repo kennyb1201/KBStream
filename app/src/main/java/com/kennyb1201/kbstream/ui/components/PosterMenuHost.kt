@@ -6,9 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.kennyb1201.kbstream.data.library.TasteSignals
 
 /**
- * Screen-level owner for the two dialogs that poster menu rows can open.
+ * App-level single owner for the two dialogs that poster menu rows can open.
+ * This is deliberate (Batch H2): the dialogs are modal, and one owner gives
+ * every menu and TalkBack action the same dialog path. Do not split it into
+ * one host per screen.
  *
  * Menus and card TalkBack actions call the same host methods, so the list
  * picker and rating dialog have one owner and one target. The host survives
@@ -25,8 +29,13 @@ class PosterMenuHostState {
     private var onRatingDialogDismiss: (() -> Unit)? = null
     private var listReturnFocus: (() -> Unit)? = null
     private var ratingReturnFocus: (() -> Unit)? = null
+    private var listInvokerKey: String? = null
+    private var ratingInvokerKey: String? = null
     var lastInvokerKey: String? = null
         private set
+
+    /** True only when the callback belongs to the dialog's current invoker. */
+    fun invokerMatches(key: String?): Boolean = key == lastInvokerKey
 
     fun openListPicker(
         target: LibraryAddTarget,
@@ -35,19 +44,30 @@ class PosterMenuHostState {
         onReturnFocus: (() -> Unit)? = null
     ) {
         libraryPickTarget = target
+        listInvokerKey = invokerKey
         lastInvokerKey = invokerKey
         onListDialogDismiss = onDismiss
         listReturnFocus = onReturnFocus
     }
 
     fun clearListPicker(notify: Boolean = true) {
+        val wasCurrent = invokerMatches(listInvokerKey)
         libraryPickTarget = null
-        if (notify) {
+        if (notify && wasCurrent) {
             onListDialogDismiss?.invoke()
             listReturnFocus?.invoke()
         }
+        if (wasCurrent) lastInvokerKey = null
         onListDialogDismiss = null
         listReturnFocus = null
+        listInvokerKey = null
+    }
+
+    /** Profile switch / shell reset: drop stale targets without callbacks. */
+    fun clearForShellReset() {
+        clearListPicker(notify = false)
+        clearRating(notify = false)
+        lastInvokerKey = null
     }
 
     fun openRating(
@@ -57,19 +77,23 @@ class PosterMenuHostState {
         onReturnFocus: (() -> Unit)? = null
     ) {
         ratingTarget = target
+        ratingInvokerKey = invokerKey
         lastInvokerKey = invokerKey
         onRatingDialogDismiss = onDismiss
         ratingReturnFocus = onReturnFocus
     }
 
     fun clearRating(notify: Boolean = true) {
+        val wasCurrent = invokerMatches(ratingInvokerKey)
         ratingTarget = null
-        if (notify) {
+        if (notify && wasCurrent) {
             onRatingDialogDismiss?.invoke()
             ratingReturnFocus?.invoke()
         }
+        if (wasCurrent) lastInvokerKey = null
         onRatingDialogDismiss = null
         ratingReturnFocus = null
+        ratingInvokerKey = null
     }
 
     /** Reminder state is keyed on the store revision so a toggle reloads rows. */
@@ -82,16 +106,16 @@ class PosterMenuHostState {
 fun rememberPosterMenuHostState(): PosterMenuHostState = remember { PosterMenuHostState() }
 
 /**
- * The screen's host. Reading this without a provider fails loudly so a menu
- * can never silently recreate menu-local dialog ownership.
+ * The app's host. Reading this without the single MainActivity provider fails
+ * loudly so a menu can never silently recreate menu-local dialog ownership.
  */
 val LocalPosterMenuHost = staticCompositionLocalOf<PosterMenuHostState> {
     error("PosterMenuHost is not composed for this screen")
 }
 
 /**
- * Screen-level dialog owner. TV and touch screens compose this once above
- * their rails and pass the same state to their menus and card actions.
+ * App-level dialog owner, composed once in MainActivity above the whole shell
+ * so a dialog survives the screen that opened it and every menu uses one owner.
  */
 @Composable
 fun PosterMenuHost(

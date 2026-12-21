@@ -49,6 +49,44 @@ class BatchDMenuHostTest {
     }
 
     @Test
+    fun `shell reset clears stale targets without invoking callbacks and superseded dismiss loses focus`() {
+        val host = PosterMenuHostState()
+        var listFocus = 0
+        var ratingFocus = 0
+        host.openListPicker(listTarget, invokerKey = "card_a", onReturnFocus = { listFocus += 1 })
+        assertTrue(host.invokerMatches("card_a"))
+        host.clearForShellReset()
+        assertNull(host.libraryPickTarget)
+        assertNull(host.ratingTarget)
+        assertNull(host.lastInvokerKey)
+        assertEquals(0, listFocus)
+
+        host.openRating(ratingTarget, invokerKey = "old", onReturnFocus = { ratingFocus += 1 })
+        host.openListPicker(listTarget, invokerKey = "new", onReturnFocus = { listFocus += 1 })
+        host.clearRating()
+        assertEquals(0, ratingFocus)
+        assertEquals("new", host.lastInvokerKey)
+        host.clearListPicker()
+        assertEquals(1, listFocus)
+        assertNull(host.lastInvokerKey)
+    }
+
+    @Test
+    fun `exactly one app-level host provider exists and no screen composes a host`() {
+        val root = findMainRoot()
+        val sources = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        val compositions = sources.filter { file ->
+            file.name != "PosterMenuHost.kt" && file.readText().contains("PosterMenuHost(")
+        }.map { it.name }
+        assertEquals(listOf("MainActivity.kt"), compositions)
+        val providers = sources.count { file ->
+            file.readText().contains("LocalPosterMenuHost\n") &&
+                file.readText().contains("provides")
+        }
+        assertEquals(1, providers)
+    }
+
+    @Test
     fun `both menu twins dispatch list and rating rows through the shared host`() {
         val root = findMainRoot()
         val tv = File(root, "ui/components/PosterContextMenu.kt").readText()

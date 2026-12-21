@@ -423,8 +423,8 @@ object BackupManager {
         // enqueued. The local rows are already gone, so without this the next
         // pull (or a sibling's next push) puts them straight back.
         // Durable first (both awaits), then the survivors' enqueues.
-        SupabaseSync.deleteHistoryRows(removedIds, profileId)
-        SupabaseSync.supersedeWatchedMarkers(removedKeys, profileId)
+        SupabaseSync.deleteHistoryRows(removedIds.toList(), profileId)
+        SupabaseSync.supersedeWatchedMarkers(removedKeys.toList(), profileId)
         plan.history.forEach { SupabaseSync.enqueueHistory(it, profileId) }
         plan.watched.forEach { SupabaseSync.enqueueWatched(it, profileId) }
 

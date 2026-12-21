@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.data.library.TasteAdds
 import com.kennyb1201.kbstream.data.library.TasteSignals
+import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.work.NewEpisodeWorker
 
@@ -37,7 +37,7 @@ fun posterCardMenuActions(
     val reminderShowId = libraryTarget
         ?.takeIf { isSeriesType(it.mediaType) }
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
-    val derived = buildMap {
+    val derived = buildMap<PosterMenuActionId, () -> Unit> {
         put(PosterMenuActionId.GO_TO_DETAILS) { onClick() }
         put(PosterMenuActionId.PLAY_MANUALLY) { (onPlayManually ?: onClick)() }
         put(PosterMenuActionId.PLAY_FROM_BEGINNING) { (onPlayFromBeginning ?: onClick)() }

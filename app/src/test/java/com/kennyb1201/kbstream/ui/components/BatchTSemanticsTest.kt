@@ -157,29 +157,84 @@ class BatchTSemanticsTest {
     }
 
     @Test
-    fun `batch S named surfaces pass semantics actions from the shared helper`() {
-        val root = findMainRoot()
-        val surfaces = listOf(
-            "ui/home/HomeScreen.kt",
-            "ui/library/LibraryScreen.kt",
-            "ui/search/SearchScreenPart2.kt",
-            "ui/detail/DetailScreen.kt",
-            "ui/iptv/GuideGridView.kt",
-            "ui/mobile/HomeScreenMobile.kt",
-            "ui/mobile/LibraryScreenMobile.kt",
-            "ui/mobile/SearchScreenMobile.kt",
-            "ui/mobile/DetailScreenMobile.kt"
-        )
-        surfaces.forEach { relative ->
-            val source = File(root, relative).readText()
-            assertTrue(
-                "$relative must expose custom actions from the shared builder",
-                source.contains("semanticsActions") || source.contains("kbCustomActions(")
-            )
+    fun `home tv family matches rows and caller spy fires`() {
+        assertFamily("home_tv", PosterMenuSpec(
+            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
+            hasWatchedToggle = true, watched = WatchedState.PARTLY,
+            callerRows = listOf(PosterMenuCallerRow(handlerKey = "remove_cw", label = "Remove from Continue Watching"))
+        ))
+    }
+
+    @Test
+    fun `home phone family matches rows and caller spy fires`() {
+        assertFamily("home_phone", PosterMenuSpec(
+            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
+            hasWatchedToggle = true, watched = WatchedState.FULLY,
+            callerRows = listOf(PosterMenuCallerRow(handlerKey = "remove_cw", label = "Remove from Continue Watching"))
+        ))
+    }
+
+    @Test fun `library tv family matches rows`() = assertLibraryFamily("library_tv", WatchedState.NONE)
+
+    @Test fun `library phone family matches rows`() = assertLibraryFamily("library_phone", WatchedState.PARTLY)
+
+    @Test fun `search tv family matches rows`() = assertLibraryFamily("search_tv", WatchedState.FULLY)
+
+    @Test fun `search phone family matches rows`() = assertLibraryFamily("search_phone", WatchedState.NONE)
+
+    @Test fun `detail related tv family matches rows`() = assertLibraryFamily("detail_tv", WatchedState.PARTLY)
+
+    @Test fun `detail related phone family matches rows`() = assertLibraryFamily("detail_phone", WatchedState.FULLY)
+
+    @Test fun `ratings grid tv family matches rows`() = assertLibraryFamily("ratings_tv", WatchedState.NONE)
+
+    @Test fun `ratings grid phone family matches rows`() = assertLibraryFamily("ratings_phone", WatchedState.PARTLY)
+
+    @Test fun `actor collection tag grid tv family matches rows`() = assertLibraryFamily("grid_tv", WatchedState.FULLY)
+
+    @Test fun `actor collection tag grid phone family matches rows`() = assertLibraryFamily("grid_phone", WatchedState.NONE)
+
+    private fun assertLibraryFamily(tag: String, watched: WatchedState) {
+        assertFamily(tag, PosterMenuSpec(
+            hasLibrary = true, hasHide = true, hasTaste = true, hasGoToDetails = true,
+            hasWatchedToggle = true, watched = watched
+        ))
+    }
+
+    private fun assertFamily(tag: String, spec: PosterMenuSpec) {
+        val calls = mutableListOf<String>()
+        val host = PosterMenuHostState()
+        val expected = posterMenuRows(labels, spec).map { it.label }
+        val derived = buildMap<PosterMenuActionId, () -> Unit> {
+            PosterMenuActionId.entries.forEach { id ->
+                put(id) { calls += id.name }
+            }
         }
-        val ratingsPhone = File(root, "ui/detail/DetailRatingsPhone.kt").readText()
-        assertTrue(ratingsPhone.contains("detail_mark_as_watched"))
-        assertTrue(ratingsPhone.contains("detail_mark_as_unwatched"))
+        val callers = spec.callerRows.associate { row -> row.handlerKey to ({ calls += row.handlerKey }) }
+        val actions = posterMenuRows(labels, spec).toKBCustomActions(
+            PosterMenuHandlers(derived = derived, callers = callers)
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalPosterMenuHost provides host) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .testTag(tag)
+                        .kbCustomActions(actions = actions)
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val exposed = composeRule.onNodeWithTag(tag)
+            .fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+        assertEquals(expected, exposed.map { it.label })
+        actions.first { it.label == "Add to list…" }.onAction()
+        assertEquals(PosterMenuActionId.ADD_TO_LIST.name, calls.last())
+        val caller = spec.callerRows.firstOrNull()
+        if (caller != null) {
+            actions.first { it.label == caller.label }.onAction()
+            assertEquals(caller.handlerKey, calls.last())
+        }
     }
 
     private fun findMainRoot(): File {

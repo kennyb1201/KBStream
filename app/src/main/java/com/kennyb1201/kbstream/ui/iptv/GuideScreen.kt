@@ -2056,6 +2056,14 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             } else {
                                 null
                             },
+                            onToggleFavorite = { item ->
+                                val key = favoriteKey(item)
+                                favorites = if (key in favorites) favorites - key else favorites + key
+                                saveSet("favorites", favorites)
+                            },
+                            onHideChannel = { item ->
+                                viewModel.hideChannel(channelKey(item))
+                            },
                             onRequestWindow = { ids, start, end ->
                                 // The cap is the READ window's, not the drawn
                                 // span's: it keeps the earliest programs of what

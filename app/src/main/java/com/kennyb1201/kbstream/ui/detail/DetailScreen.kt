@@ -105,6 +105,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.data.reporting.SeasonRowRevealTrace
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
+import com.kennyb1201.kbstream.ui.components.HideTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
 import com.kennyb1201.kbstream.ui.components.hideTarget

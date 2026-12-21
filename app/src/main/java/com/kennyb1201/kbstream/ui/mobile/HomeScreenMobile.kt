@@ -4791,6 +4791,18 @@ private fun ContinueWatchingCard(
         )
     }
 
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = null,
+        hideTarget = hideTarget(
+            item.showTitle ?: item.title,
+            item.parentType ?: if (item.season != null) "series" else "movie",
+            item.poster,
+            listOf(item.parentId ?: item.id),
+            year = null
+        ),
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     PosterCard(
         posterUrl = if (hidesEpisodeIdentity) {
             item.backdrop ?: item.poster ?: ""
@@ -4798,6 +4810,7 @@ private fun ContinueWatchingCard(
             item.episodeThumbnail ?: item.backdrop ?: item.poster ?: ""
         },
         contentDescription = title,
+        semanticsActions = menuActions,
         isWatched = false,
         onClick = onClick,
         onLongClick = onLongClick,
@@ -4942,9 +4955,21 @@ private fun UpcomingCard(
             )
         )
     }
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = null,
+        hideTarget = hideTarget(
+            episode.title,
+            episode.parentType,
+            episode.poster,
+            listOf(episode.parentId),
+            year = null
+        ),
+        onClick = onClick
+    )
     PosterCard(
         posterUrl = episode.backdrop ?: episode.poster,
         contentDescription = episode.title,
+        semanticsActions = menuActions,
         isWatched = false,
         onClick = onClick,
         modifier = Modifier

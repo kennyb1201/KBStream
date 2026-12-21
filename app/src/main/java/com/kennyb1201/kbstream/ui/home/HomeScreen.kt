@@ -3484,9 +3484,22 @@ private fun UpcomingEpisodeCard(
         )
     }
 
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = null,
+        hideTarget = hideTarget(
+            upcoming.title,
+            upcoming.parentType,
+            upcoming.poster,
+            listOf(upcoming.parentId),
+            year = null
+        ),
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     PosterCard(
         posterUrl = upcoming.backdrop ?: upcoming.poster,
         contentDescription = upcoming.title,
+        semanticsActions = menuActions,
         // Upcoming cards NEVER expand (spec 2026-11-12, F1): they are not
         // catalog cards, and the panel's trailer/title/meta belong to a catalog
         // title. The id stays for the ring and the click, which are unchanged.
@@ -5598,6 +5611,18 @@ private fun CompactUpNextCard(
         )
     }
 
+    val menuActions = rememberPosterCardMenuActions(
+        libraryTarget = null,
+        hideTarget = hideTarget(
+            item.showTitle ?: item.title,
+            item.parentType ?: if (item.season != null) "series" else "movie",
+            item.poster,
+            listOf(item.parentId ?: item.id),
+            year = null
+        ),
+        onClick = onClick,
+        onPlayManually = onLongClick
+    )
     PosterCard(
         posterUrl = if (hidesEpisodeIdentity) {
             item.backdrop ?: item.poster ?: ""
@@ -5605,6 +5630,7 @@ private fun CompactUpNextCard(
             item.episodeThumbnail ?: item.backdrop ?: item.poster ?: ""
         },
         contentDescription = item.title,
+        semanticsActions = menuActions,
         // A continue-watching card is a SHOW (or a film): its parent is what
         // Detail opens. It NEVER expands (spec 2026-11-12, F1) - a resume card
         // is a progress row, not a catalog card, and its card here is exactly
@@ -9027,6 +9053,13 @@ fun HomeScreen(
                                                         ]
 
                                                     val railArtPx = rememberRailArtPx(landscapeCards)
+                                                    val menuActions = homeCardMenuActions(
+                                                        meta = meta,
+                                                        watched = watched,
+                                                        partiallyWatched = watchedPartially,
+                                                        onClick = onCardClick,
+                                                        onLongClick = onCardLongClick
+                                                    )
                                                     if (landscapeCards) {
                                                         LandscapeCard(
                                                             requestWidthPx = railArtPx.width,
@@ -9095,6 +9128,7 @@ fun HomeScreen(
                                                             ),
                                                             onClick = onCardClick,
                                                             onLongClick = onCardLongClick,
+                                                            semanticsActions = menuActions,
                                                             modifier = posterModifier
                                                         )
                                                     } else {
@@ -9117,6 +9151,7 @@ fun HomeScreen(
                                                             isPartiallyWatched = watchedPartially,
                                                             onClick = onCardClick,
                                                             onLongClick = onCardLongClick,
+                                                            semanticsActions = menuActions,
                                                             modifier = posterModifier,
                                                             onPosterError = onPosterError
                                                         )

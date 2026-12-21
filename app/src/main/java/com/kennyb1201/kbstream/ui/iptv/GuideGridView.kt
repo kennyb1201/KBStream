@@ -362,6 +362,8 @@ internal fun GuideGridView(
     onPlay: (IptvChannelWithEpg) -> Unit,
     onToggleReminder: (IptvChannelWithEpg, GridCell) -> Unit,
     onCatchup: ((IptvChannelWithEpg, GridCell) -> Unit)?,
+    onToggleFavorite: ((IptvChannelWithEpg) -> Unit)? = null,
+    onHideChannel: ((IptvChannelWithEpg) -> Unit)? = null,
     onRequestWindow: (List<String>, Long, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2853,6 +2855,13 @@ private fun ProgramRow(
                                 requester = cellRequester,
                                 onKey = { key -> onKey(rowIndex, cell, key) },
                                 onFocus = { onCellFocus(rowIndex, cell) },
+                                isFavorite = row.item.isFavorite,
+                                hasCatchup = row.item.channel.catchupSource != null ||
+                                    row.item.channel.catchup != null,
+                                onToggleReminder = { onToggleReminder(row.item, cell) },
+                                onToggleFavorite = onToggleFavorite?.let { { it(row.item) } },
+                                onOpenCatchup = onCatchup?.let { { it(row.item, cell) } },
+                                onHideChannel = onHideChannel?.let { { it(row.item) } }
                             )
                         }
                     }
@@ -2880,6 +2889,12 @@ private fun ProgramCell(
     requester: FocusRequester,
     onKey: (Key) -> Boolean,
     onFocus: () -> Unit,
+    isFavorite: Boolean = false,
+    hasCatchup: Boolean = false,
+    onToggleReminder: (() -> Unit)? = null,
+    onToggleFavorite: (() -> Unit)? = null,
+    onOpenCatchup: (() -> Unit)? = null,
+    onHideChannel: (() -> Unit)? = null
 ) {
     var focused by remember(cell.id) { mutableStateOf(false) }
     val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
@@ -2951,18 +2966,57 @@ private fun ProgramCell(
                 onKey(event.key)
             }
             .kbCustomActions(
-                actions = listOf(
-                    KBCustomAction(
-                        label = stringResource(R.string.guide_watch_now),
-                        enabled = !cell.isGap,
-                        onAction = { onKey(Key.DirectionCenter) }
-                    ),
-                    KBCustomAction(
-                        label = stringResource(R.string.guide_search_channels),
-                        enabled = !cell.isGap,
-                        onAction = { onKey(Key.DirectionCenter) }
-                    )
-                )
+                actions = if (cell.isGap) {
+                    emptyList()
+                } else {
+                    buildList {
+                        val future = cell.startUtcMillis > nowMsState.value
+                        if (future && onToggleReminder != null) {
+                            add(
+                                KBCustomAction(
+                                    label = if (reminderSet) {
+                                        stringResource(R.string.guide_remove_reminder)
+                                    } else {
+                                        stringResource(
+                                            R.string.guide_remind_me_next,
+                                            cell.title?.takeIf { it.isNotBlank() }
+                                                ?: stringResource(R.string.guide_next_program)
+                                        )
+                                    },
+                                    onAction = onToggleReminder
+                                )
+                            )
+                        }
+                        if (onToggleFavorite != null) {
+                            add(
+                                KBCustomAction(
+                                    label = if (isFavorite) {
+                                        stringResource(R.string.guide_remove_from_favorites)
+                                    } else {
+                                        stringResource(R.string.guide_add_to_favorites)
+                                    },
+                                    onAction = onToggleFavorite
+                                )
+                            )
+                        }
+                        if (hasCatchup && onOpenCatchup != null) {
+                            add(
+                                KBCustomAction(
+                                    label = stringResource(R.string.guide_catch_up_tv),
+                                    onAction = onOpenCatchup
+                                )
+                            )
+                        }
+                        if (onHideChannel != null) {
+                            add(
+                                KBCustomAction(
+                                    label = stringResource(R.string.guide_hide_channel),
+                                    onAction = onHideChannel
+                                )
+                            )
+                        }
+                    }
+                }
             )
             .focusable()
             .clip(KBShapeCard)

@@ -751,7 +751,9 @@ fun PosterContextMenu(
      * nearest remaining card, which is what the Hide row's own hand-back has
      * always relied on.
      */
-    onBeforeHide: (() -> Unit)? = null
+    onBeforeHide: (() -> Unit)? = null,
+    /** Keeps the caller's row order instead of the canonical section sort. */
+    preserveActionOrder: Boolean = false
 ) {
     val context = LocalContext.current
     val host = LocalPosterMenuHost.current
