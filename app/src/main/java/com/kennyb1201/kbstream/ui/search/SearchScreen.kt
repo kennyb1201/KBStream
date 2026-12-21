@@ -73,6 +73,7 @@ import com.kennyb1201.kbstream.data.library.LibraryIds
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.ui.components.hideTarget
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -435,6 +436,50 @@ fun SearchScreen(
         handFocusBack(lastPosterFocusRequester)
     }
 
+    fun removeRecentSearch(recent: String) {
+        viewModel.removeRecentSearch(recent)
+        recentMenu = null
+    }
+
+    fun toggleBrowseChipHome(categoryKey: String, entry: BrowseEntry) {
+        val onHome = com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts.contains(
+            browseHomeShortcuts,
+            categoryKey,
+            entry.id,
+            entry.name
+        )
+        handFocusBack(lastChipFocusRequester)
+        if (onHome) {
+            viewModel.removeBrowseChipFromHome(categoryKey, entry)
+        } else {
+            viewModel.addBrowseChipToHome(categoryKey, entry)
+        }
+        browseChipMenuReturn = categoryKey to entry.name
+        hiddenChipMenu = null
+    }
+
+    fun hideBrowseChipFromRail(categoryKey: String, entry: BrowseEntry) {
+        val successor = BrowseChipVisibility.successorKey(
+            categoryKey = categoryKey,
+            names = browseCategories
+                .firstOrNull { it.key == categoryKey }
+                ?.entries
+                .orEmpty()
+                .map { it.name },
+            name = entry.name
+        )
+        successor?.let { key -> browseChipFocusRequesters[key]?.requestFocus() }
+        viewModel.hideBrowseChip(categoryKey, entry)
+        browseChipMenuReturn = null
+        hiddenChipMenu = null
+    }
+
+    fun unhideCategoryChips(categoryKey: String) {
+        viewModel.unhideAllBrowseChips(categoryKey)
+        categoryTabMenuReturn = categoryKey
+        categoryChipMenu = null
+    }
+
     LaunchedEffect(Unit) {
         // Which chips are mirrored to Home can have changed while this screen
         // was away - the tile's own long-press removes one from Home - and the
@@ -628,7 +673,13 @@ fun SearchScreen(
                                     label = recent,
                                     onClick = { viewModel.onRecentSearchClicked(recent) },
                                     // Hold Select to forget just this one.
-                                    onLongClick = { recentMenu = recent }
+                                    onLongClick = { recentMenu = recent },
+                                    semanticsActions = listOf(
+                                        KBCustomAction(
+                                            label = stringResource(R.string.search_remove_from_recents),
+                                            destructive = true
+                                        ) { removeRecentSearch(recent) }
+                                    )
                                 )
                             }
 
@@ -680,6 +731,46 @@ fun SearchScreen(
                             // the menu hands focus back with.
                             lastChipFocusRequester = chipRequester
                             hiddenChipMenu = categoryKey to entry
+                        },
+                        onChipSemanticsActions = { categoryKey, entry ->
+                            val onHome = com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts.contains(
+                                browseHomeShortcuts,
+                                categoryKey,
+                                entry.id,
+                                entry.name
+                            )
+                            listOf(
+                                KBCustomAction(
+                                    label = if (onHome) {
+                                        stringResource(R.string.library_remove_from_home)
+                                    } else {
+                                        stringResource(R.string.search_add_to_home)
+                                    },
+                                    destructive = onHome
+                                ) { toggleBrowseChipHome(categoryKey, entry) },
+                                KBCustomAction(
+                                    label = stringResource(R.string.search_hide),
+                                    destructive = true
+                                ) { hideBrowseChipFromRail(categoryKey, entry) }
+                            )
+                        },
+                        onCategorySemanticsActions = { category ->
+                            val hiddenCount = BrowseChipVisibility.countHidden(
+                                category.key,
+                                hiddenBrowseChips
+                            )
+                            if (hiddenCount > 0) {
+                                listOf(
+                                    KBCustomAction(
+                                        label = stringResource(
+                                            R.string.search_unhide_all_count,
+                                            hiddenCount
+                                        )
+                                    ) { unhideCategoryChips(category.key) }
+                                )
+                            } else {
+                                emptyList()
+                            }
                         },
                         onCategoryLongPress = { category ->
                             // Nothing to offer unless this category actually
@@ -1596,10 +1687,7 @@ fun SearchScreen(
                         label = stringResource(R.string.search_remove_from_recents),
                         description = stringResource(R.string.search_forget_this_search_the_other_recents_stay),
                         isDestructive = true
-                    ) {
-                        viewModel.removeRecentSearch(recent)
-                        recentMenu = null
-                    }
+                    ) { removeRecentSearch(recent) }
                 ),
                 onDismiss = { recentMenu = null }
             )
@@ -1773,60 +1861,14 @@ fun SearchScreen(
                         },
                         isDestructive = onHome
                     ) {
-                        // Focus goes back to the chip FIRST, while the menu is
-                        // still in the tree to hand it over: neither action
-                        // moves the chip, so nothing about the page may move
-                        // either, and an emptied focus owner is what the
-                        // framework fills with the category strip - taking the
-                        // view with it (see lastChipFocusRequester).
-                        handFocusBack(lastChipFocusRequester)
-                        if (onHome) {
-                            viewModel.removeBrowseChipFromHome(categoryKey, entry)
-                        } else {
-                            viewModel.addBrowseChipToHome(categoryKey, entry)
-                        }
-                        // Belt and braces for the hand-back: the browser
-                        // re-asks for the chip by name when the request above
-                        // could not land (a node that is not attached yet), and
-                        // a chip that is already on screen is revealed by no
-                        // scroll at all (see browseChipNeedsReveal).
-                        browseChipMenuReturn = categoryKey to entry.name
-                        hiddenChipMenu = null
+                        toggleBrowseChipHome(categoryKey, entry)
                     },
                     PosterContextAction(
                         label = stringResource(R.string.search_hide),
                         description = stringResource(R.string.search_remove_this_chip_from_the_browse_list),
                         isDestructive = true
                     ) {
-                        // The chip that takes this one's place gets the focus,
-                        // and gets it BEFORE the hidden chip leaves: the
-                        // request only lands while the menu is still in the
-                        // tree, and the hidden chip's own node is the one going
-                        // away. Doing nothing here let the framework fill the
-                        // emptied focus owner with the category strip - the
-                        // list scrolled up - and the ViewModel's armed neighbor
-                        // then pulled it back down a frame later, so the page
-                        // jumped twice before settling (see successorKey).
-                        val successor = BrowseChipVisibility.successorKey(
-                            categoryKey = categoryKey,
-                            names = browseCategories
-                                .firstOrNull { it.key == categoryKey }
-                                ?.entries
-                                .orEmpty()
-                                .map { it.name },
-                            name = entry.name
-                        )
-                        successor?.let { key ->
-                            browseChipFocusRequesters[key]?.requestFocus()
-                        }
-                        viewModel.hideBrowseChip(categoryKey, entry)
-                        // Nothing named for the menu's own hand-back: this chip
-                        // is the one leaving the list. The ViewModel still arms
-                        // the chip that took its place, which is the fallback
-                        // for a successor whose node was not composed yet (a
-                        // lazy grid composes only the cells on screen).
-                        browseChipMenuReturn = null
-                        hiddenChipMenu = null
+                        hideBrowseChipFromRail(categoryKey, entry)
                     }
                 ),
                 onDismiss = {
@@ -1862,11 +1904,7 @@ fun SearchScreen(
                         ),
                         description = stringResource(R.string.search_bring_every_hidden_chip_in_this_category)
                     ) {
-                        viewModel.unhideAllBrowseChips(category.key)
-                        // Focus goes back to the tab, which the action did not
-                        // move - only its "N hidden" count changed.
-                        categoryTabMenuReturn = category.key
-                        categoryChipMenu = null
+                        unhideCategoryChips(category.key)
                     }
                 ),
                 onDismiss = {

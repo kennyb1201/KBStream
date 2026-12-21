@@ -48,6 +48,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Border
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -639,7 +641,8 @@ internal fun SearchChip(
     // rather than a frame later, after the focus system has already fallen back
     // to the page's first focusable - is for the menu to be holding the node's
     // own requester. Callers with no such need let the chip make its own.
-    chipFocusRequester: FocusRequester? = null
+    chipFocusRequester: FocusRequester? = null,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     var focused by remember { mutableStateOf(false) }
     // Both are created unconditionally: a `?:` around the remember would make
@@ -706,6 +709,7 @@ internal fun SearchChip(
             )
         ),
         modifier = modifier
+            .kbCustomActions(semanticsActions)
             .then(rememberLongPressModifier(onLongClick))
             .focusRequester(returnFocusRequester)
             .onFocusChanged { focused = it.isFocused }

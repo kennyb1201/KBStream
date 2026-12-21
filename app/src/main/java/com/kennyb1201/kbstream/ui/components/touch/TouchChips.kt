@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -169,7 +171,8 @@ fun TouchChoiceChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val tick = rememberKBHapticTick()
     Surface(
@@ -181,6 +184,7 @@ fun TouchChoiceChip(
             .height(44.dp)
             .clip(KBShapePill)
             .semantics { this.selected = selected }
+            .kbCustomActions(semanticsActions)
             .combinedClickable(
                 onClick = {
                     tick()

@@ -60,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -247,7 +249,9 @@ internal fun SearchBrowseBrowser(
      * which is what keeps this chip a Search-only door: the browser composable
      * is shared, and a caller that has no picker cannot accidentally offer one.
      */
-    onOpenPicker: (() -> Unit)? = null
+    onOpenPicker: (() -> Unit)? = null,
+    onChipSemanticsActions: ((String, BrowseEntry) -> List<KBCustomAction>)? = null,
+    onCategorySemanticsActions: ((BrowseCategory) -> List<KBCustomAction>)? = null
 ) {
     // Selected category lives in the activity-scoped ViewModel, so backing
     // out of a discover screen re-opens the same submenu instead of the
@@ -390,7 +394,11 @@ internal fun SearchBrowseBrowser(
                     onLongClick = onCategoryLongPress?.let { handler ->
                         { handler(category) }
                     },
-                    modifier = Modifier.focusRequester(tabFocusRequester)
+                    modifier = Modifier
+                        .focusRequester(tabFocusRequester)
+                        .kbCustomActions(
+                            onCategorySemanticsActions?.invoke(category).orEmpty()
+                        )
                 )
             }
         }
@@ -563,6 +571,11 @@ internal fun SearchBrowseBrowser(
                             chipFocusRequesters = chipFocusRequesters,
                             onEntryClicked = viewModel::onBrowseEntryClicked,
                             onEntryLongClick = onChipLongPress,
+                            semanticsActionsFor = { entry ->
+                                onChipSemanticsActions
+                                    ?.invoke(category.key, entry)
+                                    .orEmpty()
+                            },
                             armedChipName = armedChipName,
                             onReturnChipConsumed = {
                                 viewModel.browseReturnChip = null
@@ -912,6 +925,7 @@ private fun SubmenuChipGrid(
     categoryKey: String,
     onEntryClicked: (String, BrowseEntry) -> Unit,
     onEntryLongClick: ((String, BrowseEntry, FocusRequester) -> Unit)? = null,
+    semanticsActionsFor: ((BrowseEntry) -> List<KBCustomAction>)? = null,
     armedChipName: String?,
     onReturnChipConsumed: () -> Unit,
     /**
@@ -1084,6 +1098,7 @@ private fun SubmenuChipGrid(
                         { handler(categoryKey, entry, chipFocusRequester) }
                     },
                     chipFocusRequester = chipFocusRequester,
+                    semanticsActions = semanticsActionsFor?.invoke(entry).orEmpty(),
                     // With the automatic reveal neutralized by the spec above,
                     // this observer is the reveal: a nearest-edge scroll that
                     // moves only this grid.

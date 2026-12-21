@@ -7146,6 +7146,17 @@ fun HomeScreen(
         restoreFocus(lastPosterFocusRequester)
     }
 
+    fun removeShortcutFromHome(shortcut: BrowseHomeShortcut) {
+        val successor = browseChipSuccessor(shortcut, kbState.browseShortcuts)
+        browseShortcutMenu = null
+        kbViewModel.removeBrowseShortcut(shortcut)
+        restoreFocus(
+            successor
+                ?.let { browseChipFocusRequesters[it.chipKey()] }
+                ?: lastPosterFocusRequester
+        )
+    }
+
     // ── The TV screensaver ────────────────────────────────────────────
     //
     // Home's own idle overlay (see HomeScreensaver), not a platform Daydream:
@@ -8604,6 +8615,14 @@ fun HomeScreen(
                                                     requester
                                                 browseShortcutMenu = shortcut
                                             },
+                                            shortcutSemanticsActions = { shortcut ->
+                                                listOf(
+                                                    KBCustomAction(
+                                                        label = stringResource(R.string.library_remove_from_home),
+                                                        destructive = true
+                                                    ) { removeShortcutFromHome(shortcut) }
+                                                )
+                                            },
                                             chipFocusRequesters =
                                                 browseChipFocusRequesters,
                                             onShortcutFocused = { shortcut ->
@@ -9592,28 +9611,7 @@ fun HomeScreen(
                         ),
                         isDestructive = true
                     ) {
-                        // Decide the successor BEFORE the removal: once the
-                        // chip is gone, the list it has to be found in is the
-                        // new one.
-                        val successor = browseChipSuccessor(
-                            shortcut,
-                            kbState.browseShortcuts
-                        )
-                        browseShortcutMenu = null
-                        kbViewModel.removeBrowseShortcut(shortcut)
-                        // Land on whatever takes the removed chip's place: the
-                        // next chip in the rail, the previous one, or - when
-                        // this was the rail's last chip and the whole rail is
-                        // dropped - the first chip of the next rail. Asking the
-                        // deleted chip's own requester (which is what the old
-                        // `lastPosterFocusRequester?.requestFocus()` did)
-                        // succeeded pre-recomposition and was then cleared with
-                        // the node, stranding the D-pad.
-                        restoreFocus(
-                            successor
-                                ?.let { browseChipFocusRequesters[it.chipKey()] }
-                                ?: lastPosterFocusRequester
-                        )
+                        removeShortcutFromHome(shortcut)
                     }
                 ),
                 onDismiss = {

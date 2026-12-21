@@ -71,6 +71,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
@@ -317,6 +319,36 @@ fun SearchScreenMobile(
         var categoryMenu by remember { mutableStateOf<BrowseCategory?>(null) }
         // The recent-search chip whose long-press sheet is open.
         var recentMenu by remember { mutableStateOf<String?>(null) }
+
+        fun removeRecentSearch(recent: String) {
+            viewModel.removeRecentSearch(recent)
+            recentMenu = null
+        }
+
+        fun toggleBrowseChipHome(categoryKey: String, entry: BrowseEntry) {
+            val onHome = com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts.contains(
+                browseHomeShortcuts,
+                categoryKey,
+                entry.id,
+                entry.name
+            )
+            if (onHome) {
+                viewModel.removeBrowseChipFromHome(categoryKey, entry)
+            } else {
+                viewModel.addBrowseChipToHome(categoryKey, entry)
+            }
+            chipMenu = null
+        }
+
+        fun hideBrowseChip(categoryKey: String, entry: BrowseEntry) {
+            viewModel.hideBrowseChip(categoryKey, entry)
+            chipMenu = null
+        }
+
+        fun unhideCategory(categoryKey: String) {
+            viewModel.unhideAllBrowseChips(categoryKey)
+            categoryMenu = null
+        }
 
         LaunchedEffect(Unit) {
             // Which chips are mirrored to Home can have changed while this
@@ -577,7 +609,13 @@ fun SearchScreenMobile(
                                             viewModel.onRecentSearchClicked(recent)
                                         },
                                         // Hold a chip to forget just that one.
-                                        onLongClick = { recentMenu = recent }
+                                        onLongClick = { recentMenu = recent },
+                                        semanticsActions = listOf(
+                                            KBCustomAction(
+                                                label = stringResource(R.string.search_remove_from_recents),
+                                                destructive = true
+                                            ) { removeRecentSearch(recent) }
+                                        )
                                     )
                                 }
                                 item(key = "clear_recent") {
@@ -648,6 +686,26 @@ fun SearchScreenMobile(
                                             hiddenBrowseChips
                                         )
                                         if (hiddenCount > 0) categoryMenu = category
+                                    },
+                                    semanticsActions = if (
+                                        BrowseChipVisibility.countHidden(
+                                            category.key,
+                                            hiddenBrowseChips
+                                        ) > 0
+                                    ) {
+                                        listOf(
+                                            KBCustomAction(
+                                                label = stringResource(
+                                                    R.string.search_unhide_all_count,
+                                                    BrowseChipVisibility.countHidden(
+                                                        category.key,
+                                                        hiddenBrowseChips
+                                                    )
+                                                )
+                                            ) { unhideCategory(category.key) }
+                                        )
+                                    } else {
+                                        emptyList()
                                     }
                                 )
                             }
@@ -810,6 +868,26 @@ fun SearchScreenMobile(
                                                 onLongClick = {
                                                     chipMenu = category.key to entry
                                                 },
+                                                semanticsActions = listOf(
+                                                    KBCustomAction(
+                                                        label = if (
+                                                            com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts.contains(
+                                                                browseHomeShortcuts,
+                                                                category.key,
+                                                                entry.id,
+                                                                entry.name
+                                                            )
+                                                        ) {
+                                                            stringResource(R.string.library_remove_from_home)
+                                                        } else {
+                                                            stringResource(R.string.search_add_to_home)
+                                                        }
+                                                    ) { toggleBrowseChipHome(category.key, entry) },
+                                                    KBCustomAction(
+                                                        label = stringResource(R.string.search_hide),
+                                                        destructive = true
+                                                    ) { hideBrowseChip(category.key, entry) }
+                                                ),
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -1326,8 +1404,7 @@ fun SearchScreenMobile(
                             description = stringResource(R.string.search_forget_this_search_the_other_recents_stay),
                             isDestructive = true
                         ) {
-                            viewModel.removeRecentSearch(recent)
-                            recentMenu = null
+                            removeRecentSearch(recent)
                         }
                     ),
                     onDismiss = { recentMenu = null }
@@ -1366,20 +1443,14 @@ fun SearchScreenMobile(
                             },
                             isDestructive = onHome
                         ) {
-                            if (onHome) {
-                                viewModel.removeBrowseChipFromHome(categoryKey, entry)
-                            } else {
-                                viewModel.addBrowseChipToHome(categoryKey, entry)
-                            }
-                            chipMenu = null
+                            toggleBrowseChipHome(categoryKey, entry)
                         },
                         PosterContextAction(
                             label = stringResource(R.string.search_hide),
                             description = stringResource(R.string.search_remove_this_chip_from_the_browse_list),
                             isDestructive = true
                         ) {
-                            viewModel.hideBrowseChip(categoryKey, entry)
-                            chipMenu = null
+                            hideBrowseChip(categoryKey, entry)
                         }
                     ),
                     onDismiss = { chipMenu = null }
@@ -1404,8 +1475,7 @@ fun SearchScreenMobile(
                             label = stringResource(R.string.search_unhide_all_count, hiddenCount),
                             description = stringResource(R.string.search_bring_every_hidden_chip_in_this_category)
                         ) {
-                            viewModel.unhideAllBrowseChips(category.key)
-                            categoryMenu = null
+                            unhideCategory(category.key)
                         }
                     ),
                     onDismiss = { categoryMenu = null }
@@ -1789,13 +1859,15 @@ private fun BrowseChip(
     entry: BrowseEntry,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     Box(
         modifier = modifier
             .height(44.dp)
             .clip(KBShapeCard)
             .background(KBSurface)
+            .kbCustomActions(semanticsActions)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center

@@ -68,6 +68,8 @@ import com.kennyb1201.kbstream.data.tmdb.BrowseShortcutArt
 import com.kennyb1201.kbstream.ui.components.BrandMarkLogo
 import com.kennyb1201.kbstream.ui.components.KB_ART_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.keepComposedWhileFocused
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
@@ -1055,6 +1057,7 @@ fun KBHomeBrowseRail(
     // menu hand focus back to the tile it came from - the same contract the
     // catalog rails' cards have (see HomeScreen's lastPosterFocusRequester).
     onShortcutLongPress: ((BrowseHomeShortcut, FocusRequester) -> Unit)? = null,
+    shortcutSemanticsActions: ((BrowseHomeShortcut) -> List<KBCustomAction>)? = null,
     // Optional registry of one FocusRequester per chip, OWNED BY THE CALLER.
     // Home needs to name a chip it is not looking at - the successor that takes
     // a removed chip's place - so the requester cannot live only inside this
@@ -1142,6 +1145,9 @@ fun KBHomeBrowseRail(
                         }
                     },
                     modifier = Modifier
+                        .kbCustomActions(
+                            shortcutSemanticsActions?.invoke(shortcut).orEmpty()
+                        )
                         // The head chip's left edge is the rail's edge (see
                         // [homeRailHeadLeftEdgeStop]).
                         .homeRailHeadLeftEdgeStop(index == 0)
