@@ -31,8 +31,23 @@ import org.junit.Test
  */
 class SettingsCopyAndRowContractTest {
 
-    private val tv: String by lazy { source(TV) }
-    private val mobile: String by lazy { source(MOBILE) }
+    private val tv: String by lazy { resolveStrings(source(TV)) }
+    private val mobile: String by lazy { resolveStrings(source(MOBILE)) }
+
+    private fun resolveStrings(text: String): String {
+        val stringsFile = listOf("app/src/main/res/values/strings.xml", "src/main/res/values/strings.xml")
+            .map { File(it) }
+            .first { it.isFile }
+        val byKey = Regex("""<string name="([^"]+)">(.*?)</string>""")
+            .findAll(stringsFile.readText())
+            .associate { it.groupValues[1] to it.groupValues[2] }
+        return text.replace(
+            Regex("""stringResource\(\s*R\.string\.(\w+)[^)]*\)""")
+        ) { match ->
+            val value = byKey[match.groupValues[1]] ?: match.value
+            "\"" + value.replace("\\'", "'").replace("\\\"", "\\\"") + "\""
+        }
+    }
 
     /**
      * Every `description = "..."` in a settings file, with the label of the row

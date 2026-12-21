@@ -74,6 +74,21 @@ class SettingsSearchContractTest {
 
     private fun screen(): String = source(SCREEN)
 
+    /** Source with stringResource(...) replaced by the string values it draws. */
+    private fun resolvedScreen(): String {
+        val strings = File(sourceRoot, "../../res/values/strings.xml").canonicalFile
+            .readText()
+        val byKey = Regex("""<string name="([^"]+)">(.*?)</string>""")
+            .findAll(strings)
+            .associate { it.groupValues[1] to it.groupValues[2] }
+        return resolveEscapes(screen()).replace(
+            Regex("""stringResource\(\s*R\.string\.(\w+)[^)]*\)""")
+        ) { match ->
+            val value = byKey[match.groupValues[1]] ?: match.value
+            "\"" + value.replace("\\'", "'").replace("\\\"", "\\\"") + "\""
+        }
+    }
+
     private fun toggleRow(): String =
         between(screen(), "private fun ToggleRow(", "private fun FrameRateDiagnosticRow(")
 
@@ -99,7 +114,7 @@ class SettingsSearchContractTest {
 
     @Test
     fun `every searchable row label is a label the screen actually draws`() {
-        val text = resolveEscapes(screen())
+        val text = resolvedScreen()
         // A shared index carries the phone-only rows too (settings reorg §15.2.7):
         // "Episode layout" has no row on this page by design, and the surface
         // filter keeps it out of the TV's results. It is not a stale entry, so it
@@ -124,7 +139,7 @@ class SettingsSearchContractTest {
         // The label literal is read with its escapes resolved, so a row written
         // with an arrow escape is matched as the arrow it draws.
         val drawn = Regex("""ToggleRow\(\s*label = \x22([^\x22]+)\x22""")
-            .findAll(screen())
+            .findAll(resolvedScreen())
             .map { resolveEscapes(it.groupValues[1]) }
             .toList()
         assertTrue(
@@ -143,7 +158,7 @@ class SettingsSearchContractTest {
 
     @Test
     fun `every pane section is anchored to the block it stands for`() {
-        val text = squash(screen())
+        val text = squash(resolvedScreen())
         SettingsSearchIndex.entries.filter { it.isSection }.forEach { entry ->
             val suffix = entry.key.removePrefix(SECTION_KEY_PREFIX)
             val literal = "SettingsSearchIndex.entryFor(\"${'$'}{SECTION_KEY_PREFIX}$suffix\")"
@@ -351,7 +366,7 @@ class SettingsSearchContractTest {
 
     @Test
     fun `every content pane is broken into clusters by a heading`() {
-        val text = screen()
+        val text = resolvedScreen()
         listOf(
             // Sign-in moved to the Sync pane (settings reorg §10.1, Q1) and the
             // "Sync (Beta)" caption went with its old Integrations header.
@@ -373,7 +388,7 @@ class SettingsSearchContractTest {
     @Test
     fun `a section heading is never a search result`() {
         val headings = Regex("SettingsSectionHeader\\(\"([^\"]+)\"")
-            .findAll(screen())
+            .findAll(resolvedScreen())
             .map { it.groupValues[1].lowercase() }
             .toSet()
         assertTrue("headings were not found at all", headings.isNotEmpty())
