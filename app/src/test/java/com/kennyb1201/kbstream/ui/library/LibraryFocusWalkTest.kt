@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.ComposeHostActivityRule
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
@@ -85,7 +86,10 @@ class LibraryFocusWalkTest {
 
     class NoopApplication : Application()
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val composeHostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val composeRule = createComposeRule()
 
     /**

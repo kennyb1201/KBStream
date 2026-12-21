@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.ComposeHostActivityRule
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.ui.detail.RatingPhoneCell
 import com.kennyb1201.kbstream.ui.iptv.GridCell
@@ -35,7 +36,10 @@ class MechanismSemanticsTest {
 
     class NoopApplication : Application()
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val composeHostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val composeRule = createComposeRule()
 
     @Test

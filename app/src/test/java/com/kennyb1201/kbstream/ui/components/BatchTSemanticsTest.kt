@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.ComposeHostActivityRule
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -34,7 +35,10 @@ class BatchTSemanticsTest {
 
     class NoopApplication : Application()
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val composeHostActivity = ComposeHostActivityRule()
+
+    @get:Rule(order = 1)
     val composeRule = createComposeRule()
 
     private val labels = PosterMenuLabelBundle(
