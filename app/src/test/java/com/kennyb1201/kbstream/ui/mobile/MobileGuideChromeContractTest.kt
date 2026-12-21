@@ -112,7 +112,7 @@ class MobileGuideChromeContractTest {
     fun `the transient import label and an active error stay where the viewer is`() {
         assertTrue(
             "F1b: the import's own progress/result label is unchanged",
-            mainScreen.contains("\"Importing guide · \$guideImportLabel\"")
+            mainScreen.contains("R.string.guide_importing_guide")
         )
         assertTrue(
             "and an error is never one tap away",

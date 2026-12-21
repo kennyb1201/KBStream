@@ -190,7 +190,8 @@ class LibraryTypeFilterContractTest {
             tv.contains("itemsIndexed( TitleTypeFilter.entries, key = { _, type -> \"type_\${type.name.lowercase()}\" } )") &&
                 tv.contains("label = libraryTypeFilterLabel(type)") &&
                 tv.contains("selected = state.typeFilter == type") &&
-                tv.contains("onClick = { viewModel.setTypeFilter(type) }")
+                (tv.contains("onClick = { viewModel.setTypeFilter(type) }") ||
+                    tv.contains("onClick = { onSetTypeFilter(type) }"))
         )
         assertTrue(
             "TV: hidden on the calendar pane, which has no title grid to narrow",

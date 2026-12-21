@@ -83,7 +83,7 @@ class BatchJContrastTest {
         val tv = read("ui/settings/SettingsScreen.kt")
         assertTrue(tv.contains("minContrastAgainstSurfaces(mixedColor())"))
         assertTrue(tv.contains("readableAccentShade(mixedColor())"))
-        assertTrue(tv.contains("\"Low contrast ("))
+        assertTrue(tv.contains("R.string.settings_low_contrast_warning"))
         assertTrue(tv.contains("AppPreferences.setCustomAccent(context, mixedColor())"))
         val mobile = read("ui/mobile/SettingsScreenMobile.kt")
         assertTrue(mobile.contains("minContrastAgainstSurfaces(mixed.toArgb())"))
@@ -102,7 +102,7 @@ class BatchJContrastTest {
         assertFalse(button.contains("KBTextLo.copy(alpha"))
         assertTrue(button.contains("contentColor = KBTextLo"))
         val root = findSourceRoot()
-        val pattern = Regex("color = KBTextLo\\\\.copy\\\\(alpha = 0\\\\.[0-9]+f\\\\)")
+        val pattern = Regex("""color = KBTextLo\.copy\(alpha = 0\.[0-9]+f\)""")
         val found = LinkedHashMap<String, Int>()
         root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
             val count = pattern.findAll(file.readText()).count()

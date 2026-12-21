@@ -143,11 +143,11 @@ class TraktLibraryContractTest {
         }
         assertTrue(
             "the TV header names Trakt as a source",
-            tv.contains("if (state.traktConnected) add(\"TRAKT\")")
+            tv.contains("R.string.library_trakt")
         )
         assertTrue(
             "the phone header names Trakt as a source",
-            phone.contains("if (state.traktConnected) add(\"TRAKT\")")
+            phone.contains("R.string.library_trakt")
         )
     }
 }

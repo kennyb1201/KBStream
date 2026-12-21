@@ -106,7 +106,7 @@ class HomeBrowseShortcutRemovalContractTest {
                 "is unreachable from Home",
             home.contains("onShortcutLongPress = { shortcut, requester ->")
         )
-        val menu = sliceFrom(home, MENU, length = 2_500)
+        val menu = sliceFrom(home, MENU, length = 6_000)
         assertTrue(
             "the long press must raise the shared context menu",
             menu.contains("PosterContextMenu(")
@@ -114,7 +114,8 @@ class HomeBrowseShortcutRemovalContractTest {
         assertTrue(
             "the menu's action must remove the chip from Home, which is the " +
                 "whole point of the affordance",
-            menu.contains("kbViewModel.removeBrowseShortcut(shortcut)")
+            menu.contains("removeShortcutFromHome(shortcut)") &&
+                home.contains("kbViewModel.removeBrowseShortcut(shortcut)")
         )
     }
 

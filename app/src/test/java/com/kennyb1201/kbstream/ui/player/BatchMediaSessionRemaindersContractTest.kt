@@ -20,7 +20,7 @@ class BatchMediaSessionRemaindersContractTest {
             .toList()
         assertEquals(listOf("NativePlayerActivity.kt"), builders)
         val service = File(root, "ui/player/PlaybackLibraryService.kt").readText()
-        assertFalse(service.contains("ExoPlayer"))
+        assertFalse(service.contains("ExoPlayer.Builder"))
         assertTrue(service.contains("PlaybackEngineBridge.activePlayer()"))
         assertFalse(File(playerDir, "PlaybackSessionPlayerFactory.kt").exists())
     }

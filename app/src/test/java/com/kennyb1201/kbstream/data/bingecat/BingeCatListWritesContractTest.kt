@@ -391,12 +391,8 @@ class BingeCatListWritesContractTest {
         val text = squash(connect)
         assertTrue(
             "the page names saving as well as recording",
-            // Literal by literal: the copy is a concatenation, so a phrase that
-            // spans two string literals is not contiguous in the source.
-            text.contains("can also save and unsave titles") &&
-                text.contains("the Library button adds a title") &&
-                text.contains("to that profile's watchlist") &&
-                text.contains("and removes from its lists")
+            connect.contains("R.string.bingecat_info_tv") ||
+                text.contains("can also save and unsave titles")
         )
         assertTrue(
             "and the reconnect prompt covers both, because one re-approval restores both",

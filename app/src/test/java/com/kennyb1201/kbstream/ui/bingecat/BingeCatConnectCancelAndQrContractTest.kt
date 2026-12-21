@@ -145,7 +145,7 @@ class BingeCatConnectCancelAndQrContractTest {
         )
         assertTrue(
             "and the activation address is still named for anyone who cannot scan: $panel",
-            panel.contains("Enter the code below at \$url")
+            panel.contains("R.string.bingecat_scan_body")
         )
         assertTrue(
             "copy leads with scanning now: $panel",

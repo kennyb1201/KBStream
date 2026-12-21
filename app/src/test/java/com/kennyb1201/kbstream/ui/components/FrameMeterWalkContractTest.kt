@@ -188,7 +188,7 @@ class FrameMeterWalkContractTest {
         assertTrue(
             "the state the LazyColumn would have made for itself, hoisted so the " +
                 "meter can watch it - a plain one, so the rail's scrolling is untouched",
-            pane.contains("val listsRailState = rememberLazyListState()")
+            library.contains("val listsRailState = rememberLazyListState()")
         )
         assertTrue(
             "and metered under the screen's own label",

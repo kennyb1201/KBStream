@@ -90,10 +90,10 @@ class SettingsPublicListsSectionTest {
             val text = source(page.path)
             val section = text.slice(page.header, page.apiKeysHeader)
 
-            listOf("Trakt", "MDBList", "BingeCat").forEach { vendor ->
-                val label = "\"$vendor public lists\""
+            listOf("Trakt" to "settings_trakt_public_lists", "MDBList" to "settings_mdblist_public_lists", "BingeCat" to "settings_bingecat_public_lists").forEach { (vendor, key) ->
+                val label = "R.string.$key"
                 assertEquals(
-                    "${page.path}: $label must be drawn exactly once",
+                    "${page.path}: ${vendor} public lists must be drawn exactly once",
                     1,
                     text.count(label)
                 )

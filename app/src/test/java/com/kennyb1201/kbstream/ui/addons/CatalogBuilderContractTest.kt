@@ -162,8 +162,31 @@ class CatalogBuilderContractTest {
             "withStatus" to "Status",
             "withType" to "Show type",
             "withReleaseType" to "Release type"
-        ).forEach { (_, label) ->
-            assertTrue("the editor has no \"$label\" section", screen.contains("title = \"$label\""))
+        ).forEach { (field, label) ->
+            val key = when (field) {
+                "withGenres" -> "addons_genres"
+                "withoutGenres" -> "addons_exclude_genres"
+                "withWatchProviders" -> "addons_services"
+                "withoutWatchProviders" -> "addons_exclude_services"
+                "withCompanies" -> "addons_studios"
+                "withoutCompanies" -> "addons_exclude_studios"
+                "withNetworks" -> "addons_networks"
+                "withoutNetworks" -> "addons_exclude_networks"
+                "withKeywords" -> "addons_keywords"
+                "withRuntimeGte" -> "addons_runtime"
+                "withCast" -> "addons_cast"
+                "certification" -> "addons_age_rating"
+                "certificationLte" -> "addons_age_rating_or_milder"
+                "withStatus" -> "addons_status"
+                "withType" -> "addons_show_type"
+                "withReleaseType" -> "addons_release_type"
+                else -> null
+            }
+            assertTrue(
+                "the editor has no \"$label\" section",
+                screen.contains("title = \"$label\"") ||
+                    (key != null && screen.contains("R.string.$key"))
+            )
         }
     }
 
@@ -173,7 +196,7 @@ class CatalogBuilderContractTest {
         // Genres, exclude genres, services, exclude services, studios, exclude
         // studios, networks, keywords, decade, released after/before, languages,
         // countries, min/max rating, min votes and the preview.
-        val sections = Regex("EditorSection\\(title = \"")
+        val sections = Regex("""EditorSection\(title = (stringResource\(R\.string\.|\")""")
             .findAll(screen)
             .count()
         assertTrue(
@@ -361,7 +384,7 @@ class CatalogBuilderContractTest {
         )
         assertTrue(
             "and the row is only drawn for movies",
-            squash(builder()).contains("if (!isTv) { EditorSection(title = \"Release type\")")
+            squash(builder()).contains("if (!isTv) { EditorSection(title = stringResource(R.string.addons_release_type))")
         )
     }
 

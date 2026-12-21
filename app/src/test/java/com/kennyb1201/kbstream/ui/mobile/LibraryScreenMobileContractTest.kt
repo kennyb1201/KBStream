@@ -375,9 +375,15 @@ class LibraryScreenMobileContractTest {
         // longer than the space beside the title used to be, and the ellipsis
         // ate the last one - which is BINGECAT, the feed that was there.
         var cursor = -1
-        listOf("LOCAL", "TRAKT", "SIMKL", "MDBLIST", "BINGECAT").forEach { name ->
-            val at = header.indexOf("add(\"$name\")")
-            assertTrue("the header must name $name", at > cursor)
+        listOf(
+            "add(\"LOCAL\")",
+            "R.string.library_trakt",
+            "R.string.library_simkl",
+            "R.string.library_mdblist",
+            "add(\"BINGECAT\")"
+        ).forEach { anchor ->
+            val at = header.indexOf(anchor)
+            assertTrue("the header must name $anchor", at > cursor)
             cursor = at
         }
 
@@ -386,9 +392,9 @@ class LibraryScreenMobileContractTest {
         // would advertise nothing.
         assertTrue(
             "only a connected tracker is named",
-            header.contains("if (state.traktConnected) add(\"TRAKT\")") &&
-                header.contains("if (state.simklConnected) add(\"SIMKL\")") &&
-                header.contains("if (state.mdbListConfigured) add(\"MDBLIST\")") &&
+            header.contains("if (state.traktConnected) add(stringResource(R.string.library_trakt))") &&
+                header.contains("if (state.simklConnected) add(stringResource(R.string.library_simkl))") &&
+                header.contains("if (state.mdbListConfigured) add(stringResource(R.string.library_mdblist))") &&
                 header.contains("if (state.bingecatConnected) add(\"BINGECAT\")")
         )
 

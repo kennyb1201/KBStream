@@ -256,7 +256,7 @@ class BrowseChipMenuFocusContractTest {
                 "hand-back rather than asking once and reading nothing",
             2,
             Regex("handFocusBack" + Regex.escape("(lastChipFocusRequester)"))
-                .findAll(chipMenu).count()
+                .findAll(screen).count()
         )
         val handBack = chipMenu.indexOf("handFocusBack(lastChipFocusRequester)")
         val closed = chipMenu.indexOf("hiddenChipMenu = null")

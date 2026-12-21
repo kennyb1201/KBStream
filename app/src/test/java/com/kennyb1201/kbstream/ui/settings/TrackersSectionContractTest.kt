@@ -189,9 +189,10 @@ class TrackersSectionContractTest {
         // Unconditional since spec 2026-11-14 (F1): the row always renders, and
         // only its label switches between the plain name and "connected as".
         listOf("Simkl" to "simklAccount", "Trakt" to "traktAccount").forEach { (label, account) ->
+            val key = if (label == "Simkl") "settings_simkl" else "settings_trakt"
             assertTrue(
                 "TV: $label is an unconditional row",
-                tv.contains("connectedAsLabel(\"$label\", $account)") &&
+                tv.contains("connectedAsLabel(stringResource(R.string.$key), $account)") &&
                     tv.contains("onClick = onOpen$label")
             )
             assertTrue(
