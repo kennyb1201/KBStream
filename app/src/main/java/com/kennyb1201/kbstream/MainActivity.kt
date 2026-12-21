@@ -103,6 +103,7 @@ import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
 import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
+import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.PlayedLinkDebridRules
@@ -224,6 +225,7 @@ import com.kennyb1201.kbstream.ui.simkl.SimklConnectScreen
 import com.kennyb1201.kbstream.ui.trakt.TraktConnectScreen
 import com.kennyb1201.kbstream.ui.player.addonLookup
 import com.kennyb1201.kbstream.ui.player.addonsFor
+import com.kennyb1201.kbstream.ui.player.episodeBandCast
 import com.kennyb1201.kbstream.ui.player.putPlayerPayloads
 import com.kennyb1201.kbstream.ui.player.sourceAddonsJson
 import com.kennyb1201.kbstream.ui.player.toPlayer
@@ -6478,9 +6480,18 @@ fun AppRoot(
                     current.selectedAddon?.takeIf { it.isNotBlank() }?.let {
                         putExtra("selected_addon", it)
                     }
-                    // Pass cast as JSON array
+                    // Pass cast as JSON array. Episode guest stars (already in
+                    // hand from the Detail season load) go ahead of the series
+                    // regulars, deduped by person id; a cold launch with no
+                    // stored episode keeps the regulars exactly as before.
+                    val storedEpisode = EpisodePanelStore.episode(
+                        current.parentId,
+                        current.season,
+                        current.episode
+                    )
+                    val bandCast = episodeBandCast(storedEpisode, current.cast)
                     val castArray = JSONArray()
-                    current.cast.forEach { member ->
+                    bandCast.forEach { member ->
                         val obj = JSONObject().apply {
                             put("id", member.id)
                             put("name", member.name)

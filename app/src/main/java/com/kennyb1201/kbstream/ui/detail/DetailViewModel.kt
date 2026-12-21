@@ -36,6 +36,7 @@ import com.kennyb1201.kbstream.data.simkl.simklItemUrl
 import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
@@ -4423,6 +4424,7 @@ for ((metaAddon, response, error) in probeResults) {
                     // exactly why it went unnoticed - not a reason to publish.
                     if (latestEpisodeSeasonRequest != season) return@launch
                     _episodes.value = applyAirDateCorrections(syntheticEpisodes, season)
+                    EpisodePanelStore.publishSeason(parentId, season, _episodes.value)
                     _loadedSeason.value = season
                     updateBingeEstimate()
                     loadEpisodeRatings(season = season, parentId = parentId)
@@ -4471,6 +4473,7 @@ for ((metaAddon, response, error) in probeResults) {
                 val seasonEpisodes = tmdbRepository.getSeasonEpisodes(tvId, season, imdbId)
                 if (latestEpisodeSeasonRequest == season) {
                     _episodes.value = applyAirDateCorrections(seasonEpisodes, season)
+                    EpisodePanelStore.publishSeason(imdbId, season, _episodes.value)
                     _episodeError.value = null
                     _loadedSeason.value = season
                     updateBingeEstimate()
@@ -4753,8 +4756,10 @@ for ((metaAddon, response, error) in probeResults) {
                 }.getOrNull() ?: return@launch
             }
             if (imdbId != requestedFor) return@launch
+            val resolvedSeason = applyAirDateCorrections(resolved, season)
+            EpisodePanelStore.publishSeason(imdbId, season, resolvedSeason)
             _ratingsSeasonEpisodes.value = _ratingsSeasonEpisodes.value +
-                (season to applyAirDateCorrections(resolved, season))
+                (season to resolvedSeason)
         }
     }
 
