@@ -47,13 +47,10 @@ import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import java.time.YearMonth
 import kotlinx.coroutines.launch
-import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * Batch C (2026-12-19): the TV Library's D-pad walk, pressed for real.
@@ -83,26 +80,6 @@ class LibraryFocusWalkTest {
 
     @get:Rule
     val composeRule = createComposeRule()
-
-    private var choreographerWasPaused = false
-
-    /**
-     * Robolectric's default unpaused Choreographer advances the clock inline on
-     * every vsync, so the app's frame meter (UiFrameTrace posts its callback
-     * again every frame while a walk is measured) loops forever inside one
-     * idle(). Pausing the Choreographer makes frames run only when the looper
-     * clock advances, so the walk can finish.
-     */
-    @Before
-    fun pauseChoreographer() {
-        choreographerWasPaused = ShadowChoreographer.isPaused()
-        ShadowChoreographer.setPaused(true)
-    }
-
-    @After
-    fun restoreChoreographer() {
-        ShadowChoreographer.setPaused(choreographerWasPaused)
-    }
 
     @Test
     fun `ALL walks filter to type to sort to grid and back`() {

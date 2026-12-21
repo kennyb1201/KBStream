@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.reporting
 
+import android.os.Build
 import android.os.SystemClock
 import android.view.Choreographer
 
@@ -269,6 +270,11 @@ object UiFrameTrace {
         active?.let { finish(it) }
         val session = Session(label, ComposeChurn.snapshot())
         active = session
+        // Robolectric advances its clock inline on every vsync, so a callback
+        // that posts itself again every frame would loop forever inside one
+        // idle(); under the test runtime keep the session record and lines but
+        // skip the frame sampler.
+        if (Build.FINGERPRINT?.equals("robolectric", ignoreCase = true) == true) return
         val choreographer = Choreographer.getInstance()
         val callback =
             object : Choreographer.FrameCallback {
