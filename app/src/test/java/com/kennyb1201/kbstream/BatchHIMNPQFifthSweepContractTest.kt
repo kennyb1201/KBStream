@@ -130,8 +130,9 @@ class BatchHIMNPQFifthSweepContractTest {
         val voice = read("app/src/main/java/com/kennyb1201/kbstream/ui/components/VoiceSearch.kt")
         assertTrue(voice.contains("EXTRA_LANGUAGE"))
         assertTrue(voice.contains("PARTIAL_RESULTS"))
-        val wear = read("app/src/main/java/com/kennyb1201/kbstream/data/wear/WearCompanionPayload.kt")
-        assertTrue(wear.contains("WearCompanionRules"))
-        assertTrue(wear.contains("profileId != activeProfileId"))
+        assertTrue(
+            "dead wear provider must not ship",
+            !manifest.contains("BIND_TILE_PROVIDER") && !manifest.contains("WearTileService")
+        )
     }
 }
