@@ -138,6 +138,7 @@ class MechanismSemanticsTest {
             endUtcMillis = now + 1_800_000L,
             title = "Future Show"
         )
+        val requester = FocusRequester()
         composeRule.setContent {
             ProgramCell(
                 cell = future,
@@ -149,7 +150,7 @@ class MechanismSemanticsTest {
                 scores = emptyList(),
                 windowStartUtcMillis = now,
                 reminderKeys = emptySet(),
-                requester = FocusRequester(),
+                requester = requester,
                 onKey = { true },
                 onFocus = {},
                 isFavorite = false,
@@ -182,6 +183,7 @@ class MechanismSemanticsTest {
             endUtcMillis = now + 1_800_000L,
             title = null
         )
+        val requester = FocusRequester()
         var gapComposed = false
         composeRule.setContent {
             gapComposed = true
@@ -195,7 +197,7 @@ class MechanismSemanticsTest {
                 scores = emptyList(),
                 windowStartUtcMillis = now,
                 reminderKeys = emptySet(),
-                requester = FocusRequester(),
+                requester = requester,
                 onKey = { true },
                 onFocus = {},
                 isFavorite = false,
@@ -225,6 +227,7 @@ class MechanismSemanticsTest {
             endUtcMillis = now + 1_800_000L,
             title = "Armed Show"
         )
+        val requester = FocusRequester()
         composeRule.setContent {
             ProgramCell(
                 cell = armed,
@@ -241,7 +244,7 @@ class MechanismSemanticsTest {
                         armed.startUtcMillis
                     )
                 ),
-                requester = FocusRequester(),
+                requester = requester,
                 onKey = { true },
                 onFocus = {},
                 isFavorite = false,

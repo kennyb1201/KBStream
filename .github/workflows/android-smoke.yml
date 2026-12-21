@@ -39,6 +39,15 @@ jobs:
     name: Minified smoke on API 35 emulator
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # The Kotlin compiler runs inside the Gradle daemon (in-process), and
+      # gradle.properties sizes that daemon for the 4 GiB dev container. On a
+      # runner the release compile needs more than 3 GiB, so raise the daemon
+      # heap the same way build.yml does; otherwise compileReleaseKotlin dies
+      # with "java.lang.OutOfMemoryError: Java heap space" before the emulator
+      # tests start.
+      GRADLE_DAEMON_JVMARGS: "-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -XX:ActiveProcessorCount=4 -XX:ReservedCodeCacheSize=256m"
+      GRADLE_MAX_WORKERS: "4"
     steps:
       - uses: actions/checkout@v4
 
@@ -108,7 +117,8 @@ jobs:
           # because this runner is x86_64) so it can be installed here. No other
           # job passes the property, so the published APK is unchanged.
           script: |
-            ./gradlew :app:connectedReleaseAndroidTest -Pkbstream.smokeSigning --stacktrace
+            ./gradlew :app:connectedReleaseAndroidTest -Pkbstream.smokeSigning --stacktrace \
+              --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
 
       - name: Upload the test reports
         if: always()
