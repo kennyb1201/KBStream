@@ -4322,7 +4322,7 @@ private fun MobileDetailHeader(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeRow(
+internal fun EpisodeRow(
     episode: ResolvedEpisode,
     /** The season the list was loaded for - the fallback when no order renumbers this row. */
     listedSeason: Int,

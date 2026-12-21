@@ -31,7 +31,7 @@ class GuideCellDensityContractTest {
     // The end marker is the squashed KDoc opener: `/**` then ` * The top band`,
     // which the helper reads as one line.
     private val tvCell by lazy {
-        tvGrid.slice("private fun ProgramCell(", "/** * The top band")
+        tvGrid.slice("internal fun ProgramCell(", "/** * The top band")
     }
 
     private val phoneCell by lazy {

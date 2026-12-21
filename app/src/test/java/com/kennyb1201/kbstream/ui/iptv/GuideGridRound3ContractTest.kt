@@ -42,7 +42,7 @@ class GuideGridRound3ContractTest {
     private val detail = grid.substringAfter("private fun GridDetailBlock(")
 
     private val channelCell = grid.slice("/** The fixed channel column's cell", "One row of program cells")
-    private val programCell = grid.slice("private fun ProgramCell(", "private fun GridTopBand(")
+    private val programCell = grid.slice("internal fun ProgramCell(", "private fun GridTopBand(")
 
     // ── T1: denser rows ────────────────────────────────────────────────────
 

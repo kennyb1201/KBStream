@@ -18,7 +18,7 @@ class GuideRecomposeContractTest {
     }
 
     private val programCell by lazy {
-        val start = grid.indexOf("private fun ProgramCell(")
+        val start = grid.indexOf("internal fun ProgramCell(")
         assertTrue("ProgramCell is missing", start >= 0)
         val end = grid.indexOf("private fun GridTopBand(", start)
         grid.substring(start, end)

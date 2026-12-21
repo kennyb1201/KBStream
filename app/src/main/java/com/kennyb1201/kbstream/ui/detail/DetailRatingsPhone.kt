@@ -367,7 +367,7 @@ internal fun DetailRatingsPhone(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RatingPhoneCell(
+internal fun RatingPhoneCell(
     score: Double?,
     watched: Boolean,
     selected: Boolean,

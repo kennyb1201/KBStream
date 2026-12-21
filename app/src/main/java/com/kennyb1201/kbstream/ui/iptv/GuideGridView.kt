@@ -2881,7 +2881,7 @@ private fun ProgramRow(
 
 /** One program or gap cell. */
 @Composable
-private fun ProgramCell(
+internal fun ProgramCell(
     cell: GridCell,
     /** The row's channel: a gap-only row draws it in place of a blank title. */
     channelName: String,
