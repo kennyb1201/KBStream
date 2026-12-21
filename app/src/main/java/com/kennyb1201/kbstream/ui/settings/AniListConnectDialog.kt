@@ -94,6 +94,9 @@ internal fun AniListConnectDialog(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+    val notApprovedMessage = stringResource(R.string.anilist_not_approved)
+    val emptyPhoneMessage = stringResource(R.string.anilist_empty_error_phone)
+    val emptyTvMessage = stringResource(R.string.anilist_empty_error_tv)
     // A phone with nothing that handles https (rare, but possible on a stripped
     // build) falls back to the link and QR rather than a button that does nothing.
     var browserUnavailable by remember { mutableStateOf(false) }
@@ -193,9 +196,7 @@ internal fun AniListConnectDialog(
                                             ) {
                                                 onDismiss()
                                             } else {
-                                                status = context.getString(
-                                                    R.string.anilist_not_approved
-                                                )
+                                                status = notApprovedMessage
                                             }
                                         }
                                     }
@@ -309,9 +310,9 @@ internal fun AniListConnectDialog(
                             val pasted = token.trim()
                             if (pasted.isEmpty()) {
                                 error = if (phone) {
-                                    context.getString(R.string.anilist_empty_error_phone)
+                                    emptyPhoneMessage
                                 } else {
-                                    context.getString(R.string.anilist_empty_error_tv)
+                                    emptyTvMessage
                                 }
                                 return@AnimeDialogButton
                             }
