@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -134,7 +136,8 @@ fun KBEpisodeRailCardTouch(
     imdbRating: Double? = null,
     /** MyAnimeList's score, where SeriesGraph has one (anime only). */
     malRating: Double? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val label = SpoilerFree.episodeLabel(
         hidden = hiddenTitle,
@@ -149,6 +152,7 @@ fun KBEpisodeRailCardTouch(
             .height(EpisodeCardHeight)
             .clip(KBShapeCard)
             .background(KBSurface)
+            .kbCustomActions(semanticsActions)
             // The viewer's poster border, on the still rather than only on the
             // page's posters: a rail of dark stills runs together exactly the
             // way a wall of dark posters does, and this card is artwork in the

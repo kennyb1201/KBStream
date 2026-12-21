@@ -59,10 +59,14 @@ import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
+import android.content.Context
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
+import com.kennyb1201.kbstream.ui.components.KBFeedbackState
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
@@ -1017,12 +1021,33 @@ private fun CalendarDayList(
                 // key crashed the list (ANDROID-11, see [calendarRowKeys]).
                 key = { index, _ -> rowKeys[index] }
             ) { index, episode ->
+                val reminderContext = LocalContext.current
+                val reminderFeedback = rememberKBFeedback()
+                val reminderShowId = AirReminderRules.showIdFor(
+                    imdbId = episode.openId.takeIf { it.startsWith("tt", ignoreCase = true) },
+                    tmdbId = episode.showId.removePrefix("tmdb:").toIntOrNull()
+                )
+                val episodeActions = if (reminderShowId != null) {
+                    listOf(
+                        KBCustomAction(label = "Remind me when it airs") {
+                            toggleCalendarReminder(
+                                context = reminderContext,
+                                feedback = reminderFeedback,
+                                episode = episode,
+                                showId = reminderShowId
+                            ) {}
+                        }
+                    )
+                } else {
+                    emptyList()
+                }
                 CalendarEpisodeRow(
                     episode = episode,
                     watched = state.isWatched(episode),
                     touch = touch,
                     onClick = { onOpenDetails(episode.openId) },
                     onLongPress = { onEpisodeMenu(episode) },
+                    semanticsActions = episodeActions,
                     // Only the first row carries the entry request; the rest
                     // are ordinary focus stops between it and the bottom.
                     requester = if (index == 0) firstEpisodeRequester else null,
@@ -1074,7 +1099,8 @@ private fun CalendarEpisodeRow(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     requester: FocusRequester?,
-    onUpPressed: (() -> Unit)?
+    onUpPressed: (() -> Unit)?,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     var focused by remember { mutableStateOf(false) }
 
@@ -1090,6 +1116,7 @@ private fun CalendarEpisodeRow(
                 .fillMaxWidth()
                 .clip(KBShapeCard)
                 .background(KBSurface)
+                .kbCustomActions(semanticsActions)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
@@ -1125,6 +1152,7 @@ private fun CalendarEpisodeRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .kbCustomActions(semanticsActions)
             .then(
                 if (requester == null) Modifier else Modifier.focusRequester(requester)
             )
@@ -1204,21 +1232,12 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
                     stringResource(R.string.app_get_a_notification_on_the_day_a)
                 }
             ) {
-                val nowOn = AirReminderStore(context).toggle(reminderShowId)
-                reminderOn = nowOn
-                // The pref alone schedules nothing: re-arm the round so a show
-                // flagged for an episode airing today is checked now, and a
-                // removed flag can drop the work when it was the last one.
-                runCatching {
-                    NewEpisodeWorker.syncScheduleForPrefs(context, runImmediate = nowOn)
-                }
-                feedback.show(
-                    text = if (nowOn) {
-                        context.getString(R.string.poster_reminder_on, episode.showTitle)
-                    } else {
-                        context.getString(R.string.poster_reminder_off, episode.showTitle)
-                    }
-                )
+                toggleCalendarReminder(
+                    context = context,
+                    feedback = feedback,
+                    episode = episode,
+                    showId = reminderShowId
+                ) { reminderOn = it }
             }
         )
     }
@@ -1231,6 +1250,28 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
         ).joinToString("  "),
         actions = rows,
         onDismiss = onDismiss
+    )
+}
+
+/** Toggles the show's air reminder and confirms it on the feedback channel. */
+private fun toggleCalendarReminder(
+    context: Context,
+    feedback: KBFeedbackState,
+    episode: CalendarEpisode,
+    showId: String,
+    onChanged: (Boolean) -> Unit
+) {
+    val nowOn = AirReminderStore(context).toggle(showId)
+    onChanged(nowOn)
+    runCatching {
+        NewEpisodeWorker.syncScheduleForPrefs(context, runImmediate = nowOn)
+    }
+    feedback.show(
+        text = if (nowOn) {
+            context.getString(R.string.poster_reminder_on, episode.showTitle)
+        } else {
+            context.getString(R.string.poster_reminder_off, episode.showTitle)
+        }
     )
 }
 

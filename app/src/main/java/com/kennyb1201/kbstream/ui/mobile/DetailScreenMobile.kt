@@ -150,7 +150,9 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.touch.TouchStudioChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
@@ -2989,7 +2991,18 @@ fun DetailScreenMobile(
                                     malRating = episodeMalRatings[currentSeason]
                                         ?.get(episode.episodeNumber),
                                     onClick = episodeClick,
-                                    onLongClick = episodeLongClick
+                                    onLongClick = episodeLongClick,
+                                    semanticsActions = com.kennyb1201.kbstream.ui.detail.episodeRowSemanticsActions(
+                                        context = context,
+                                        viewModel = viewModel,
+                                        season = currentSeason,
+                                        episode = episode.episodeNumber,
+                                        streamId = episode.streamId,
+                                        isWatched = visual.isWatched
+                                    ) + com.kennyb1201.kbstream.ui.detail.episodePlayManuallySemantics(
+                                        context = context,
+                                        onClick = episodeClick
+                                    )
                                 )
                             }
                         }
@@ -3047,6 +3060,17 @@ fun DetailScreenMobile(
                                 // rail above follows.
                                 onClick = listEpisodeClick,
                                 onLongClick = listEpisodeLongClick,
+                                semanticsActions = com.kennyb1201.kbstream.ui.detail.episodeRowSemanticsActions(
+                                    context = context,
+                                    viewModel = viewModel,
+                                    season = currentSeason,
+                                    episode = episode.episodeNumber,
+                                    streamId = episode.streamId,
+                                    isWatched = visual.isWatched
+                                ) + com.kennyb1201.kbstream.ui.detail.episodePlayManuallySemantics(
+                                    context = context,
+                                    onClick = listEpisodeClick
+                                ),
                                 modifier = listRowModifier
                             )
                         }
@@ -4312,7 +4336,8 @@ private fun EpisodeRow(
     malRating: Double? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val creditLine = remember(episode.guestStars, episode.directors) {
         tvdbEpisodeCreditLine(episode.guestStars, episode.directors)
@@ -4325,6 +4350,7 @@ private fun EpisodeRow(
             // and draw no fill or border at all, so its ripple landed on an
             // invisible rect (W1).
             .kbPillPanel(KBShapeRow)
+            .kbCustomActions(semanticsActions)
             // Same gate as the rail card and the TV episode card: an unaired
             // episode draws an UNAVAILABLE mark, and pressing it must not open
             // source resolution (which fails with a source error) nor the

@@ -9248,6 +9248,14 @@ fun DetailScreen(
                                                                 ),
                                                         isWatched =
                                                             isEpisodeWatched,
+                                                        semanticsActions = episodeRowSemanticsActions(
+                                                            context = LocalContext.current,
+                                                            viewModel = viewModel,
+                                                            season = effectiveSeason ?: 1,
+                                                            episode = ep.episodeNumber,
+                                                            streamId = ep.streamId,
+                                                            isWatched = isEpisodeWatched
+                                                        ),
                                                         airDatesTrusted =
                                                             effectiveSeason !in seasonsWithStaleDates,
                                                         spoilerFree =
@@ -11944,6 +11952,7 @@ private fun EpisodeCard(
     modifier: Modifier = Modifier,
     fallbackImageUrl: String? = null,
     progressFraction: Float = 0f,
+    semanticsActions: List<KBCustomAction> = emptyList(),
     /**
      * False when TMDB's dates for this season are known to be contradicted
      * elsewhere (see seasonsWithStaleDates): a future air date then no longer
@@ -12024,19 +12033,11 @@ private fun EpisodeCard(
         onLongClick = if (isUnavailable) null else onLongClick,
         modifier = modifier
             .kbCustomActions(
-                actions = listOf(
+                actions = semanticsActions + listOf(
                     KBCustomAction(
                         label = stringResource(R.string.detail_play_manually),
                         enabled = !isUnavailable,
-                        onAction = { (onLongClick ?: posterClick)() }
-                    ),
-                    KBCustomAction(
-                        label = stringResource(
-                            if (isWatched) R.string.detail_mark_as_unwatched
-                            else R.string.detail_mark_as_watched
-                        ),
-                        enabled = !isUnavailable,
-                        onAction = { (onLongClick ?: posterClick)() }
+                        onAction = { posterClick() }
                     )
                 )
             )

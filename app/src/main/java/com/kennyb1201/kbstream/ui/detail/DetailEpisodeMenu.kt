@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import android.content.Context
 import androidx.compose.ui.res.stringResource
+import com.kennyb1201.kbstream.ui.components.KBCustomAction
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -11,6 +13,37 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+
+/** The episode row's mark watched/unwatched action, shared with its menu. */
+internal fun episodeRowSemanticsActions(
+    context: Context,
+    viewModel: DetailViewModel,
+    season: Int,
+    episode: Int,
+    streamId: String,
+    isWatched: Boolean
+): List<KBCustomAction> = listOf(
+    KBCustomAction(
+        label = context.getString(
+            if (isWatched) R.string.detail_mark_as_unwatched else R.string.detail_mark_as_watched
+        )
+    ) {
+        if (isWatched) {
+            viewModel.markEpisodeUnwatched(season, episode)
+        } else {
+            viewModel.markEpisodeWatched(season, episode, streamId)
+        }
+    }
+)
+
+/** The episode row's Play Manually action, shared with its menu. */
+internal fun episodePlayManuallySemantics(
+    context: Context,
+    onClick: () -> Unit
+): KBCustomAction = KBCustomAction(
+    label = context.getString(R.string.detail_play_manually),
+    onAction = onClick
+)
 
 /**
  * The episode card's long-press menu, extracted from [DetailScreen] so the
