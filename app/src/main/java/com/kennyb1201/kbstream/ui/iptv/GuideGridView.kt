@@ -2983,10 +2983,10 @@ internal fun ProgramCell(
                             add(
                                 KBCustomAction(
                                     label = if (reminderSet) {
-                                        stringResource(R.string.guide_remove_reminder)
+                                        stringResource(R.string.guide_remove_reminder_2)
                                     } else {
                                         stringResource(
-                                            R.string.guide_remind_me_next,
+                                            R.string.guide_remind_me_title,
                                             cell.title?.takeIf { it.isNotBlank() }
                                                 ?: stringResource(R.string.guide_next_program)
                                         )
@@ -2999,9 +2999,9 @@ internal fun ProgramCell(
                             add(
                                 KBCustomAction(
                                     label = if (isFavorite) {
-                                        stringResource(R.string.guide_remove_from_favorites)
+                                        stringResource(R.string.guide_remove_from_favorites_2)
                                     } else {
-                                        stringResource(R.string.guide_add_to_favorites)
+                                        stringResource(R.string.guide_add_to_favorites_2)
                                     },
                                     onAction = onToggleFavorite
                                 )
@@ -3010,7 +3010,7 @@ internal fun ProgramCell(
                         if (hasCatchup && onOpenCatchup != null) {
                             add(
                                 KBCustomAction(
-                                    label = stringResource(R.string.guide_catch_up_tv),
+                                    label = stringResource(R.string.guide_catch_up_tv_2),
                                     onAction = onOpenCatchup
                                 )
                             )
@@ -3018,7 +3018,7 @@ internal fun ProgramCell(
                         if (onHideChannel != null) {
                             add(
                                 KBCustomAction(
-                                    label = stringResource(R.string.guide_hide_channel),
+                                    label = stringResource(R.string.guide_hide_this_channel),
                                     onAction = onHideChannel
                                 )
                             )

@@ -69,7 +69,9 @@ class BatchTSemanticsTest {
                 hasWatchedToggle = true,
                 watched = watched
             )
-            val expected = posterMenuRows(labels, spec).map { it.label }
+            val expected = posterMenuRows(labels, spec).map {
+                it.label + if (it.destructive) " (destructive)" else ""
+            }
             val actions = posterMenuRows(labels, spec).toKBCustomActions(
                 PosterMenuHandlers(
                     derived = mapOf(
@@ -218,7 +220,12 @@ class BatchTSemanticsTest {
         composeRule.waitForIdle()
         val exposed = composeRule.onNodeWithTag(tag)
             .fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(posterMenuRows(labels, spec).map { it.label }, exposed.map { it.label })
+        assertEquals(
+            posterMenuRows(labels, spec).map {
+                it.label + if (it.destructive) " (destructive)" else ""
+            },
+            exposed.map { it.label }
+        )
         actions.first { it.label == "Add to list…" }.onAction()
         assertNotNull(host.libraryPickTarget)
         actions.first { it.label == "Rate this title" }.onAction()

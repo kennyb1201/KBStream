@@ -13301,11 +13301,13 @@ private fun studioChipMenuActions(
         ?: "Browse"
     return listOf(
         PosterContextAction(
-            label = if (target.onHome) "Remove from Home" else "Add to Home",
+            label = context.getString(
+                if (target.onHome) R.string.library_remove_from_home else R.string.search_add_to_home
+            ),
             description = if (target.onHome) {
-                "Take this chip off the $railTitle rail on Home"
+                context.getString(R.string.search_take_chip_off_rail_home, railTitle)
             } else {
-                "Keep this chip on Home, in the $railTitle rail"
+                context.getString(R.string.search_keep_chip_on_home_rail, railTitle)
             },
             isDestructive = target.onHome
         ) {
@@ -13342,25 +13344,31 @@ private fun seasonMenuActions(
     onSimklOpened: () -> Unit
 ): List<PosterContextAction> = listOf(
     PosterContextAction(
-        label = if (isSeasonWatched) "Mark as Unwatched" else "Mark as Watched"
+        label = context.getString(
+            if (isSeasonWatched) R.string.detail_mark_as_unwatched else R.string.detail_mark_as_watched
+        )
     ) { onToggleSeason() },
     PosterContextAction(
-        label = if (wholeSeriesWatched) {
-            "Mark Entire Series as Unwatched"
-        } else {
-            "Mark Entire Series as Watched"
-        },
-        description = if (wholeSeriesWatched) {
-            "Clear every season on this device and your trackers"
-        } else {
-            "Every season at once, not just this one"
-        }
+        label = context.getString(
+            if (wholeSeriesWatched) {
+                R.string.detail_mark_entire_series_as_unwatched
+            } else {
+                R.string.detail_mark_entire_series_as_watched
+            }
+        ),
+        description = context.getString(
+            if (wholeSeriesWatched) {
+                R.string.detail_clear_every_season_on_this_device_and
+            } else {
+                R.string.detail_every_season_at_once_not_just_this
+            }
+        )
     ) { onToggleSeries() }
 ) + listOfNotNull(
     simklPageUrl?.let { url ->
         PosterContextAction(
-            label = "View on Simkl",
-            description = "Open this title's page on simkl.com"
+            label = context.getString(R.string.detail_view_on_simkl),
+            description = context.getString(R.string.detail_open_this_titles_page_on_simkl_com)
         ) {
             onSimklOpened()
             try {

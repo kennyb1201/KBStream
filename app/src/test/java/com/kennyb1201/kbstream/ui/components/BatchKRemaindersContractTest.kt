@@ -26,7 +26,9 @@ class BatchKRemaindersContractTest {
                 "$relative must not keep a Go-to-Details-only custom action",
                 !(source.contains("KBCustomAction(") &&
                     source.contains("R.string.action_go_to_details") &&
-                    !source.contains("picker_play"))
+                    !source.contains("picker_play") &&
+                    !source.contains("posterCardMenuActions(") &&
+                    !source.contains("rememberPosterCardMenuActions("))
             )
         }
         val ratings = File(root, "ui/detail/DetailRatingsPhone.kt").readText()

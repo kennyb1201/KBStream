@@ -79,11 +79,10 @@ class BatchDMenuHostTest {
             file.name != "PosterMenuHost.kt" && file.readText().contains("PosterMenuHost(")
         }.map { it.name }
         assertEquals(listOf("MainActivity.kt"), compositions)
-        val providers = sources.count { file ->
-            file.readText().contains("LocalPosterMenuHost\n") &&
-                file.readText().contains("provides")
-        }
-        assertEquals(1, providers)
+        val providers = sources.filter { file ->
+            file.readText().contains("LocalPosterMenuHost provides")
+        }.map { it.name }
+        assertEquals(listOf("MainActivity.kt"), providers)
     }
 
     @Test
@@ -92,14 +91,15 @@ class BatchDMenuHostTest {
         val tv = File(root, "ui/components/PosterContextMenu.kt").readText()
         val phone = File(root, "ui/components/touch/TouchContextMenu.kt").readText()
         listOf(tv, phone).forEach { source ->
-            assertTrue(source.contains("rememberPosterMenuHostState()"))
+            assertTrue(source.contains("LocalPosterMenuHost.current"))
             assertTrue(source.contains("host.openListPicker(target"))
             assertTrue(source.contains("host.openRating(target"))
-            assertTrue(source.contains("host.clearListPicker()"))
-            assertTrue(source.contains("host.clearRating()"))
             assertTrue(source.contains("host.noteStoreRevision()"))
         }
         val host = File(root, "ui/components/PosterMenuHost.kt").readText()
+        assertTrue(host.contains("fun clearListPicker("))
+        assertTrue(host.contains("fun clearRating("))
+        assertTrue(File(root, "MainActivity.kt").readText().contains("rememberPosterMenuHostState()"))
         assertTrue(host.contains("fun PosterMenuHost("))
         assertTrue(host.contains("TvTitleRatingDialog("))
         assertTrue(host.contains("TouchTitleRatingDialog("))

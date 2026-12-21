@@ -209,11 +209,17 @@ class MechanismSemanticsTest {
                 SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
             ).fetchSemanticsNodes().isEmpty()
         )
-        val armed = gap.copy(
+    }
+
+    @Test
+    fun `ProgramCell armed reminder flips label and catch-up is gated`() {
+        val now = 1_000_000L
+        val armed = GridCell(
             id = "armed",
-            title = "Armed Show",
+            channelKey = "ch1",
             startUtcMillis = now + 60_000L,
-            endUtcMillis = now + 1_800_000L
+            endUtcMillis = now + 1_800_000L,
+            title = "Armed Show"
         )
         composeRule.setContent {
             ProgramCell(

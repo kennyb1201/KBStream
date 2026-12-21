@@ -35,7 +35,12 @@ class PosterMenuOrderAndScrollTest {
         PosterContextAction(
             label = label,
             menuId = when (label) {
-                "Mark as Watched" -> PosterMenuActionId.MARK_WATCHED
+                "Mark as Watched",
+                "Mark Previous as Watched",
+                "Mark Season as Watched",
+                "Mark Entire Series as Watched" -> PosterMenuActionId.MARK_WATCHED
+                "Mark as Unwatched",
+                "Mark Entire Series as Unwatched" -> PosterMenuActionId.MARK_UNWATCHED
                 "Go to Details" -> PosterMenuActionId.GO_TO_DETAILS
                 "Play Manually" -> PosterMenuActionId.PLAY_MANUALLY
                 "Add to Library" -> PosterMenuActionId.ADD_TO_LIBRARY

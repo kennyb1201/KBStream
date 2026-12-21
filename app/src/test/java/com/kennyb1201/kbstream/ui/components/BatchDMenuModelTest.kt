@@ -157,7 +157,11 @@ class BatchDMenuModelTest {
             val text = file.readText()
             text.contains("KBCustomAction(") &&
                 text.contains("R.string.action_go_to_details") &&
-                !text.contains("picker_play")
+                !text.contains("picker_play") &&
+                !text.contains("posterMenuRows(") &&
+                !text.contains("posterCardMenuActions(") &&
+                !text.contains("rememberPosterCardMenuActions(") &&
+                file.name != "PosterMenuModel.kt"
         }.map { it.name }.toList()
         assertEquals("Go-to-Details-only custom actions remain: $thin", emptyList<String>(), thin)
         val tv = File(root, "ui/components/PosterContextMenu.kt").readText()

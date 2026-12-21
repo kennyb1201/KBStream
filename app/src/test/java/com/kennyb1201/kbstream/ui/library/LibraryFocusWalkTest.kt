@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.data.library.LibraryItem
+import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+import com.kennyb1201.kbstream.ui.components.rememberPosterMenuHostState
 import com.kennyb1201.kbstream.data.library.LibraryList
 import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
@@ -332,11 +335,14 @@ private fun LibraryWalkHost(
     val returnToSort: () -> Unit = {
         scope.launch { stripFocus.landOnSortChip(state.sort) }
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(KBVoid)
+    CompositionLocalProvider(
+        LocalPosterMenuHost provides rememberPosterMenuHostState()
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(KBVoid)
+        ) {
         LibraryFocusStrip(
             state = state,
             focus = stripFocus,
@@ -469,6 +475,7 @@ private fun LibraryWalkHost(
                     onUpToSort = returnToSort
                 )
             }
+        }
         }
     }
 }
