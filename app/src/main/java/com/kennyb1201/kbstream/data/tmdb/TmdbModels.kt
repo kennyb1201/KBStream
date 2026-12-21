@@ -507,8 +507,111 @@ data class TmdbEpisode(
     @Json(name = "still_path") val stillPath: String? = null,
     val runtime: Int? = null,
     @Json(name = "air_date") val airDate: String? = null,
-    @Json(name = "vote_average") val voteAverage: Double? = null
+    @Json(name = "vote_average") val voteAverage: Double? = null,
+    /** TMDB's finale marker values, e.g. "mid_season", "season", "series". */
+    @Json(name = "episode_type") val episodeType: String? = null,
+    /** Raw guest_stars[]; normalise with [normalizedEpisodeGuestStars]. Nullable so null/missing parse. */
+    @Json(name = "guest_stars") val guestStars: List<TmdbEpisodeGuestStar>? = null,
+    /** Raw crew[]; normalise with [normalizedEpisodeCrew]. Nullable so null/missing parse. */
+    val crew: List<TmdbEpisodeCrewMember>? = null
 )
+
+/**
+ * One TMDB season-payload guest star entry, kept nullable on the wire so one
+ * malformed row cannot fail the whole season response. [normalizedEpisodeGuestStars]
+ * drops entries without a person id and name.
+ */
+@JsonClass(generateAdapter = true)
+data class TmdbEpisodeGuestStar(
+    val id: Int? = null,
+    val name: String? = null,
+    val character: String? = null,
+    @Json(name = "profile_path") val profilePath: String? = null,
+    val order: Int? = null
+)
+
+/** One TMDB season-payload crew entry; nullable for the same defensive reason. */
+@JsonClass(generateAdapter = true)
+data class TmdbEpisodeCrewMember(
+    val id: Int? = null,
+    val name: String? = null,
+    val job: String? = null,
+    @Json(name = "profile_path") val profilePath: String? = null
+)
+
+/**
+ * Normalised episode crew credit: only Director and Writer jobs survive, one
+ * row per person, job labels merged in Director-before-Writer order.
+ */
+@JsonClass(generateAdapter = true)
+data class EpisodeCrewCredit(
+    val id: Int,
+    val name: String,
+    val jobs: List<String> = emptyList(),
+    @Json(name = "profile_path") val profilePath: String? = null
+)
+
+private val EPISODE_CREW_JOB_ORDER = listOf("Director", "Writer")
+
+/** Valid TMDB guest stars in payload order; malformed rows are dropped, siblings kept. */
+fun TmdbEpisode.normalizedEpisodeGuestStars(): List<TmdbCastMember> =
+    guestStars.orEmpty().mapNotNull { star ->
+        val id = star.id ?: return@mapNotNull null
+        val name = star.name?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        TmdbCastMember(
+            id = id,
+            name = name,
+            character = star.character?.trim()?.takeIf { it.isNotBlank() },
+            profilePath = star.profilePath?.trim()?.takeIf { it.isNotBlank() },
+            order = star.order
+        )
+    }
+
+/**
+ * Valid Director/Writer crew credits, one row per person, jobs merged and
+ * ordered Director first then Writer. A person who did both appears once.
+ * Order is directors (in payload order), then writer-only credits (in payload
+ * order).
+ */
+fun TmdbEpisode.normalizedEpisodeCrew(): List<EpisodeCrewCredit> {
+    data class Accum(
+        var name: String,
+        var profilePath: String?,
+        var firstIndex: Int,
+        val jobs: MutableSet<String>
+    )
+
+    val people = LinkedHashMap<Int, Accum>()
+    crew.orEmpty().forEachIndexed { index, member ->
+        val job = member.job?.trim()
+        if (job == null || job !in EPISODE_CREW_JOB_ORDER) return@forEachIndexed
+        val id = member.id ?: return@forEachIndexed
+        val name = member.name?.trim()?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+        val path = member.profilePath?.trim()?.takeIf { it.isNotBlank() }
+        val existing = people[id]
+        if (existing == null) {
+            people[id] = Accum(name, path, index, mutableSetOf(job))
+        } else {
+            existing.jobs.add(job)
+            if (existing.profilePath == null && path != null) existing.profilePath = path
+        }
+    }
+    return people.entries
+        .sortedWith(
+            compareBy(
+                { (_, value) -> if ("Director" in value.jobs) 0 else 1 },
+                { (_, value) -> value.firstIndex }
+            )
+        )
+        .map { (id, value) ->
+            EpisodeCrewCredit(
+                id = id,
+                name = value.name,
+                jobs = EPISODE_CREW_JOB_ORDER.filter { it in value.jobs },
+                profilePath = value.profilePath
+            )
+        }
+}
 
 @JsonClass(generateAdapter = true)
 data class TmdbSeasonDetail(
