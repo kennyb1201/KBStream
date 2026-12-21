@@ -36,6 +36,10 @@ object TmdbLanguage {
         val locale = Locale.forLanguageTag(clean)
         val language = locale.language.lowercase(Locale.ROOT)
         if (language.isEmpty() || language == METADATA_LANGUAGE_KEY) return null
+        val spec = com.kennyb1201.kbstream.data.settings.LanguageCodes.byCode(clean)
+        if (spec != null && clean.equals(spec.appCode, ignoreCase = true)) {
+            return spec.tmdbMetadata
+        }
         return clean
     }
 
@@ -48,7 +52,13 @@ object TmdbLanguage {
         if (language.isEmpty() || language == METADATA_LANGUAGE_KEY) {
             return ENGLISH_IMAGE_LANGUAGE
         }
-        return "$language,$ENGLISH_IMAGE_LANGUAGE"
+        val spec = com.kennyb1201.kbstream.data.settings.LanguageCodes.byCode(clean)
+        val art = if (spec != null && clean.equals(spec.appCode, ignoreCase = true)) {
+            spec.tmdbOriginal
+        } else {
+            language
+        }
+        return "$art,$ENGLISH_IMAGE_LANGUAGE"
     }
 
     /**

@@ -45,7 +45,7 @@ class PosterMenuOrderAndScrollTest {
                 "Open in Grid" -> PosterMenuActionId.OPEN_IN_GRID
                 "Play Manually" -> PosterMenuActionId.PLAY_MANUALLY
                 "Add to Library" -> PosterMenuActionId.ADD_TO_LIBRARY
-                "In Library" -> PosterMenuActionId.IN_LIBRARY
+                "In Library", "In Library \u2713" -> PosterMenuActionId.IN_LIBRARY
                 "Add to list\u2026" -> PosterMenuActionId.ADD_TO_LIST
                 "Like this title", "Liked \u2713" -> PosterMenuActionId.LIKE
                 "Dislike this title", "Disliked \u2713" -> PosterMenuActionId.DISLIKE

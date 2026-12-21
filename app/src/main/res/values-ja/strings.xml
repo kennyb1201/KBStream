@@ -1168,11 +1168,9 @@
     <string name="settings_connected_as">%1$s として接続されました</string>
     <string name="settings_key_saved_ratings_appear">キーが保存されました — 次に開くタイトルに評価が表示されます。</string>
     <plurals name="settings_torbox_review_filed">
-        <item quantity="one">未所有のクラウド タイトルを 1 件レビューする</item>
         <item quantity="other">%1$d 件の未所有のクラウド タイトルをレビューする</item>
     </plurals>
     <plurals name="settings_torbox_review_removed">
-        <item quantity="one">1 タイトルを削除しました</item>
         <item quantity="other">%1$d タイトルを削除しました</item>
     </plurals>
     <string name="settings_device_android_mpv_engine">このデバイスは Android %1$s を実行します。 MPV エンジンには Android 8 以降が必要なので、ここでは ExoPlayer が再生されます。</string>
@@ -1198,21 +1196,17 @@
     <string name="settings_update_new_build">最後のインストールが完了しました - これは新しいビルドです</string>
     <string name="settings_update_published">KBStream アップデートはビルドごとに公開されます</string>
     <plurals name="settings_torbox_sync_added">
-        <item quantity="one">TorBox ライブラリ同期により、%1$d タイトルがこのプロファイルのリストに追加されました。それらも削除しますか?自分で追加したタイトルは、そのままの場所に残ります。</item>
         <item quantity="other">TorBox ライブラリの同期により、%1$d タイトルがこのプロファイルのリストに追加されました。それらも削除しますか?自分で追加したタイトルは、そのままの場所に残ります。</item>
     </plurals>
     <plurals name="settings_torbox_remove_count">
-        <item quantity="one">削除してください</item>
         <item quantity="other">%1$d を削除</item>
     </plurals>
     <string name="settings_low_contrast_warning">コントラストが低い (%1$s:1)。テキストとフォーカスは、最も近い読み取り可能な色合い %2$s を使用します。選択した色はまだ塗りつぶされて輝きます。</string>
     <plurals name="settings_hidden_count">
-        <item quantity="one">%1$d の隠しタイトル</item>
         <item quantity="other">%1$d 個の隠しタイトル</item>
     </plurals>
     <string name="settings_unhide_all_count">%1$d 個すべてを再表示します - タイトルごとに 1 回押すだけで再度非表示になります</string>
     <plurals name="settings_rated_count">
-        <item quantity="one">%1$d の評価を受けたタイトル</item>
         <item quantity="other">%1$d 件の評価を受けたタイトル</item>
     </plurals>
     <string name="settings_rating_removed">評価が削除されました: %1$s</string>
@@ -1383,7 +1377,6 @@
     <string name="settings_your_torbox_api_key_from_torbox_app">TorBox API キー (アカウントの下の torbox.app から)。</string>
     <string name="settings_ignored_in_none_mode_files_play_exactly">なしモードでは無視されます。ファイルは提供されたとおりに再生されるため、プロファイル 5 はそのままディスプレイに表示されます。</string>
     <plurals name="settings_torbox_review_filed_upper">
-        <item quantity="one">レビュー 1 Unowned Cloud タイトル</item>
         <item quantity="other">%1$d 個の未知のクラウド タイトルをレビューする</item>
     </plurals>
     <string name="settings_autoplay_addons_summary">%1$s - 自動再生ではこれらのみが尋ねられます。ソース リストには引き続きすべてのアドオンが表示されます。</string>
@@ -1457,11 +1450,9 @@
     <string name="sports_fetching_day_games">%1$s のゲームを取得しています…</string>
     <string name="sports_scores_for_league_unavailable">%1$s のスコアは現在利用できません。</string>
     <plurals name="sports_search_results_count">
-        <item quantity="one">%1$d 結果</item>
         <item quantity="other">%1$d の結果</item>
     </plurals>
     <plurals name="sports_search_leagues_count">
-        <item quantity="one">%1$d リーグ</item>
         <item quantity="other">%1$d リーグ</item>
     </plurals>
     <string name="sports_search_results_summary">%1$s · %2$s</string>
@@ -1819,7 +1810,6 @@
     <string name="library_remove_from_home">ホームから削除</string>
     <string name="library_start_over_from_the_beginning">最初からやり直す</string>
     <plurals name="episodes_left">
-        <item quantity="one">%1$d 話左</item>
         <item quantity="other">%1$d 話左</item>
     </plurals>
     <string name="home_take_chip_off_rail">このチップを %1$s レールから外します</string>
@@ -1889,7 +1879,6 @@
     <string name="search_keep_chip_on_home_rail">このチップをホームの %1$s レールに置いておきます</string>
     <string name="search_unhide_all_count">すべて再表示 (%1$d)</string>
     <plurals name="search_hidden_chips_count">
-        <item quantity="one">%1$d 隠しチップ</item>
         <item quantity="other">%1$d 個の隠しチップ</item>
     </plurals>
     <string name="settings_back_to_items">項目に戻る</string>
@@ -1923,7 +1912,6 @@
     <string name="app_this_collection_lists_no_movies_yet">このコレクションにはまだ映画がリストされていません。</string>
     <string name="app_we_couldnt_load_this_collection_right_now">現在、このコレクションを読み込むことができません。</string>
     <plurals name="collection_movie_count">
-        <item quantity="one">%1$d 映画</item>
         <item quantity="other">%1$d本の映画</item>
     </plurals>
     <string name="app_a_parent_can_remove_the_limit_in">保護者はプロファイル設定で制限を削除できます。</string>
@@ -1974,7 +1962,6 @@
     <string name="settings_only_show_language_titles">%1$s タイトルのみを表示</string>
     <string name="settings_limit_browse_chips_to_language_catalogs">参照チップを %1$s 言語のカタログに制限します。</string>
     <plurals name="library_episode_count">
-        <item quantity="one">%1$d エピソード</item>
         <item quantity="other">%1$d エピソード</item>
     </plurals>
     <string name="app_all">すべて</string>

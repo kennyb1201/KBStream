@@ -49,7 +49,7 @@ object AppLanguage {
         Option("de", "Deutsch", "German", UiCoverage.FULL),
         Option("ja", "日本語", "Japanese", UiCoverage.FULL),
         Option("ko", "한국어", "Korean", UiCoverage.ENGLISH_FALLBACK),
-        Option("zh", "中文", "Chinese", UiCoverage.ENGLISH_FALLBACK),
+        Option("zh-Hans", "中文", "Chinese (Simplified)", UiCoverage.ENGLISH_FALLBACK),
         Option("pt", "Português", "Portuguese", UiCoverage.ENGLISH_FALLBACK),
         Option("it", "Italiano", "Italian", UiCoverage.ENGLISH_FALLBACK),
         Option("ru", "Русский", "Russian", UiCoverage.ENGLISH_FALLBACK)
@@ -76,8 +76,8 @@ object AppLanguage {
     fun normalize(code: String?): String {
         val clean = code?.trim().orEmpty()
         if (clean.isEmpty() || clean.equals("auto", ignoreCase = true)) return AUTO
-        val language = Locale.forLanguageTag(clean).language.lowercase(Locale.ROOT)
-        return if (OPTIONS.any { it.code == language }) language else AUTO
+        val canonical = LanguageCodes.canonicalCode(clean) ?: return AUTO
+        return if (OPTIONS.any { it.code == canonical }) canonical else AUTO
     }
 
     fun option(code: String?): Option {
@@ -113,9 +113,14 @@ object AppLanguage {
         val explicit = normalize(explicitCode)
         val audio = audioPreference?.trim().orEmpty()
         val device = deviceTag?.trim().orEmpty().ifBlank { "en" }
-        val metadata = if (explicit.isNotEmpty()) explicit else audio.ifEmpty { device }
+        val spec = LanguageCodes.byCode(explicit)
+        val metadata = if (explicit.isNotEmpty()) {
+            spec?.tmdbMetadata ?: explicit
+        } else {
+            audio.ifEmpty { device }
+        }
         val content = if (explicit.isNotEmpty()) explicit else "en"
-        val browse = if (browseEnglishOnly) content else null
+        val browse = if (browseEnglishOnly) (spec?.tmdbOriginal ?: content) else null
         return Resolved(
             explicitTag = explicit,
             metadataTag = metadata,

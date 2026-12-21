@@ -105,12 +105,14 @@ class AppLanguageSelectorContractTest {
         assertEquals("en-US", profileB.metadataTag)
 
         assertEquals(
-            listOf("", "en", "es", "fr", "de", "ja", "ko", "zh", "pt", "it", "ru"),
+            listOf("", "en", "es", "fr", "de", "ja", "ko", "zh-Hans", "pt", "it", "ru"),
             AppLanguage.OPTIONS.map { it.code }
         )
         assertEquals("Español", AppLanguage.label("es"))
         assertEquals("Spanish", AppLanguage.englishName("es"))
         assertEquals("en", AppLanguage.normalize("EN"))
+        assertEquals("zh-Hans", AppLanguage.normalize("zh"))
+        assertEquals("zh-Hans", AppLanguage.normalize("zh-Hans"))
         assertEquals("", AppLanguage.normalize("auto"))
         assertEquals("", AppLanguage.normalize("xx"))
         assertEquals("Spanish", AppLanguage.filterLanguageName("es"))

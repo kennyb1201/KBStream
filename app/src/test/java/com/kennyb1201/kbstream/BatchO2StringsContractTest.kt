@@ -1071,6 +1071,51 @@ class BatchO2StringsContractTest {
     }
 
     @Test
+    fun `full locales keep CLDR plural categories and placeholder parity`() {
+        val res = findResRoot()
+        val full = mapOf(
+            "values" to setOf("one", "other"),
+            "values-es" to setOf("one", "other"),
+            "values-de" to setOf("one", "other"),
+            "values-ja" to setOf("other")
+        )
+        fun strings(locale: String): Map<String, String> = Regex(
+            "<string name=\"([^\"]+)\">(.*?)</string>",
+            RegexOption.DOT_MATCHES_ALL
+        ).findAll(File(res, "$locale/strings.xml").readText())
+            .associate { it.groupValues[1] to it.groupValues[2] }
+        fun plurals(locale: String): Map<String, Set<String>> = Regex(
+            "<plurals name=\"([^\"]+)\">(.*?)</plurals>",
+            RegexOption.DOT_MATCHES_ALL
+        ).findAll(File(res, "$locale/strings.xml").readText())
+            .associate { m ->
+                m.groupValues[1] to Regex("<item quantity=\"([^\"]+)\">")
+                    .findAll(m.groupValues[2]).map { it.groupValues[1] }.toSet()
+            }
+        val placeholders = Regex("""%(?:\d+\$)?[A-Za-z%]""")
+        fun marks(value: String): List<String> =
+            placeholders.findAll(value).map { it.value }.filter { it != "%%" }.sorted()
+        val baseStrings = strings("values")
+        val basePlurals = plurals("values")
+        full.forEach { (locale, categories) ->
+            val translated = strings(locale)
+            assertEquals("$locale string key set", baseStrings.keys, translated.keys)
+            baseStrings.forEach { (key, value) ->
+                assertEquals(
+                    "$locale placeholder set for $key",
+                    marks(value),
+                    marks(translated.getValue(key))
+                )
+            }
+            val translatedPlurals = plurals(locale)
+            assertEquals("$locale plural key set", basePlurals.keys, translatedPlurals.keys)
+            translatedPlurals.forEach { (key, quantities) ->
+                assertEquals("$locale plural categories for $key", categories, quantities)
+            }
+        }
+    }
+
+    @Test
     fun `per-app locale config and locale folders are scaffolded`() {
         val res = findResRoot()
         val locales = File(res, "xml/locales_config.xml").readText()

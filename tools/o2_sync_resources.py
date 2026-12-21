@@ -91,10 +91,24 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--locales", default=",".join(DEFAULT_LOCALES))
     parser.add_argument("--root", default=".")
+    parser.add_argument("--migrate-store", action="store_true")
     args = parser.parse_args()
     locales = tuple(x.strip() for x in args.locales.split(",") if x.strip())
     root = Path(args.root).resolve()
     res = root / "app/src/main/res"
+    if args.migrate_store:
+        tpath = root / "tools/o2_translations.json"
+        raw = json.loads(tpath.read_text(encoding="utf-8"))
+        legacy = ("es", "de", "ja")
+        migrated = {}
+        for key, value in raw.items():
+            if isinstance(value, list):
+                migrated[key] = {legacy[i]: value[i] for i in range(min(len(legacy), len(value)))}
+            else:
+                migrated[key] = value
+        tpath.write_text(json.dumps(migrated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"migrated_store_entries": len(migrated)}))
+        return
     entries = {}
     new_path = root / "tools/o2_new_keys.json"
     if new_path.exists():
