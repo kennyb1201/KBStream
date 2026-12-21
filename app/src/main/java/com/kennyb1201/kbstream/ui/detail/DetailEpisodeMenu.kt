@@ -89,6 +89,7 @@ internal fun DetailEpisodeMenuOverlay(
     onHandFocusBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val seasonWatchedSet =
         WatchedEpisodeState
             .effectiveWatchedEpisodesForSeason(
@@ -240,7 +241,7 @@ internal fun DetailEpisodeMenuOverlay(
                             streamId =
                                 selected.streamId,
                             title =
-                                context.getString(
+                                kbResources.getString(
                                     R.string.app_series_episode_title,
                                     displayName,
                                     selected.season,
@@ -306,7 +307,7 @@ internal fun DetailEpisodeMenuOverlay(
                             streamId =
                                 selected.streamId,
                             title =
-                                context.getString(
+                                kbResources.getString(
                                     R.string.app_series_episode_title,
                                     displayName,
                                     selected.season,

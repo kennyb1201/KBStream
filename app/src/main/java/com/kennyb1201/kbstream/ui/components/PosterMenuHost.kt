@@ -124,6 +124,7 @@ fun PosterMenuHost(
     onDialogDismiss: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val feedback = rememberKBFeedback()
     state.ratingTarget?.let { target ->
         val rating = TasteSignals.ratingFor(
@@ -157,10 +158,10 @@ fun PosterMenuHost(
             close()
             feedback.show(
                 text = if (stored) {
-                    if (tv) context.getString(com.kennyb1201.kbstream.R.string.poster_rated_title, number, target.title)
-                    else context.getString(com.kennyb1201.kbstream.R.string.poster_rated_score, number)
+                    if (tv) kbResources.getString(com.kennyb1201.kbstream.R.string.poster_rated_title, number, target.title)
+                    else kbResources.getString(com.kennyb1201.kbstream.R.string.poster_rated_score, number)
                 } else {
-                    context.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
+                    kbResources.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
                 },
                 isError = !stored
             )
@@ -176,10 +177,10 @@ fun PosterMenuHost(
             close()
             feedback.show(
                 text = if (cleared) {
-                    if (tv) context.getString(com.kennyb1201.kbstream.R.string.settings_rating_removed, target.title)
-                    else context.getString(com.kennyb1201.kbstream.R.string.app_rating_removed)
+                    if (tv) kbResources.getString(com.kennyb1201.kbstream.R.string.settings_rating_removed, target.title)
+                    else kbResources.getString(com.kennyb1201.kbstream.R.string.app_rating_removed)
                 } else {
-                    context.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
+                    kbResources.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
                 },
                 isError = !cleared
             )

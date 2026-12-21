@@ -71,6 +71,7 @@ fun TvPairingSignInControl(modifier: Modifier = Modifier) {
 @Composable
 private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     var code by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -90,7 +91,7 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
         )
         if (created.isFailure) {
             error = created.exceptionOrNull()?.message
-                ?: context.getString(R.string.tv_pairing_unavailable)
+                ?: kbResources.getString(R.string.tv_pairing_unavailable)
             return@LaunchedEffect
         }
         ready = true
@@ -104,11 +105,11 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                     return@LaunchedEffect
                 }
                 TvPairingClient.PollResult.Denied -> {
-                    error = context.getString(R.string.tv_pairing_denied)
+                    error = kbResources.getString(R.string.tv_pairing_denied)
                     return@LaunchedEffect
                 }
                 TvPairingClient.PollResult.Expired -> {
-                    error = context.getString(R.string.tv_pairing_expired)
+                    error = kbResources.getString(R.string.tv_pairing_expired)
                     return@LaunchedEffect
                 }
                 is TvPairingClient.PollResult.Failed -> {
@@ -118,7 +119,7 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                 }
             }
         }
-        if (error == null) error = context.getString(R.string.tv_pairing_expired)
+        if (error == null) error = kbResources.getString(R.string.tv_pairing_expired)
     }
 
     LaunchedEffect(ready) {
@@ -182,6 +183,7 @@ fun TvPairingApprovalHost() {
     val code by TvPairingApproval.code.collectAsStateWithLifecycle()
     val current = code ?: return
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val signedIn = authState as? SupabaseSync.AuthState.SignedIn
@@ -249,7 +251,7 @@ fun TvPairingApprovalHost() {
                         onClick = {
                             val token = SupabaseSync.currentAccessToken()
                             if (token == null) {
-                                error = context.getString(R.string.tv_pairing_sign_in_again)
+                                error = kbResources.getString(R.string.tv_pairing_sign_in_again)
                                 return@KBButton
                             }
                             busy = true
@@ -261,7 +263,7 @@ fun TvPairingApprovalHost() {
                                     TvPairingApproval.dismiss()
                                 } else {
                                     error = result.exceptionOrNull()?.message
-                                        ?: context.getString(R.string.tv_pairing_approve_failed)
+                                        ?: kbResources.getString(R.string.tv_pairing_approve_failed)
                                 }
                             }
                         }
@@ -290,6 +292,7 @@ fun TvPairingApprovalHost() {
 fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
     if (!SupabaseSync.isTvPairingConfigured()) return
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val state = SupabaseSync.authState.collectAsStateWithLifecycle().value
     val signedIn = state as? SupabaseSync.AuthState.SignedIn ?: return
     val scope = rememberCoroutineScope()
@@ -328,7 +331,7 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
                     val entered = normalised ?: return@KBButton
                     if (token == null) {
                         failed = true
-                        message = context.getString(R.string.tv_pairing_sign_in_again)
+                        message = kbResources.getString(R.string.tv_pairing_sign_in_again)
                         return@KBButton
                     }
                     busy = true
@@ -339,11 +342,11 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
                         busy = false
                         if (result.isSuccess) {
                             code = ""
-                            message = context.getString(R.string.tv_pairing_approved)
+                            message = kbResources.getString(R.string.tv_pairing_approved)
                         } else {
                             failed = true
                             message = result.exceptionOrNull()?.message
-                                ?: context.getString(R.string.tv_pairing_approve_failed)
+                                ?: kbResources.getString(R.string.tv_pairing_approve_failed)
                         }
                     }
                 }
@@ -359,7 +362,7 @@ fun TvPairCodeEntryControl(modifier: Modifier = Modifier) {
                         TvPairingClient.approve(token, entered, false)
                         code = ""
                         failed = false
-                        message = context.getString(R.string.tv_pairing_sign_in_denied)
+                        message = kbResources.getString(R.string.tv_pairing_sign_in_denied)
                     }
                 }
             )

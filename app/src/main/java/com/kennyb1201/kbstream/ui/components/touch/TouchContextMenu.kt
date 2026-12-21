@@ -89,6 +89,7 @@ fun PosterContextMenu(
     preserveActionOrder: Boolean = false
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val host = LocalPosterMenuHost.current
 
     // Every screen's poster menu shares this one channel, so an add or a hide
@@ -140,12 +141,12 @@ fun PosterContextMenu(
                     LibraryAdds.add(context, target) { added ->
                         feedback.show(
                             text = if (added) {
-                                context.getString(
+                                kbResources.getString(
                                     R.string.poster_added_to_my_list,
                                     target.title
                                 )
                             } else {
-                                context.getString(
+                                kbResources.getString(
                                     R.string.poster_couldnt_add_title,
                                     target.title
                                 )
@@ -202,12 +203,12 @@ fun PosterContextMenu(
                     }
                     feedback.show(
                         text = if (nowOn) {
-                            context.getString(
+                            kbResources.getString(
                                 R.string.poster_reminder_on,
                                 libraryTarget.title
                             )
                         } else {
-                            context.getString(
+                            kbResources.getString(
                                 R.string.poster_reminder_off,
                                 libraryTarget.title
                             )
@@ -268,11 +269,11 @@ fun PosterContextMenu(
                     )
                     if (stored) {
                         feedback.show(
-                            text = context.getString(
+                            text = kbResources.getString(
                                 R.string.poster_hidden_title,
                                 target.title
                             ),
-                            actionLabel = context.getString(R.string.app_undo),
+                            actionLabel = kbResources.getString(R.string.app_undo),
                             onAction = { HiddenTitles.unhide(context, hiddenKeys) }
                         )
                     }

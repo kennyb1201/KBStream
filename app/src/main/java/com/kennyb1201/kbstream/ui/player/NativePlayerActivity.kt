@@ -3820,7 +3820,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     pendingNextEpisodeOverview
                 )
             } else {
-                nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
+                nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
                 // Drains as the wait shrinks; max is the full countdown.
                 nextUpCountdownBar.progress = nextUpCountdownRemaining
                 nextUpCountdownHandler.postDelayed(this, 1_000L)
@@ -5286,7 +5286,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** Subtitle offset chosen in the panel: same path as the +/- buttons. */
     private fun applyChosenSubtitleOffset(ms: Int) {
         subtitleOffsetMs = ms
-        runCatching { subtitleOffsetValue.text = getString(R.string.settings_1_value, ms) }
+        runCatching { subtitleOffsetValue.text = getString(R.string.settings_1_value, ms.toString()) }
         discloseNegativeOffsetIfItCannotApply(ms)
     }
 
@@ -10175,7 +10175,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             hideBufferingSpinner()
             errorTitle.text = getString(R.string.player_playback_is_taking_too_long_to_start)
             errorMessage.text =
-                getString(R.string.player_the_stream_never_became_ready_buffered_1, bufferedMs / 1000) + failureDiagnostic("the stream never became ready")
+                getString(R.string.player_the_stream_never_became_ready_buffered_1, (bufferedMs / 1000).toString()) + failureDiagnostic("the stream never became ready")
             hideSplash()
             errorContainer.visibility = View.VISIBLE
             btnChangeSource.visibility = View.VISIBLE
@@ -12482,7 +12482,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (exoPlayer?.isPlaying == true) R.drawable.ic_player_pause else R.drawable.ic_player_play
         )
         tintPlayPauseIcon(btnPlayPause, this)
-        btnSpeed.text = getString(R.string.player_1_value, playbackSpeed)
+        btnSpeed.text = getString(R.string.player_1_value, playbackSpeed.toString())
         btnAspect.text = ASPECT_MODES.getOrElse(resizeModeIndex) { "Fit" }
         // Live channels get the channel-change buttons and the NOW/NEXT
         // program block; VOD keeps the episode row instead.
@@ -12704,7 +12704,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val resizeModeLabels = ASPECT_MODES
         settingsSpeedAspect.text = getString(
             R.string.player_speed_aspect,
-            playbackSpeed,
+            playbackSpeed.toString(),
             resizeModeLabels.getOrElse(resizeModeIndex) {
                 getString(R.string.player_aspect_fit)
             }
@@ -12717,7 +12717,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             settingsResolution.text = getString(R.string.settings_resolution_1_value, normalizeResolution(streamWidth, streamHeight))
             settingsResolution.visibility = View.VISIBLE
             if (streamBitrate > 0) {
-                settingsBitrate.text = getString(R.string.settings_bitrate_1_value_kbps, streamBitrate / 1_000)
+                settingsBitrate.text = getString(R.string.settings_bitrate_1_value_kbps, (streamBitrate / 1_000).toString())
                 settingsBitrate.visibility = View.VISIBLE
             }
             // The settings sheet's Codec row is the same row built from the
@@ -12837,7 +12837,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         listOf(btnSubBgNone to 0, btnSubBgSemi to 1, btnSubBgSolid to 2, btnSubBgText to 3).forEach { (btn, idx) ->
             applyPillState(btn, subtitleBackground == idx)
         }
-        subtitleOffsetValue.text = getString(R.string.settings_1_value, subtitleOffsetMs)
+        subtitleOffsetValue.text = getString(R.string.settings_1_value, subtitleOffsetMs.toString())
 
         // Focus styling for offset +/- buttons
         listOf(btnOffsetMinus, btnOffsetPlus).forEach { btn ->
@@ -14592,7 +14592,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // the embedded tracks; picking one downloads and attaches it.
                 val onlineRows = onlineSubResults.map { hit ->
                     PickerItem(
-                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads),
+                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads.toString()),
                         onClick = {
                             dismissPicker()
                             downloadOnlineSubtitle(hit)
@@ -14743,7 +14743,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 pickerTitle.text = getString(R.string.search_speed)
                 SPEED_OPTIONS.map { speed ->
                     PickerItem(
-                        label = getString(R.string.search_1_value, speed),
+                        label = getString(R.string.search_1_value, speed.toString()),
                         isSelected = speed == playbackSpeed,
                         onClick = {
                             playbackSpeed = speed
@@ -17136,7 +17136,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpShowTitle.visibility = android.view.View.VISIBLE
             nextUpShowTitle.text = itemName
         }
-        nextUpEpisodeLabel.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason, targetEpisode)
+        nextUpEpisodeLabel.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason.toString(), targetEpisode.toString())
         // The Up Next card's title is the same label the chrome prints (audit
         // 2026-11-30, P2).
         nextUpEpisodeTitle.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
@@ -17300,7 +17300,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         nextUpCountdownHeld = false
         nextUpCountdownRemaining = NEXT_UP_COUNTDOWN_SECONDS
-        nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
+        nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
         nextUpCountdown.setTextColor(ContextCompat.getColor(this, R.color.kb_text_lo))
         nextUpCountdownBar.max = NEXT_UP_COUNTDOWN_SECONDS
         nextUpCountdownBar.progress = NEXT_UP_COUNTDOWN_SECONDS

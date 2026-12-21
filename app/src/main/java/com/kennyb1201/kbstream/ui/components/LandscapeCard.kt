@@ -149,6 +149,7 @@ fun LandscapeCard(
     // ComposeChurn) - the rail's own card shape.
     ComposeChurn.note("landscape")
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     var hasError by remember(backdropUrl) { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     // Drives the fallback-title marquee at the bottom of the card. The card
@@ -376,7 +377,7 @@ fun LandscapeCard(
                         // contentDescription parameter is in scope here and
                         // would otherwise be the thing being assigned to.
                         .clearAndSetSemantics {
-                            this.contentDescription = context.getString(R.string.app_rank_1_value, rank)
+                            this.contentDescription = kbResources.getString(R.string.app_rank_1_value, rank.toString())
                         }
                 )
             }

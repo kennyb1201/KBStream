@@ -9271,6 +9271,7 @@ internal fun ratedGlyphRes(entry: TasteSignals.Entry): Int? =
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val feedback = rememberKBFeedback()
     val entries by TasteSignals.entries.collectAsStateWithLifecycle()
 
@@ -9364,14 +9365,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                     val removed = TasteSignals.clearSignal(context, entry.keys)
                     feedback.show(
                         text = if (removed) {
-                            context.getString(
+                            kbResources.getString(
                                 R.string.settings_rating_removed,
                                 entry.title.ifBlank {
-                                    context.getString(R.string.settings_untitled)
+                                    kbResources.getString(R.string.settings_untitled)
                                 }
                             )
                         } else {
-                            context.getString(R.string.settings_couldnt_save_your_rating)
+                            kbResources.getString(R.string.settings_couldnt_save_your_rating)
                         },
                         isError = !removed
                     )

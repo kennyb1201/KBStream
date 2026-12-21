@@ -139,13 +139,14 @@ class MechanismSemanticsTest {
             title = "Future Show"
         )
         val requester = FocusRequester()
+        val nowMsState = mutableStateOf(now)
         composeRule.setContent {
             ProgramCell(
                 cell = future,
                 channelName = "Channel One",
                 gapOnlyRow = false,
                 isFocused = false,
-                nowMsState = mutableStateOf(now),
+                nowMsState = nowMsState,
                 channelId = "ch1",
                 scores = emptyList(),
                 windowStartUtcMillis = now,
@@ -184,6 +185,7 @@ class MechanismSemanticsTest {
             title = null
         )
         val requester = FocusRequester()
+        val nowMsState = mutableStateOf(now)
         var gapComposed = false
         composeRule.setContent {
             gapComposed = true
@@ -192,7 +194,7 @@ class MechanismSemanticsTest {
                 channelName = "Channel One",
                 gapOnlyRow = true,
                 isFocused = false,
-                nowMsState = mutableStateOf(now),
+                nowMsState = nowMsState,
                 channelId = "ch1",
                 scores = emptyList(),
                 windowStartUtcMillis = now,
@@ -228,13 +230,14 @@ class MechanismSemanticsTest {
             title = "Armed Show"
         )
         val requester = FocusRequester()
+        val nowMsState = mutableStateOf(now)
         composeRule.setContent {
             ProgramCell(
                 cell = armed,
                 channelName = "Channel One",
                 gapOnlyRow = false,
                 isFocused = false,
-                nowMsState = mutableStateOf(now),
+                nowMsState = nowMsState,
                 channelId = "ch1",
                 scores = emptyList(),
                 windowStartUtcMillis = now,

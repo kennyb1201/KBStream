@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 @Composable
 fun SyncSection() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val lastSync by SupabaseSync.lastSyncAtMs.collectAsStateWithLifecycle()
     val syncError by SupabaseSync.syncError.collectAsStateWithLifecycle()
@@ -318,7 +319,7 @@ fun SyncSection() {
                                     ) {
                                         is SupabaseSync.DeleteAccountResult.Deleted -> {
                                             deleteMessage =
-                                                context.getString(R.string.sync_account_deleted)
+                                                kbResources.getString(R.string.sync_account_deleted)
                                             deleteFailed = false
                                             deleteOpen = false
                                         }

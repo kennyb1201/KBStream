@@ -271,8 +271,8 @@ internal class PlayerPanelSection(
             // the other.
             syncLabel?.text = activity.getString(
                 R.string.player_audio_delay_subtitle_offset,
-                PlayerTrackBridge.audioDelayMs,
-                PlayerTrackBridge.subtitleOffsetMs
+                PlayerTrackBridge.audioDelayMs.toString(),
+                PlayerTrackBridge.subtitleOffsetMs.toString()
             )
 
             rebuildTrackRows(force = false)

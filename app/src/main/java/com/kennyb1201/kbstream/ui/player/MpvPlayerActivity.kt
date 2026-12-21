@@ -965,7 +965,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 advanceToPendingNext()
                 return
             }
-            nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
+            nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
             // Drains with the number above it (see the Exo engine's twin).
             nextUpCountdownBar?.progress = nextUpCountdownRemaining
             nextUpCountdownHandler.postDelayed(this, 1_000L)
@@ -3107,7 +3107,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * played belongs to the INFO readout (see [diagnosticsText]).
      */
     private fun updateControlsInfo() {
-        speedButton?.text = getString(R.string.player_1_value, playbackSpeed)
+        speedButton?.text = getString(R.string.player_1_value, playbackSpeed.toString())
         aspectButton?.text = ASPECT_MODES.getOrElse(resizeModeIndex) { "Fit" }
         // This runs as the file opens and whenever a title fact changes, which
         // is exactly when the now-playing card needs to be told: the tick in
@@ -3534,7 +3534,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // picking one downloads it and hands the file to mpv.
                 val onlineRows = onlineSubResults.map { hit ->
                     PickerItem(
-                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads),
+                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads.toString()),
                         onClick = {
                             dismissPicker()
                             downloadOnlineSubtitle(hit)
@@ -3591,7 +3591,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 pickerTitle?.text = getString(R.string.search_speed)
                 SPEED_OPTIONS.map { speed ->
                     PickerItem(
-                        label = getString(R.string.search_1_value, speed),
+                        label = getString(R.string.search_1_value, speed.toString()),
                         isSelected = speed == playbackSpeed,
                         onClick = {
                             chooseSpeed(speed)
@@ -6408,7 +6408,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpShowTitle?.visibility = android.view.View.VISIBLE
             nextUpShowTitle?.text = itemName
         }
-        nextUpEpisodeLabel?.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason, targetEpisode)
+        nextUpEpisodeLabel?.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason.toString(), targetEpisode.toString())
         // The Up Next card's title is the same label the chrome prints (audit
         // 2026-11-30, P2).
         nextUpEpisodeTitle?.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
@@ -6467,7 +6467,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         nextUpCountdownHeld = false
         nextUpCountdownRemaining = NEXT_UP_COUNTDOWN_SECONDS
-        nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
+        nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
         nextUpCountdown?.setTextColor(getColor(R.color.kb_text_lo))
         nextUpCountdownBar?.max = NEXT_UP_COUNTDOWN_SECONDS
         nextUpCountdownBar?.progress = NEXT_UP_COUNTDOWN_SECONDS

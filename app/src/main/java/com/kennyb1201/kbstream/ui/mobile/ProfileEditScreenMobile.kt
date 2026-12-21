@@ -116,6 +116,7 @@ fun ProfileEditScreenMobile(
     onDone: () -> Unit
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val feedback = rememberKBFeedback()
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
 
@@ -238,7 +239,7 @@ fun ProfileEditScreenMobile(
         parentPinError = null
         if (refused && wasGated) {
             feedback.show(
-                text = context.getString(R.string.profile_edit_parent_pin_needed),
+                text = kbResources.getString(R.string.profile_edit_parent_pin_needed),
                 isError = true
             )
         }
@@ -262,7 +263,7 @@ fun ProfileEditScreenMobile(
     val deleteProfile: (ProfileManager.Profile) -> Unit = { target ->
         if (KidsGate.deleteNeedsPin(target, ProfileManager.activeProfile.value)) {
             gateWithParentPin(
-                context.getString(R.string.profile_edit_required_delete),
+                kbResources.getString(R.string.profile_edit_required_delete),
                 target
             ) {
                 ProfileManager.delete(context, target.id)
@@ -290,13 +291,13 @@ fun ProfileEditScreenMobile(
             if (!currentOk || !newPinOk) {
                 feedback.show(
                     text = when {
-                        !currentOk -> context.getString(
+                        !currentOk -> kbResources.getString(
                             R.string.profile_edit_current_pin_incorrect
                         )
-                        pinChanged && newPinInput.length != 4 -> context.getString(
+                        pinChanged && newPinInput.length != 4 -> kbResources.getString(
                             R.string.profile_edit_new_pin_invalid
                         )
-                        else -> context.getString(R.string.profile_edit_pins_mismatch)
+                        else -> kbResources.getString(R.string.profile_edit_pins_mismatch)
                     },
                     isError = true
                 )
@@ -312,7 +313,7 @@ fun ProfileEditScreenMobile(
             // the stored list could not be read, not that a profile now exists.
             if (created == null) {
                 feedback.show(
-                    text = context.getString(R.string.profile_edit_unreadable),
+                    text = kbResources.getString(R.string.profile_edit_unreadable),
                     isError = true
                 )
                 return@save
@@ -405,7 +406,7 @@ fun ProfileEditScreenMobile(
                                 // kids sandbox, opens only with the parent PIN.
                                 if (KidsGate.hasOwnPin(p) || KidsGate.isKids(p)) {
                                     gateWithParentPin(
-                                        context.getString(
+                                        kbResources.getString(
                                             R.string.profile_edit_required_edit,
                                             p.name
                                         ),
@@ -845,7 +846,7 @@ fun ProfileEditScreenMobile(
                     // stays, but it now raises the prompt's CREATE shape and
                     // runs this save once the parent PIN is written.
                     parentPinPromptGated = false
-                    parentPinPromptWhy = context.getString(
+                    parentPinPromptWhy = kbResources.getString(
                         R.string.profile_edit_parent_pin_protect_reason
                     )
                     parentPinGateTarget = editing
@@ -884,9 +885,9 @@ fun ProfileEditScreenMobile(
                 ) {
                     gateWithParentPin(
                         if (lockBeingSet) {
-                            context.getString(R.string.profile_edit_required_set_limit)
+                            kbResources.getString(R.string.profile_edit_required_set_limit)
                         } else {
-                            context.getString(R.string.profile_edit_required_change)
+                            kbResources.getString(R.string.profile_edit_required_change)
                         },
                         editing
                     ) { saveProfile() }

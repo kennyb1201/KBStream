@@ -7746,11 +7746,12 @@ fun HomeScreen(
     val drawBuiltinRail: @Composable (key: String, upHook: ((FocusRequester) -> Unit)?) -> Unit =
         { key, upHook ->
             val builtinContext = LocalContext.current
+            val kbResources = androidx.compose.ui.platform.LocalResources.current
             val title = builtinRailTitle(
                 key,
                 com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
                     .builtinDefaultTitle(builtinContext, key)
-                    ?: builtinContext.getString(R.string.home_rail_upcoming)
+                    ?: kbResources.getString(R.string.home_rail_upcoming)
             )
             if (
                 key ==
@@ -8608,6 +8609,7 @@ fun HomeScreen(
 
                                     is com.kennyb1201.kbstream.ui.kb.HomeEntry.BrowseRail -> {
                                         val homeShortcutContext = androidx.compose.ui.platform.LocalContext.current
+                                        val homeShortcutResources = androidx.compose.ui.platform.LocalResources.current
                                         com.kennyb1201.kbstream.ui.kb.KBHomeBrowseRail(
                                             shortcuts = e.rail.shortcuts,
                                             artByKey = kbState.browseShortcutArt,
@@ -8626,7 +8628,7 @@ fun HomeScreen(
                                             shortcutSemanticsActions = { shortcut ->
                                                 listOf(
                                                     KBCustomAction(
-                                                        label = homeShortcutContext.getString(
+                                                        label = homeShortcutResources.getString(
                                                             R.string.library_remove_from_home
                                                         ),
                                                         destructive = true

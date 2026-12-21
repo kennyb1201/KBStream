@@ -76,6 +76,7 @@ internal fun KitsuConnectDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val connectFocusRequester = remember { FocusRequester() }
@@ -177,7 +178,7 @@ internal fun KitsuConnectDialog(
                             if (busy) return@AnimeDialogButton
                             val typedEmail = email.trim()
                             if (typedEmail.isEmpty() || password.isEmpty()) {
-                                error = context.getString(R.string.kitsu_missing_credentials)
+                                error = kbResources.getString(R.string.kitsu_missing_credentials)
                                 return@AnimeDialogButton
                             }
                             keyboard?.hide()

@@ -103,6 +103,7 @@ fun LandscapeCard(
     cardWidth: Dp? = null
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val density = LocalDensity.current
     var hasError by remember(backdropUrl) { mutableStateOf(false) }
 
@@ -233,7 +234,7 @@ fun LandscapeCard(
                         // contentDescription parameter is in scope here and
                         // would otherwise be the thing being assigned to.
                         .clearAndSetSemantics {
-                            this.contentDescription = context.getString(R.string.app_rank_1_value, rank)
+                            this.contentDescription = kbResources.getString(R.string.app_rank_1_value, rank.toString())
                         }
                 )
             }

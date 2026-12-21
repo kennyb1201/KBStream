@@ -439,8 +439,8 @@ internal class MpvSettingsSection(
 
             syncLabel?.text = activity.getString(
                 R.string.player_audio_delay_subtitle_offset,
-                activity.audioDelayMs(),
-                activity.subtitleOffsetMs()
+                activity.audioDelayMs().toString(),
+                activity.subtitleOffsetMs().toString()
             )
 
             // The tuning pills mark the OVERRIDE, not the resolved value: -1 is

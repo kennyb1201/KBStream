@@ -329,6 +329,7 @@ fun DetailScreenMobile(
 ) {
     MobileTheme {
         val context = LocalContext.current
+        val kbResources = androidx.compose.ui.platform.LocalResources.current
         val scope = rememberCoroutineScope()
         val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
         val today = remember { LocalDate.now() }
@@ -2040,9 +2041,9 @@ fun DetailScreenMobile(
                         // ViewModel decides what that means (a failed load is
                         // never fresh, so it fetches).
                         MobileStatus(
-                            title = context.getString(R.string.detail_this_title_could_not_be_loaded),
+                            title = kbResources.getString(R.string.detail_this_title_could_not_be_loaded),
                             message = error ?: "The details never arrived.",
-                            actionLabel = context.getString(R.string.action_try_again),
+                            actionLabel = kbResources.getString(R.string.action_try_again),
                             onAction = { detailRetryTick++ }
                         )
                     }
@@ -2211,9 +2212,9 @@ fun DetailScreenMobile(
                             trailerVideo?.let {
                                 KBButton(
                                     label = if (heroTrailer != null) {
-                                        context.getString(R.string.detail_stop_trailer)
+                                        kbResources.getString(R.string.detail_stop_trailer)
                                     } else {
-                                        context.getString(R.string.detail_trailer)
+                                        kbResources.getString(R.string.detail_trailer)
                                     }
                                 ) {
                                     if (heroTrailer != null) {
@@ -2255,14 +2256,14 @@ fun DetailScreenMobile(
                                 )
                                 .toMenuSemanticsActions() + listOf(
                                 KBCustomAction(
-                                    label = context.getString(
+                                    label = kbResources.getString(
                                         if (inLibrary) R.string.app_in_library else R.string.app_add_to_library
                                     )
                                 ) {
                                     LibraryAdds.toggle(context, libraryTarget) {}
                                 },
                                 KBCustomAction(
-                                    label = context.getString(R.string.app_add_to_list)
+                                    label = kbResources.getString(R.string.app_add_to_list)
                                 ) {
                                     phoneLibraryHost.openListPicker(libraryTarget)
                                 }
@@ -2306,9 +2307,9 @@ fun DetailScreenMobile(
                                         ),
                                         // The glyph says it; TalkBack hears it.
                                         contentDescription = if (inLibrary) {
-                                            context.getString(R.string.detail_remove_from_my_list)
+                                            kbResources.getString(R.string.detail_remove_from_my_list)
                                         } else {
-                                            context.getString(R.string.detail_add_to_my_list)
+                                            kbResources.getString(R.string.detail_add_to_my_list)
                                         },
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -2349,9 +2350,9 @@ fun DetailScreenMobile(
                                         // second press does; TalkBack is told.
                                         contentDescription =
                                             if (tasteSignal == TasteSignals.LIKE) {
-                                                context.getString(R.string.detail_liked_tap_to_remove_your_like)
+                                                kbResources.getString(R.string.detail_liked_tap_to_remove_your_like)
                                             } else {
-                                                context.getString(R.string.detail_like_this_title)
+                                                kbResources.getString(R.string.detail_like_this_title)
                                             },
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -2377,9 +2378,9 @@ fun DetailScreenMobile(
                                         ),
                                         contentDescription =
                                             if (tasteSignal == TasteSignals.DISLIKE) {
-                                                context.getString(R.string.detail_disliked_tap_to_remove_your_dislike)
+                                                kbResources.getString(R.string.detail_disliked_tap_to_remove_your_dislike)
                                             } else {
-                                                context.getString(R.string.detail_dislike_this_title)
+                                                kbResources.getString(R.string.detail_dislike_this_title)
                                             },
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -2426,7 +2427,7 @@ fun DetailScreenMobile(
                         // the render and the press.
                         if (remoteConnected) {
                             KBButton(
-                                label = context.getString(R.string.detail_play_on_tv),
+                                label = kbResources.getString(R.string.detail_play_on_tv),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 val sent = remoteClient.playOnTv(id, normalizedType)
@@ -2462,7 +2463,7 @@ fun DetailScreenMobile(
                             resumeInfo?.positionMs?.let { it > 0 } == true
                         ) {
                             KBButton(
-                                label = context.getString(R.string.detail_start_over),
+                                label = kbResources.getString(R.string.detail_start_over),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 openMovie(fromStart = true)
@@ -2847,7 +2848,7 @@ fun DetailScreenMobile(
                                 )
                                 val seasonSemantics = listOf(
                                     KBCustomAction(
-                                        label = context.getString(
+                                        label = kbResources.getString(
                                             if (seasonIsWatched) {
                                                 R.string.detail_mark_season_as_unwatched
                                             } else {
@@ -2946,13 +2947,13 @@ fun DetailScreenMobile(
                     // loading, error, empty.
                     when {
                         episodesLoading -> item(key = "episodesloading") {
-                            MobileStatus(message = context.getString(R.string.detail_loading_episodes))
+                            MobileStatus(message = kbResources.getString(R.string.detail_loading_episodes))
                         }
                         episodeError != null -> item(key = "episodeserror") {
                             MobileStatus(
-                                title = context.getString(R.string.detail_couldnt_load_episodes),
+                                title = kbResources.getString(R.string.detail_couldnt_load_episodes),
                                 message = episodeError.orEmpty(),
-                                actionLabel = context.getString(R.string.action_try_again),
+                                actionLabel = kbResources.getString(R.string.action_try_again),
                                 onAction = {
                                     viewModel.loadEpisodesForSeason(currentSeason)
                                 }
@@ -2981,7 +2982,7 @@ fun DetailScreenMobile(
                                 )
                             }
                         episodes.isEmpty() -> item(key = "episodesempty") {
-                            MobileStatus(message = context.getString(R.string.detail_no_episodes_found_for_this_season))
+                            MobileStatus(message = kbResources.getString(R.string.detail_no_episodes_found_for_this_season))
                         }
                     }
 
@@ -3777,9 +3778,9 @@ fun DetailScreenMobile(
                         add(
                             PosterContextAction(
                                 label = if (isSeasonWatched) {
-                                    context.getString(R.string.detail_mark_as_unwatched)
+                                    kbResources.getString(R.string.detail_mark_as_unwatched)
                                 } else {
-                                    context.getString(R.string.detail_mark_as_watched)
+                                    kbResources.getString(R.string.detail_mark_as_watched)
                                 }
                             ) {
                                 seasonMenu = null
@@ -3799,14 +3800,14 @@ fun DetailScreenMobile(
                         add(
                             PosterContextAction(
                                 label = if (wholeSeriesWatched) {
-                                    context.getString(R.string.detail_mark_entire_series_as_unwatched)
+                                    kbResources.getString(R.string.detail_mark_entire_series_as_unwatched)
                                 } else {
-                                    context.getString(R.string.detail_mark_entire_series_as_watched)
+                                    kbResources.getString(R.string.detail_mark_entire_series_as_watched)
                                 },
                                 description = if (wholeSeriesWatched) {
-                                    context.getString(R.string.detail_clear_every_season_on_this_device_and)
+                                    kbResources.getString(R.string.detail_clear_every_season_on_this_device_and)
                                 } else {
-                                    context.getString(R.string.detail_every_season_at_once_not_just_this)
+                                    kbResources.getString(R.string.detail_every_season_at_once_not_just_this)
                                 }
                             ) {
                                 seasonMenu = null
@@ -3825,8 +3826,8 @@ fun DetailScreenMobile(
                         // no page to link to (no account, no record, a movie).
                         simklPageUrl?.let { url ->
                             PosterContextAction(
-                                label = context.getString(R.string.detail_view_on_simkl),
-                                description = context.getString(R.string.detail_open_this_titles_page_on_simkl_com)
+                                label = kbResources.getString(R.string.detail_view_on_simkl),
+                                description = kbResources.getString(R.string.detail_open_this_titles_page_on_simkl_com)
                             ) {
                                 seasonMenu = null
                                 runCatching {
@@ -3883,7 +3884,7 @@ fun DetailScreenMobile(
                         if (target.fromRatingsGrid) {
                             add(
                                 PosterContextAction(
-                                    label = context.getString(R.string.detail_go_to_episode_card)
+                                    label = kbResources.getString(R.string.detail_go_to_episode_card)
                                 ) {
                                     episodeMenu = null
                                     jumpToRatingEpisode(
@@ -3899,14 +3900,14 @@ fun DetailScreenMobile(
                         ) {
                         if (target.fromRatingsGrid) {
                             add(
-                                PosterContextAction(label = context.getString(R.string.picker_play)) {
+                                PosterContextAction(label = kbResources.getString(R.string.picker_play)) {
                                     val selected = episode
                                     episodeMenu = null
                                     openEpisode(selected, target.season)
                                 }
                             )
                             add(
-                                PosterContextAction(label = context.getString(R.string.detail_play_manually)) {
+                                PosterContextAction(label = kbResources.getString(R.string.detail_play_manually)) {
                                     val selected = episode
                                     episodeMenu = null
                                     openEpisode(
@@ -3918,9 +3919,9 @@ fun DetailScreenMobile(
                             )
                             add(
                                 PosterContextAction(
-                                    label = context.getString(R.string.detail_play_from_beginning),
+                                    label = kbResources.getString(R.string.detail_play_from_beginning),
                                     description =
-                                        context.getString(R.string.detail_start_this_episode_over_from_the_beginning)
+                                        kbResources.getString(R.string.detail_start_this_episode_over_from_the_beginning)
                                 ) {
                                     val selected = episode
                                     episodeMenu = null
@@ -3935,9 +3936,9 @@ fun DetailScreenMobile(
                         add(
                             PosterContextAction(
                                 label = if (isEpisodeWatched) {
-                                    context.getString(R.string.detail_mark_as_unwatched)
+                                    kbResources.getString(R.string.detail_mark_as_unwatched)
                                 } else {
-                                    context.getString(R.string.detail_mark_as_watched)
+                                    kbResources.getString(R.string.detail_mark_as_watched)
                                 }
                             ) {
                                 episodeMenu = null
@@ -3963,9 +3964,9 @@ fun DetailScreenMobile(
                             add(
                                 PosterContextAction(
                                     label = if (isEpisodeWatched) {
-                                        context.getString(R.string.detail_mark_previous_as_unwatched)
+                                        kbResources.getString(R.string.detail_mark_previous_as_unwatched)
                                     } else {
-                                        context.getString(R.string.detail_mark_previous_as_watched)
+                                        kbResources.getString(R.string.detail_mark_previous_as_watched)
                                     }
                                 ) {
                                     episodeMenu = null
@@ -3986,9 +3987,9 @@ fun DetailScreenMobile(
                         add(
                             PosterContextAction(
                                 label = if (isSeasonWatched) {
-                                    context.getString(R.string.detail_mark_season_as_unwatched)
+                                    kbResources.getString(R.string.detail_mark_season_as_unwatched)
                                 } else {
-                                    context.getString(R.string.detail_mark_season_as_watched)
+                                    kbResources.getString(R.string.detail_mark_season_as_watched)
                                 }
                             ) {
                                 episodeMenu = null
@@ -4008,14 +4009,14 @@ fun DetailScreenMobile(
                         add(
                             PosterContextAction(
                                 label = if (wholeSeriesWatched) {
-                                    context.getString(R.string.detail_mark_entire_series_as_unwatched)
+                                    kbResources.getString(R.string.detail_mark_entire_series_as_unwatched)
                                 } else {
-                                    context.getString(R.string.detail_mark_entire_series_as_watched)
+                                    kbResources.getString(R.string.detail_mark_entire_series_as_watched)
                                 },
                                 description = if (wholeSeriesWatched) {
-                                    context.getString(R.string.detail_clear_every_season_on_this_device_and)
+                                    kbResources.getString(R.string.detail_clear_every_season_on_this_device_and)
                                 } else {
-                                    context.getString(R.string.detail_every_season_at_once_not_just_this)
+                                    kbResources.getString(R.string.detail_every_season_at_once_not_just_this)
                                 }
                             ) {
                                 episodeMenu = null
@@ -4031,9 +4032,9 @@ fun DetailScreenMobile(
                         if (!target.fromRatingsGrid) {
                         add(
                             PosterContextAction(
-                                label = context.getString(R.string.detail_play_from_beginning),
+                                label = kbResources.getString(R.string.detail_play_from_beginning),
                                 description =
-                                    context.getString(R.string.detail_start_this_episode_over_from_the_beginning)
+                                    kbResources.getString(R.string.detail_start_this_episode_over_from_the_beginning)
                             ) {
                                 val selected = episode
                                 episodeMenu = null
@@ -4046,7 +4047,7 @@ fun DetailScreenMobile(
                         )
                         add(
                             PosterContextAction(
-                                label = context.getString(R.string.detail_play_manually)
+                                label = kbResources.getString(R.string.detail_play_manually)
                             ) {
                                 val selected = episode
                                 episodeMenu = null
@@ -4086,8 +4087,8 @@ fun DetailScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
-                            label = context.getString(R.string.action_go_to_details),
-                            description = context.getString(R.string.action_open_detail_page)
+                            label = kbResources.getString(R.string.action_go_to_details),
+                            description = kbResources.getString(R.string.action_open_detail_page)
                         ) {
                             val selected = target
                             posterMenu = null
@@ -4103,14 +4104,14 @@ fun DetailScreenMobile(
                         },
                         PosterContextAction(
                             label = if (isWatched) {
-                                context.getString(R.string.detail_mark_as_unwatched)
+                                kbResources.getString(R.string.detail_mark_as_unwatched)
                             } else {
-                                context.getString(R.string.detail_mark_as_watched)
+                                kbResources.getString(R.string.detail_mark_as_watched)
                             },
                             description = if (isWatched) {
-                                context.getString(R.string.detail_clear_this_titles_watched_state)
+                                kbResources.getString(R.string.detail_clear_this_titles_watched_state)
                             } else {
-                                context.getString(R.string.detail_mark_this_title_watched_everywhere)
+                                kbResources.getString(R.string.detail_mark_this_title_watched_everywhere)
                             }
                         ) {
                             val selected = target

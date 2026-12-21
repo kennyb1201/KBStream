@@ -370,7 +370,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                 advanceToPendingNext()
                 return
             }
-            nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
+            nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
             nextUpCountdownHandler.postDelayed(this, 1_000L)
         }
     }
@@ -1801,7 +1801,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             nextUpShowTitle?.visibility = View.VISIBLE
             nextUpShowTitle?.text = itemName
         }
-        nextUpEpisodeLabel?.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason, targetEpisode)
+        nextUpEpisodeLabel?.text = getString(R.string.player_season_1_value_episode_2_value, targetSeason.toString(), targetEpisode.toString())
         // The Up Next card's title is the same label the chrome prints (audit
         // 2026-11-30, P2).
         nextUpEpisodeTitle?.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
@@ -1854,7 +1854,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
         nextUpCountdownHeld = false
         nextUpCountdownRemaining = NEXT_UP_COUNTDOWN_SECONDS
-        nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining)
+        nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
         nextUpCountdown?.setTextColor(getColor(R.color.kb_text_lo))
         nextUpCountdownHandler.postDelayed(nextUpCountdownRunnable, 1_000L)
     }

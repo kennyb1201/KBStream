@@ -709,6 +709,7 @@ fun SearchScreen(
             if (query.isBlank() || (!isLoading && totalCount == 0 && searchError == null)) {
                 item(key = "browse_browser") {
                     val browseSemanticsContext = androidx.compose.ui.platform.LocalContext.current
+                    val kbResources = androidx.compose.ui.platform.LocalResources.current
                     SearchBrowseBrowser(
                         viewModel = viewModel,
                         categories = browseCategories,
@@ -742,7 +743,7 @@ fun SearchScreen(
                             )
                             listOf(
                                 KBCustomAction(
-                                    label = browseSemanticsContext.getString(
+                                    label = kbResources.getString(
                                         if (onHome) {
                                             R.string.library_remove_from_home
                                         } else {
@@ -752,7 +753,7 @@ fun SearchScreen(
                                     destructive = onHome
                                 ) { toggleBrowseChipHome(categoryKey, entry) },
                                 KBCustomAction(
-                                    label = browseSemanticsContext.getString(R.string.search_hide),
+                                    label = kbResources.getString(R.string.search_hide),
                                     destructive = true
                                 ) { hideBrowseChipFromRail(categoryKey, entry) }
                             )
@@ -765,7 +766,7 @@ fun SearchScreen(
                             if (hiddenCount > 0) {
                                 listOf(
                                     KBCustomAction(
-                                        label = browseSemanticsContext.getString(
+                                        label = kbResources.getString(
                                             R.string.search_unhide_all_count,
                                             hiddenCount
                                         )

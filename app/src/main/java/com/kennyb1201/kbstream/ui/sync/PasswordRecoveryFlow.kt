@@ -83,6 +83,7 @@ internal object PasswordRecovery {
 @Composable
 fun PasswordRecoveryHost() {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     val link by PasswordRecovery.link.collectAsStateWithLifecycle()
     val current = link ?: return
@@ -154,7 +155,7 @@ fun PasswordRecoveryHost() {
                             enabled = !busy && password.length >= 6 && password == confirm,
                             onClick = {
                                 if (password != confirm) {
-                                    message = context.getString(
+                                    message = kbResources.getString(
                                         R.string.recovery_passwords_mismatch
                                     )
                                     failed = true
@@ -270,6 +271,7 @@ fun ForgotPasswordControl(email: String, modifier: Modifier = Modifier) {
 @Composable
 fun ChangePasswordControl(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
@@ -309,11 +311,11 @@ fun ChangePasswordControl(modifier: Modifier = Modifier) {
                         current = ""
                         next = ""
                         message = result.getOrNull()
-                            ?: context.getString(R.string.change_password_done)
+                            ?: kbResources.getString(R.string.change_password_done)
                         failed = false
                     } else {
                         message = result.exceptionOrNull()?.message
-                            ?: context.getString(R.string.change_password_failed)
+                            ?: kbResources.getString(R.string.change_password_failed)
                         failed = true
                     }
                 }

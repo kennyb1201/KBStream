@@ -451,6 +451,7 @@ private fun OnboardingAccountPanel(
     signedInFocusRequester: FocusRequester
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val syncError by SupabaseSync.syncError.collectAsStateWithLifecycle()
 
@@ -634,7 +635,7 @@ private fun OnboardingAccountPanel(
                         credentialsValid = credentialsValid,
                         busy = busy,
                         onBlocked = {
-                            blockedNote = context.getString(
+                            blockedNote = kbResources.getString(
                                 R.string.onboarding_invalid_credentials_note
                             )
                         }
@@ -646,7 +647,7 @@ private fun OnboardingAccountPanel(
                         credentialsValid = credentialsValid,
                         busy = busy,
                         onBlocked = {
-                            blockedNote = context.getString(
+                            blockedNote = kbResources.getString(
                                 R.string.onboarding_invalid_credentials_note
                             )
                         }

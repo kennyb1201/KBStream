@@ -103,6 +103,7 @@ fun ProfilePickerScreen(
     }
 
     val pickerContext = androidx.compose.ui.platform.LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     val active by ProfileManager.activeProfile.collectAsStateWithLifecycle()
     // A blob this build cannot read is not "no profiles": the list is still on
@@ -608,11 +609,11 @@ fun ProfilePickerScreen(
                         KBButton(label = stringResource(R.string.action_save), enabled = true) {
                             val failure = when {
                                 !ProfileManager.isValidPin(exitGateNew) ->
-                                    pickerContext.getString(
+                                    kbResources.getString(
                                         R.string.profile_picker_pin_invalid
                                     )
                                 exitGateNew != exitGateConfirm ->
-                                    pickerContext.getString(
+                                    kbResources.getString(
                                         R.string.profile_picker_pin_mismatch
                                     )
                                 else -> null

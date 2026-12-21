@@ -1847,6 +1847,7 @@ fun AppRoot(
     val transitionMs = screenTransitionMs(rememberReducedMotion())
 
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     // The activity this composition is hosted in. Asked for through
     // LocalActivity rather than by casting the Context: a Context is not
     // guaranteed to BE an Activity (ContextCastToActivity), and a themed
@@ -4739,7 +4740,7 @@ fun AppRoot(
                             StreamsTarget(
                                 contentType = "series",
                                 streamId = "$id:$season:$episode",
-                                title = context.getString(
+                                title = kbResources.getString(
                                     R.string.app_series_episode_title,
                                     title,
                                     season,

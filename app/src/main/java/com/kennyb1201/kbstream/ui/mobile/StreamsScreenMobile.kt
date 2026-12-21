@@ -180,6 +180,7 @@ fun StreamsScreenMobile(
         // episode while the feature is switched off (spec F4c).
         val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
         val context = LocalContext.current
+        val kbResources = androidx.compose.ui.platform.LocalResources.current
         val matchContext = remember(
             context,
             streams,
@@ -270,12 +271,12 @@ fun StreamsScreenMobile(
                 val resolved = result.stream
                 if (resolved == null) {
                     val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
-                        context.getString(
+                        kbResources.getString(
                             R.string.app_that_source_s_pack_doesn_t_contain,
                             torBoxRequest.seasonEpisodeLabel
                         )
                     } else {
-                        context.getString(R.string.app_torbox_could_not_prepare_this_source)
+                        kbResources.getString(R.string.app_torbox_could_not_prepare_this_source)
                     }
                     showPillToast(context, message)
                     return@launch

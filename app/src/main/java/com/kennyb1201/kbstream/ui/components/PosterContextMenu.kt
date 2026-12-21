@@ -756,6 +756,7 @@ fun PosterContextMenu(
     preserveActionOrder: Boolean = false
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val host = LocalPosterMenuHost.current
 
     // Tell the shell/Home/glide that a modal menu is up for as long as this
@@ -909,16 +910,16 @@ fun PosterContextMenu(
                     description = if (librarySaved) {
                         stringResource(R.string.app_already_on_this_profiles_my_list)
                     } else {
-                        context.getString(R.string.poster_save_to_my_list) +
+                        kbResources.getString(R.string.poster_save_to_my_list) +
                             LibraryAdds.mirrorSuffix(context)
                     }
                 ) {
                     LibraryAdds.add(context, target) { added ->
                         feedback.show(
                             text = if (added) {
-                                context.getString(R.string.poster_added_to_my_list, target.title)
+                                kbResources.getString(R.string.poster_added_to_my_list, target.title)
                             } else {
-                                context.getString(R.string.poster_couldnt_add_title, target.title)
+                                kbResources.getString(R.string.poster_couldnt_add_title, target.title)
                             },
                             isError = !added
                         )
@@ -977,9 +978,9 @@ fun PosterContextMenu(
                     }
                     feedback.show(
                         text = if (nowOn) {
-                            context.getString(R.string.poster_reminder_on, libraryTarget.title)
+                            kbResources.getString(R.string.poster_reminder_on, libraryTarget.title)
                         } else {
-                            context.getString(R.string.poster_reminder_off, libraryTarget.title)
+                            kbResources.getString(R.string.poster_reminder_off, libraryTarget.title)
                         }
                     )
                 }
@@ -1065,7 +1066,7 @@ fun PosterContextMenu(
                         // removes content from EVERY screen is precisely the
                         // kind of action that needs one.
                         feedback.show(
-                            text = context.getString(R.string.poster_hidden_title, target.title),
+                            text = kbResources.getString(R.string.poster_hidden_title, target.title),
                             actionLabel = undoLabel,
                             onAction = { HiddenTitles.unhide(context, hiddenKeys) }
                         )

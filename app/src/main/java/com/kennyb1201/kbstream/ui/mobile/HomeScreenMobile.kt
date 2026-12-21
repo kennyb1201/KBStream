@@ -321,6 +321,7 @@ fun HomeScreenMobile(
 ) {
     MobileTheme {
         val context = LocalContext.current
+        val kbResources = androidx.compose.ui.platform.LocalResources.current
         val scope = rememberCoroutineScope()
 
         // The screen's one vertical scroll, hoisted only so the bottom bar's
@@ -601,19 +602,19 @@ fun HomeScreenMobile(
         val continueWatchingTitle = mobileBuiltinRailTitle(
             renames = kbState.arrangement.renames,
             key = KBHomeOrderPrefs.BUILTIN_CONTINUE_WATCHING,
-            fallback = context.getString(R.string.home_rail_continue_watching),
+            fallback = kbResources.getString(R.string.home_rail_continue_watching),
             context = context
         )
         val upcomingTitle = mobileBuiltinRailTitle(
             renames = kbState.arrangement.renames,
             key = KBHomeOrderPrefs.BUILTIN_UPCOMING_SCHEDULE,
-            fallback = context.getString(R.string.home_rail_upcoming),
+            fallback = kbResources.getString(R.string.home_rail_upcoming),
             context = context
         )
         val topPicksTitle = mobileBuiltinRailTitle(
             renames = kbState.arrangement.renames,
             key = KBHomeOrderPrefs.BUILTIN_TOP_PICKS_FOR_YOU,
-            fallback = context.getString(R.string.home_rail_top_picks_for_you),
+            fallback = kbResources.getString(R.string.home_rail_top_picks_for_you),
             context = context
         )
 

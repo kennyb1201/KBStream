@@ -87,6 +87,7 @@ fun ProfilePickerScreenMobile(
     onManage: () -> Unit
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     val active by ProfileManager.activeProfile.collectAsStateWithLifecycle()
     // See ProfileManager.profilesUnreadable: the TV picker draws the same line,
@@ -386,11 +387,11 @@ fun ProfilePickerScreenMobile(
                             ) {
                                 val failure = when {
                                     !ProfileManager.isValidPin(exitGateNew) ->
-                                        context.getString(
+                                        kbResources.getString(
                                             R.string.profile_picker_pin_invalid
                                         )
                                     exitGateNew != exitGateConfirm ->
-                                        context.getString(
+                                        kbResources.getString(
                                             R.string.profile_picker_pin_mismatch
                                         )
                                     else -> null

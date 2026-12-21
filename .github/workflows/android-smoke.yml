@@ -117,8 +117,7 @@ jobs:
           # because this runner is x86_64) so it can be installed here. No other
           # job passes the property, so the published APK is unchanged.
           script: |
-            ./gradlew :app:connectedReleaseAndroidTest -Pkbstream.smokeSigning --stacktrace \
-              --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
+            ./gradlew :app:connectedReleaseAndroidTest -Pkbstream.smokeSigning --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
 
       - name: Upload the test reports
         if: always()

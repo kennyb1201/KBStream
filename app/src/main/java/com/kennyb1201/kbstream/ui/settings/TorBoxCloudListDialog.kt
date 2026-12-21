@@ -98,6 +98,7 @@ fun TorBoxCloudListDialog(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var readFailed by remember { mutableStateOf(false) }
@@ -157,7 +158,7 @@ fun TorBoxCloudListDialog(
             )
             busy = false
             if (resolved == null) {
-                message = context.getString(
+                message = kbResources.getString(
                     R.string.settings_torbox_tmdb_no_match,
                     row.torrentName
                 )

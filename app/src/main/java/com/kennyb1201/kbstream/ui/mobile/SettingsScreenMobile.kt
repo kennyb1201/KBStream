@@ -3981,6 +3981,7 @@ private fun DataPaneMobile(
     onOpenYearReview: (Int?) -> Unit
 ) {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     // The QR setup transfer (spec 2026-12-08): a live five-minute attempt with a
@@ -4029,7 +4030,7 @@ private fun DataPaneMobile(
             } catch (error: Exception) {
                 importConflict = null
                 importPassphraseUsed = null
-                status = context.getString(
+                status = kbResources.getString(
                     R.string.settings_import_failed,
                     error.message ?: ""
                 )
@@ -4072,7 +4073,7 @@ private fun DataPaneMobile(
         try {
             exportLauncher.launch(name)
         } catch (_: ActivityNotFoundException) {
-            status = context.getString(R.string.settings_no_file_picker_on_this_device)
+            status = kbResources.getString(R.string.settings_no_file_picker_on_this_device)
         }
     }
 
@@ -4110,7 +4111,7 @@ private fun DataPaneMobile(
                     try {
                         importGetContent.launch("*/*")
                     } catch (_: ActivityNotFoundException) {
-                        status = context.getString(R.string.settings_no_file_picker_on_this_device)
+                        status = kbResources.getString(R.string.settings_no_file_picker_on_this_device)
                     }
                 }
             }
