@@ -2537,9 +2537,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // Digitally Released` the same, while the snapshot line read
         // `connected=yes ... needs_reconnect=no`.
         val nowMs = System.currentTimeMillis()
+        // Adoption still runs before stored rows become the floor; but a failed
+        // adoption (refused / missing token) must not hide the last good walk.
+        val usable = tokenOrRecoverRefusal() && mappedProfileId() != null
         val token = cacheToken()
         val stored = token?.let { diskCache.readRows(it, ref) }
-        if (!tokenOrRecoverRefusal() || mappedProfileId() == null) {
+        if (!usable) {
             // Stored rows are the floor: a refused token, missing token or
             // failed adoption must not hide the last good walk. Null only when
             // this device holds nothing for the list.
