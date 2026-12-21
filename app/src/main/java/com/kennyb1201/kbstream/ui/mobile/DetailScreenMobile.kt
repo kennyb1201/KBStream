@@ -151,6 +151,8 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.touch.TouchStudioChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.toMenuSemanticsActions
+import com.kennyb1201.kbstream.ui.detail.mediaOverrideMenuActions
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
@@ -2235,6 +2237,36 @@ fun DetailScreenMobile(
                             // Keep this title, after the trailer exactly as on
                             // TV: the outline bookmark fills in once it is saved,
                             // and the same control takes it back off.
+                            val phoneLibraryHost = com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost.current
+                            val phoneLibraryActions = com.kennyb1201.kbstream.ui.components
+                                .simklStatusActions(
+                                    context = context,
+                                    target = libraryTarget,
+                                    knownStatus = simklKnownStatus,
+                                    onPicked = { picked ->
+                                        simklKnownStatus = picked
+                                        libraryMenu = false
+                                    },
+                                    onCompleted = {
+                                        tmdbDetail?.id?.let { tmdbId ->
+                                            viewModel.markPosterWatched(tmdbId, normalizedType)
+                                        }
+                                    }
+                                )
+                                .toMenuSemanticsActions() + listOf(
+                                KBCustomAction(
+                                    label = context.getString(
+                                        if (inLibrary) R.string.app_in_library else R.string.app_add_to_library
+                                    )
+                                ) {
+                                    LibraryAdds.toggle(context, libraryTarget) {}
+                                },
+                                KBCustomAction(
+                                    label = context.getString(R.string.app_add_to_list)
+                                ) {
+                                    phoneLibraryHost.openListPicker(libraryTarget)
+                                }
+                            )
                             KBCard(
                                 onClick = {
                                     val wasSaved = inLibrary
@@ -2256,11 +2288,9 @@ fun DetailScreenMobile(
                                 // lists live ("Add to list…").
                                 onLongClick = { libraryMenu = true },
                                 shape = KBShapePill,
-                                // A thumb-sized plate: the glyph is 22dp inside
-                                // it, so the icon-only control still meets the
-                                // 48dp touch target every other control here
-                                // has.
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier
+                                    .kbCustomActions(phoneLibraryActions)
+                                    .size(48.dp)
                             ) {
                                 Box(
                                     modifier = Modifier.fillMaxSize(),
@@ -2809,12 +2839,36 @@ fun DetailScreenMobile(
                                         )
                                     }
                                 }
+                                val seasonNumbers = seasonNumbersFor(seasonNumber).orEmpty()
+                                val seasonWatched = watchedSeasonSet(seasonNumber)
+                                val seasonIsWatched = MobileDetailRules.allWatched(
+                                    seasonNumbers,
+                                    seasonWatched
+                                )
+                                val seasonSemantics = listOf(
+                                    KBCustomAction(
+                                        label = context.getString(
+                                            if (seasonIsWatched) {
+                                                R.string.detail_mark_season_as_unwatched
+                                            } else {
+                                                R.string.detail_mark_season_as_watched
+                                            }
+                                        )
+                                    ) {
+                                        if (seasonIsWatched) {
+                                            viewModel.markSeasonUnwatched(seasonNumber, seasonNumbers)
+                                        } else {
+                                            viewModel.markSeasonWatched(seasonNumber, seasonNumbers)
+                                        }
+                                    }
+                                )
                                 Box(
                                     modifier = Modifier
                                         .combinedClickable(
                                             onClick = seasonClick,
                                             onLongClick = seasonLongClick
                                         )
+                                        .kbCustomActions(seasonSemantics)
                                         .padding(vertical = 4.dp)
                                 ) {
                                     SeasonPosterArt(
@@ -3464,8 +3518,26 @@ fun DetailScreenMobile(
                                     key = { it.id },
                                     contentType = { "media-card" }
                                 ) { card ->
+                                    val phoneMediaType = when (activeMediaTab) {
+                                        MediaTab.POSTERS -> ImageOverrides.TYPE_POSTER
+                                        MediaTab.CLEARART, MediaTab.CHARACTER_ART -> ImageOverrides.TYPE_LOGO
+                                        else -> ImageOverrides.TYPE_BACKDROP
+                                    }
                                     MediaThumb(
                                         card = card,
+                                        semanticsActions = mediaOverrideMenuActions(
+                                            context = context,
+                                            card = card,
+                                            tab = activeMediaTab,
+                                            menuType = phoneMediaType,
+                                            hasOverride = ImageOverrides.hasOverride(
+                                                paths = overridePaths,
+                                                tmdbId = overrideTmdbId,
+                                                type = phoneMediaType
+                                            ),
+                                            overrideTmdbId = overrideTmdbId,
+                                            onDone = {}
+                                        ).toMenuSemanticsActions(),
                                         onClick = {
                                             val video = card.video
                                             when {
@@ -4864,7 +4936,8 @@ private fun ImageViewerDialog(
 private fun MediaThumb(
     card: MediaCardItem,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val width = if (card.portrait) 120.dp else 240.dp
     val height = if (card.portrait) 180.dp else 135.dp
@@ -4879,6 +4952,7 @@ private fun MediaThumb(
             .clip(KBShapeCard)
             // Neutral mid-grey for transparent PNGs (see the TV card's note).
             .background(if (card.transparent) KBLogoPlate else KBSurface)
+            .kbCustomActions(semanticsActions)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         AsyncImage(
