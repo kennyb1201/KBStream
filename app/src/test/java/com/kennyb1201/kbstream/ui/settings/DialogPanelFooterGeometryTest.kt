@@ -27,7 +27,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -316,7 +315,9 @@ class DialogPanelFooterGeometryTest {
         composeRule.waitForIdle()
         val panel = boundsOf(DIALOG_PANEL_TEST_TAG)
         assertTrue("guide search panel height must be bounded: $panel", panel.height <= 500.dp)
-        val field = composeRule.onNode(hasSetTextAction())
+        // The closeKeyboardOnBlur field starts read-only until focused, so it
+        // carries EditableText rather than the SetText action.
+        val field = composeRule.onNode(hasText("channel"))
         val fieldBounds = field.getUnclippedBoundsInRoot()
         assertTrue(
             "guide search field must have a positive size inside the panel: " +
