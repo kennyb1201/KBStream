@@ -136,6 +136,8 @@ fun LibraryCalendarPane(
     focusRequestSignal: Int = 0,
     // The pane's top controls hand Up back to the Library's sort landing chip.
     onUpToSort: (() -> Unit)? = null,
+    sort: LibrarySort = LibrarySort.ADDED,
+    focusObservation: LibraryFocusObservation? = null,
     viewModel: LibraryCalendarViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -146,6 +148,8 @@ fun LibraryCalendarPane(
         takeInitialFocus = takeInitialFocus,
         focusRequestSignal = focusRequestSignal,
         onUpToSort = onUpToSort,
+        sort = sort,
+        focusObservation = focusObservation,
         onSelect = viewModel::select,
         onPageMonth = viewModel::pageMonth,
         onGoToToday = viewModel::goToToday,
@@ -169,7 +173,9 @@ internal fun LibraryCalendarPaneContent(
     modifier: Modifier = Modifier,
     takeInitialFocus: Boolean = false,
     focusRequestSignal: Int = 0,
-    onUpToSort: (() -> Unit)? = null
+    onUpToSort: (() -> Unit)? = null,
+    sort: LibrarySort = LibrarySort.ADDED,
+    focusObservation: LibraryFocusObservation? = null
 ) {
     val touch = !FormFactor.isTv
 
@@ -211,12 +217,30 @@ internal fun LibraryCalendarPaneContent(
     var listLandRequest by remember { mutableStateOf(0) }
 
     var handledFocusSignal by remember { mutableStateOf(focusRequestSignal) }
+    var traceSortSignal by remember { mutableStateOf<LibrarySort?>(null) }
     LaunchedEffect(focusRequestSignal) {
         // Only a press AFTER composition hands focus in; re-entering the
         // Library on CALENDAR must not replay an old sort Down over the entry
         // landing on the filter chip.
         if (focusRequestSignal == handledFocusSignal) return@LaunchedEffect
         handledFocusSignal = focusRequestSignal
+        if (state.loading) {
+            traceLibraryFocus(
+                event = "sort-down",
+                filter = LibraryFilter.CALENDAR,
+                sort = sort,
+                items = state.days.values.sumOf { it.size },
+                target = "none",
+                index = null,
+                attempts = 0,
+                via = "stay",
+                observed = "sort",
+                result = "stay",
+                reason = "loading"
+            )
+        } else {
+            traceSortSignal = sort
+        }
         // Same landing node takeInitialFocus uses: the selected day cell.
         landDay = state.selected
         landRequest++
@@ -250,15 +274,36 @@ internal fun LibraryCalendarPaneContent(
         var landed = false
         var attempts = 0
         var waitBeforeAsk = false
+        var targetDay = landDay.takeIf { YearMonth.from(it) == state.month }
+            ?: state.selected
         while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
             if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
             val day = landDay.takeIf { YearMonth.from(it) == state.month }
                 ?: state.selected
+            targetDay = day
             landed = runCatching {
                 dayRequesters[day]?.requestFocus() ?: false
             }.getOrDefault(false)
             waitBeforeAsk = !landed
             attempts++
+        }
+        val pendingSort = traceSortSignal
+        if (pendingSort != null) {
+            traceSortSignal = null
+            val observed = focusObservation?.focusedCalendarDay?.toString() ?: "none"
+            traceLibraryFocus(
+                event = "sort-down",
+                filter = LibraryFilter.CALENDAR,
+                sort = pendingSort,
+                items = state.days.values.sumOf { it.size },
+                target = targetDay.toString(),
+                index = targetDay.dayOfMonth,
+                attempts = attempts,
+                via = "explicit",
+                observed = observed,
+                result = if (landed) "landed" else "failed",
+                reason = if (landed) null else "verdict-timeout"
+            )
         }
     }
 
@@ -290,6 +335,7 @@ internal fun LibraryCalendarPaneContent(
         onOpenDetails = onOpenDetails,
         onRetryShows = onRetryShows,
         onUpToSort = onUpToSort,
+        focusObservation = focusObservation,
         modifier = modifier
     )
 }
@@ -319,6 +365,7 @@ private fun CalendarPaneLayout(
     /** The shows could not be loaded: ask again without leaving the tab. */
     onRetryShows: () -> Unit,
     onUpToSort: (() -> Unit)?,
+    focusObservation: LibraryFocusObservation?,
     modifier: Modifier
 ) {
     val backToGrid = {
@@ -351,6 +398,7 @@ private fun CalendarPaneLayout(
                     onToday = onToday,
                     onEnterDayList = onEnterDayList,
                     onUpToSort = onUpToSort,
+                    focusObservation = focusObservation,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -386,6 +434,7 @@ private fun CalendarPaneLayout(
                     onToday = onToday,
                     onEnterDayList = onEnterDayList,
                     onUpToSort = onUpToSort,
+                    focusObservation = focusObservation,
                     modifier = Modifier
                         .weight(1.1f)
                         .fillMaxHeight()
@@ -433,6 +482,7 @@ private fun CalendarMonthSection(
     /** Down on the grid's bottom row: enter the day list. */
     onEnterDayList: () -> Unit,
     onUpToSort: (() -> Unit)? = null,
+    focusObservation: LibraryFocusObservation? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -458,7 +508,8 @@ private fun CalendarMonthSection(
             onOpenDay = onOpenDay,
             onPrevMonth = onPrevMonth,
             onNextMonth = onNextMonth,
-            onEnterDayList = onEnterDayList
+            onEnterDayList = onEnterDayList,
+            focusObservation = focusObservation
         )
     }
 }
@@ -637,7 +688,8 @@ private fun CalendarGrid(
     onOpenDay: () -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
-    onEnterDayList: () -> Unit
+    onEnterDayList: () -> Unit,
+    focusObservation: LibraryFocusObservation? = null
 ) {
     val rows = remember(month) { calendarCells(month).chunked(7) }
 
@@ -687,7 +739,8 @@ private fun CalendarGrid(
                                 onOpenDay = onOpenDay,
                                 onPrevMonth = onPrevMonth,
                                 onNextMonth = onNextMonth,
-                                onEnterDayList = onEnterDayList
+                                onEnterDayList = onEnterDayList,
+                                focusObservation = focusObservation
                             )
                         }
                     }
@@ -734,7 +787,8 @@ private fun CalendarDayCell(
     onOpenDay: () -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
-    onEnterDayList: () -> Unit
+    onEnterDayList: () -> Unit,
+    focusObservation: LibraryFocusObservation? = null
 ) {
     var focused by remember { mutableStateOf(false) }
 
@@ -815,6 +869,7 @@ private fun CalendarDayCell(
             .testTag("library-calendar-day-$day")
             .onFocusChanged { focusState ->
                 focused = focusState.isFocused
+                focusObservation?.onCalendarDayFocus(day, focusState.isFocused)
                 if (focusState.isFocused) onSelect(day)
             }
             .onPreviewKeyEvent { event ->

@@ -492,6 +492,10 @@ object Diagnostics {
         // tell those apart (see [LibraryRailArtTrace]). Absent until a pinned
         // rail has loaded.
         LibraryRailArtTrace.lines().forEach { report.appendLine(it) }
+        // Every Library strip-to-pane and return landing outcome, one line per
+        // press: why a Down from the sort row landed, stayed or failed (see
+        // [LibraryFocusTrace]). Absent until the viewer presses below the strip.
+        LibraryFocusTrace.lines().forEach { report.appendLine(it) }
         // The badge line of a press-of-Play resolve, which does not wait for
         // badges (spec 2026-12-11, F3). Its `awaitedMs=0` is the number the
         // autoplay budget is checked against; the picker's own `badges:` line

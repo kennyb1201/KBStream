@@ -297,6 +297,11 @@ internal class FocusHandBack(private val scope: CoroutineScope) {
     }
 }
 
+internal data class FocusLandingOutcome(
+    val landed: Boolean,
+    val attempts: Int
+)
+
 internal suspend fun landFocusOn(
     requester: FocusRequester?,
     cancelled: () -> Boolean = { false }
@@ -319,6 +324,27 @@ internal suspend fun landFocusOn(
         attempts++
     }
     return landed
+}
+
+/** Same verified landing as [landFocusOn], with the attempt count for focus traces. */
+internal suspend fun landFocusOnDetailed(
+    requester: FocusRequester?,
+    cancelled: () -> Boolean = { false }
+): FocusLandingOutcome {
+    if (requester == null) return FocusLandingOutcome(landed = false, attempts = 0)
+    val verdict = FocusLandingVerdict()
+    var landed = false
+    var attempts = 0
+    var waitBeforeAsk = false
+    while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+        if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+        if (cancelled()) return FocusLandingOutcome(false, attempts)
+        val asked = runCatching { requester.requestFocus() }.getOrDefault(false)
+        waitBeforeAsk = !asked
+        landed = verdict.accepted(asked)
+        attempts++
+    }
+    return FocusLandingOutcome(landed, attempts)
 }
 
 /**

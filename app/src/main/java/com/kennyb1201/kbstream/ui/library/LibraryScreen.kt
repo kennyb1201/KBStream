@@ -126,9 +126,11 @@ import com.kennyb1201.kbstream.ui.components.WarmGridAhead
 import com.kennyb1201.kbstream.ui.components.heroSourceElement
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
+import com.kennyb1201.kbstream.ui.browse.FocusLandingOutcome
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.browse.landFocusOnDetailed
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
@@ -197,27 +199,27 @@ internal class LibraryStripFocus(
         rowState: LazyListState,
         index: Int,
         requester: FocusRequester
-    ) {
+    ): FocusLandingOutcome {
         if (index >= 0) {
             val visible = rowState.layoutInfo.visibleItemsInfo.any { it.index == index }
             if (!visible) runCatching { rowState.scrollToItem(index) }
         }
-        landFocusOn(requester)
+        return landFocusOnDetailed(requester)
     }
 
-    suspend fun landOnFilterChip(filter: LibraryFilter) {
+    suspend fun landOnFilterChip(filter: LibraryFilter): FocusLandingOutcome {
         val index = LibraryFilter.entries.indexOf(filter)
-        landOnChip(stripState, index, filterRequester)
+        return landOnChip(stripState, index, filterRequester)
     }
 
-    suspend fun landOnTypeChip(typeFilter: TitleTypeFilter) {
+    suspend fun landOnTypeChip(typeFilter: TitleTypeFilter): FocusLandingOutcome {
         val index = TitleTypeFilter.entries.indexOf(typeFilter).takeIf { it >= 0 } ?: 0
-        landOnChip(typeState, index, typeRequester)
+        return landOnChip(typeState, index, typeRequester)
     }
 
-    suspend fun landOnSortChip(sort: LibrarySort) {
+    suspend fun landOnSortChip(sort: LibrarySort): FocusLandingOutcome {
         val index = LibrarySort.entries.indexOf(sort).takeIf { it >= 0 } ?: 0
-        landOnChip(sortState, index, sortRequester)
+        return landOnChip(sortState, index, sortRequester)
     }
 }
 
@@ -241,6 +243,7 @@ internal fun LibraryFocusStrip(
     onSetTypeFilter: (TitleTypeFilter) -> Unit,
     onSetSort: (LibrarySort) -> Unit,
     onSortDown: () -> Unit,
+    focusObservation: LibraryFocusObservation? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -456,6 +459,9 @@ internal fun LibraryFocusStrip(
                                 }
                             )
                             .testTag("library-sort-${sort.name}")
+                            .onFocusChanged {
+                                focusObservation?.onSortFocus(sort, it.isFocused)
+                            }
                     )
                 }
             }
@@ -549,6 +555,7 @@ fun LibraryScreen(
     // focusRestorer for restore semantics, with no row-level requester.
     val typeLandingRequester = remember { FocusRequester() }
     val sortLandingRequester = remember { FocusRequester() }
+    val focusObservation = remember { LibraryFocusObservation() }
     val scope = rememberCoroutineScope()
     val stripFocus = remember(
         stripState,
@@ -612,7 +619,27 @@ fun LibraryScreen(
     }
 
     fun moveToSortChip() {
-        scope.launch { stripFocus.landOnSortChip(state.sort) }
+        val filter = state.filter
+        val sort = state.sort
+        val items = libraryGridRows(state).size
+        scope.launch {
+            val outcome = stripFocus.landOnSortChip(sort)
+            val observed = if (focusObservation.focusedSort == sort) "sort" else "none"
+            val result = if (outcome.landed) "landed" else "failed"
+            traceLibraryFocus(
+                event = "up-to-sort",
+                filter = filter,
+                sort = sort,
+                items = items,
+                target = "sort:${sort.name}",
+                index = LibrarySort.entries.indexOf(sort),
+                attempts = outcome.attempts,
+                via = "explicit",
+                observed = observed,
+                result = result,
+                reason = if (outcome.landed) null else "verdict-timeout"
+            )
+        }
     }
     // What the grid reports when it has finished with the record: the place is
     // spent either way, and a return this page could not put back (the poster
@@ -883,38 +910,67 @@ fun LibraryScreen(
             onSetTypeFilter = { viewModel.setTypeFilter(it) },
             onSetSort = { viewModel.setSort(it) },
             onSortDown = {
-                when (state.filter) {
-                    LibraryFilter.ALL -> if (state.allItems.isNotEmpty()) {
-                        scope.launch {
-                            landOnFirstVisibleGridCard(
-                                state.allItems,
-                                gridState,
-                                cardFocusRequesters
+                val filter = state.filter
+                val sort = state.sort
+                val gridItems = when (filter) {
+                    LibraryFilter.ALL -> state.allItems
+                    LibraryFilter.MY_LIST -> state.localItems
+                    LibraryFilter.WATCHLIST -> state.watchlistItems
+                    LibraryFilter.LISTS -> state.selectedListItems
+                    LibraryFilter.CALENDAR -> emptyList()
+                }
+                when (filter) {
+                    LibraryFilter.ALL,
+                    LibraryFilter.MY_LIST,
+                    LibraryFilter.WATCHLIST -> {
+                        if (gridItems.isEmpty()) {
+                            val reason = when {
+                                filter in state.typeFilterEmptied -> "type-emptied"
+                                state.loading || state.remoteLoading -> "loading"
+                                else -> "empty"
+                            }
+                            traceLibraryFocus(
+                                event = "sort-down",
+                                filter = filter,
+                                sort = sort,
+                                items = 0,
+                                target = "none",
+                                index = null,
+                                attempts = 0,
+                                via = "stay",
+                                observed = "sort",
+                                result = "stay",
+                                reason = reason
                             )
-                        }
-                    }
-                    LibraryFilter.MY_LIST -> if (state.localItems.isNotEmpty()) {
-                        scope.launch {
-                            landOnFirstVisibleGridCard(
-                                state.localItems,
-                                gridState,
-                                cardFocusRequesters
-                            )
-                        }
-                    }
-                    LibraryFilter.WATCHLIST -> if (state.watchlistItems.isNotEmpty()) {
-                        scope.launch {
-                            landOnFirstVisibleGridCard(
-                                state.watchlistItems,
-                                gridState,
-                                cardFocusRequesters
-                            )
+                        } else {
+                            scope.launch {
+                                val outcome = landOnFirstVisibleGridCard(
+                                    gridItems,
+                                    gridState,
+                                    cardFocusRequesters
+                                )
+                                val observed = focusObservation.focusedCardKey ?: "none"
+                                traceLibraryFocus(
+                                    event = "sort-down",
+                                    filter = filter,
+                                    sort = sort,
+                                    items = gridItems.size,
+                                    target = outcome.key ?: "none",
+                                    index = outcome.index,
+                                    attempts = outcome.attempts,
+                                    via = "explicit",
+                                    observed = observed,
+                                    result = if (outcome.landed) "landed" else "failed",
+                                    reason = if (outcome.landed) null else "verdict-timeout"
+                                )
+                            }
                         }
                     }
                     LibraryFilter.CALENDAR -> calendarFocusSignal++
                     LibraryFilter.LISTS -> listsFocusSignal++
                 }
-            }
+            },
+            focusObservation = focusObservation
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -959,6 +1015,7 @@ fun LibraryScreen(
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
+                    focusObservation = focusObservation,
                     onUpFromTopRow = { moveToSortChip() }
                 )
             }
@@ -991,6 +1048,7 @@ fun LibraryScreen(
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
+                    focusObservation = focusObservation,
                     onUpFromTopRow = { moveToSortChip() }
                 )
             }
@@ -1037,6 +1095,7 @@ fun LibraryScreen(
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
+                    focusObservation = focusObservation,
                     onUpFromTopRow = { moveToSortChip() }
                 )
             }
@@ -1048,7 +1107,9 @@ fun LibraryScreen(
                     },
                     takeInitialFocus = calendarTakeFocus,
                     focusRequestSignal = calendarFocusSignal,
-                    onUpToSort = { moveToSortChip() }
+                    onUpToSort = { moveToSortChip() },
+                    sort = state.sort,
+                    focusObservation = focusObservation
                 )
             }
 
@@ -1103,6 +1164,8 @@ fun LibraryScreen(
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
+                    sort = state.sort,
+                    focusObservation = focusObservation,
                     focusRequestSignal = listsFocusSignal,
                     onUpToSort = { moveToSortChip() }
                 )
@@ -1289,12 +1352,21 @@ private fun libraryGridRows(state: LibraryUiState): List<LibraryItem> =
  * nothing and leaves the D-pad where it is (the sort handler already consumed
  * the press, so there is no geometric fallback to bounce to the filter row).
  */
+internal data class LibraryGridLandingResult(
+    val key: String?,
+    val index: Int,
+    val attempts: Int,
+    val landed: Boolean
+)
+
 internal suspend fun landOnFirstVisibleGridCard(
     items: List<LibraryItem>,
     gridState: LazyGridState,
     cardFocusRequesters: Map<String, FocusRequester>
-) {
-    if (items.isEmpty()) return
+): LibraryGridLandingResult {
+    if (items.isEmpty()) {
+        return LibraryGridLandingResult(key = null, index = 0, attempts = 0, landed = false)
+    }
     val keys = items.map { item -> LocalLibraryStore.dedupeKey(item) }
     if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) {
         delay(BROWSE_RETURN_FOCUS_DELAY_MS)
@@ -1306,7 +1378,8 @@ internal suspend fun landOnFirstVisibleGridCard(
     if (gridState.firstVisibleItemIndex != index) {
         runCatching { gridState.scrollToItem(index) }
     }
-    val key = keys.getOrNull(index) ?: return
+    val key = keys.getOrNull(index)
+        ?: return LibraryGridLandingResult(null, index, 0, false)
     var attempts = 0
     var landed = false
     while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
@@ -1316,6 +1389,7 @@ internal suspend fun landOnFirstVisibleGridCard(
         }.getOrDefault(false)
         attempts++
     }
+    return LibraryGridLandingResult(key, index, attempts, landed)
 }
 
 /**
@@ -1917,6 +1991,8 @@ internal fun ItemGrid(
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
     onReturnHandled: (Boolean) -> Unit,
+    // Observed focus target for landing verdicts and the library-focus trace.
+    focusObservation: LibraryFocusObservation? = null,
     // Explicit return legs from the grid: Up on the grid's top row returns to
     // the sort landing chip; Left on the first column returns to the Lists rail
     // when this grid sits beside one. Deeper rows/columns stay untouched.
@@ -2312,6 +2388,8 @@ internal fun ItemGrid(
                 onClick = cardClick,
                 onLongClick = cardLongClick,
                 testTag = "library-card-$cardKey",
+                focusObservation = focusObservation,
+                focusKey = cardKey,
                 modifier = cardModifier
             )
         }
@@ -2322,6 +2400,13 @@ internal fun ItemGrid(
  * PERSONAL LISTS: left rail of local + MDBList lists (plus a create-list
  * row), right pane of the selected list's items.
  */
+internal data class LibraryRailLandingResult(
+    val index: Int,
+    val target: String,
+    val attempts: Int,
+    val landed: Boolean
+)
+
 @Composable
 internal fun ListsPane(
     lists: List<LibraryList>,
@@ -2384,6 +2469,8 @@ internal fun ListsPane(
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
     onReturnHandled: (Boolean) -> Unit,
+    sort: LibrarySort = LibrarySort.ADDED,
+    focusObservation: LibraryFocusObservation? = null,
     // Explicit hand-off from the sort row (selected/first rail row) and the
     // return leg back to the sort landing chip.
     focusRequestSignal: Int = 0,
@@ -2416,12 +2503,20 @@ internal fun ListsPane(
     val railLandingIndex = lists.indexOfFirst { it.sameListAs(selectedList) }
         .takeIf { it >= 0 } ?: 0
 
-    suspend fun landOnRailRow() {
-        if (lists.isEmpty()) return
+    suspend fun landOnRailRow(): LibraryRailLandingResult {
+        if (lists.isEmpty()) {
+            return LibraryRailLandingResult(0, "none", 0, false)
+        }
         if (listsRailState.firstVisibleItemIndex != railLandingIndex) {
             runCatching { listsRailState.scrollToItem(railLandingIndex) }
         }
-        landFocusOn(railLandingRequester)
+        val outcome = landFocusOnDetailed(railLandingRequester)
+        return LibraryRailLandingResult(
+            index = railLandingIndex,
+            target = "row-$railLandingIndex",
+            attempts = outcome.attempts,
+            landed = outcome.landed
+        )
     }
 
     var handledFocusSignal by remember { mutableStateOf(focusRequestSignal) }
@@ -2430,7 +2525,38 @@ internal fun ListsPane(
         // over the entry landing on the filter chip.
         if (focusRequestSignal == handledFocusSignal) return@LaunchedEffect
         handledFocusSignal = focusRequestSignal
-        landOnRailRow()
+        if (lists.isEmpty()) {
+            val observed = focusObservation?.focusedRailIndex?.let { "row-$it" } ?: "none"
+            traceLibraryFocus(
+                event = "sort-down",
+                filter = LibraryFilter.LISTS,
+                sort = sort,
+                items = 0,
+                target = "none",
+                index = null,
+                attempts = 0,
+                via = "stay",
+                observed = observed,
+                result = "stay",
+                reason = if (loading || listLoading) "loading" else "empty"
+            )
+            return@LaunchedEffect
+        }
+        val outcome = landOnRailRow()
+        val observed = focusObservation?.focusedRailIndex?.let { "row-$it" } ?: "none"
+        traceLibraryFocus(
+            event = "sort-down",
+            filter = LibraryFilter.LISTS,
+            sort = sort,
+            items = lists.size,
+            target = outcome.target,
+            index = outcome.index,
+            attempts = outcome.attempts,
+            via = "explicit",
+            observed = observed,
+            result = if (outcome.landed) "landed" else "failed",
+            reason = if (outcome.landed) null else "verdict-timeout"
+        )
     }
 
     Row(modifier = Modifier.fillMaxSize()) {
@@ -2477,6 +2603,13 @@ internal fun ListsPane(
                 // delete used to highlight the row that shifted into that slot.
                 val selected = list.sameListAs(selectedList)
                 val isLandingRow = index == railLandingIndex
+                val rowKey = libraryListRowKey(list)
+                if (focused) {
+                    focusObservation?.onRailFocus(rowKey, index, true)
+                }
+                DisposableEffect(rowKey) {
+                    onDispose { focusObservation?.onRailFocus(rowKey, index, false) }
+                }
                 // The manage gesture: rename and delete for a list this app
                 // can actually change - a local list, or one of the accounts'
                 // own managed lists. A source with neither (Simkl) gets no
@@ -2554,7 +2687,10 @@ internal fun ListsPane(
                         // (see KBCard), which is what leaves the short press
                         // opening the list as it always did.
                         .then(rememberLongPressModifier(onRowLongPress))
-                        .onFocusChanged { focused = it.isFocused }
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            focusObservation?.onRailFocus(rowKey, index, it.isFocused)
+                        }
                         // Explicit rail legs: the top row's Up returns to the
                         // sort landing chip; Right enters the item grid's first
                         // visible card (or stays on the rail when it has none).
@@ -2571,13 +2707,58 @@ internal fun ListsPane(
                                     }
                                     Key.DirectionRight -> {
                                         if (listItems.isNotEmpty()) {
+                                            val itemsAtPress = listItems
                                             scope.launch {
-                                                landOnFirstVisibleGridCard(
-                                                    listItems,
+                                                val outcome = landOnFirstVisibleGridCard(
+                                                    itemsAtPress,
                                                     gridState,
                                                     cardFocusRequesters
                                                 )
+                                                val observed = focusObservation?.focusedCardKey
+                                                    ?: "none"
+                                                traceLibraryFocus(
+                                                    event = "rail-right",
+                                                    filter = LibraryFilter.LISTS,
+                                                    sort = sort,
+                                                    items = itemsAtPress.size,
+                                                    target = outcome.key ?: "none",
+                                                    index = outcome.index,
+                                                    attempts = outcome.attempts,
+                                                    via = "explicit",
+                                                    observed = observed,
+                                                    result = if (outcome.landed) {
+                                                        "landed"
+                                                    } else {
+                                                        "failed"
+                                                    },
+                                                    reason = if (outcome.landed) {
+                                                        null
+                                                    } else {
+                                                        "verdict-timeout"
+                                                    }
+                                                )
                                             }
+                                        } else {
+                                            val reason = when {
+                                                typeEmptyText != null -> "type-emptied"
+                                                loading || listLoading -> "loading"
+                                                else -> "empty"
+                                            }
+                                            val observed = focusObservation?.focusedRailIndex
+                                                ?.let { "row-$it" } ?: "none"
+                                            traceLibraryFocus(
+                                                event = "rail-right",
+                                                filter = LibraryFilter.LISTS,
+                                                sort = sort,
+                                                items = 0,
+                                                target = "none",
+                                                index = null,
+                                                attempts = 0,
+                                                via = "stay",
+                                                observed = observed,
+                                                result = "stay",
+                                                reason = reason
+                                            )
                                         }
                                         true
                                     }
@@ -2779,8 +2960,29 @@ internal fun ListsPane(
             returnTarget = returnTarget,
             returnFocusRequester = returnFocusRequester,
             onReturnHandled = onReturnHandled,
+            focusObservation = focusObservation,
             onUpFromTopRow = onUpToSort,
-            onLeftFromStart = { scope.launch { landOnRailRow() } },
+            onLeftFromStart = {
+                val itemsAtPress = listItems.size
+                scope.launch {
+                    val outcome = landOnRailRow()
+                    val observed = focusObservation?.focusedRailIndex
+                        ?.let { "row-$it" } ?: "none"
+                    traceLibraryFocus(
+                        event = "grid-left",
+                        filter = LibraryFilter.LISTS,
+                        sort = sort,
+                        items = itemsAtPress,
+                        target = outcome.target,
+                        index = outcome.index,
+                        attempts = outcome.attempts,
+                        via = "explicit",
+                        observed = observed,
+                        result = if (outcome.landed) "landed" else "failed",
+                        reason = if (outcome.landed) null else "verdict-timeout"
+                    )
+                }
+            },
             // Takes the remaining width beside the list rail; fillMaxSize
             // inside a Row measured against the whole row.
             modifier = Modifier.weight(1f)
@@ -2851,6 +3053,9 @@ private fun LibraryPosterCard(
     // Stable semantics tag on the focusable poster surface for the D-pad walk
     // test. Null elsewhere so no other screen grows a node.
     testTag: String? = null,
+    // Observed focus target for landing verdicts and the library-focus trace.
+    focusObservation: LibraryFocusObservation? = null,
+    focusKey: String? = null,
     // Carries the return focus requester on the card a Back out of Detail is
     // coming back for (see [BrowseReturnFocus]); it wraps the focusable card,
     // which is where requestFocus() resolves to.
@@ -2881,6 +3086,13 @@ private fun LibraryPosterCard(
     )
     // The tile's own focus drives the caption marquee below.
     var focused by remember { mutableStateOf(false) }
+    if (focusKey != null) {
+        DisposableEffect(focusKey) {
+            onDispose {
+                if (focused) focusObservation?.onCardFocus(focusKey, false)
+            }
+        }
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         // Fills the grid cell (a grid picks the cell width), so the caption and
@@ -2888,7 +3100,12 @@ private fun LibraryPosterCard(
         // width the cell may not have.
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (focusKey != null) {
+                    focusObservation?.onCardFocus(focusKey, it.hasFocus)
+                }
+            }
             .then(modifier)
     ) {
         GlobalPosterCard(
