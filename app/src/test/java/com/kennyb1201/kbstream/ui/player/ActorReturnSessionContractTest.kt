@@ -237,12 +237,12 @@ class ActorReturnSessionContractTest {
         assertEquals(
             "carried index is authoritative for duplicate URLs",
             1,
-            restoredSourceIndex(sources, 1, second.url, second.audioUrl)
+            restoredSourceIndex(sources, 1, second.url.orEmpty(), second.audioUrl)
         )
         assertEquals(
             "stale index falls back to URL matching",
             2,
-            restoredSourceIndex(sources, 99, third.url, third.audioUrl)
+            restoredSourceIndex(sources, 99, third.url.orEmpty(), third.audioUrl)
         )
     }
 
@@ -271,7 +271,7 @@ class ActorReturnSessionContractTest {
                 sources = listOf(row),
                 addons = listOf("Addon"),
                 currentSourceIndex = 0
-            ).copy(streamBitrate = bitrate, url = row.url, audioUrl = row.audioUrl)
+            ).copy(streamBitrate = bitrate, url = row.url.orEmpty(), audioUrl = row.audioUrl)
             val restored = ticket.toPlayer(returnTo = Screen.Home)
             val restoredRow = restored.sources.getOrNull(restored.currentSourceIndex)
             assertNotNull("return session must carry the playing row", restoredRow)
