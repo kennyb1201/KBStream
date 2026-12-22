@@ -313,7 +313,11 @@ data class ResolvedEpisode(
     /** TMDB guest stars with photos and character names, in payload order. */
     val guestCast: List<TmdbCastMember> = emptyList(),
     /** TMDB Director/Writer credits for this episode, merged per person. */
-    val episodeCrew: List<EpisodeCrewCredit> = emptyList()
+    val episodeCrew: List<EpisodeCrewCredit> = emptyList(),
+    /** TMDB vote count when the season payload carries one; null otherwise. */
+    val voteCount: Int? = null,
+    /** Panel-side widened crew (Director/Writer/Creator/Producer/EP/Composer). */
+    val panelCrew: List<EpisodeCrewCredit> = emptyList()
 )
 
 /**
@@ -4178,9 +4182,11 @@ class TmdbRepository private constructor(context: Context) :
                 runtimeMinutes = ep.runtime,
                 airDate = ep.airDate,
                 voteAverage = ep.voteAverage,
+                voteCount = ep.voteCount,
                 episodeType = ep.episodeType?.trim()?.takeIf { it.isNotBlank() },
                 guestCast = ep.normalizedEpisodeGuestStars(),
-                episodeCrew = ep.normalizedEpisodeCrew()
+                episodeCrew = ep.normalizedEpisodeCrew(),
+                panelCrew = ep.normalizedEpisodePanelCrew()
             )
         }
 

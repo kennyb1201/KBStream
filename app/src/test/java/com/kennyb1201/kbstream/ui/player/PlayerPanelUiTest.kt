@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -15,6 +16,7 @@ import com.kennyb1201.kbstream.data.player.PlayerPanelCrew
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
+import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,10 +77,15 @@ class PlayerPanelUiTest {
     private fun panelTexts(layer: View): List<String> =
         descendants(panelContent(layer)).filterIsInstance<TextView>().map { it.text.toString() }
 
-    /** Focusable, clickable views inside the extension = the TV chain stops. */
+    /** Focusable, clickable views inside the extension = the clickable stops. */
     private fun interactiveStops(layer: View): List<View> =
         descendants(layer.findViewById(R.id.chrome_panel_extension))
             .filter { it.isFocusable && it.isClickable && it !is ScrollView }
+
+    /** Every D-pad/TalkBack focus stop inside the extension, painted order. */
+    private fun panelFocusStops(layer: View): List<View> =
+        descendants(panelContent(layer))
+            .filter { it.isFocusable && it !is ScrollView && it !is HorizontalScrollView }
 
     private fun castTiles(layer: View): List<View> {
         val row = layer.findViewById<ViewGroup>(R.id.chrome_cast_row)
@@ -179,7 +186,14 @@ class PlayerPanelUiTest {
         assertTrue(texts.contains(context.context.getString(R.string.panel_previously_on)))
         assertTrue(texts.contains(context.context.getString(R.string.panel_chapters)))
         assertTrue(texts.contains(context.context.getString(R.string.panel_bonus_videos)))
-        assertTrue(texts.any { it.contains("The Long Goodbye") })
+        assertFalse(
+            "About dedupes the overlay title instead of repeating it",
+            texts.any { it == "The Long Goodbye" }
+        )
+        assertFalse(
+            "About dedupes the overlay overview instead of repeating it",
+            texts.any { it.contains("A long episode overview") }
+        )
         assertTrue(texts.any { it.contains(context.context.getString(R.string.panel_runtime, 47)) })
         assertTrue(texts.any { it.contains(context.context.getString(R.string.panel_rating, 8.4)) })
         assertTrue(texts.any { it.contains(context.context.getString(R.string.panel_badge_season)) })
@@ -266,18 +280,20 @@ class PlayerPanelUiTest {
         openPanelFromFirstCast(layer)
         val extension = layer.findViewById<View>(R.id.chrome_panel_extension)
         assertEquals(View.VISIBLE, extension.visibility)
-        val stops = interactiveStops(layer)
-        assertEquals(1, stops.size)
-        val chapter = stops.first()
-        assertEquals("chapter row is first focusable stop when crew is absent", chapter, layer.findFocus())
-        assertEquals(castTiles(layer).first().id, chapter.nextFocusUpId)
+        val stops = panelFocusStops(layer)
+        assertEquals("top stop + chapter", 2, stops.size)
+        val top = stops.first()
+        val chapter = stops.last()
+        assertEquals("top stop is the entry focus when About is absent", top, layer.findFocus())
+        assertEquals(castTiles(layer).first().id, top.nextFocusUpId)
+        assertEquals(chapter.id, top.nextFocusDownId)
+        assertEquals(top.id, chapter.nextFocusUpId)
         assertEquals(R.id.chrome_seekbar, chapter.nextFocusDownId)
         // No crew, video, keyword, awards, review, origin or previously-on shell.
         val texts = panelTexts(layer)
         listOf(
             R.string.panel_crew,
             R.string.panel_bonus_videos,
-            R.string.panel_about,
             R.string.panel_previously_on
         ).forEach { res ->
             assertFalse(texts.contains(context.getString(res)))
@@ -332,8 +348,8 @@ class PlayerPanelUiTest {
             seek.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
         )
         assertEquals(View.VISIBLE, extension.visibility)
-        val first = interactiveStops(layer).first()
-        assertEquals(first, layer.findFocus())
+        val first = panelFocusStops(layer).first()
+        assertEquals("top stop is the entry focus on cast-empty entry", first, layer.findFocus())
         assertEquals(R.id.chrome_seekbar, first.nextFocusUpId)
         first.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         assertEquals(View.GONE, extension.visibility)
@@ -400,7 +416,7 @@ class PlayerPanelUiTest {
         val firstChapter = stops[2] as TextView
         val currentChapter = stops[3] as TextView
         assertEquals(host.context.getColor(R.color.kb_text_hi), firstChapter.currentTextColor)
-        assertEquals(host.context.getColor(R.color.kb_accent), currentChapter.currentTextColor)
+        assertEquals(themeAccentColor(host.context), currentChapter.currentTextColor)
         currentChapter.performClick()
         assertTrue(host.calls.contains("seek:1200000"))
         assertEquals(View.GONE, layer.findViewById<View>(R.id.chrome_panel_extension).visibility)
@@ -435,7 +451,7 @@ class PlayerPanelUiTest {
     // ── TV focus chain + overlay look ─────────────────────────────────────
 
     @Test
-    fun `TV focus chain matches painted order and excludes non-interactive sections`() {
+    fun `TV focus chain matches painted order with top stop and excludes non-interactive sections`() {
         val host = baseHost(richEpisodePanel())
         val layer = inflateChrome()
         val chrome = PlayerChrome(layer, host)
@@ -451,35 +467,38 @@ class PlayerPanelUiTest {
         assertEquals(View.VISIBLE, extension.visibility)
 
         val tile0 = castTiles(layer).first()
-        val stops = interactiveStops(layer)
-        val crew0 = stops[0]
-        val crew1 = stops[1]
-        val chapter0 = stops[2]
-        val chapter1 = stops[3]
-        val video0 = stops[4]
-        val video1 = stops[5]
+        val focusStops = panelFocusStops(layer)
+        val topStop = focusStops[0]
+        val crew0 = focusStops[1]
+        val crew1 = focusStops[2]
+        val chapter0 = focusStops[3]
+        val chapter1 = focusStops[4]
+        val video0 = focusStops[5]
+        val video1 = focusStops[6]
+        assertEquals("top stop is not clickable", false, topStop.isClickable)
 
-        // Down past the cast tile enters the first crew tile.
-        assertEquals(crew0, layer.findFocus())
-        val byId = stops.associateBy { it.id }
+        // Down past the cast tile lands at the top stop, not at crew.
+        assertEquals(topStop, layer.findFocus())
+        val scroll = (extension.getChildAt(0) as ScrollView)
+        assertEquals(0, scroll.scrollY)
+        val byId = focusStops.associateBy { it.id }
+        assertEquals(tile0.id, topStop.nextFocusUpId)
+        assertEquals(crew0.id, topStop.nextFocusDownId)
         // Horizontal band walks Left/Right inside the crew row.
         assertEquals(crew1.id, crew0.nextFocusRightId)
         assertEquals(crew0.id, crew1.nextFocusLeftId)
         assertEquals(View.NO_ID, crew1.nextFocusRightId)
-        // Up from the first tile returns to the cast tile that opened the panel.
-        assertEquals(tile0.id, crew0.nextFocusUpId)
-        assertEquals(tile0.id, crew1.nextFocusUpId)
-        // Down walks the vertical stops in painted order, never landing on a
-        // non-interactive line.
+        assertEquals(topStop.id, crew0.nextFocusUpId)
+        assertEquals(topStop.id, crew1.nextFocusUpId)
+        // Down walks the vertical stops in painted order, starting at top.
         val downWalk = mutableListOf<View>()
-        var cursor: View? = crew0
+        var cursor: View? = topStop
         while (cursor != null) {
             downWalk += cursor
             val nextId = cursor.nextFocusDownId
             cursor = if (nextId == R.id.chrome_seekbar) null else byId[nextId]
         }
-        assertEquals(listOf(crew0, chapter0, chapter1, video0, video1), downWalk)
-        // Down moves to the next painted interactive stop, not a sibling tile.
+        assertEquals(listOf(topStop, crew0, chapter0, chapter1, video0, video1), downWalk)
         assertEquals(chapter0.id, crew0.nextFocusDownId)
         assertEquals(chapter0.id, crew1.nextFocusDownId)
         assertEquals(crew0.id, chapter0.nextFocusUpId)
@@ -491,11 +510,10 @@ class PlayerPanelUiTest {
         assertEquals(video0.id, video1.nextFocusUpId)
         assertEquals(R.id.chrome_seekbar, video1.nextFocusDownId)
 
-        // Non-interactive text views (headings, About, keywords, awards, review,
-        // origin, previously-on) are not focusable and never chain stops.
+        // Non-interactive text views other than the top stop stay off the chain.
         val nonInteractive = descendants(panelContent(layer))
             .filterIsInstance<TextView>()
-            .filter { it !in stops }
+            .filter { it !in focusStops }
         assertTrue(nonInteractive.isNotEmpty())
         assertTrue(
             "non-interactive panel copy must stay off the focus chain",

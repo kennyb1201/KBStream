@@ -118,7 +118,11 @@ import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
+import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
+import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
+import com.kennyb1201.kbstream.data.player.loadPlayerPanelPersonCard
+import com.kennyb1201.kbstream.data.player.resolveColdPanelFill
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.LanePoolDataSourceFactory
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
@@ -3257,6 +3261,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var lastAudioVerdictKey = ""
     private var castMembers: List<PlayerCastMember> = emptyList()
     private var panelData: PlayerPanelData = PlayerPanelData()
+    private var panelColdFillStarted = false
     /*
      * Episode count of the season being played — the season's FULL list, not
      * just the aired ones, so `nextEpisodeTarget()` (below, past the tooling's
@@ -8439,6 +8444,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // scope, so the first frame is never waiting on it. Once per
                     // source - a repeat READY for the same URL is a cache hit.
                     startChapterRead()
+                    startPanelColdFillIfNeeded()
                     // A channel change reaches its first READY here: the zap is
                     // over for the viewer. Recorded before the source-ready
                     // block below, which the light path re-anchors per zap (see
@@ -20281,6 +20287,89 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * MPV's shape, one line.
      */
     override fun onChromeCastPressed(member: PlayerCastMember) = navigateToActor(member)
+
+    override fun onChromePanelPersonRequested(
+        personId: Int,
+        onResult: (PlayerPanelPersonCard?) -> Unit
+    ) {
+        lifecycleScope.launch {
+            val card = withContext(Dispatchers.IO) {
+                loadPlayerPanelPersonCard(
+                    repository = tmdbRepository,
+                    personId = personId,
+                    currentTitleId = panelData.tmdbId,
+                    currentTitleName = panelData.title
+                )
+            }
+            onResult(card)
+        }
+    }
+
+    override fun onChromePanelRecommendationPressed(rec: PlayerPanelRecommendation) {
+        val position = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
+        val type = if (rec.mediaType.equals("movie", ignoreCase = true)) "movie" else "series"
+        val id = "tmdb:${rec.id}"
+        BywHandoff.clear(this)
+        BywHandoff.persist(
+            this,
+            BywHandoff.PendingByw(
+                action = "go_details",
+                type = type,
+                id = id,
+                name = rec.title,
+                posterUrl = rec.posterUrl
+            )
+        )
+        setResult(
+            RESULT_OK,
+            Intent().apply {
+                putExtra("player_result_action", "go_details")
+                putExtra("byw_type", type)
+                putExtra("byw_id", id)
+                putExtra("byw_name", rec.title)
+                putExtra("byw_poster", rec.posterUrl)
+            }
+        )
+        finish()
+    }
+
+    /**
+     * Batch B: fills the cold-launch panel in the background, after playback
+     * has reached READY. Identity is captured and re-checked on landing so a
+     * late fill for a previous title/episode is dropped, never painted.
+     */
+    private fun startPanelColdFillIfNeeded() {
+        if (panelColdFillStarted) return
+        panelColdFillStarted = true
+        val requestPanel = panelData
+        val requestUrl = currentUrl
+        val requestSeason = season
+        val requestEpisode = episode
+        lifecycleScope.launch {
+            val kids = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null
+            val hideUnreleased = AppPreferences.getHomeRailHideUpcoming(this@NativePlayerActivity)
+            val result = withContext(Dispatchers.IO) {
+                resolveColdPanelFill(
+                    repository = tmdbRepository,
+                    current = requestPanel,
+                    routeId = parentId,
+                    seasonHint = requestSeason,
+                    episodeHint = requestEpisode,
+                    kids = kids,
+                    hideUnreleased = hideUnreleased
+                )
+            }
+            if (requestPanel !== panelData || requestUrl != currentUrl ||
+                requestSeason != season || requestEpisode != episode
+            ) {
+                return@launch
+            }
+            if (result.changed) {
+                panelData = result.panel
+                chrome?.notifyPanelDataUpdated()
+            }
+        }
+    }
 
     /**
      * Leaves this session for an actor's page, with the playhead it had reached.

@@ -395,7 +395,18 @@ val seasons: List<TmdbSeasonSummary> = emptyList(),
 
     /** Appended external ids: the TVDB twin for Fanart's TV id space. */
     @Json(name = "external_ids")
-    val externalIds: TmdbExternalIds? = null
+    val externalIds: TmdbExternalIds? = null,
+
+    /** Spoken languages, parsed defensively; old cached payloads decode empty. */
+    @Json(name = "spoken_languages")
+    val spokenLanguages: List<TmdbSpokenLanguage> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbSpokenLanguage(
+    @Json(name = "iso_639_1") val iso6391: String? = null,
+    @Json(name = "english_name") val englishName: String? = null,
+    val name: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -508,6 +519,7 @@ data class TmdbEpisode(
     val runtime: Int? = null,
     @Json(name = "air_date") val airDate: String? = null,
     @Json(name = "vote_average") val voteAverage: Double? = null,
+    @Json(name = "vote_count") val voteCount: Int? = null,
     /** TMDB's finale marker values, e.g. "mid_season", "season", "series". */
     @Json(name = "episode_type") val episodeType: String? = null,
     /** Raw guest_stars[]; normalise with [normalizedEpisodeGuestStars]. Nullable so null/missing parse. */
@@ -552,6 +564,75 @@ data class EpisodeCrewCredit(
 )
 
 private val EPISODE_CREW_JOB_ORDER = listOf("Director", "Writer")
+
+/** Jobs the panel's widened crew band shows, in display order. */
+private val EPISODE_PANEL_CREW_JOB_ORDER = listOf(
+    "Director",
+    "Writer",
+    "Creator",
+    "Producer",
+    "Executive Producer",
+    "Composer"
+)
+
+/**
+ * Panel-side widened episode crew. Same defensive rules as
+ * [normalizedEpisodeCrew] (malformed rows dropped, siblings kept, jobs merged
+ * per person) but keeps the jobs the panel's crew band adds. Kept separate so
+ * [normalizedEpisodeCrew]'s contract for its other readers is unchanged.
+ */
+fun TmdbEpisode.normalizedEpisodePanelCrew(): List<EpisodeCrewCredit> =
+    normalizePanelCrew(
+        raw = crew.orEmpty().map { member ->
+            Triple(member.id, member.name, member.profilePath) to member.job
+        }
+    )
+
+private fun normalizePanelCrew(
+    raw: List<Pair<Triple<Int?, String?, String?>?, String?>>
+): List<EpisodeCrewCredit> {
+    data class Accum(
+        var name: String,
+        var profilePath: String?,
+        var firstIndex: Int,
+        val jobs: MutableSet<String>
+    )
+    val people = LinkedHashMap<Int, Accum>()
+    raw.forEachIndexed { index, (person, jobRaw) ->
+        val job = jobRaw?.trim() ?: return@forEachIndexed
+        val canonical = EPISODE_PANEL_CREW_JOB_ORDER.firstOrNull { it.equals(job, ignoreCase = true) }
+            ?: return@forEachIndexed
+        val (id, nameRaw, pathRaw) = person ?: return@forEachIndexed
+        val personId = id ?: return@forEachIndexed
+        val name = nameRaw?.trim()?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+        val path = pathRaw?.trim()?.takeIf { it.isNotBlank() }
+        val existing = people[personId]
+        if (existing == null) {
+            people[personId] = Accum(name, path, index, mutableSetOf(canonical))
+        } else {
+            existing.jobs.add(canonical)
+            if (existing.profilePath == null && path != null) existing.profilePath = path
+        }
+    }
+    return people.entries
+        .sortedWith(
+            compareBy(
+                { (_, value) ->
+                    EPISODE_PANEL_CREW_JOB_ORDER.indexOfFirst { it in value.jobs }
+                        .takeIf { it >= 0 } ?: Int.MAX_VALUE
+                },
+                { (_, value) -> value.firstIndex }
+            )
+        )
+        .map { (personId, value) ->
+            EpisodeCrewCredit(
+                id = personId,
+                name = value.name,
+                jobs = EPISODE_PANEL_CREW_JOB_ORDER.filter { it in value.jobs },
+                profilePath = value.profilePath
+            )
+        }
+}
 
 /** Valid TMDB guest stars in payload order; malformed rows are dropped, siblings kept. */
 fun TmdbEpisode.normalizedEpisodeGuestStars(): List<TmdbCastMember> =
