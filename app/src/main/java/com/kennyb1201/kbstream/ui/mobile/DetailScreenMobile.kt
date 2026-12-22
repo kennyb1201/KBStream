@@ -153,6 +153,7 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.toMenuSemanticsActions
 import com.kennyb1201.kbstream.ui.detail.mediaOverrideMenuActions
+import com.kennyb1201.kbstream.ui.detail.seasonMenuActions
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
@@ -2846,23 +2847,28 @@ fun DetailScreenMobile(
                                     seasonNumbers,
                                     seasonWatched
                                 )
-                                val seasonSemantics = listOf(
-                                    KBCustomAction(
-                                        label = kbResources.getString(
-                                            if (seasonIsWatched) {
-                                                R.string.detail_mark_season_as_unwatched
-                                            } else {
-                                                R.string.detail_mark_season_as_watched
-                                            }
-                                        )
-                                    ) {
+                                val seasonSemantics = seasonMenuActions(
+                                    context = context,
+                                    seasonName = seasonLabel,
+                                    isSeasonWatched = seasonIsWatched,
+                                    wholeSeriesWatched = wholeSeriesWatched,
+                                    simklPageUrl = simklPageUrl,
+                                    onToggleSeason = {
                                         if (seasonIsWatched) {
                                             viewModel.markSeasonUnwatched(seasonNumber, seasonNumbers)
                                         } else {
                                             viewModel.markSeasonWatched(seasonNumber, seasonNumbers)
                                         }
-                                    }
-                                )
+                                    },
+                                    onToggleSeries = {
+                                        if (wholeSeriesWatched) {
+                                            viewModel.markSeriesUnwatched()
+                                        } else {
+                                            viewModel.markSeriesWatched(wholeSeriesEpisodeNumbers)
+                                        }
+                                    },
+                                    onSimklOpened = {}
+                                ).toMenuSemanticsActions()
                                 Box(
                                     modifier = Modifier
                                         .combinedClickable(
@@ -3769,77 +3775,40 @@ fun DetailScreenMobile(
                 val watchedSet = watchedSeasonSet(target.seasonNumber)
                 val isSeasonWatched =
                     MobileDetailRules.allWatched(numbers, watchedSet)
-                val menuContext = context
-
                 PosterContextMenu(
                     title = displayName.ifBlank { "Untitled" },
                     subtitle = target.seasonName,
-                    actions = buildList {
-                        add(
-                            PosterContextAction(
-                                label = if (isSeasonWatched) {
-                                    kbResources.getString(R.string.detail_mark_as_unwatched)
-                                } else {
-                                    kbResources.getString(R.string.detail_mark_as_watched)
-                                }
-                            ) {
-                                seasonMenu = null
-                                if (isSeasonWatched) {
-                                    viewModel.markSeasonUnwatched(
-                                        target.seasonNumber,
-                                        numbers
-                                    )
-                                } else {
-                                    viewModel.markSeasonWatched(
-                                        target.seasonNumber,
-                                        numbers
-                                    )
-                                }
+                    actions = seasonMenuActions(
+                        context = context,
+                        seasonName = target.seasonName,
+                        isSeasonWatched = isSeasonWatched,
+                        wholeSeriesWatched = wholeSeriesWatched,
+                        simklPageUrl = simklPageUrl,
+                        onToggleSeason = {
+                            seasonMenu = null
+                            if (isSeasonWatched) {
+                                viewModel.markSeasonUnwatched(
+                                    target.seasonNumber,
+                                    numbers
+                                )
+                            } else {
+                                viewModel.markSeasonWatched(
+                                    target.seasonNumber,
+                                    numbers
+                                )
                             }
-                        )
-                        add(
-                            PosterContextAction(
-                                label = if (wholeSeriesWatched) {
-                                    kbResources.getString(R.string.detail_mark_entire_series_as_unwatched)
-                                } else {
-                                    kbResources.getString(R.string.detail_mark_entire_series_as_watched)
-                                },
-                                description = if (wholeSeriesWatched) {
-                                    kbResources.getString(R.string.detail_clear_every_season_on_this_device_and)
-                                } else {
-                                    kbResources.getString(R.string.detail_every_season_at_once_not_just_this)
-                                }
-                            ) {
-                                seasonMenu = null
-                                if (wholeSeriesWatched) {
-                                    viewModel.markSeriesUnwatched()
-                                } else {
-                                    viewModel.markSeriesWatched(
-                                        wholeSeriesEpisodeNumbers
-                                    )
-                                }
+                        },
+                        onToggleSeries = {
+                            seasonMenu = null
+                            if (wholeSeriesWatched) {
+                                viewModel.markSeriesUnwatched()
+                            } else {
+                                viewModel.markSeriesWatched(
+                                    wholeSeriesEpisodeNumbers
+                                )
                             }
-                        )
-                    } + listOfNotNull(
-                        // Simkl's attribution rule, at the one place where its
-                        // data is what the menu is about: null means there is
-                        // no page to link to (no account, no record, a movie).
-                        simklPageUrl?.let { url ->
-                            PosterContextAction(
-                                label = kbResources.getString(R.string.detail_view_on_simkl),
-                                description = kbResources.getString(R.string.detail_open_this_titles_page_on_simkl_com)
-                            ) {
-                                seasonMenu = null
-                                runCatching {
-                                    menuContext.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(url)
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                        },
+                        onSimklOpened = { seasonMenu = null }
                     ),
                     onDismiss = { seasonMenu = null }
                 )

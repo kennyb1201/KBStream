@@ -1,6 +1,9 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
@@ -18,6 +21,58 @@ import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 
 internal fun Modifier.episodeRowSemantics(actions: List<KBCustomAction>): Modifier =
     kbCustomActions(actions)
+
+/**
+ * The season's shared menu rows: used by the TV season menu, TV season
+ * semantics, the phone season menu, and the phone season semantics so all four
+ * offer the same rows in the same order with the same labels.
+ */
+internal fun seasonMenuActions(
+    context: Context,
+    seasonName: String,
+    isSeasonWatched: Boolean,
+    wholeSeriesWatched: Boolean,
+    simklPageUrl: String?,
+    onToggleSeason: () -> Unit,
+    onToggleSeries: () -> Unit,
+    onSimklOpened: () -> Unit
+): List<PosterContextAction> = listOf(
+    PosterContextAction(
+        label = context.getString(
+            if (isSeasonWatched) R.string.detail_mark_as_unwatched else R.string.detail_mark_as_watched
+        )
+    ) { onToggleSeason() },
+    PosterContextAction(
+        label = context.getString(
+            if (wholeSeriesWatched) {
+                R.string.detail_mark_entire_series_as_unwatched
+            } else {
+                R.string.detail_mark_entire_series_as_watched
+            }
+        ),
+        description = context.getString(
+            if (wholeSeriesWatched) {
+                R.string.detail_clear_every_season_on_this_device_and
+            } else {
+                R.string.detail_every_season_at_once_not_just_this
+            }
+        )
+    ) { onToggleSeries() }
+) + listOfNotNull(
+    simklPageUrl?.let { url ->
+        PosterContextAction(
+            label = context.getString(R.string.detail_view_on_simkl),
+            description = context.getString(R.string.detail_open_this_titles_page_on_simkl_com)
+        ) {
+            onSimklOpened()
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: ActivityNotFoundException) {
+                // No browser on this box: the row is a link out.
+            }
+        }
+    }
+)
 
 /** The episode row's mark watched/unwatched action, shared with its menu. */
 internal fun episodeRowSemanticsActions(
