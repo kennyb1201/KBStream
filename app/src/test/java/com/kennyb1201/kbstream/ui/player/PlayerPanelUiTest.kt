@@ -468,13 +468,12 @@ class PlayerPanelUiTest {
 
         // Non-interactive text views (headings, About, keywords, awards, review,
         // origin, previously-on) are not focusable and never chain stops.
-        val interactiveIds = stops.map { it.id }.toSet()
         val nonInteractive = descendants(panelContent(layer))
             .filterIsInstance<TextView>()
             .filter { it !in stops }
         assertTrue(nonInteractive.isNotEmpty())
         assertTrue(
-            nonInteractive.none { it.isFocusable && it.id in interactiveIds },
+            nonInteractive.none { it.isFocusable },
             "non-interactive panel copy must stay off the focus chain"
         )
 
@@ -583,7 +582,7 @@ class PlayerPanelUiTest {
     fun `Up Next guest strip is non-interactive with a TalkBack summary`() {
         val container = LinearLayout(context)
         val guests = listOf(
-            TmdbCastMember(1, "Guest A", "Role A", "/a.jpg"),
+            TmdbCastMember(1, "Guest A", "Role A", null),
             TmdbCastMember(2, "Guest B", "Role B", null)
         )
         bindNextUpGuests(container, guests)
