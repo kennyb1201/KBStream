@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.data.watched
 
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -53,5 +55,32 @@ object ContinueWatchingRefreshBus {
     /** Fire-and-forget, safe to call from any thread. */
     fun requestRefresh() {
         _requests.tryEmit(Unit)
+    }
+
+    /**
+     * Timestamp of the last player exit/actor write that requested a refresh.
+     *
+     * The merge pass uses this side channel to know a request came from a
+     * player that is GONE - so it may delta-publish the local card and bypass
+     * the playback hold. Ordinary refreshes (credits tail, tracker pushes,
+     * profile work) never set it, so those passes keep the hold.
+     */
+    private val playerExitWriteAtMs = AtomicLong(0L)
+
+    /** Marks the history write that is about to request a refresh. */
+    fun notePlayerExitWrite(atMs: Long = SystemClock.elapsedRealtime()) {
+        playerExitWriteAtMs.set(atMs)
+    }
+
+    /**
+     * Consumes the pending player-exit marker, if it is recent. A stale marker
+     * (Home was not alive when the player exited) is dropped rather than
+     * turning a later unrelated refresh into an exit-triggered one.
+     */
+    fun consumePlayerExitWrite(maxAgeMs: Long = 30_000L): Long? {
+        val at = playerExitWriteAtMs.getAndSet(0L)
+        if (at <= 0L) return null
+        val age = SystemClock.elapsedRealtime() - at
+        return if (age in 0..maxAgeMs) at else null
     }
 }

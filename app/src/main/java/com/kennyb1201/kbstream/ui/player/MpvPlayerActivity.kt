@@ -7724,9 +7724,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun saveProgress(
         reason: String,
         forceCompleted: Boolean = false,
-        onWritten: ((Boolean, String?) -> Unit)? = null,
         fallbackPositionMs: Long? = null,
-        fallbackDurationMs: Long? = null
+        fallbackDurationMs: Long? = null,
+        onWritten: ((Boolean, String?) -> Unit)? = null
     ) {
         val view = surface
         if (parentId.isBlank() || historyId.isBlank()) {
