@@ -427,20 +427,30 @@ internal suspend fun landLibraryGrid(
     recordTrace: Boolean = true
 ): LibraryLandingOutcome {
     val observedLabel = { observation.focusedCardKey ?: "none" }
+    val initialOrder = currentItems().map { LocalLibraryStore.dedupeKey(it) }
 
     suspend fun resolveTarget(): LibraryLandingTarget? {
         val items = currentItems()
         if (items.isEmpty()) return null
         val index = when (policy) {
             LibraryGridPolicy.FirstVisible -> {
-                val visible = gridState.layoutInfo.visibleItemsInfo.map {
-                    VisibleGridCell(it.index, it.offset.x, it.offset.y)
+                val currentOrder = items.map { LocalLibraryStore.dedupeKey(it) }
+                if (currentOrder != initialOrder) {
+                    // The list republished in a new order mid-landing; the old
+                    // key anchor can leave the grid scrolled to the end. Land
+                    // on the current first card instead.
+                    runCatching { gridState.scrollToItem(0) }
+                    0
+                } else {
+                    val visible = gridState.layoutInfo.visibleItemsInfo.map {
+                        VisibleGridCell(it.index, it.offset.x, it.offset.y)
+                    }
+                    libraryFirstVisibleGridIndex(
+                        visible = visible,
+                        itemCount = items.size,
+                        firstVisibleItemIndex = gridState.firstVisibleItemIndex
+                    ) ?: return null
                 }
-                libraryFirstVisibleGridIndex(
-                    visible = visible,
-                    itemCount = items.size,
-                    firstVisibleItemIndex = gridState.firstVisibleItemIndex
-                ) ?: return null
             }
             is LibraryGridPolicy.FixedIndex ->
                 policy.index.coerceIn(0, items.lastIndex)

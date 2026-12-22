@@ -3,12 +3,12 @@
   "detector": "named-text-label-title-placeholder-contentDescription-multilineText-v2",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 97,
+    "candidates": 99,
     "by_category": {
-      "ALLOWLIST": 97
+      "ALLOWLIST": 99
     },
     "files_with_candidates": 37,
-    "unique_copy_groups": 74,
+    "unique_copy_groups": 76,
     "collapsed_duplicates": 23,
     "duplicate_groups": 0,
     "ambiguous": 0
@@ -118,9 +118,9 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
-      "count": 2,
+      "count": 4,
       "by_category": {
-        "ALLOWLIST": 2
+        "ALLOWLIST": 4
       }
     },
     {
@@ -508,6 +508,22 @@
       "line": 831,
       "shape": "named:label",
       "literal": "launchSplashPulse",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
+      "line": 873,
+      "shape": "named:label",
+      "literal": "launchSplashShimmer",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
+      "line": 884,
+      "shape": "named:label",
+      "literal": "launchSplashShimmerAngle",
       "category": "ALLOWLIST",
       "reason": "internal animation/trace/sync label"
     },

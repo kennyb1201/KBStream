@@ -317,6 +317,14 @@ class DialogPanelFooterGeometryTest {
         val panel = boundsOf(DIALOG_PANEL_TEST_TAG)
         assertTrue("guide search panel height must be bounded: $panel", panel.height <= 500.dp)
         val field = composeRule.onNode(hasSetTextAction())
+        val fieldBounds = field.getUnclippedBoundsInRoot()
+        assertTrue(
+            "guide search field must have a positive size inside the panel: " +
+                "field=$fieldBounds panel=$panel root=${rootBounds()}",
+            fieldBounds.width > 0.dp && fieldBounds.height > 0.dp &&
+                fieldBounds.top >= panel.top - 0.5.dp &&
+                fieldBounds.bottom <= panel.bottom + 0.5.dp
+        )
         field.assertIsDisplayed()
         assertInside(field.getUnclippedBoundsInRoot(), panel, "guide search field")
         val close = clickableWithText("CLOSE")
