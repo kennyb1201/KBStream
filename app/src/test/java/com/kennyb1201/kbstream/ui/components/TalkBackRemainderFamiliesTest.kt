@@ -332,7 +332,7 @@ class TalkBackRemainderFamiliesTest {
             listOf(context.getString(R.string.app_remind_me_when_it_airs)),
             exposed.map { it.label }
         )
-        exposed.single().onAction()
+        exposed.single().action()
         assertTrue(store.isFlagged(showId))
         assertEquals(true, changed)
 
