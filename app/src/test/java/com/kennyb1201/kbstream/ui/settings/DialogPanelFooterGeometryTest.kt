@@ -321,7 +321,8 @@ class DialogPanelFooterGeometryTest {
         assertTrue(
             "guide search field must have a positive size inside the panel: " +
                 "field=$fieldBounds panel=$panel root=${rootBounds()}",
-            fieldBounds.width > 0.dp && fieldBounds.height > 0.dp &&
+            fieldBounds.right - fieldBounds.left > 0.dp &&
+                fieldBounds.bottom - fieldBounds.top > 0.dp &&
                 fieldBounds.top >= panel.top - 0.5.dp &&
                 fieldBounds.bottom <= panel.bottom + 0.5.dp
         )
