@@ -164,8 +164,8 @@ class EpisodePickerLayoutContractTest {
             rows.contains("isSelected = isCurrent")
         )
         assertTrue(
-            "the marker is an accent plate with void text, distinct from the selection colour",
-            adapter.contains("R.color.kb_accent") && adapter.contains("R.color.kb_void")
+            "the marker is a themed accent plate with void text, distinct from the selection colour",
+            adapter.contains("themeAccentColor(context)") && adapter.contains("R.color.kb_void")
         )
     }
 

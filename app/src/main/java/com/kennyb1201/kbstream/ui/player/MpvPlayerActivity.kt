@@ -3504,6 +3504,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * True only while an external subtitle file is actually drawing: mpv's
+     * selected subtitle track is an external track (added by `sub-add`). A
+     * remembered URI with an embedded track selected, or with no selected
+     * external track, is not proof of drawing.
+     */
+    private fun externalSubtitleActive(tracks: List<MpvPlayerView.Track>): Boolean =
+        mpvExternalSubtitleActive(tracks)
+
+    /**
      * Opens the picker on [mode], filled from mpv's own state.
      *
      * The rows come from the same two places the main player's do: the ranked
@@ -3568,12 +3577,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             PickerMode.SUBTITLE -> {
                 pickerTitle?.text = getString(R.string.search_subtitles)
                 val tracks = surface?.subtitleTracks().orEmpty()
+                // External tracks (device file, OpenSubtitles, addon download,
+                // auto-fetch, remembered restore) are represented by the OPEN
+                // SUBTITLE FILE row, never by a duplicate selected track row.
+                val embeddedTracks = mpvSubtitleTrackRows(tracks)
+                val externalActive = externalSubtitleActive(tracks)
+                val anyTrackSelected = embeddedTracks.any { it.selected }
+                val selection = subtitlePickerSelection(anyTrackSelected, externalActive)
                 // The two ways to bring in a subtitle mpv did not find in the
                 // container, in the same place the main player's picker puts
                 // them: a file off the device, and a search on OpenSubtitles.
                 val openFileItem = PickerItem(
                     label = getString(R.string.search_open_subtitle_file),
-                    isSelected = externalSubtitleUri != null,
+                    isSelected = selection.openFileSelected,
                     onClick = {
                         dismissPicker()
                         launchExternalSubtitlePicker()
@@ -3603,7 +3619,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 val offItem = PickerItem(
                     label = getString(R.string.addons_off_pill),
-                    isSelected = tracks.none { it.selected } && externalSubtitleUri == null,
+                    // OFF is selected only when nothing is drawing: an
+                    // embedded track or an active external sidecar wins.
+                    isSelected = selection.offSelected,
                     onClick = {
                         chooseSubtitlesOff()
                         dismissPicker()
@@ -3623,7 +3641,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     )
                 }
                 listOfNotNull(searchItem, openFileItem) + addonRows + onlineRows + listOf(offItem) +
-                    tracks.map { track ->
+                    embeddedTracks.map { track ->
                         PickerItem(
                             // The kind tag (SDH / FORCED / COMMENTARY / MT)
                             // rides the row: three English tracks used to list

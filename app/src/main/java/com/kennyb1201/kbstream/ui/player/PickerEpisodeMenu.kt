@@ -221,6 +221,7 @@ internal class PickerEpisodeMenu(
             orientation = LinearLayout.VERTICAL
             isFocusable = action.isEnabled
             isClickable = action.isEnabled
+            defaultFocusHighlightEnabled = false
             background = ContextCompat.getDrawable(
                 activity,
                 if (action.isDestructive) {
@@ -285,6 +286,7 @@ internal class PickerEpisodeMenu(
                 }
             )
         }
+        retintPlayerChrome(row, activity)
         rowViews += row
         return row
     }

@@ -217,7 +217,7 @@ private const val MAX_SUBTITLE_FILE_BYTES = 8 * 1024 * 1024
 // track-selection pass can tell it apart from an aggressively-embedded SSA
 // track: a sidecar is rendered whole-script under the SIDECAR overlay and must
 // never be re-routed to the embedded streaming path.
-private const val SIDECAR_TRACK_ID = "kbstream.sidecar"
+internal const val SIDECAR_TRACK_ID = "kbstream.sidecar"
 // Tag for every libass overlay decision: what the selection claimed and on what
 // basis, which attach gate stopped it, and whether the cue gate is suppressing
 // the pipeline's flattened copy. None of this was observable before, which is
@@ -14512,6 +14512,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
     }
 
+    /**
+     * True only while an external subtitle file is actually drawing. A
+     * remembered [externalSubtitleUri] is not enough: the sidecar must be the
+     * app-rendered track or the engine's selected sidecar track.
+     */
+    private fun externalSubtitleActive(textGroups: List<Tracks.Group>): Boolean =
+        nativeExternalSubtitleActive(
+            sidecarRenderedByApp = sidecarRenderedByApp,
+            selectedTrackFormatIds = textGroups.flatMapIndexed { _, group ->
+                (0 until group.length).mapNotNull { index ->
+                    if (group.isTrackSelected(index)) group.getTrackFormat(index).id else null
+                }
+            }
+        )
+
     private fun showPicker(mode: PickerMode) {
         // A trailer has no subtitle picker: the button is gone, and this refuses
         // the route anyway (F3).
@@ -14611,9 +14626,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             PickerMode.SUBTITLE -> {
                 pickerTitle.text = getString(R.string.search_subtitles)
+                val textGroups = tracks?.groups.orEmpty()
+                    .filter { it.type == C.TRACK_TYPE_TEXT }
+                val anySelected = textGroups.any { g -> (0 until g.length).any { g.isTrackSelected(it) } }
+                val externalActive = externalSubtitleActive(textGroups)
+                val selection = subtitlePickerSelection(anySelected, externalActive)
                 val openFileItem = PickerItem(
                     label = getString(R.string.search_open_subtitle_file),
-                    isSelected = externalSubtitleUri != null,
+                    isSelected = selection.openFileSelected,
                     onClick = {
                         launchExternalSubtitlePicker()
                         dismissPicker()
@@ -14642,14 +14662,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     )
                 }
                 val subtitleItems = listOfNotNull(searchItem, openFileItem) + onlineRows
-                val textGroups = tracks?.groups.orEmpty()
-                    .filter { it.type == C.TRACK_TYPE_TEXT }
-                val anySelected = textGroups.any { g -> (0 until g.length).any { g.isTrackSelected(it) } }
                 val offItem = PickerItem(
                     label = getString(R.string.addons_off_pill),
-                    // An app-rendered sidecar IS subtitles on, even though the
-                    // engine has no selected track to point at.
-                    isSelected = !anySelected && !sidecarRenderedByApp,
+                    // OFF is selected only when nothing is drawing: an
+                    // embedded/addon track or an active external sidecar wins.
+                    isSelected = selection.offSelected,
                     onClick = {
                         // OFF must also take down a sidecar this app is drawing
                         // itself (see [sidecarRenderedByApp]); the engine-side
@@ -14679,8 +14696,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // so an unproven row says nothing rather than guessing.
                 val provenPositions = provenBitmapPositionsForTextGroups(textGroups)
                 subtitleItems + listOf(offItem) + textGroups.flatMapIndexed { groupIdx, group ->
-                    (0 until group.length).map { trackIdx ->
+                    (0 until group.length).mapNotNull { trackIdx ->
                         val format = group.getTrackFormat(trackIdx)
+                        // The engine-armed sidecar is represented by OPEN
+                        // SUBTITLE FILE, never by a second selected track row.
+                        if (!nativeSubtitleTrackListed(format.id)) return@mapNotNull null
                         val position = textPrefixes[groupIdx] + trackIdx
                         // Non-null when no renderer in THIS engine can draw the
                         // track. Naming it is the fix for the rows that used to

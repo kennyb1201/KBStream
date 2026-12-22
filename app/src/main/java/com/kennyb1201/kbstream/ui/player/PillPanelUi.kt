@@ -53,6 +53,7 @@ internal class PillPanelUi(private val context: Context) {
         setPadding(dp(12), dp(6), dp(12), dp(6))
         isFocusable = true
         isFocusableInTouchMode = true
+        defaultFocusHighlightEnabled = false
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT

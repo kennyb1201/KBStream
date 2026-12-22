@@ -84,6 +84,53 @@ data class PickerItem(
     val onClick: () -> Unit
 )
 
+/**
+ * What the subtitle picker paints as selected for its two action rows.
+ *
+ * Selected means "drawing now", never "remembered": the external file row is
+ * selected only while the sidecar actually draws, and OFF is selected only
+ * when neither an embedded/addon track nor the sidecar is drawing. This is the
+ * one rule both engines call so exactly one row can carry the accent.
+ */
+internal data class SubtitlePickerSelection(
+    val openFileSelected: Boolean,
+    val offSelected: Boolean
+)
+
+internal fun subtitlePickerSelection(
+    anyTrackSelected: Boolean,
+    externalSubtitleActive: Boolean
+): SubtitlePickerSelection = SubtitlePickerSelection(
+    openFileSelected = externalSubtitleActive,
+    offSelected = !anyTrackSelected && !externalSubtitleActive
+)
+
+/**
+ * Native engine: the external file draws when the app renders its sidecar or
+ * the selected text track is the sidecar track stamped at session creation.
+ * A remembered URI by itself is not proof of drawing.
+ */
+internal fun nativeExternalSubtitleActive(
+    sidecarRenderedByApp: Boolean,
+    selectedTrackFormatIds: List<String?>
+): Boolean = sidecarRenderedByApp || selectedTrackFormatIds.any { it == SIDECAR_TRACK_ID }
+
+/**
+ * MPV engine: the external file draws when the selected subtitle track is an
+ * external track added by `sub-add`. A remembered URI with an embedded track
+ * selected (or no track selected) is not proof of drawing.
+ */
+internal fun mpvExternalSubtitleActive(tracks: List<MpvPlayerView.Track>): Boolean =
+    tracks.any { it.selected && it.external }
+
+/** Native: the engine-armed sidecar track is represented by OPEN, not its own row. */
+internal fun nativeSubtitleTrackListed(formatId: String?): Boolean =
+    formatId != SIDECAR_TRACK_ID
+
+/** MPV: external tracks are represented by OPEN, not by duplicate track rows. */
+internal fun mpvSubtitleTrackRows(tracks: List<MpvPlayerView.Track>): List<MpvPlayerView.Track> =
+    tracks.filterNot { it.external }
+
 class PickerAdapter(
     private var items: List<PickerItem>
 ) : RecyclerView.Adapter<PickerAdapter.ViewHolder>() {
@@ -158,12 +205,20 @@ class PickerAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
+        val context = holder.itemView.context
+        // Rows are inflated long after the activity's chrome walk. Reset the
+        // background to the XML plate before re-walking so a recycled holder
+        // cannot keep a previous theme's drawable, then let the shared walk
+        // paint the current accent ring, ripple and surfaces.
+        holder.itemView.setBackgroundResource(R.drawable.picker_item_bg)
         // The watched mark rides the label: one row, one line, and the check
         // reads before the episode's own name rather than after it.
         holder.label.text = if (item.watched) "\u2713 ${item.label}" else item.label
+        holder.itemView.isSelected = item.isSelected
+        holder.label.isSelected = item.isSelected
         holder.label.setTextColor(
-            if (item.isSelected) themeAccentColor(holder.itemView.context)
-            else ContextCompat.getColor(holder.itemView.context, R.color.kb_text_hi)
+            if (item.isSelected) themeAccentColor(context)
+            else ContextCompat.getColor(context, R.color.kb_text_hi)
         )
         holder.itemView.setOnClickListener { item.onClick() }
         // The long-press slot, and the clearing that has to go with it: a
@@ -201,6 +256,7 @@ class PickerAdapter(
         bindStill(holder, item)
         bindDate(holder.date, item.date)
         bindDescription(holder.description, item.description)
+        retintPlayerChrome(holder.itemView, context)
     }
 
     /**
@@ -317,7 +373,7 @@ class PickerAdapter(
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = 11 * density
-                setColor(ContextCompat.getColor(context, R.color.kb_accent))
+                setColor(themeAccentColor(context))
             }
         }
         row.visibility = View.VISIBLE

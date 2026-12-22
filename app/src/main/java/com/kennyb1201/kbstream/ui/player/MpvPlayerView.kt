@@ -124,7 +124,9 @@ class MpvPlayerView @JvmOverloads constructor(
         val channels: Int?,
         val selected: Boolean,
         val position: Int? = null,
-        val trackCount: Int? = null
+        val trackCount: Int? = null,
+        /** True for a track mpv added from outside the file (sub-add/audio-add). */
+        val external: Boolean = false
     ) {
         /**
          * The same four fields the main player's picker lists and stores
@@ -2784,7 +2786,8 @@ class MpvPlayerView @JvmOverloads constructor(
                 title = getPropertyStringOrNull("track-list/$index/title"),
                 codec = getPropertyStringOrNull("track-list/$index/codec"),
                 channels = getPropertyIntOrNull("track-list/$index/audio-channels"),
-                selected = getPropertyBooleanOrNull("track-list/$index/selected") == true
+                selected = getPropertyBooleanOrNull("track-list/$index/selected") == true,
+                external = getPropertyBooleanOrNull("track-list/$index/external") == true
             )
         }
         // Audio rows carry their seat and the file's audio count, which is the
