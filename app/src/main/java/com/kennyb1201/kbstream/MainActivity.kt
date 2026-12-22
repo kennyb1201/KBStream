@@ -6429,6 +6429,12 @@ fun AppRoot(
                     putExtra("start_position_ms", current.startPositionMs)
                     putExtra("from_beginning", current.startFromBeginning)
                     current.linkCacheKey?.let { putExtra("played_link_key", it) }
+                    // Session state carried across an actor return: the playing
+                    // row's index and known bitrate keep the return session's
+                    // fetch lanes and recovery ladder identical to the original.
+                    putExtra("current_source_index", current.currentSourceIndex)
+                    putExtra("stream_bitrate", current.streamBitrate)
+                    putExtra("sources_windowed", current.sourcesWindowed)
                     putExtra("random_episodes", current.randomEpisodes)
                     putExtra("from_actor_return", current.fromActorReturn)
                     if (current.streamHeaders.isNotEmpty()) {

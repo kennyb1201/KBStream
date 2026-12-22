@@ -2416,6 +2416,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             currentAudioUrl = currentAudioUrl
         )
         streamBitrate = intent.getIntExtra("stream_bitrate", 0).coerceAtLeast(0)
+        sourcesWindowed = intent.getBooleanExtra("sources_windowed", false)
         // Resolved by stream identity, so the re-rank above and a prepended
         // current source both keep every name with its own row.
         sourceAddons = addonsFor(sources, parsedSources, parsedAddons)
@@ -2451,6 +2452,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // F3). The same extra the Exo engine reads, sent by MainActivity on
         // every launch.
         fromActorReturn = intent.getBooleanExtra("from_actor_return", false)
+        if (fromActorReturn) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "actor return: engine=mpv sources=${sources.size} " +
+                    "windowed=$sourcesWindowed index=$currentSourceIndex " +
+                    "lanes=n/a bitrate=$streamBitrate " +
+                    "uhd=${sources.getOrNull(currentSourceIndex)?.let {
+                        com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+                            .resolutionRank(it) >= 5
+                    } == true}"
+            )
+        }
         val restored = savedInstanceState?.getLong(STATE_POSITION_MS, 0L) ?: 0L
         if (restored > startPositionMs) startPositionMs = restored
     }

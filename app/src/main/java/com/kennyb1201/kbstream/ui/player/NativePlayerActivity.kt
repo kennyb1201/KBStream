@@ -5075,6 +5075,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // row it is playing.
         val parsedSources = parseSourcesJson(intent.playerPayload(this, "sources_json"))
         sources = parsedSources.withCurrentSource(selectedStream)
+        sourcesWindowed = intent.getBooleanExtra("sources_windowed", false)
+        streamBitrate = intent.getIntExtra("stream_bitrate", 0).coerceAtLeast(0)
         // The add-on for each source, parallel to sources_json. Absent or short
         // reads as "unknown" for the missing entries, which are never skipped
         // and never demoted.
@@ -5183,7 +5185,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         resolveAddonIdentity(currentSourceLabel)
             ?: sources.firstOrNull()?.displayLabel()
             ?: "Current source"
-        currentSourceIndex = sources.indexOfFirst { it.url == currentUrl }
+        currentSourceIndex = restoredSourceIndex(
+            sources = sources,
+            restoredIndex = intent.getIntExtra("current_source_index", -1),
+            currentUrl = currentUrl,
+            currentAudioUrl = currentAudioUrl
+        )
 
         // Now that season/episode are parsed, set dynamic visibility
         btnNext.visibility = if (season != null && episode != null) View.VISIBLE else View.GONE
@@ -7192,12 +7199,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // several independent pools while everything else keeps the app's one
         // shared, warm client and pays no extra connections. Per-playback —
         // [lanePool] goes with the session.
+        val claimsUhd = sources.getOrNull(currentSourceIndex)
+            ?.let { StreamRanker.resolutionRank(it) >= UHD_RESOLUTION_RANK } == true
         val laneCount = fetchLanesFor(
             declaredBitrateBps = streamBitrate,
-            claimsUhd = sources.getOrNull(currentSourceIndex)
-                ?.let { StreamRanker.resolutionRank(it) >= UHD_RESOLUTION_RANK } == true,
+            claimsUhd = claimsUhd,
             isLive = isLiveChannel
         )
+        if (fromActorReturn) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "actor return: engine=exo sources=${sources.size} " +
+                    "windowed=$sourcesWindowed index=$currentSourceIndex " +
+                    "lanes=$laneCount bitrate=$streamBitrate uhd=$claimsUhd"
+            )
+        }
         val laneFactory = if (laneCount > 1) {
             LanePoolDataSourceFactory(
                 lanes = laneCount,

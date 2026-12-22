@@ -8,6 +8,10 @@ import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.addon.StreamDrm
 import com.kennyb1201.kbstream.data.addon.StreamProxyHeaders
 import com.kennyb1201.kbstream.data.badges.StreamBadge
+import com.kennyb1201.kbstream.data.player.STREAM_LANE_BITRATE_BPS
+import com.kennyb1201.kbstream.data.player.STREAM_LANES
+import com.kennyb1201.kbstream.data.player.fetchLanesFor
+import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -222,6 +226,103 @@ class ActorReturnSessionContractTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `restored index wins over duplicate URLs and URL match is only the fallback`() {
+        val first = stream(0).copy(url = "https://cdn.example.test/same.mkv", audioUrl = "a")
+        val second = stream(1).copy(url = "https://cdn.example.test/same.mkv", audioUrl = "a")
+        val third = stream(2)
+        val sources = listOf(first, second, third)
+        assertEquals(
+            "carried index is authoritative for duplicate URLs",
+            1,
+            restoredSourceIndex(sources, 1, second.url, second.audioUrl)
+        )
+        assertEquals(
+            "stale index falls back to URL matching",
+            2,
+            restoredSourceIndex(sources, 99, third.url, third.audioUrl)
+        )
+    }
+
+    @Test
+    fun `lane decision inputs on return equal the original session for UHD and non-UHD rows`() {
+        val uhd = stream(0).copy(
+            name = "4K 2160p Remux",
+            title = "2160p HEVC",
+            description = "2160p"
+        )
+        val hd = stream(1).copy(
+            name = "1080p Web",
+            title = "1080p",
+            description = "1080p"
+        )
+        listOf(
+            uhd to 0,
+            hd to 0,
+            hd to 12_000_000
+        ).forEachIndexed { index, (row, bitrate) ->
+            val originalLanes = fetchLanesFor(
+                declaredBitrateBps = bitrate,
+                claimsUhd = StreamRanker.resolutionRank(row) >= 5
+            )
+            val ticket = pending(
+                sources = listOf(row),
+                addons = listOf("Addon"),
+                currentSourceIndex = 0
+            ).copy(streamBitrate = bitrate, url = row.url, audioUrl = row.audioUrl)
+            val restored = ticket.toPlayer(returnTo = Screen.Home)
+            val restoredRow = restored.sources.getOrNull(restored.currentSourceIndex)
+            assertNotNull("return session must carry the playing row", restoredRow)
+            val restoredLanes = fetchLanesFor(
+                declaredBitrateBps = restored.streamBitrate,
+                claimsUhd = restoredRow != null && StreamRanker.resolutionRank(restoredRow) >= 5
+            )
+            assertEquals("return lane count matches original for row $index", originalLanes, restoredLanes)
+        }
+        assertEquals(STREAM_LANES, fetchLanesFor(0, claimsUhd = true))
+        assertEquals(STREAM_LANES, fetchLanesFor(STREAM_LANE_BITRATE_BPS, claimsUhd = false))
+        assertEquals(1, fetchLanesFor(12_000_000, claimsUhd = false))
+    }
+
+    @Test
+    fun `return session restores the same picker rows, order, index and addon tab`() {
+        val originalSources = listOf(stream(0), stream(1), stream(2))
+        val originalAddons = listOf("A", null, "C")
+        val ticket = pending(
+            sources = originalSources,
+            addons = originalAddons,
+            currentSourceIndex = 2
+        )
+        val restored = ticket.toPlayer(returnTo = Screen.Home)
+        assertEquals(originalSources, restored.sources)
+        assertEquals(originalAddons, restored.sourceAddons)
+        assertEquals(2, restored.currentSourceIndex)
+        assertEquals(originalSources[2], restored.sources[restored.currentSourceIndex])
+        assertEquals(ticket.selectedAddon, restored.selectedAddon)
+        assertFalse(restored.sourceAddons.isEmpty())
+    }
+
+    @Test
+    fun `launch puts and engine readers carry index, bitrate and window flag`() {
+        val main = source("com/kennyb1201/kbstream/MainActivity.kt")
+            .replace(Regex("\\s+"), " ")
+        assertTrue(main.contains("putExtra(\"current_source_index\", current.currentSourceIndex)"))
+        assertTrue(main.contains("putExtra(\"stream_bitrate\", current.streamBitrate)"))
+        assertTrue(main.contains("putExtra(\"sources_windowed\", current.sourcesWindowed)"))
+
+        val native = source(NATIVE).replace(Regex("\\s+"), " ")
+        assertTrue(native.contains("restoredSourceIndex( sources = sources, restoredIndex = intent.getIntExtra(\"current_source_index\", -1)"))
+        assertTrue(native.contains("streamBitrate = intent.getIntExtra(\"stream_bitrate\", 0).coerceAtLeast(0)"))
+        assertTrue(native.contains("sourcesWindowed = intent.getBooleanExtra(\"sources_windowed\", false)"))
+        assertTrue(native.contains("actor return: engine=exo sources="))
+
+        val mpv = source(MPV).replace(Regex("\\s+"), " ")
+        assertTrue(mpv.contains("restoredIndex = intent.getIntExtra(\"current_source_index\", -1)"))
+        assertTrue(mpv.contains("streamBitrate = intent.getIntExtra(\"stream_bitrate\", 0).coerceAtLeast(0)"))
+        assertTrue(mpv.contains("sourcesWindowed = intent.getBooleanExtra(\"sources_windowed\", false)"))
+        assertTrue(mpv.contains("actor return: engine=mpv sources="))
     }
 
     private fun source(relative: String): String {
