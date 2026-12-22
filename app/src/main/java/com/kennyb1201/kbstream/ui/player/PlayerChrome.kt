@@ -1422,8 +1422,8 @@ class PlayerChrome(
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
-                        if (scroller.canScrollVertically(1)) {
-                            scroller.smoothScrollBy(0, panelDp(110))
+                        if (canScrollVertically(1)) {
+                            smoothScrollBy(0, panelDp(110))
                             true
                         } else {
                             hidePanel(returnFocus = true)
@@ -1432,8 +1432,8 @@ class PlayerChrome(
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
-                        if (scroller.canScrollVertically(-1)) {
-                            scroller.smoothScrollBy(0, -panelDp(110))
+                        if (canScrollVertically(-1)) {
+                            smoothScrollBy(0, -panelDp(110))
                             true
                         } else {
                             hidePanel(returnFocus = true)
