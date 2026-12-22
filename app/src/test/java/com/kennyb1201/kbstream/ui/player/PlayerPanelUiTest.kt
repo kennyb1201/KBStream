@@ -477,6 +477,10 @@ class PlayerPanelUiTest {
             "non-interactive panel copy must stay off the focus chain"
         )
 
+        // Left/Right at the band edges stay on the tile instead of leaving the panel.
+        assertTrue(crew0.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)))
+        assertTrue(crew1.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)))
+
         // Back from the extension returns focus to the cast tile and hides it.
         crew0.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         assertEquals(View.GONE, extension.visibility)

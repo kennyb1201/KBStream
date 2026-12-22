@@ -2026,6 +2026,13 @@ class PlayerChrome(
                             hidePanel(returnFocus = true)
                             true
                         }
+                        // Stay inside a horizontal tile band at its edges
+                        // instead of letting geometric search wander into the
+                        // rest of the chrome.
+                        keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && group.size > 1 &&
+                            tileIndex == group.lastIndex -> true
+                        keyCode == KeyEvent.KEYCODE_DPAD_LEFT && group.size > 1 &&
+                            tileIndex == 0 -> true
                         // Last interactive stop: reveal any non-interactive
                         // sections painted beneath it before leaving for the
                         // control bar.
