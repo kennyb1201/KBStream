@@ -4,11 +4,14 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -18,6 +21,8 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
+
+internal const val DIALOG_PANEL_TEST_TAG = "kb_dialog_panel"
 
 /**
  * The app's one dialog plate.
@@ -42,6 +47,13 @@ import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
  * around it because a Dialog window does not reliably run that exit: the plate
  * mounts, then animates where it is drawn. [enterFromBottom] adds the small
  * upward rise a bottom-docked sheet needs to read as rising off the edge.
+ *
+ * The panel is capped at `min(500dp, 92% of screen height)` as a `heightIn`
+ * bound, not a fixed height, so short dialogs keep their wrap-content size.
+ * A dialog with a scrollable region must give that region
+ * `Modifier.weight(1f, fill = false)`: the list absorbs the height bound
+ * (and shrinks only when it would overflow) while the header and footer stay
+ * pinned and visible inside the panel.
  */
 @Composable
 fun KBDialogPanel(
@@ -53,9 +65,17 @@ fun KBDialogPanel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val enter = rememberEntranceProgress()
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val maxHeight = if (screenHeightDp <= 0) {
+        500.dp
+    } else {
+        minOf(500.dp, (screenHeightDp * 0.92f).dp)
+    }
     Column(
         modifier = modifier
             .width(width)
+            .testTag(DIALOG_PANEL_TEST_TAG)
+            .heightIn(max = maxHeight)
             .graphicsLayer {
                 alpha = enter.value
                 val scale = 0.96f + 0.04f * enter.value

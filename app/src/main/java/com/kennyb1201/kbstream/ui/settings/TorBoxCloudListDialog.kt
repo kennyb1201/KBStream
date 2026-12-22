@@ -294,8 +294,7 @@ fun TorBoxCloudListDialog(
         if (FormFactor.isTv) {
             TvKBDialogPanel(
                 title = stringResource(R.string.settings_torbox_cloud),
-                subtitle = PANEL_SUBTITLE,
-                modifier = Modifier.heightIn(max = 560.dp)
+                subtitle = PANEL_SUBTITLE
             ) { body() }
         } else {
             val screenHeight = LocalConfiguration.current.screenHeightDp
@@ -704,7 +703,7 @@ private fun TorBoxDeleteConfirmDialog(
 
 /** The list itself, shared by both form factors. */
 @Composable
-private fun CloudListBody(
+internal fun CloudListBody(
     touch: Boolean,
     loading: Boolean,
     rows: List<CloudFileRow>,

@@ -33,10 +33,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.ui.components.DIALOG_PANEL_TEST_TAG
 import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.kbPaneTitle
 import com.kennyb1201.kbstream.ui.components.rememberEntranceProgress
@@ -71,6 +74,12 @@ import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
  * It does, however, take the same entrance: a phone dialog used to appear as a
  * hard cut while every M3 sheet around it slid in, which made the app's own
  * dialogs feel like the unpolished ones.
+ *
+ * Height is bounded the way the TV twin is: `min(500dp, 92% of screen height)`
+ * as a `heightIn` cap, so a short dialog stays wrap-content while a tall one
+ * fits the viewport (phone landscape included). A dialog with a scrollable
+ * region must give it `Modifier.weight(1f, fill = false)` so the list absorbs
+ * the cap and the header and footer stay pinned and visible.
  */
 @Composable
 fun KBDialogPanel(
@@ -81,10 +90,18 @@ fun KBDialogPanel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val enter = rememberEntranceProgress()
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val maxHeight = if (screenHeightDp <= 0) {
+        500.dp
+    } else {
+        minOf(500.dp, (screenHeightDp * 0.92f).dp)
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = width)
+            .testTag(DIALOG_PANEL_TEST_TAG)
+            .heightIn(max = maxHeight)
             .graphicsLayer {
                 alpha = enter.value
                 val scale = 0.96f + 0.04f * enter.value

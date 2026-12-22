@@ -4394,9 +4394,29 @@ private fun CatchupDialog(
     onDismiss: () -> Unit,
     onPlay: (CatchupProgram) -> Unit
 ) {
-    val use24Hour = rememberUse24HourClock()
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = stringResource(R.string.guide_catch_up_tv_2), subtitle = channelName) {
+        CatchupPanel(
+            channelName = channelName,
+            programs = programs,
+            loading = loading,
+            error = error,
+            onDismiss = onDismiss,
+            onPlay = onPlay
+        )
+    }
+}
+
+@Composable
+internal fun CatchupPanel(
+    channelName: String,
+    programs: List<CatchupProgram>,
+    loading: Boolean,
+    error: String? = null,
+    onDismiss: () -> Unit,
+    onPlay: (CatchupProgram) -> Unit
+) {
+    val use24Hour = rememberUse24HourClock()
+    KBDialogPanel(title = stringResource(R.string.guide_catch_up_tv_2), subtitle = channelName) {
 
             if (loading) {
                 Row(
@@ -4428,6 +4448,7 @@ private fun CatchupDialog(
             } else {
                 Column(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .heightIn(max = 380.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -4478,18 +4499,17 @@ private fun CatchupDialog(
             KBCard(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.action_close), color = KBTextLo, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
-        }
     }
 }
 
 /** One EPG title match bound to the visible channel it airs on. */
-private data class GuideProgramHit(
+internal data class GuideProgramHit(
     val item: IptvChannelWithEpg,
     val program: EpgProgramRow
 )
 
 @Composable
-private fun ChannelSearchDialog(
+internal fun ChannelSearchDialog(
     query: String,
     results: List<IptvChannelWithEpg>,
     /** Guide rows resolved so far, so a hit can show its now/next program. */
@@ -4681,6 +4701,7 @@ private fun ChannelSearchDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -4796,6 +4817,7 @@ private fun ChannelSearchDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .heightIn(max = 240.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {

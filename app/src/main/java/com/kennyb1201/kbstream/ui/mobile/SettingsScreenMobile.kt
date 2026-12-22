@@ -3238,151 +3238,179 @@ private fun LanguagePaneMobile() {
 
     if (showAppRegionPicker) {
         Dialog(onDismissRequest = { showAppRegionPicker = false }) {
-            KBDialogPanel(title = stringResource(R.string.settings_region)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AppRegion.pickerOptions().forEach { (label, code) ->
-                        KBCard(
-                            onClick = {
-                                appRegion = code
-                                AppPreferences.setAppRegion(context, code)
-                                showAppRegionPicker = false
-                            },
-                            shape = KBShapeRow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        if (code == appRegion) KBAccent.copy(alpha = 0.18f)
-                                        else Color.Transparent,
-                                        KBShapeRow
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (code == appRegion) KBAccent.copy(alpha = 0.35f)
-                                        else Color.Transparent,
-                                        KBShapeRow
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_1_value_2_value, label, code),
-                                    color = if (code == appRegion) KBAccent else KBTextHi,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.settings_region_auto_note),
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
-                    KBButton(
-                        label = stringResource(R.string.action_close),
-                        onClick = { showAppRegionPicker = false }
-                    )
-                }
-            }
+            AppRegionPickerPanelMobile(
+                selected = appRegion,
+                onSelect = { code ->
+                    appRegion = code
+                    AppPreferences.setAppRegion(context, code)
+                    showAppRegionPicker = false
+                },
+                onDismiss = { showAppRegionPicker = false }
+            )
         }
     }
 
     if (showAppLanguagePicker) {
         Dialog(onDismissRequest = { showAppLanguagePicker = false }) {
-            KBDialogPanel(title = stringResource(R.string.settings_app_language)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+            AppLanguagePickerPanelMobile(
+                selected = appLanguage,
+                onSelect = { code ->
+                    val previous = appLanguage
+                    appLanguage = code
+                    AppPreferences.setAppLanguage(context, code)
+                    audioLang = AppPreferences.getPreferredAudioLanguage(context)
+                    showAppLanguagePicker = false
+                    if (AppLanguage.languageChangesLocale(previous, code)) {
+                        (context as? Activity)?.recreate()
+                    }
+                },
+                onDismiss = { showAppLanguagePicker = false }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppRegionPickerPanelMobile(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    KBDialogPanel(title = stringResource(R.string.settings_region)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AppRegion.pickerOptions().forEach { (label, code) ->
+                KBCard(
+                    onClick = { onSelect(code) },
+                    shape = KBShapeRow,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    AppLanguage.PICKER_OPTIONS.forEach { (label, code) ->
-                        KBCard(
-                            onClick = {
-                                val previous = appLanguage
-                                appLanguage = code
-                                AppPreferences.setAppLanguage(context, code)
-                                audioLang = AppPreferences.getPreferredAudioLanguage(context)
-                                showAppLanguagePicker = false
-                                if (AppLanguage.languageChangesLocale(previous, code)) {
-                                    (context as? Activity)?.recreate()
-                                }
-                            },
-                            shape = KBShapeRow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        if (code == appLanguage) KBAccent.copy(alpha = 0.18f)
-                                        else Color.Transparent,
-                                        KBShapeRow
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (code == appLanguage) KBAccent.copy(alpha = 0.35f)
-                                        else Color.Transparent,
-                                        KBShapeRow
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (code == appLanguage) KBAccent else KBTextHi,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (code == selected) KBAccent.copy(alpha = 0.18f)
+                                else Color.Transparent,
+                                KBShapeRow
+                            )
+                            .border(
+                                1.dp,
+                                if (code == selected) KBAccent.copy(alpha = 0.35f)
+                                else Color.Transparent,
+                                KBShapeRow
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_1_value_2_value, label, code),
+                            color = if (code == selected) KBAccent else KBTextHi,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
-                Text(
-                    text = if (appLanguage.isEmpty()) {
-                        stringResource(R.string.settings_app_language_coverage_auto)
-                    } else {
-                        stringResource(
-                            R.string.settings_app_language_coverage_note,
-                            AppLanguage.label(appLanguage)
-                        )
-                    },
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 4.dp)
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_region_auto_note),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 4.dp)
+        ) {
+            KBButton(
+                label = stringResource(R.string.action_close),
+                onClick = onDismiss
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppLanguagePickerPanelMobile(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    KBDialogPanel(title = stringResource(R.string.settings_app_language)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AppLanguage.PICKER_OPTIONS.forEach { (label, code) ->
+                KBCard(
+                    onClick = { onSelect(code) },
+                    shape = KBShapeRow,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    KBButton(
-                        label = stringResource(R.string.action_close),
-                        onClick = { showAppLanguagePicker = false }
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (code == selected) KBAccent.copy(alpha = 0.18f)
+                                else Color.Transparent,
+                                KBShapeRow
+                            )
+                            .border(
+                                1.dp,
+                                if (code == selected) KBAccent.copy(alpha = 0.35f)
+                                else Color.Transparent,
+                                KBShapeRow
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (code == selected) KBAccent else KBTextHi,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
+        }
+        Text(
+            text = if (selected.isEmpty()) {
+                stringResource(R.string.settings_app_language_coverage_auto)
+            } else {
+                stringResource(
+                    R.string.settings_app_language_coverage_note,
+                    AppLanguage.label(selected)
+                )
+            },
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 4.dp)
+        ) {
+            KBButton(
+                label = stringResource(R.string.action_close),
+                onClick = onDismiss
+            )
         }
     }
 }
@@ -4839,6 +4867,7 @@ private fun CustomPlayerPickerMobile(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .heightIn(max = 360.dp)
                     .padding(top = 10.dp)
             ) {

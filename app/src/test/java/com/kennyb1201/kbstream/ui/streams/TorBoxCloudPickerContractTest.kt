@@ -330,7 +330,7 @@ class TorBoxCloudPickerContractTest {
     @Test
     fun `the cloud list has one controls row, in memory, above the list`() {
         val dialog = source(DIALOG)
-        val body = dialog.substringAfter("private fun CloudListBody(")
+        val body = dialog.substringAfter("fun CloudListBody(")
             .substringBefore("private fun SortCard(")
 
         assertTrue(
@@ -390,7 +390,7 @@ class TorBoxCloudPickerContractTest {
     @Test
     fun `a full cloud list shrinks the list, never the CLOSE button`() {
         val dialog = source(DIALOG)
-        val body = dialog.substringAfter("private fun CloudListBody(")
+        val body = dialog.substringAfter("fun CloudListBody(")
             .substringBefore("private fun TvCloseButton(")
 
         assertTrue(
@@ -418,8 +418,9 @@ class TorBoxCloudPickerContractTest {
                 body.contains("TvCloseButton(onClick = onDismiss)")
         )
         assertTrue(
-            "TV keeps the 560dp cap; touch uses an 85% screen-height cap; no new scroll container",
-            dialog.contains("Modifier.heightIn(max = 560.dp)") &&
+            "the shared TV panel owns the height cap; touch keeps its 85% screen-height cap; " +
+                "no new scroll container",
+            !dialog.contains("Modifier.heightIn(max = 560.dp)") &&
                 dialog.contains("Modifier.heightIn(max = (screenHeight * 0.85f).dp)") &&
                 !dialog.contains("verticalScroll")
         )

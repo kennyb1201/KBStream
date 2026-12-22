@@ -8068,7 +8068,25 @@ private fun AppLanguagePickerDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        SettingsModalHold()
+        AppLanguagePickerPanel(selected = selected, onSelect = onSelect, onDismiss = onDismiss)
+    }
+}
+
+@Composable
+internal fun AppLanguagePickerPanel(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     val selectedFocus = remember { FocusRequester() }
+    val selectedIndex = AppLanguage.PICKER_OPTIONS
+        .indexOfFirst { it.second == selected }
+        .coerceAtLeast(0)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0)
+    )
     LaunchedEffect(Unit) {
         var landed = false
         var attempts = 0
@@ -8078,54 +8096,52 @@ private fun AppLanguagePickerDialog(
             attempts++
         }
     }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        SettingsModalHold()
-        KBDialogPanel(title = stringResource(R.string.settings_app_language), width = 560.dp) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AppLanguage.PICKER_OPTIONS.forEach { (label, code) ->
-                    KBCard(
-                        onClick = { onSelect(code) },
-                        shape = KBShapeRow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (code == selected) Modifier.focusRequester(selectedFocus)
-                                else Modifier
-                            )
-                    ) {
-                        KBChoiceChip(
-                            label = label,
-                            selected = code == selected,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = KBShapeRow
+    KBDialogPanel(title = stringResource(R.string.settings_app_language), width = 560.dp) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(items = AppLanguage.PICKER_OPTIONS, key = { it.second }) { (label, code) ->
+                KBCard(
+                    onClick = { onSelect(code) },
+                    shape = KBShapeRow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (code == selected) Modifier.focusRequester(selectedFocus)
+                            else Modifier
                         )
-                    }
+                ) {
+                    KBChoiceChip(
+                        label = label,
+                        selected = code == selected,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = KBShapeRow
+                    )
                 }
             }
-            Text(
-                text = if (selected.isEmpty()) {
-                    stringResource(R.string.settings_app_language_coverage_auto)
-                } else {
-                    stringResource(
-                        R.string.settings_app_language_coverage_note,
-                        AppLanguage.label(selected)
-                    )
-                },
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(top = 4.dp)
-            ) {
-                KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
-            }
+        }
+        Text(
+            text = if (selected.isEmpty()) {
+                stringResource(R.string.settings_app_language_coverage_auto)
+            } else {
+                stringResource(
+                    R.string.settings_app_language_coverage_note,
+                    AppLanguage.label(selected)
+                )
+            },
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 4.dp)
+        ) {
+            KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
         }
     }
 }
@@ -8136,7 +8152,26 @@ private fun AppRegionPickerDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        SettingsModalHold()
+        AppRegionPickerPanel(selected = selected, onSelect = onSelect, onDismiss = onDismiss)
+    }
+}
+
+@Composable
+internal fun AppRegionPickerPanel(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     val selectedFocus = remember { FocusRequester() }
+    val options = AppRegion.pickerOptions()
+    val selectedIndex = options
+        .indexOfFirst { it.second == selected }
+        .coerceAtLeast(0)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0)
+    )
     LaunchedEffect(Unit) {
         var landed = false
         var attempts = 0
@@ -8146,47 +8181,45 @@ private fun AppRegionPickerDialog(
             attempts++
         }
     }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        SettingsModalHold()
-        KBDialogPanel(title = stringResource(R.string.settings_region), width = 560.dp) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AppRegion.pickerOptions().forEach { (label, code) ->
-                    KBCard(
-                        onClick = { onSelect(code) },
-                        shape = KBShapeRow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (code == selected) Modifier.focusRequester(selectedFocus)
-                                else Modifier
-                            )
-                    ) {
-                        KBChoiceChip(
-                            label = stringResource(R.string.settings_1_value_2_value, label, code),
-                            selected = code == selected,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = KBShapeRow
+    KBDialogPanel(title = stringResource(R.string.settings_region), width = 560.dp) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(items = options, key = { it.second }) { (label, code) ->
+                KBCard(
+                    onClick = { onSelect(code) },
+                    shape = KBShapeRow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (code == selected) Modifier.focusRequester(selectedFocus)
+                            else Modifier
                         )
-                    }
+                ) {
+                    KBChoiceChip(
+                        label = stringResource(R.string.settings_1_value_2_value, label, code),
+                        selected = code == selected,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = KBShapeRow
+                    )
                 }
             }
-            Text(
-                text = stringResource(R.string.settings_region_auto_note),
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(top = 4.dp)
-            ) {
-                KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
-            }
+        }
+        Text(
+            text = stringResource(R.string.settings_region_auto_note),
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 4.dp)
+        ) {
+            KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
         }
     }
 }

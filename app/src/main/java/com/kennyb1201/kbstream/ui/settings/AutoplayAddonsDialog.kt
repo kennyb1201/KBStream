@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
@@ -179,7 +180,7 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
  * own "scroll follows focus".
  */
 @Composable
-private fun AutoplayAddonsBody(
+internal fun ColumnScope.AutoplayAddonsBody(
     tv: Boolean,
     addons: List<InstalledAddon>,
     rowKeys: List<String>,
@@ -197,6 +198,7 @@ private fun AutoplayAddonsBody(
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
+            .weight(1f, fill = false)
             .padding(top = 12.dp)
             .heightIn(max = 380.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

@@ -140,7 +140,7 @@ class FireTvSearchContractTest {
     @Test
     fun `CLOSE closes, whatever the keyboard says`() {
         val guide = source(GUIDE)
-        val dialog = guide.substringAfter("private fun ChannelSearchDialog(")
+        val dialog = guide.substringAfter("fun ChannelSearchDialog(")
             .substringBefore("private enum class HiddenItemsTab")
         assertTrue(
             "the CLOSE card takes its own callback",
