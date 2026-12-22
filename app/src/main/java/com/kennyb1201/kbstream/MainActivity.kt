@@ -180,6 +180,7 @@ import com.kennyb1201.kbstream.ui.launchSplashDecision
 import com.kennyb1201.kbstream.ui.launchSplashHeroLeg
 import com.kennyb1201.kbstream.ui.launchSplashHeroSettled
 import com.kennyb1201.kbstream.ui.launchSplashReady
+import com.kennyb1201.kbstream.ui.launchSplashRevealStage
 import com.kennyb1201.kbstream.ui.launchSplashShouldArmProfileCover
 import com.kennyb1201.kbstream.ui.launchSplashWarmEligible
 import com.kennyb1201.kbstream.data.reporting.LaunchSplashTrace
@@ -1907,8 +1908,9 @@ fun AppRoot(
     // front of is ready. Readiness is the normal exit; the one deliberate timer
     // exception is the cold-open brand floor (1.6s, animation enabled), so the
     // entrance is actually seen; a plain launcher re-entry into the resident
-    // process gets the shorter warm greeting floor (600ms). A profile pick
-    // re-arms it, since choosing an identity is an entry into Home.
+    // process gets the shorter warm greeting floor (900ms, one compressed
+    // 800ms reveal plus a brief hold). A profile pick re-arms it, since
+    // choosing an identity is an entry into Home.
     val splashReducedMotion = rememberReducedMotion()
     val warmLauncherOnCreate = launcherRelaunch &&
         launchSplashWarmEligible(
@@ -2198,15 +2200,22 @@ fun AppRoot(
             splashShown = true
         } else {
             if (splashArmed && splashShown) {
+                val splashDurationMs =
+                    android.os.SystemClock.elapsedRealtime() - splashArmedAtMs
                 LaunchSplashTrace.record(
                     mode = splashMode.wire,
-                    durationMs = android.os.SystemClock.elapsedRealtime() - splashArmedAtMs,
+                    durationMs = splashDurationMs,
                     reason = (splashDecision.dismissReason?.wire ?: "ready"),
                     heroLeg = if (splashTarget == LaunchSplashTarget.HOME) {
                         splashHeroLeg.wire
                     } else {
                         null
-                    }
+                    },
+                    stage = launchSplashRevealStage(
+                        mode = splashMode,
+                        elapsedMs = splashDurationMs,
+                        reducedMotion = splashReducedMotion
+                    )
                 )
             }
             splashArmed = false

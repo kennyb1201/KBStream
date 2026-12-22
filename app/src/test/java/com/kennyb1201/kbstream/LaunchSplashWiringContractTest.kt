@@ -171,29 +171,51 @@ class LaunchSplashWiringContractTest {
     }
 
     @Test
-    fun `the Compose splash starts from the system mark then uses the tight brand mark`() {
+    fun `the Compose splash starts from the system mark then paints the whole brand mark`() {
         val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
+        val timeline = flat(source("com/kennyb1201/kbstream/ui/LaunchSplashTimeline.kt"))
         assertTrue(
             "the logo's opening size must come from the dimension resource the " +
                 "window background draws, not a literal",
             splash.contains("dimensionResource(R.dimen.splash_logo_size)")
         )
         assertTrue(
-            "the first Compose frame keeps the inset vector so it matches the system frame",
-            splash.contains("painterResource(R.drawable.ic_launcher_foreground)") &&
-                splash.contains("if (animate && !started)")
+            "frame one is the icon-only system vector, then the reveal starts next frame",
+            splash.split("painterResource(R.drawable.ic_launcher_foreground)").size - 1 == 1 &&
+                splash.contains("if (animate && !started)") &&
+                splash.contains("withFrameNanos { }")
         )
         assertTrue(
-            "the settled lockup switches to the picker's tight brand mark at the larger splash size",
-            splash.contains("painterResource(R.drawable.ic_brand_mark)") &&
+            "the mark is drawn whole from the picker asset exactly once at the splash size",
+            splash.split("painterResource(R.drawable.ic_brand_mark)").size - 1 == 1 &&
                 splash.contains("private val TightMarkSize = 144.dp")
         )
         assertTrue(
-            "the lockup gap scales with the larger lockup and the handoff starts at the inset ring",
+            "no split-clip geometry, inset layer or stale settled-mark comment remains",
+            listOf(
+                "clipToMarkRing",
+                "clipToMarkDisc",
+                "MarkPlayDiscRatio",
+                "MarkInnerRingRatio",
+                "clipPath",
+                "PathFillType",
+                "settled frame is the existing brand mark"
+            ).none { splash.contains(it) }
+        )
+        assertTrue(
+            "the reveal scales and fades the whole mark from the timeline's handoff bounds",
+            timeline.contains("internal const val MARK_HANDOFF_SCALE = 0.64f") &&
+                timeline.contains("internal const val MARK_OVERSHOOT_SCALE = 1.04f") &&
+                splash.contains("SplashTimeline.markScale(") &&
+                splash.contains("SplashTimeline.markAlpha(") &&
+                splash.contains("val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion")
+        )
+        assertTrue(
+            "the lockup gap and anchor shift stay on the draw path",
             splash.contains("private val WordmarkGap = 12.dp") &&
-                splash.contains("private const val MarkHandoffScale = 0.64f") &&
                 splash.contains("translationX") &&
-                splash.contains("translationY")
+                splash.contains("translationY") &&
+                splash.contains("SplashTimeline.wordSettleFraction(")
         )
         assertTrue(
             "the background is the live void token, so an AMOLED viewer gets the " +
@@ -201,19 +223,38 @@ class LaunchSplashWiringContractTest {
             splash.contains(".background(KBVoid)")
         )
         assertTrue(
-            "the pulse is disabled until the entrance settles and gated on reduced motion",
-            splash.contains("if (!enabled || rememberReducedMotion()) return remember") &&
-                splash.contains("rememberInfiniteTransition(") &&
-                splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)")
+            "the reveal runs on a linear clock with per-stage windows, not one eased fraction",
+            splash.contains("easing = LinearEasing") &&
+                splash.contains("SplashTimeline.COLD_REVEAL_MS") &&
+                splash.contains("SplashTimeline.WARM_REVEAL_MS") &&
+                splash.contains("SplashTimeline.elapsedMs(") &&
+                !splash.contains("CubicBezierEasing") &&
+                !splash.contains("SplashEntranceMs")
         )
         assertTrue(
-            "the entrance is the 1100ms brand beat, pulse held past the floor",
-            splash.contains("private const val SplashEntranceMs = 1100") &&
-                splash.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS - SplashEntranceMs)") &&
-                splash.contains("SplashProgress(") &&
-                splash.contains("private const val SplashWarmEntranceMs = 300") &&
-                splash.contains("private const val WarmStartScale = 0.96f") &&
-                splash.contains("private const val MarkOvershootScale = 1.04f")
+            "streak, ring, sheen and capsule each read their own stage window",
+            splash.contains("SplashTimeline.ringFraction(") &&
+                splash.contains("SplashTimeline.sheenFraction(") &&
+                splash.contains("SplashTimeline.capsuleFraction(") &&
+                timeline.contains("COLD_STREAK_END_MS = 700L") &&
+                timeline.contains("COLD_RING_START_MS = 250L") &&
+                timeline.contains("COLD_CAPSULE_START_MS = 1_300L")
+        )
+        assertTrue(
+            "hold motion starts when the reveal ends, never gated behind the floor",
+            splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)") &&
+                splash.contains("rememberSplashShimmer(enabled = animateCold && entranceComplete)") &&
+                splash.contains("entranceComplete = true") &&
+                !splash.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS") &&
+                timeline.contains("COLD_REVEAL_MS = 1_500L") &&
+                timeline.contains("WARM_REVEAL_MS = 800L")
+        )
+        assertTrue(
+            "streaks stay capped and their arc specs are cached, not built per frame",
+            splash.contains("SPLASH_STREAK_COUNT = 10") &&
+                splash.contains("Array(SPLASH_STREAK_COUNT)") &&
+                splash.contains("StreakSpec(") &&
+                splash.contains("drawWithCache")
         )
     }
 
@@ -221,6 +262,7 @@ class LaunchSplashWiringContractTest {
     fun `the splash sources contain no competitor name or asset`() {
         val sources = listOf(
             source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"),
+            source("com/kennyb1201/kbstream/ui/LaunchSplashTimeline.kt"),
             source("com/kennyb1201/kbstream/ui/LaunchSplashRules.kt"),
             res("drawable/splash_background.xml")
         )
@@ -442,12 +484,25 @@ class LaunchSplashWiringContractTest {
     fun `each dismissal emits one diagnostics line from a single shell site`() {
         val activity = flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
         assertTrue(
-            "one record call in the shell, carrying mode, duration, reason and hero leg",
+            "one record call in the shell, carrying mode, duration, reason, hero leg and stage",
             activity.split("LaunchSplashTrace.record(").size - 1 == 1 &&
                 activity.contains("mode = splashMode.wire") &&
-                activity.contains("durationMs = android.os.SystemClock.elapsedRealtime() - splashArmedAtMs") &&
+                activity.contains("durationMs = splashDurationMs") &&
+                activity.contains("android.os.SystemClock.elapsedRealtime() - splashArmedAtMs") &&
                 activity.contains("reason = (splashDecision.dismissReason?.wire ?: \"ready\")") &&
-                activity.contains("heroLeg = if (splashTarget == LaunchSplashTarget.HOME)")
+                activity.contains("heroLeg = if (splashTarget == LaunchSplashTarget.HOME)") &&
+                activity.contains("stage = launchSplashRevealStage(") &&
+                activity.contains("elapsedMs = splashDurationMs") &&
+                activity.contains("reducedMotion = splashReducedMotion")
+        )
+        val trace = flat(source("com/kennyb1201/kbstream/data/reporting/LaunchSplashTrace.kt"))
+        assertTrue(
+            "the trace keeps its old fields and appends the reveal stage",
+            trace.contains("append(\"mode=\").append(mode)") &&
+                trace.contains("append(\" durationMs=\").append(durationMs)") &&
+                trace.contains("append(\" reason=\").append(reason)") &&
+                trace.contains("append(\" hero=\").append(heroLeg)") &&
+                trace.contains("append(\" stage=\").append(stage)")
         )
         val diagnostics = flat(source("com/kennyb1201/kbstream/data/reporting/Diagnostics.kt"))
         assertTrue(
@@ -476,14 +531,19 @@ class LaunchSplashWiringContractTest {
     fun `the Compose splash paints the profile cover settled from frame one`() {
         val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
         assertTrue(
-            "only the cold mode runs the full entrance; the profile cover starts settled",
+            "only animated modes run an entrance; the profile cover starts settled",
             splash.contains("val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion") &&
+                splash.contains("val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion") &&
+                splash.contains("Animatable(if (animate) 0f else 1f)") &&
                 splash.contains("var started by remember(mode) { mutableStateOf(!animate) }") &&
                 splash.contains("var entranceComplete by remember(mode) { mutableStateOf(!animateCold) }")
         )
         assertTrue(
-            "the pulse is disabled until the entrance settles, and never in static mode",
-            splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)")
+            "pulse and shimmer are cold-hold only and disabled under reduced motion",
+            splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)") &&
+                splash.contains("rememberSplashShimmer(enabled = animateCold && entranceComplete)") &&
+                splash.contains("if (!enabled || reducedMotion) return remember") &&
+                splash.contains("rememberInfiniteTransition(")
         )
         val rules = flat(source("com/kennyb1201/kbstream/ui/LaunchSplashRules.kt"))
         assertTrue(
@@ -533,6 +593,13 @@ class LaunchSplashWiringContractTest {
             splash.contains("if (animate && !started)") &&
                 splash.contains("withFrameNanos { }") &&
                 splash.contains("fun LockupRow(")
+        )
+        assertTrue(
+            "the capsule is a demoted late hint, not the dominant element",
+            splash.contains("SPLASH_CAPSULE_MAX_ALPHA * capsuleFractionAt(") &&
+                splash.contains("SplashTimeline.capsuleFraction(") &&
+                flat(source("com/kennyb1201/kbstream/ui/LaunchSplashTimeline.kt"))
+                    .contains("COLD_CAPSULE_START_MS = 1_300L")
         )
     }
 

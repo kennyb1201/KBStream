@@ -277,7 +277,7 @@ class LaunchSplashRulesTest {
         assertEquals(8_000L, LAUNCH_SPLASH_TIMEOUT_MS)
         assertEquals(350L, LAUNCH_SPLASH_PUBLISH_QUIET_MS)
         assertEquals(1_600L, LAUNCH_SPLASH_COLD_FLOOR_MS)
-        assertEquals(600L, LAUNCH_SPLASH_WARM_FLOOR_MS)
+        assertEquals(900L, LAUNCH_SPLASH_WARM_FLOOR_MS)
     }
 
     @Test
@@ -346,7 +346,7 @@ class LaunchSplashRulesTest {
     }
 
     @Test
-    fun `the warm launcher floor holds for 600ms then releases or skips`() {
+    fun `the warm launcher floor holds for 900ms then releases or skips`() {
         fun warmVisible(elapsedMs: Long, ready: Boolean = true) = launchSplashVisible(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = true,
@@ -356,7 +356,7 @@ class LaunchSplashRulesTest {
             mode = LaunchSplashMode.ANIMATED_WARM
         )
         assertTrue("warm holds a ready screen to the greeting floor", warmVisible(300))
-        assertTrue("warm holds just before the floor deadline", warmVisible(599))
+        assertTrue("warm holds just before the floor deadline", warmVisible(899))
         assertFalse("warm releases at its floor", warmVisible(LAUNCH_SPLASH_WARM_FLOOR_MS))
         assertEquals(
             "a warm dismissal at the floor edge reports floor",
