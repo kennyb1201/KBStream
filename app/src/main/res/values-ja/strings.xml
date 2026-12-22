@@ -2172,7 +2172,6 @@
     <string name="panel_segment_credits">クレジット</string>
     <string name="panel_segment_post_credits">エンドロール後</string>
     <string name="panel_guest_also">今シーズン第%1$d話にも出演</string>
-    <string name="panel_next_guests">次のエピソードのゲスト: %1$s</string>
     <string name="panel_runtime">%1$d分</string>
     <string name="panel_rating">★ %1$.1f</string>
     <string name="panel_budget">予算 %1$s</string>

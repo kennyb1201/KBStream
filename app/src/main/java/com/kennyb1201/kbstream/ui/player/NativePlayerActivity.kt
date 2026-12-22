@@ -114,7 +114,6 @@ import com.kennyb1201.kbstream.ui.iptv.GuideScreen
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.ui.player.PickerAdapter.Companion.bindBadgeRow
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
-import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
@@ -17173,11 +17172,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpThumb.setImageDrawable(null)
         }
 
-        val nextGuestsStrip = findViewById<LinearLayout>(R.id.next_up_guests)
-        bindNextUpGuests(
-            nextGuestsStrip,
-            EpisodePanelStore.episode(parentId, targetSeason, targetEpisode)?.guestCast.orEmpty()
-        )
         applyPlayerPanelTheme()
         // The end of every episode: the panel used to appear in one frame and
         // snatch focus in the same one. It now fades up where it is, with the

@@ -15,7 +15,6 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.player.PlayerPanelCrew
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
-import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,8 +28,7 @@ import org.robolectric.annotation.Config
  *
  * Summon geometry is pinned against the existing chrome, every section paints
  * only from in-hand data, the TV chain walks interactive stops in painted order
- * (and only those), and the Up Next strip stays non-interactive with a TalkBack
- * summary.
+ * (and only those), and the Up Next card carries no guest strip.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = PlayerPanelUiTest.NoopApplication::class)
@@ -531,7 +529,7 @@ class PlayerPanelUiTest {
     }
 
     @Test
-    fun `Up Next wiring binds stored next-episode guests in both players`() {
+    fun `Up Next card has no guest strip in either engine`() {
         val root = generateSequence(java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "app/src/main/java") }
             .first { it.isDirectory }
@@ -539,26 +537,19 @@ class PlayerPanelUiTest {
             val src = java.io.File(root, "com/kennyb1201/kbstream/ui/player/$name").readText()
             val show = src.substringAfter("private fun showNextUpPanel(")
                 .substringBefore("private fun armNextUpAutoAdvance")
-            assertTrue("$name must bind the strip in showNextUpPanel", show.contains("bindNextUpGuests("))
-            assertTrue(
-                "$name must read only the in-memory stored next episode, no fetch",
-                show.contains("EpisodePanelStore.episode(parentId, targetSeason, targetEpisode)")
-            )
-            assertTrue(
-                "$name must not fetch extras for the strip",
-                !show.substringAfter("bindNextUpGuests(").substringBefore(")").contains("fetch", ignoreCase = true)
-            )
+            assertFalse("$name still binds the Up Next guest strip", show.contains("bindNextUpGuests"))
         }
+        assertFalse(
+            "EpisodePanelUi.kt must be deleted",
+            java.io.File(root, "com/kennyb1201/kbstream/ui/player/EpisodePanelUi.kt").exists()
+        )
         val res = generateSequence(java.io.File(root, "../res").normalize()) { it.parentFile }
             .firstOrNull { java.io.File(it, "layout/activity_player.xml").isFile }
             ?: error("res dir not found")
         listOf("layout/activity_player.xml", "layout/activity_mpv_player.xml").forEach { layout ->
             val xml = java.io.File(res, layout).readText()
             val id = if (layout.contains("mpv")) "mpv_next_up_guests" else "next_up_guests"
-            assertTrue("$layout missing $id", xml.contains("@+id/$id"))
-            val tag = xml.substringAfter("@+id/$id").substringBefore(">")
-            assertTrue("$id is non-focusable", tag.contains("android:focusable=\"false\""))
-            assertTrue("$id is GONE until guests are in hand", tag.contains("android:visibility=\"gone\""))
+            assertFalse("$layout still has $id", xml.contains("@+id/$id"))
         }
     }
 
@@ -621,35 +612,6 @@ class PlayerPanelUiTest {
         assertEquals(View.GONE, extension.visibility)
         layoutAt(layer, width, height)
         assertEquals("existing rows return exactly after focus leaves", before, bounds())
-    }
-
-    // ── Up Next guest strip ───────────────────────────────────────────────
-
-    @Test
-    fun `Up Next guest strip is non-interactive with a TalkBack summary`() {
-        val container = LinearLayout(context)
-        val guests = listOf(
-            TmdbCastMember(1, "Guest A", "Role A", null),
-            TmdbCastMember(2, "Guest B", "Role B", null)
-        )
-        bindNextUpGuests(container, guests)
-        assertEquals(View.VISIBLE, container.visibility)
-        assertEquals(
-            context.getString(R.string.panel_next_guests, "Guest A, Guest B"),
-            container.contentDescription.toString()
-        )
-        val kids = descendants(container).filter { it !== container }
-        assertTrue(kids.isNotEmpty())
-        assertTrue(
-            "the strip never takes focus or clicks",
-            kids.none { it.isFocusable || it.isClickable }
-        )
-        assertFalse(container.isFocusable || container.isClickable)
-
-        bindNextUpGuests(container, emptyList())
-        assertEquals(View.GONE, container.visibility)
-        assertEquals(null, container.contentDescription)
-        assertEquals(0, container.childCount)
     }
 
     // ── host ──────────────────────────────────────────────────────────────

@@ -2390,7 +2390,6 @@
     <string name="panel_segment_credits">Credits</string>
     <string name="panel_segment_post_credits">Post-credits</string>
     <string name="panel_guest_also">Also in %1$d episodes this season</string>
-    <string name="panel_next_guests">Next episode guests: %1$s</string>
     <string name="panel_runtime">%1$d min</string>
     <string name="panel_rating">★ %1$.1f</string>
     <string name="panel_budget">Budget %1$s</string>

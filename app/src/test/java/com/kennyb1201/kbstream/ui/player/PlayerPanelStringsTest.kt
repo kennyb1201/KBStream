@@ -54,7 +54,7 @@ class PlayerPanelStringsTest {
             "panel_facts", "panel_director", "panel_writer",
             "panel_badge_mid_season", "panel_badge_season", "panel_badge_series",
             "panel_segment_intro", "panel_segment_recap", "panel_segment_credits",
-            "panel_segment_post_credits", "panel_guest_also", "panel_next_guests"
+            "panel_segment_post_credits", "panel_guest_also"
         )))
         listOf("values-es", "values-de", "values-ja").forEach { locale ->
             val translated = strings(locale)

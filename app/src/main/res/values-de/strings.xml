@@ -2185,7 +2185,6 @@
     <string name="panel_segment_credits">Abspann</string>
     <string name="panel_segment_post_credits">Abspann-Ende</string>
     <string name="panel_guest_also">Auch in %1$d Folgen dieser Staffel</string>
-    <string name="panel_next_guests">Gäste der nächsten Folge: %1$s</string>
     <string name="panel_runtime">%1$d Min.</string>
     <string name="panel_rating">★ %1$.1f</string>
     <string name="panel_budget">Budget %1$s</string>

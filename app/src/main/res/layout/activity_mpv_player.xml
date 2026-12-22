@@ -319,16 +319,6 @@
                 android:textColor="@color/kb_text_lo"
                 android:textSize="12sp" />
 
-            <!-- Next episode's guests, from the stored season payload only.
-                 Non-interactive and GONE when the next episode has none. -->
-            <LinearLayout
-                android:id="@+id/mpv_next_up_guests"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:focusable="false"
-                android:orientation="horizontal"
-                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="wrap_content"

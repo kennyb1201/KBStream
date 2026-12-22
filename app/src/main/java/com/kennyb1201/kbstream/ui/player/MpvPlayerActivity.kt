@@ -59,7 +59,6 @@ import com.kennyb1201.kbstream.data.cache.DiskSweep
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
-import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
@@ -6466,11 +6465,6 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpThumb?.setImageDrawable(null)
         }
 
-        val nextGuestsStrip = findViewById<LinearLayout>(R.id.mpv_next_up_guests)
-        bindNextUpGuests(
-            nextGuestsStrip,
-            EpisodePanelStore.episode(parentId, targetSeason, targetEpisode)?.guestCast.orEmpty()
-        )
         panel.visibility = View.VISIBLE
         btnNextPlay?.requestFocus()
 
