@@ -127,7 +127,7 @@ import java.time.YearMonth
  * chip keeps focus on the chip, exactly as every other Library pane does.
  */
 @Composable
-fun LibraryCalendarPane(
+internal fun LibraryCalendarPane(
     onOpenDetails: (navigationId: String) -> Unit,
     modifier: Modifier = Modifier,
     takeInitialFocus: Boolean = false,
