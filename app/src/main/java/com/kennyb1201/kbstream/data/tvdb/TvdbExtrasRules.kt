@@ -281,32 +281,6 @@ internal fun tvdbPersonImageFor(
     }?.image?.trim()?.takeIf { it.isNotEmpty() }
 }
 
-/**
- * F11: one compact episode credits line (names only), or null when empty.
- * Limited to a few names so the line never overflows the episode card.
- */
-internal fun tvdbEpisodeCreditLine(
-    guestStars: List<String>,
-    directors: List<String>
-): String? {
-    fun cleaned(values: List<String>): List<String> =
-        values.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    val guests = cleaned(guestStars)
-    val dirs = cleaned(directors)
-    val parts = ArrayList<String>(2)
-    if (guests.isNotEmpty()) {
-        val shown = guests.take(3).joinToString(", ")
-        val more = if (guests.size > 3) " +${guests.size - 3}" else ""
-        parts += "Guest: $shown$more"
-    }
-    if (dirs.isNotEmpty()) {
-        val shown = dirs.take(2).joinToString(", ")
-        val more = if (dirs.size > 2) " +${dirs.size - 2}" else ""
-        parts += "Director: $shown$more"
-    }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-}
-
 // ── F12: alternate-title search matching ──────────────────────────────────
 
 /** True when [query] matches the canonical name or one of the aliases. */

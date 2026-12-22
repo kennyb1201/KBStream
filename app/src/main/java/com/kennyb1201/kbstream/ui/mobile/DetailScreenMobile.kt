@@ -96,7 +96,6 @@ import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownSeason
-import com.kennyb1201.kbstream.data.tvdb.tvdbEpisodeCreditLine
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
@@ -4381,9 +4380,6 @@ internal fun EpisodeRow(
     modifier: Modifier = Modifier,
     semanticsActions: List<KBCustomAction> = emptyList()
 ) {
-    val creditLine = remember(episode.guestStars, episode.directors) {
-        tvdbEpisodeCreditLine(episode.guestStars, episode.directors)
-    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -4480,7 +4476,7 @@ internal fun EpisodeRow(
                         text = text,
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = if (creditLine != null) 1 else 2,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -4492,15 +4488,6 @@ internal fun EpisodeRow(
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                creditLine?.let { line ->
-                    Text(
-                        text = line,
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

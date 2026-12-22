@@ -145,7 +145,6 @@ import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
-import com.kennyb1201.kbstream.data.tvdb.tvdbEpisodeCreditLine
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.tmdb.TmdbCredits
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
@@ -12031,10 +12030,6 @@ private fun EpisodeCard(
         watched = isWatched,
         started = progressFraction > 0f
     )
-    // F11: TVDB guest stars / directors line, names only.
-    val creditLine = remember(ep.guestStars, ep.directors) {
-        tvdbEpisodeCreditLine(ep.guestStars, ep.directors)
-    }
     val listedTitle = if (hidesSpoiler) {
         SpoilerFree.episodeLabel(
             hidden = true,
@@ -12237,15 +12232,6 @@ private fun EpisodeCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        creditLine?.let { line ->
-                            Text(
-                                text = line,
-                                color = KBTextLo,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
 
@@ -12260,7 +12246,7 @@ private fun EpisodeCard(
                             color = KBTextLo,
                             style =
                                 MaterialTheme.typography.bodySmall,
-                            maxLines = if (creditLine != null) 2 else 4,
+                            maxLines = 4,
                             overflow =
                                 TextOverflow.Ellipsis,
                             modifier = Modifier.padding(

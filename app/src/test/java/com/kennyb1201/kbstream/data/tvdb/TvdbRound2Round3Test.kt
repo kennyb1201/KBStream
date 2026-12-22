@@ -221,21 +221,6 @@ class TvdbRound2Round3Test {
         )
         assertNull(tvdbPersonImageFor("Someone Else", imgs))
         assertEquals("Nathan Fillion", imgs.first().personName)
-
-        assertEquals(
-            "F11 episode credits line lists guests and directors, names only",
-            "Guest: Nathan Fillion, Gina Torres · Director: Joss Whedon",
-            tvdbEpisodeCreditLine(
-                listOf("Nathan Fillion", "Gina Torres"),
-                listOf("Joss Whedon")
-            )
-        )
-        assertEquals(
-            "F11 caps long lists with a count",
-            "Guest: A, B, C +2",
-            tvdbEpisodeCreditLine(listOf("A", "B", "C", "D", "E"), emptyList())
-        )
-        assertNull(tvdbEpisodeCreditLine(emptyList(), listOf(" ")))
     }
 
     // ── F12: alternate-title search matching ─────────────────────────────
@@ -476,8 +461,11 @@ class TvdbRound2Round3Test {
                 gapRepo.contains("credits?.directors?.takeIf { it.isNotEmpty() }") &&
                 detailVm.contains("TvdbEpisodeGapRepository.fillSeasonExtras(") &&
                 json.contains("job.contains(\"director\", ignoreCase = true)") &&
-                detailScreen.contains("tvdbEpisodeCreditLine(ep.guestStars, ep.directors)") &&
-                phoneScreen.contains("tvdbEpisodeCreditLine(episode.guestStars, episode.directors)")
+                !detailScreen.contains("tvdbEpisodeCreditLine") &&
+                !detailScreen.contains("creditLine") &&
+                !phoneScreen.contains("tvdbEpisodeCreditLine") &&
+                !phoneScreen.contains("creditLine") &&
+                !rules.contains("fun tvdbEpisodeCreditLine(")
         )
         assertTrue(
             "F19 cast photos fill only where TMDB is blank and reach both cast rails",
