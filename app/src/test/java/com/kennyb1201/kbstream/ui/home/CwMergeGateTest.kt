@@ -36,8 +36,10 @@ class CwMergeGateTest {
         trigger: Long = 0L,
         rows: List<WatchHistoryEntity> = listOf(row()),
         count: Int = 0,
-        maxAt: Long? = null
+        maxAt: Long? = null,
+        playerExit: Boolean = false
     ) = cwMergeFingerprint(profileId, trigger, rows, CompletedStamp(count, maxAt))
+        .copy(playerExit = playerExit)
 
     @Test
     fun `identical inputs produce the same fingerprint and skip the merge`() {
@@ -68,6 +70,83 @@ class CwMergeGateTest {
         val a = fp()
         assertTrue(cwHoldBypass(a, fp(trigger = 1L)))
         assertTrue(cwHoldBypass(a, fp(profileId = "p2")))
+    }
+
+    @Test
+    fun `an exit-triggered fingerprint bypasses the hold while progress-only stays held`() {
+        val a = fp()
+        assertTrue(
+            "the player is gone; holding for it is waiting on nobody",
+            cwHoldBypass(a, fp(playerExit = true))
+        )
+        val progressA = fp(rows = listOf(row(positionMs = 1_000L)))
+        val progressB = fp(rows = listOf(row(positionMs = 2_000L)))
+        assertFalse("mid-playback progress writes must not bypass", cwHoldBypass(progressA, progressB))
+    }
+
+    @Test
+    fun `exit delta picks new and changed local cards with current progress`() {
+        val entry = WatchHistoryEntity(
+            id = "ep1",
+            parentId = "tt1",
+            type = "series",
+            name = "Show",
+            poster = "https://img.example.test/p.jpg",
+            streamUrl = "https://cdn.example.test/a.mkv",
+            season = 1,
+            episode = 1,
+            positionMs = 10_000L,
+            durationMs = 100_000L,
+            updatedAt = 1L,
+            isCompleted = false
+        )
+        val card = instantContinueWatchingItem(entry) ?: throw AssertionError("card")
+        val updated = instantContinueWatchingItem(
+            entry.copy(positionMs = 50_000L, updatedAt = 3L)
+        ) ?: throw AssertionError("updated card")
+        val newShow = instantContinueWatchingItem(
+            entry.copy(
+                id = "ep2",
+                parentId = "tt2",
+                name = "Other Show",
+                positionMs = 30_000L,
+                updatedAt = 4L
+            )
+        ) ?: throw AssertionError("new show card")
+
+        assertTrue(
+            "unchanged rows do not repaint the populated rail",
+            localHistoryDelta(listOf(card), listOf(card)).isEmpty()
+        )
+        val delta = localHistoryDelta(listOf(card), listOf(updated, newShow))
+        assertEquals(setOf("ep1", "ep2"), delta.map { it.historyRowId }.toSet())
+        val changed = delta.first { it.historyRowId == "ep1" }
+        assertEquals(updated.progressPercent, changed.progressPercent)
+        assertEquals(50_000L, changed.startPositionMs)
+    }
+
+    @Test
+    fun `seed delta publishes exit card and collector runs the final pass serially`() {
+        val root = findSourceRoot()
+        fun source(path: String) = File(root, path).readText()
+        val vm = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
+        val seed = vm.substringAfter("private suspend fun seedUpNextFromHistory(")
+            .substringBefore("// ── The CW load's trace")
+        assertTrue(seed.contains("localHistoryDelta(_upNext.value, items)"))
+        assertTrue(seed.contains("noteCwPublished(merged, source = \"exit-delta\")"))
+        assertTrue(
+            "delta must not fire for a pass while playback is active",
+            seed.contains("cwExitDeltaAllowed && !PlaybackPresence.isActive")
+        )
+        val pass = vm.substringAfter("private fun observeUpNext()")
+            .substringBefore("private suspend fun dropSupersededResumeRows(")
+        assertTrue(".conflate()", pass.contains(".conflate()"))
+        assertFalse("exit-triggered pass must not be cancellable mid-flight", pass.contains(".collectLatest {"))
+        assertTrue(pass.contains("cwExitDeltaAllowed = fingerprint.playerExit"))
+        assertTrue(vm.contains("consumePlayerExitWrite()"))
+        val bus = source("com/kennyb1201/kbstream/data/watched/ContinueWatchingRefreshBus.kt")
+        assertTrue(bus.contains("fun notePlayerExitWrite("))
+        assertTrue(bus.contains("fun consumePlayerExitWrite("))
     }
 
     @Test

@@ -5084,6 +5084,18 @@ Log.d(
     private val _refreshTrigger =
         MutableStateFlow(0L)
 
+    /** Set for the next fingerprint when a player exit/actor write asked for a refresh. */
+    @Volatile
+    private var pendingPlayerExitRefresh = false
+
+    /** True only while an exit-triggered pass runs its seed; gates the delta publish. */
+    @Volatile
+    private var cwExitDeltaAllowed = false
+
+    /** Newest fingerprint produced by the history/trigger combine, for stale-pass checks. */
+    @Volatile
+    private var latestCwFingerprint: CwMergeFingerprint? = null
+
 
     /**
      * Profile-switch cleanup for the ViewModel's profile-bound in-memory
@@ -11295,6 +11307,29 @@ Log.d(
             )
             _upNext.value = seeded
             noteCwPublished(seeded, source = source)
+        } else if (
+            source == "seed" && cwExitDeltaAllowed && !PlaybackPresence.isActive
+        ) {
+            // Exit/actor save into a POPULATED rail: the player is gone, so
+            // publish the changed local cards now instead of waiting for the
+            // enriched pass. Enrichment replaces these in place on the same
+            // pass. Mid-playback passes never take this branch: the hold and
+            // the enrichment path stay untouched while a player is active.
+            val delta = localHistoryDelta(_upNext.value, items)
+            if (delta.isNotEmpty()) {
+                val replacedIds = delta.mapNotNull { it.historyRowId }.toSet()
+                val merged = applyContinueWatchingDismissals(
+                    dedupeAndSortUpNext(
+                        _upNext.value.filterNot { card ->
+                            val rowId = card.historyRowId
+                            rowId != null && rowId in replacedIds
+                        } + delta
+                    ),
+                    completedRowsSnapshot = completedRowsSnapshot
+                )
+                _upNext.value = merged
+                noteCwPublished(merged, source = "exit-delta")
+            }
         }
     }
 
@@ -11401,7 +11436,12 @@ Log.d(
             // +72s/+82s publish names its feed instead of needing inference.
             "$source cards=${items.size} art=$withArt" +
                 cwPositionSuffix(cwFacts) +
-                if (change.isBlank()) "" else " changed=$change"
+                (if (change.isBlank()) "" else " changed=$change") +
+                (if (source == "exit-delta") {
+                    " atMs=${android.os.SystemClock.elapsedRealtime()}"
+                } else {
+                    ""
+                })
         )
         if (items.isNotEmpty() && withArt >= items.size) {
             noteCwSettled(buildId, items.size, withArt, timedOut = false)
@@ -11828,14 +11868,24 @@ Log.d(
                         watchHistoryRepository.completedStampFlow()
                     ) { rows, stamp ->
                         latestCwRows = rows
+                        val exitRefresh = pendingPlayerExitRefresh
+                        pendingPlayerExitRefresh = false
                         cwMergeFingerprint(passProfileId, trigger, rows, stamp)
+                            .copy(playerExit = exitRefresh)
+                            .also { latestCwFingerprint = it }
                     }
                 }
                 .onEach { CwLoadTrace.noteSeen() }
                 .distinctUntilChanged()
                 .onEach { CwLoadTrace.noteChanged() }
                 .debounce(UP_NEXT_DEBOUNCE_MS)
-                .collectLatest { fingerprint ->
+                // Conflated serial pass, not collectLatest: a retrigger burst
+                // (completion retries, exit + resume) can drop intermediate
+                // fingerprints but must never cancel the pass that is already
+                // running. The exit-triggered pass finishes and publishes, and
+                // the newest waiting fingerprint runs next instead of starving.
+                .conflate()
+                .collect { fingerprint ->
                     val passProfileId = fingerprint.profileId
                     val rawHistory = latestCwRows
                     if (!cwHoldBypass(lastAppliedFingerprint, fingerprint)) {
@@ -11847,6 +11897,11 @@ Log.d(
                             (android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs) -
                                 holdStartedMs
                         if (heldForMs > 0L) CwLoadTrace.noteHeld(heldForMs)
+                    }
+                    if (fingerprint != latestCwFingerprint) {
+                        // A newer profile/trigger superseded this queued pass
+                        // while it was waiting: never publish its stale rows.
+                        return@collect
                     }
                     lastAppliedFingerprint = fingerprint
 
@@ -11883,7 +11938,12 @@ Log.d(
                     // publish over them the moment they land, and the tracker
                     // arrivals after that; this only ever fills an EMPTY rail.
                     if (isLatestUpNextRequest(requestVersion)) {
-                        seedUpNextFromHistory(history, source = "seed", completedRowsSnapshot = completedRowsSnapshot)
+                        cwExitDeltaAllowed = fingerprint.playerExit
+                        try {
+                            seedUpNextFromHistory(history, source = "seed", completedRowsSnapshot = completedRowsSnapshot)
+                        } finally {
+                            cwExitDeltaAllowed = false
+                        }
                     }
 
                     try {
@@ -22224,6 +22284,15 @@ private suspend fun calculateEpisodesRemaining(
         // actually landed - otherwise the card lingers until the next resume.
         viewModelScope.launch {
             ContinueWatchingRefreshBus.requests.collect {
+                val exitWriteAtMs = ContinueWatchingRefreshBus.consumePlayerExitWrite()
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                CwLoadTrace.note(
+                    cwBuildId,
+                    (nowMs - cwBuildStartedAtMs).coerceAtLeast(0L),
+                    "refresh exit=${exitWriteAtMs != null} atMs=$nowMs" +
+                        (if (exitWriteAtMs != null) " writeAtMs=$exitWriteAtMs" else "")
+                )
+                if (exitWriteAtMs != null) pendingPlayerExitRefresh = true
 
                 // The completion invalidated Simkl's feed, but Home's own
                 // resume refresh may already have re-cached it (see

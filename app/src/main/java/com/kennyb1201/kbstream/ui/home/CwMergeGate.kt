@@ -50,7 +50,9 @@ internal data class CwMergeFingerprint(
     val refreshTrigger: Long,
     val rows: List<CwMergeRow>,
     val completedCount: Int,
-    val completedMaxAt: Long?
+    val completedMaxAt: Long?,
+    /** True when this pass answers a player-exit/actor write whose player is gone. */
+    val playerExit: Boolean = false
 )
 
 internal fun cwMergeFingerprint(
@@ -83,6 +85,38 @@ internal fun cwHoldBypass(
     if (previous.refreshTrigger != next.refreshTrigger) return true
     if (previous.completedCount != next.completedCount) return true
     if (previous.completedMaxAt != next.completedMaxAt) return true
+    if (next.playerExit) return true
     val nextIds = next.rows.mapTo(HashSet()) { it.id }
     return previous.rows.any { it.id !in nextIds }
+}
+
+/**
+ * The changed local cards for a delta publish into a populated rail.
+ *
+ * Exit/actor saves update an existing history row (new progress) or add a new
+ * local row. Only cards that are new, or whose local facts (progress, target,
+ * playhead) changed, are selected: an unchanged rail is not repainted, and an
+ * enriched card is only replaced when the local row actually changed.
+ */
+internal fun localHistoryDelta(
+    current: List<UpNextItem>,
+    instantItems: List<UpNextItem>
+): List<UpNextItem> {
+    if (current.isEmpty() || instantItems.isEmpty()) return emptyList()
+    val existingByRowId = current.mapNotNull { card ->
+        card.historyRowId?.let { id -> id to card }
+    }.toMap()
+    val seen = HashSet<String>()
+    return instantItems.filter { instant ->
+        val rowId = instant.historyRowId ?: return@filter false
+        if (!seen.add(rowId)) return@filter false
+        val existing = existingByRowId[rowId] ?: return@filter true
+        existing.progressPercent != instant.progressPercent ||
+            existing.startPositionMs != instant.startPositionMs ||
+            existing.season != instant.season ||
+            existing.episode != instant.episode ||
+            existing.episodeTitle != instant.episodeTitle ||
+            existing.episodeDescription != instant.episodeDescription ||
+            existing.streamUrl != instant.streamUrl
+    }
 }
