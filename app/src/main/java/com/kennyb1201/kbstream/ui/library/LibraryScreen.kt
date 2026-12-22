@@ -1016,7 +1016,8 @@ fun LibraryScreen(
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
                     focusObservation = focusObservation,
-                    onUpFromTopRow = { moveToSortChip() }
+                    onUpFromTopRow = { moveToSortChip() },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
 
@@ -1049,7 +1050,8 @@ fun LibraryScreen(
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
                     focusObservation = focusObservation,
-                    onUpFromTopRow = { moveToSortChip() }
+                    onUpFromTopRow = { moveToSortChip() },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
 
@@ -1096,7 +1098,8 @@ fun LibraryScreen(
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled,
                     focusObservation = focusObservation,
-                    onUpFromTopRow = { moveToSortChip() }
+                    onUpFromTopRow = { moveToSortChip() },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
 
@@ -1109,7 +1112,8 @@ fun LibraryScreen(
                     focusRequestSignal = calendarFocusSignal,
                     onUpToSort = { moveToSortChip() },
                     sort = state.sort,
-                    focusObservation = focusObservation
+                    focusObservation = focusObservation,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
 
@@ -1167,7 +1171,8 @@ fun LibraryScreen(
                     sort = state.sort,
                     focusObservation = focusObservation,
                     focusRequestSignal = listsFocusSignal,
-                    onUpToSort = { moveToSortChip() }
+                    onUpToSort = { moveToSortChip() },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
         }
@@ -2474,7 +2479,8 @@ internal fun ListsPane(
     // Explicit hand-off from the sort row (selected/first rail row) and the
     // return leg back to the sort landing chip.
     focusRequestSignal: Int = 0,
-    onUpToSort: () -> Unit = {}
+    onUpToSort: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     var newListName by remember { mutableStateOf("") }
     var tvdbListId by remember { mutableStateOf("") }
@@ -2559,7 +2565,7 @@ internal fun ListsPane(
         )
     }
 
-    Row(modifier = Modifier.fillMaxSize()) {
+    Row(modifier = modifier.fillMaxWidth()) {
         RailListColumn(
             state = listsRailState,
             // Room at both ends, INSIDE the clip, for a focused row's grown
