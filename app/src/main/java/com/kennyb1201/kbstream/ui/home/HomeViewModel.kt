@@ -8770,6 +8770,8 @@ Log.d(
                 declaredSeasons = declaredSeasonsForShow,
                 declaredEpisodeCounts = declaredSeasonCountsForShow,
                 declaredShowEnded = declaredShowEndedForShow,
+                lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
                 nearPositionOnly = true,
                 cacheOnlyTrackers = true
             ) ?: resolveSeriesTargetFromSharedWatchedState(
@@ -8780,6 +8782,8 @@ Log.d(
                 declaredSeasons = declaredSeasonsForShow,
                 declaredEpisodeCounts = declaredSeasonCountsForShow,
                 declaredShowEnded = declaredShowEndedForShow,
+                lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
                 nearPositionOnly = false,
                 cacheOnlyTrackers = true
             )
@@ -8800,6 +8804,20 @@ Log.d(
                 lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
                 lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
                 declaredSeasons = declaredSeasonDecls
+            )
+
+        val (mergedWatchedKeys, trackerWatchedEpisodes) =
+            watchedStateMutex.withLock {
+                watchedEpisodeKeysByShow[parentId].orEmpty() to
+                    trackerWatchedEpisodesByShow[parentId].orEmpty()
+            }
+
+        val latestAiredWatched =
+            latestAiredEpisodeWatched(
+                latestSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                latestEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                mergedWatchedKeys = mergedWatchedKeys,
+                trackerWatchedEpisodes = trackerWatchedEpisodes
             )
 
         if (resolved == null) {
@@ -8823,7 +8841,10 @@ Log.d(
                                 parentId = parentId,
                                 tmdbId = tmdbId,
                                 rowSeason = floorPair.first,
-                                rowEpisode = floorPair.second
+                                rowEpisode = floorPair.second,
+                                lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                                lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                                lastAiredWatched = latestAiredWatched
                             )
                     ) {
                         is AfterRowWalk.Aired -> walk.target
@@ -8895,21 +8916,14 @@ Log.d(
         // Recording it is what drops a tracker twin
         // (see trackerCardLocallyFinished), so the local pass and the tracker
         // feed agree about a show that is over.
-        val (mergedWatchedKeys, trackerWatchedEpisodes) =
-            watchedStateMutex.withLock {
-                watchedEpisodeKeysByShow[parentId].orEmpty() to
-                    trackerWatchedEpisodesByShow[parentId].orEmpty()
-            }
+        // Hold-don't-drop: a fallthrough target from an unreadable/empty
+        // listing has null totals and is not proof the show is finished.
+        val listingProvesCaughtUp =
+            localCaughtUp &&
+                resolved.episodesWatched != null &&
+                resolved.episodesTotal != null
 
-        val latestAiredWatched =
-            latestAiredEpisodeWatched(
-                latestSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                latestEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                mergedWatchedKeys = mergedWatchedKeys,
-                trackerWatchedEpisodes = trackerWatchedEpisodes
-            )
-
-        if (latestAiredWatched && localCaughtUp) {
+        if (latestAiredWatched && listingProvesCaughtUp) {
             // F3 (spec 2026-11-29): the same stale-verdict re-ask. A cached
             // detail whose last aired episode is the one the viewer watched
             // reads as finished until the next fetch - which is exactly the
@@ -8988,7 +9002,7 @@ Log.d(
             if (
                 resolved.season == null ||
                 resolved.episode == null ||
-                (latestAiredWatched && !localCaughtUp) ||
+                (latestAiredWatched && !listingProvesCaughtUp) ||
                 shouldOmitLocalAdvanceCard(
                     targetSeason = resolved.season,
                     targetEpisode = resolved.episode,
@@ -9036,7 +9050,10 @@ Log.d(
                             parentId = parentId,
                             tmdbId = tmdbId,
                             rowSeason = floor.first,
-                            rowEpisode = floor.second
+                            rowEpisode = floor.second,
+                            lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                            lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                            lastAiredWatched = latestAiredWatched
                         )
                 ) {
                     is AfterRowWalk.Aired -> walk.target
@@ -9243,7 +9260,10 @@ Log.d(
         parentId: String,
         tmdbId: Int,
         rowSeason: Int,
-        rowEpisode: Int
+        rowEpisode: Int,
+        lastAiredSeason: Int? = null,
+        lastAiredEpisode: Int? = null,
+        lastAiredWatched: Boolean = false
     ): AfterRowWalk {
 
         var season = rowSeason
@@ -9319,6 +9339,21 @@ Log.d(
             // when it aired - and the show that kept this card is the show that
             // used to vanish from Continue Watching.
             if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate)) {
+                // Batch C (spec 2026-12-21): an unconfirmed target strictly
+                // beyond a positively watched aired frontier is NothingLeft,
+                // never a placeholder/future card (Ted E10, Animal Control).
+                // Unreadable/empty listings return above and stay Unconfirmed.
+                if (
+                    isBeyondWatchedFrontier(
+                        targetSeason = season,
+                        targetEpisode = firstUnwatched.episodeNumber,
+                        lastAiredSeason = lastAiredSeason,
+                        lastAiredEpisode = lastAiredEpisode,
+                        lastAiredWatched = lastAiredWatched
+                    )
+                ) {
+                    return AfterRowWalk.NothingLeft
+                }
                 return AfterRowWalk.Unconfirmed(
                     season = season,
                     episode = firstUnwatched.episodeNumber
@@ -12510,6 +12545,8 @@ Log.d(
                                 declaredSeasons = declaredSeasons,
                                 declaredEpisodeCounts = declaredSeasonCounts,
                                 declaredShowEnded = declaredShowEnded,
+                                lastAiredSeason = tmdbDetail?.lastEpisodeToAir?.seasonNumber,
+                                lastAiredEpisode = tmdbDetail?.lastEpisodeToAir?.episodeNumber,
                                 // F5f: the continue point only, from the
                                 // seasons around this row's position. The
                                 // counts walk used to hold this card for ~1.9s
@@ -12556,7 +12593,9 @@ Log.d(
                                 parentId = parentId,
                                 declaredSeasons = declaredSeasons,
                                 declaredEpisodeCounts = declaredSeasonCounts,
-                                declaredShowEnded = declaredShowEnded
+                                declaredShowEnded = declaredShowEnded,
+                                lastAiredSeason = tmdbDetail?.lastEpisodeToAir?.seasonNumber,
+                                lastAiredEpisode = tmdbDetail?.lastEpisodeToAir?.episodeNumber
                             )
                     }
                 }
@@ -13122,7 +13161,9 @@ Log.d(
                                                 simklEpisode = null,
                                                 declaredSeasons = pending.declaredSeasons,
                                                 declaredEpisodeCounts = pending.declaredEpisodeCounts,
-                                                declaredShowEnded = pending.declaredShowEnded
+                                                declaredShowEnded = pending.declaredShowEnded,
+                                                lastAiredSeason = pending.lastAiredSeason,
+                                                lastAiredEpisode = pending.lastAiredEpisode
                                             )
                                         } catch (_: Exception) {
                                             null
@@ -14378,7 +14419,9 @@ Log.d(
                     simklEpisode = null,
                     // F2.1 (smoothness round 2): pass the seasons the detail
                     // already declares so the walk does not probe past the end.
-                    declaredSeasons = declaredSeasonsOf(detail)
+                    declaredSeasons = declaredSeasonsOf(detail),
+                    lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                    lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber
                 )
             } else {
                 null
@@ -15302,7 +15345,9 @@ Log.d(
                 simklSeason = furthestWatched.first,
                 simklEpisode = furthestWatched.second,
                 // F2.1: the detail in hand names the seasons that exist.
-                declaredSeasons = declaredSeasonsOf(detail)
+                declaredSeasons = declaredSeasonsOf(detail),
+                lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber
             ) ?: return null
 
         // The walk answered, but with nothing left to watch: a show whose
@@ -15698,7 +15743,11 @@ var episodesTotal: Int? = null
                             item.episode,
 
                         // F2.1: the detail in hand names the seasons that exist.
-                        declaredSeasons = declaredSeasonsOf(detail)
+                        declaredSeasons = declaredSeasonsOf(detail),
+                        lastAiredSeason =
+                            detail?.lastEpisodeToAir?.seasonNumber,
+                        lastAiredEpisode =
+                            detail?.lastEpisodeToAir?.episodeNumber
                     )
 
                 if (
@@ -16530,7 +16579,9 @@ private data class PendingShowTotals(
     val parentId: String,
     val declaredSeasons: List<Int>?,
     val declaredEpisodeCounts: Map<Int, Int?> = emptyMap(),
-    val declaredShowEnded: Boolean = false
+    val declaredShowEnded: Boolean = false,
+    val lastAiredSeason: Int? = null,
+    val lastAiredEpisode: Int? = null
 )
 
 private fun declaredSeasonsOf(detail: TmdbDetail?): List<Int>? =
@@ -16554,6 +16605,11 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // C2: declared episode counts for the positive-evidence season skip.
     declaredEpisodeCounts: Map<Int, Int?> = emptyMap(),
     declaredShowEnded: Boolean = false,
+    // Spec 2026-12-21, Batch A: TMDB's last aired frontier, threaded from the
+    // detail the caller already holds. Null (no detail/frontier evidence)
+    // abstains from the placeholder-frontier verdict and keeps today's hold.
+    lastAiredSeason: Int? = null,
+    lastAiredEpisode: Int? = null,
     // F5f (spec 2026-11-27): resolve ONLY the continue point, from the seasons
     // near where the viewer is. The full call walks every declared season to
     // build the hero's "X of Y" counts, and that walk held the row's card for
@@ -17449,6 +17505,14 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     val startingEpisode =
         knownEpisode ?: 1
 
+    val frontierWatched =
+        latestAiredEpisodeWatched(
+            latestSeason = lastAiredSeason,
+            latestEpisode = lastAiredEpisode,
+            mergedWatchedKeys = watchedEpisodeKeys,
+            trackerWatchedEpisodes = simklWatchedEpisodes
+        )
+
     val currentSeasonEpisodes =
         if (skippedSeasonReasons.containsKey(startingSeason)) {
             // C2: positive evidence says this whole season is watched; no
@@ -17501,9 +17565,48 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         // season data, not proof the show is caught up. Hold at that episode.
         // A real future date still stops the walk (Animal Control's E10).
         if (!hasKnownAirDateSchedule(firstUnwatchedInSeason.airDate)) {
+            if (
+                isPlaceholderFrontierCaughtUp(
+                    firstUnwatchedSeason = startingSeason,
+                    firstUnwatchedEpisode = firstUnwatchedInSeason.episodeNumber,
+                    firstUnwatchedAirDate = firstUnwatchedInSeason.airDate,
+                    lastAiredSeason = lastAiredSeason,
+                    lastAiredEpisode = lastAiredEpisode,
+                    lastAiredWatched = frontierWatched,
+                    countedFromWalk = countingFromWalk,
+                    seasonReadFailed = seasonReadFailed,
+                    watchedAiredEpisodes = watchedAiredEpisodes,
+                    totalAiredEpisodes = totalAiredEpisodes
+                )
+            ) {
+                CwLoadTrace.noteSkip(
+                    "show=$parentId watched=$watchedAiredEpisodes " +
+                        "aired=$totalAiredEpisodes reason=caught-up-placeholder-frontier"
+                )
+                return null
+            }
+            if (nearPositionOnly && !countingFromWalk) {
+                // A near window that did not count cannot prove the verdict;
+                // null lets the full pass decide (existing near-window rule).
+                return null
+            }
+            if (
+                simklSeason == startingSeason &&
+                simklEpisode == firstUnwatchedInSeason.episodeNumber &&
+                isBeyondAiredFrontier(
+                    targetSeason = startingSeason,
+                    targetEpisode = firstUnwatchedInSeason.episodeNumber,
+                    lastAiredSeason = lastAiredSeason,
+                    lastAiredEpisode = lastAiredEpisode
+                )
+            ) {
+                return null
+            }
             return ResolvedHomeSeriesTarget(
                 season = startingSeason,
-                episode = firstUnwatchedInSeason.episodeNumber
+                episode = firstUnwatchedInSeason.episodeNumber,
+                episodesWatched = episodesWatched,
+                episodesTotal = episodesTotal
             )
         }
         // Animal Control's case: the first unwatched is E10, three weeks out.
@@ -17710,9 +17813,46 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
         if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate)) {
             if (!hasKnownAirDateSchedule(firstUnwatched.airDate)) {
+                if (
+                    isPlaceholderFrontierCaughtUp(
+                        firstUnwatchedSeason = futureSeason,
+                        firstUnwatchedEpisode = firstUnwatched.episodeNumber,
+                        firstUnwatchedAirDate = firstUnwatched.airDate,
+                        lastAiredSeason = lastAiredSeason,
+                        lastAiredEpisode = lastAiredEpisode,
+                        lastAiredWatched = frontierWatched,
+                        countedFromWalk = countingFromWalk,
+                        seasonReadFailed = seasonReadFailed,
+                        watchedAiredEpisodes = watchedAiredEpisodes,
+                        totalAiredEpisodes = totalAiredEpisodes
+                    )
+                ) {
+                    CwLoadTrace.noteSkip(
+                        "show=$parentId watched=$watchedAiredEpisodes " +
+                            "aired=$totalAiredEpisodes reason=caught-up-placeholder-frontier"
+                    )
+                    return null
+                }
+                if (nearPositionOnly && !countingFromWalk) {
+                    return null
+                }
+                if (
+                    simklSeason == futureSeason &&
+                    simklEpisode == firstUnwatched.episodeNumber &&
+                    isBeyondAiredFrontier(
+                        targetSeason = futureSeason,
+                        targetEpisode = firstUnwatched.episodeNumber,
+                        lastAiredSeason = lastAiredSeason,
+                        lastAiredEpisode = lastAiredEpisode
+                    )
+                ) {
+                    return null
+                }
                 return ResolvedHomeSeriesTarget(
                     season = futureSeason,
-                    episode = firstUnwatched.episodeNumber
+                    episode = firstUnwatched.episodeNumber,
+                    episodesWatched = episodesWatched,
+                    episodesTotal = episodesTotal
                 )
             }
             return null

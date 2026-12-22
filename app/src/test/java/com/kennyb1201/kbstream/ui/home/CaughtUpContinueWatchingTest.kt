@@ -116,4 +116,128 @@ class CaughtUpContinueWatchingTest {
             )
         )
     }
+
+    // ── Spec 2026-12-21: placeholder frontier and frontier-season proof ──
+
+    @Test
+    fun `ted placeholder past a watched aired frontier is caught up`() {
+        assertTrue(
+            "S1E9 undated beyond watched S1E8, with 8 of 8 aired watched",
+            isPlaceholderFrontierCaughtUp(
+                firstUnwatchedSeason = 1,
+                firstUnwatchedEpisode = 9,
+                firstUnwatchedAirDate = null,
+                lastAiredSeason = 1,
+                lastAiredEpisode = 8,
+                lastAiredWatched = true,
+                countedFromWalk = true,
+                seasonReadFailed = false,
+                watchedAiredEpisodes = 8,
+                totalAiredEpisodes = 8
+            )
+        )
+    }
+
+    @Test
+    fun `placeholder frontier holds without positive evidence`() {
+        fun rule(
+            episode: Int = 9,
+            airDate: String? = null,
+            frontierEpisode: Int = 8,
+            frontierWatched: Boolean = true,
+            counted: Boolean = true,
+            readFailed: Boolean = false,
+            watched: Int = 8,
+            total: Int = 8
+        ) = isPlaceholderFrontierCaughtUp(
+            firstUnwatchedSeason = 1,
+            firstUnwatchedEpisode = episode,
+            firstUnwatchedAirDate = airDate,
+            lastAiredSeason = 1,
+            lastAiredEpisode = frontierEpisode,
+            lastAiredWatched = frontierWatched,
+            countedFromWalk = counted,
+            seasonReadFailed = readFailed,
+            watchedAiredEpisodes = watched,
+            totalAiredEpisodes = total
+        )
+
+        assertFalse("mid-season undated episode before the frontier", rule(episode = 5))
+        assertFalse("frontier unwatched", rule(frontierWatched = false))
+        assertFalse("near pass did not count", rule(counted = false))
+        assertFalse("season read failed", rule(readFailed = true))
+        assertFalse("aired totals not proven", rule(watched = 7))
+        assertFalse("no aired episodes counted", rule(total = 0))
+        assertFalse("a dated future episode is handled by the future gate", rule(airDate = "2027-01-01"))
+    }
+
+    @Test
+    fun `frontier walk is strictly season-major beyond the watched frontier`() {
+        assertTrue(isBeyondWatchedFrontier(1, 9, 1, 8, lastAiredWatched = true))
+        assertTrue(isBeyondWatchedFrontier(2, 1, 1, 8, lastAiredWatched = true))
+        assertFalse(isBeyondWatchedFrontier(1, 8, 1, 8, lastAiredWatched = true))
+        assertFalse(isBeyondWatchedFrontier(1, 9, 1, 8, lastAiredWatched = false))
+        assertFalse(isBeyondWatchedFrontier(1, 9, null, null, lastAiredWatched = true))
+    }
+
+    @Test
+    fun `local history measures the frontier season to last aired not declared placeholders`() {
+        assertTrue(
+            "Ted: furthest S1E8, frontier S1E8, declared S1=16",
+            localHistoryProvesCaughtUp(
+                furthestCompleted = 1 to 8,
+                lastAiredSeason = 1,
+                lastAiredEpisode = 8,
+                declaredSeasons = listOf(CwSeasonDecl(1, 16))
+            )
+        )
+        assertTrue(
+            "declared seasons beyond the frontier are ignored",
+            localHistoryProvesCaughtUp(
+                furthestCompleted = 1 to 8,
+                lastAiredSeason = 1,
+                lastAiredEpisode = 8,
+                declaredSeasons = listOf(CwSeasonDecl(1, 16), CwSeasonDecl(2, 10))
+            )
+        )
+        assertFalse(
+            "earlier-season gap is not weakened",
+            localHistoryProvesCaughtUp(
+                furthestCompleted = 2 to 3,
+                lastAiredSeason = 2,
+                lastAiredEpisode = 3,
+                declaredSeasons = listOf(CwSeasonDecl(1, 10), CwSeasonDecl(2, 3))
+            )
+        )
+        assertFalse(
+            "frontier episode still unwatched holds",
+            localHistoryProvesCaughtUp(
+                furthestCompleted = 1 to 7,
+                lastAiredSeason = 1,
+                lastAiredEpisode = 8,
+                declaredSeasons = listOf(CwSeasonDecl(1, 16))
+            )
+        )
+        assertFalse(
+            "missing declared earlier season holds",
+            localHistoryProvesCaughtUp(
+                furthestCompleted = 2 to 3,
+                lastAiredSeason = 2,
+                lastAiredEpisode = 3,
+                declaredSeasons = listOf(CwSeasonDecl(2, 3))
+            )
+        )
+    }
+
+    @Test
+    fun `an undated hold target carries aired totals for tracker legs`() {
+        assertTrue(
+            ResolvedHomeSeriesTarget(
+                season = 1,
+                episode = 9,
+                episodesWatched = 8,
+                episodesTotal = 8
+            ).isCaughtUpByTotals()
+        )
+    }
 }

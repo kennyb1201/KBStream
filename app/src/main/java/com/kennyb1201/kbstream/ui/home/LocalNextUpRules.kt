@@ -241,6 +241,78 @@ internal fun latestAiredEpisodeWatched(
 }
 
 /**
+ * True when [targetSeason]/[targetEpisode] lies strictly beyond a positively
+ * watched TMDB aired frontier, season-major.
+ *
+ * Spec 2026-12-21: an undated placeholder (Ted E9-E16) or a dated-future
+ * episode beyond a watched frontier is not evidence of something left to
+ * watch. Unknown or unwatched frontier evidence returns false so the hold
+ * behavior stays.
+ */
+internal fun isBeyondAiredFrontier(
+    targetSeason: Int?,
+    targetEpisode: Int?,
+    lastAiredSeason: Int?,
+    lastAiredEpisode: Int?
+): Boolean {
+    if (targetSeason == null || targetEpisode == null) return false
+    val frontierSeason = lastAiredSeason?.takeIf { it >= 1 } ?: return false
+    val frontierEpisode = lastAiredEpisode?.takeIf { it >= 1 } ?: return false
+    return targetSeason > frontierSeason ||
+        (targetSeason == frontierSeason && targetEpisode > frontierEpisode)
+}
+
+internal fun isBeyondWatchedFrontier(
+    targetSeason: Int?,
+    targetEpisode: Int?,
+    lastAiredSeason: Int?,
+    lastAiredEpisode: Int?,
+    lastAiredWatched: Boolean
+): Boolean =
+    lastAiredWatched &&
+        isBeyondAiredFrontier(
+            targetSeason = targetSeason,
+            targetEpisode = targetEpisode,
+            lastAiredSeason = lastAiredSeason,
+            lastAiredEpisode = lastAiredEpisode
+        )
+
+/**
+ * The positive-evidence placeholder-frontier rule (spec 2026-12-21, Batch A).
+ *
+ * An undated first-unwatched episode strictly past a watched aired frontier,
+ * on a counted walk with no season-read failure and aired-only totals proving
+ * every aired episode watched, is caught up - not a mid-season hold. A
+ * near-position pass that did not count, an unreadable frontier, an unwatched
+ * frontier, or a dateless episode at/before the frontier all return false so
+ * the existing hold behavior stays.
+ */
+internal fun isPlaceholderFrontierCaughtUp(
+    firstUnwatchedSeason: Int?,
+    firstUnwatchedEpisode: Int?,
+    firstUnwatchedAirDate: String?,
+    lastAiredSeason: Int?,
+    lastAiredEpisode: Int?,
+    lastAiredWatched: Boolean,
+    countedFromWalk: Boolean,
+    seasonReadFailed: Boolean,
+    watchedAiredEpisodes: Int,
+    totalAiredEpisodes: Int
+): Boolean {
+    if (firstUnwatchedSeason == null || firstUnwatchedEpisode == null) return false
+    if (hasKnownAirDateSchedule(firstUnwatchedAirDate)) return false
+    if (!countedFromWalk || seasonReadFailed) return false
+    if (totalAiredEpisodes <= 0 || watchedAiredEpisodes < totalAiredEpisodes) return false
+    return isBeyondWatchedFrontier(
+        targetSeason = firstUnwatchedSeason,
+        targetEpisode = firstUnwatchedEpisode,
+        lastAiredSeason = lastAiredSeason,
+        lastAiredEpisode = lastAiredEpisode,
+        lastAiredWatched = lastAiredWatched
+    )
+}
+
+/**
  * Where the listing fallback starts walking from: the FURTHEST episode the
  * state proves, not the candidate row's own.
  *
@@ -369,26 +441,21 @@ internal fun localHistoryProvesCaughtUp(
     val declared = declaredSeasons.orEmpty()
     if (declared.isEmpty()) return false
 
-    val declaredMaxToAired =
-        declared
-            .asSequence()
-            .filter { season -> season.number in 1..lastSeason }
-            .mapNotNull { season ->
-                season.episodeCount
-                    ?.takeIf { count -> count > 0 }
-                    ?.let { count -> season.number to count }
-            }
-            .maxWithOrNull(
-                compareBy<Pair<Int, Int>> { pair -> pair.first }
-                    .thenBy { pair -> pair.second }
-            )
+    // Batch B (spec 2026-12-21): the frontier season's required coverage is
+    // its last AIRED episode, not the declared count (which includes undated
+    // placeholders). Earlier seasons keep the declared-count proof; missing
+    // or unreadable earlier counts still hold. Seasons beyond the frontier
+    // are not part of this proof, and the frontier-watched check above
+    // already rejected a furthest completion before lastEpisodeToAir.
+    for (seasonNumber in 1 until lastSeason) {
+        val count = declared
+            .firstOrNull { season -> season.number == seasonNumber }
+            ?.episodeCount
+            ?.takeIf { it > 0 }
             ?: return false
-
-    return declaredMaxToAired.first < floor.first ||
-        (
-            declaredMaxToAired.first == floor.first &&
-                declaredMaxToAired.second <= floor.second
-        )
+        if (floor.second < count) return false
+    }
+    return true
 }
 
 /**
