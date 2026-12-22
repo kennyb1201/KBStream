@@ -4640,6 +4640,7 @@ internal fun ChannelSearchDialog(
         ChannelSearchDialogPanel(
             query = query,
             results = results,
+            guideItems = guideItems,
             programHits = programHits,
             channelKey = channelKey,
             onQueryChanged = onQueryChanged,
@@ -4671,6 +4672,7 @@ internal fun ChannelSearchDialog(
 internal fun ChannelSearchDialogPanel(
     query: String,
     results: List<IptvChannelWithEpg>,
+    guideItems: Map<String, IptvChannelWithEpg>,
     programHits: List<GuideProgramHit>,
     channelKey: (IptvChannelWithEpg) -> String,
     onQueryChanged: (String) -> Unit,

@@ -293,6 +293,7 @@ class DialogPanelFooterGeometryTest {
                     ChannelSearchDialogPanel(
                         query = "channel",
                         results = results,
+                        guideItems = emptyMap(),
                         programHits = programHits,
                         channelKey = { it.channel.id },
                         onQueryChanged = {},
