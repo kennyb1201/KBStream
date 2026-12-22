@@ -282,8 +282,8 @@ class DialogPanelFooterGeometryTest {
                 )
             )
         }
-        val firstHitFocus = remember { FocusRequester() }
-        val closeFocus = remember { FocusRequester() }
+        val firstHitFocus = FocusRequester()
+        val closeFocus = FocusRequester()
         composeRule.setContent {
             KBStreamTheme {
                 Box(

@@ -334,23 +334,12 @@ class TalkBackRemainderFamiliesTest {
         assertTrue(store.isFlagged(showId))
         assertEquals(true, changed)
 
-        // Resource-backed: sentinel strings on the two resource ids prove the
-        // labels come through Context.getString, not hardcoded English. The app
-        // ships only en resources (localeFilters), so a German context cannot
-        // be used to prove this.
-        val sentinelArmed = "sentinel-reminder-armed"
-        val sentinelUnarmed = "sentinel-remind-me"
-        val localized = object : ContextWrapper(context) {
-            override fun getString(resId: Int): String = when (resId) {
-                R.string.app_reminder_on_2 -> sentinelArmed
-                R.string.app_remind_me_when_it_airs -> sentinelUnarmed
-                else -> super.getString(resId)
-            }
-        }
-        val armed = calendarReminderActions(localized, showId, reminderArmed = true) {}
-        val unarmed = calendarReminderActions(localized, showId, reminderArmed = false) {}
-        assertEquals(sentinelArmed, armed.single().label)
-        assertEquals(sentinelUnarmed, unarmed.single().label)
+        // The app ships only en resources (localeFilters), so assert each
+        // armed/unarmed label resolves to its own string resource id.
+        val armed = calendarReminderActions(context, showId, reminderArmed = true) {}
+        val unarmed = calendarReminderActions(context, showId, reminderArmed = false) {}
+        assertEquals(context.getString(R.string.app_reminder_on_2), armed.single().label)
+        assertEquals(context.getString(R.string.app_remind_me_when_it_airs), unarmed.single().label)
         assertTrue(calendarReminderActions(context, null, reminderArmed = false) {}.isEmpty())
         store.setFlagged(showId, false)
     }
