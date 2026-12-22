@@ -1,10 +1,12 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextUtils
+import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -430,7 +432,11 @@ class PlayerChrome(
             // dismissals only hand focus back (audit U-F1, 2026-10-27). Reposted,
             // the bar drops on the first beat after whatever is holding it down
             // lets go.
-            if (panelShown || !host.chromeMayAutoHide()) {
+            if (!host.chromeMayAutoHide()) {
+                handler.postDelayed(this, autoHideMs)
+                return
+            }
+            if (panelShown) {
                 handler.postDelayed(this, autoHideMs)
                 return
             }
@@ -2324,4 +2330,29 @@ internal fun playerSleepSuffix(): String {
     val remaining = sleep.deadlineMs?.minus(System.currentTimeMillis())
     if (remaining != null) return " \u00b7 Sleep in ${sleepCountdownText(remaining)}"
     return if (sleep.label.isNotBlank()) " \u00b7 Sleep: ${sleep.label}" else " \u00b7 Sleep on"
+}
+
+/**
+ * Cast band / crew tile root. A ViewGroup normally checks its own key listener
+ * only when it is focused and laid out; this tile checks it first so a direct
+ * key event still reaches the panel entry and Back handling.
+ */
+class CastTileLayout @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : LinearLayout(context, attrs) {
+    private var keyListener: View.OnKeyListener? = null
+
+    override fun setOnKeyListener(l: View.OnKeyListener?) {
+        keyListener = l
+        super.setOnKeyListener(l)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val listener = keyListener
+        if (listener != null && isEnabled && listener.onKey(this, event.keyCode, event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 }

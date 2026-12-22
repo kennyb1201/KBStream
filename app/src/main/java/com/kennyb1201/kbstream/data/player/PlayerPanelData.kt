@@ -328,8 +328,8 @@ fun buildLaunchPanelJson(
 ).toJson()
 
 /**
- * Builds the panel from Detail's in-hand data. Pure: no network, no OMDb, no
- * player-side fetch. A missing detail or season simply yields fewer sections.
+ * Builds the panel from Detail's in-hand data. Pure: no network, no extra
+ * rating client, no player-side fetch. A missing detail or season simply yields fewer sections.
  */
 fun buildPlayerPanel(
     routeId: String?,

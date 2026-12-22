@@ -2176,5 +2176,5 @@
     <string name="panel_revenue">興行収入 %1$s</string>
     <string name="panel_collection">コレクション %1$s</string>
     <string name="panel_original_language">原語 %1$s</string>
-    <string name="panel_separator"> · </string>
+    <string name="panel_separator">" · "</string>
 </resources>

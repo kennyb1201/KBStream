@@ -2394,5 +2394,5 @@
     <string name="panel_revenue">Revenue %1$s</string>
     <string name="panel_collection">Collection %1$s</string>
     <string name="panel_original_language">Original language %1$s</string>
-    <string name="panel_separator"> · </string>
+    <string name="panel_separator">" · "</string>
 </resources>

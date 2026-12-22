@@ -3,7 +3,7 @@
      character right) so names never clip to a 68dp column and the
      character name renders underneath instead of being ellipsized away.
      Focusable for D-pad navigation. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.kennyb1201.kbstream.ui.player.CastTileLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
@@ -60,4 +60,4 @@
             android:maxWidth="120dp"
             android:visibility="gone" />
     </LinearLayout>
-</LinearLayout>
+</com.kennyb1201.kbstream.ui.player.CastTileLayout>
