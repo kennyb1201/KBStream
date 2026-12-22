@@ -316,6 +316,31 @@ class PlayerPanelUiTest {
     }
 
     @Test
+    fun `empty cast TV still opens the panel with D-pad Up from the seek bar`() {
+        val host = baseHost(richEpisodePanel(), cast = emptyList())
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, host)
+        chrome.refreshTitle()
+        val extension = layer.findViewById<View>(R.id.chrome_panel_extension)
+        assertEquals(View.GONE, layer.findViewById<View>(R.id.chrome_cast_section).visibility)
+        assertEquals(View.GONE, extension.visibility)
+        val seek = layer.findViewById<View>(R.id.chrome_seekbar)
+        seek.requestFocus()
+
+        assertTrue(
+            "D-pad Up on the seek bar enters the panel when there is no cast band",
+            seek.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
+        )
+        assertEquals(View.VISIBLE, extension.visibility)
+        val first = interactiveStops(layer).first()
+        assertEquals(first, layer.findFocus())
+        assertEquals(R.id.chrome_seekbar, first.nextFocusUpId)
+        first.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        assertEquals(View.GONE, extension.visibility)
+        assertEquals(seek, layer.findFocus())
+    }
+
+    @Test
     fun `absent extension data leaves the extension hidden and Down behaves as before`() {
         val host = baseHost(PlayerPanelData())
         val layer = inflateChrome()
@@ -473,8 +498,8 @@ class PlayerPanelUiTest {
             .filter { it !in stops }
         assertTrue(nonInteractive.isNotEmpty())
         assertTrue(
-            nonInteractive.none { it.isFocusable },
-            "non-interactive panel copy must stay off the focus chain"
+            "non-interactive panel copy must stay off the focus chain",
+            nonInteractive.none { it.isFocusable }
         )
 
         // Left/Right at the band edges stay on the tile instead of leaving the panel.

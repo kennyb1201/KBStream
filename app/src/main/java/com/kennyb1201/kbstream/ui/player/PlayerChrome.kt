@@ -453,6 +453,7 @@ class PlayerChrome(
         wireButtons()
         wireLabels()
         wireSeekBar()
+        wireEmptyCastPanelEntry()
         wireFocusHold()
         seekBar?.max = SEEKBAR_MAX
     }
@@ -2099,6 +2100,33 @@ class PlayerChrome(
         panelGroups.firstOrNull()?.forEach { it.nextFocusUpId = target }
     }
 
+    /**
+     * A cast band with no tiles cannot hand the D-pad Down into the below-cast
+     * panel. When the band is hidden, Up from the seek bar is the press that
+     * would have reached it, so that opens the panel instead. With a cast band
+     * visible the key is left alone, keeping the existing cast band chain.
+     */
+    private fun wireEmptyCastPanelEntry() {
+        seekBar?.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+                event.action == KeyEvent.ACTION_DOWN &&
+                castSection?.visibility != View.VISIBLE &&
+                panelHasContent()
+            ) {
+                showPanelWithoutCast()
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun showPanelWithoutCast(): Boolean {
+        lastCastTile = null
+        applyPanelFirstUpTarget()
+        if (!panelHasContent()) return false
+        return showPanel(returnFocus = true)
+    }
+
     private fun showPanelFromCast(castTile: View): Boolean {
         lastCastTile = castTile
         applyPanelFirstUpTarget()
@@ -2149,6 +2177,7 @@ class PlayerChrome(
         val section = castSection ?: return
         val row = castRow ?: return
         if (cast.isEmpty()) {
+            lastCastTile = null
             section.visibility = View.GONE
             return
         }
