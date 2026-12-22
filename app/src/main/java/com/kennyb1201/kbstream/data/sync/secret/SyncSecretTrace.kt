@@ -140,7 +140,19 @@ internal fun syncSecretsLine(
     skippedLocked: Int,
     restoreOutcome: String = SyncRingRestoreRules.Outcome.LOCKED_NO_KEY.word,
     restoreRetries: Int = 0,
-    persistFailed: Boolean = false
+    persistFailed: Boolean = false,
+    ringStore: String = "unknown",
+    ringStoreMode: String = "not-opened",
+    ringPersist: String = "never",
+    promptSignedIn: Boolean = false,
+    promptSettled: Boolean = false,
+    promptProfiles: Int = 0,
+    promptSkipped: Int = 0,
+    promptDismissed: Boolean = false,
+    promptHeld: Boolean = false,
+    promptPostAuth: Boolean = false,
+    promptSkippedPostAuth: Boolean = false,
+    launchHolder: String = "none"
 ): String = "sync secrets: secretBlobs=plain=${counts.plain},enc=${counts.enc} " +
     "ring=$ringState pushed=${counts.pushed} failed=${counts.failed} " +
     // `this run`, because every number here is this process's: the counters are
@@ -153,4 +165,15 @@ internal fun syncSecretsLine(
     // count, and a failed local persist. Words and counts only - never a key,
     // an account id or a stored value.
     "ring restore=$restoreOutcome retries=$restoreRetries" +
-    (if (persistFailed) " ring persist=failed" else "")
+    (if (persistFailed) " ring persist=failed" else "") +
+    // Batch A (2026-12-21): store presence/mode, proof level of the last
+    // persist, and every prompt-gate input. Words, booleans and counts only.
+    " ringStore=$ringStore ringStoreMode=$ringStoreMode ringPersist=$ringPersist" +
+    " ringPrompt=signedIn=${if (promptSignedIn) 1 else 0}" +
+    ",settled=${if (promptSettled) 1 else 0}" +
+    ",profiles=$promptProfiles,skipped=$promptSkipped" +
+    ",dismissed=${if (promptDismissed) 1 else 0}" +
+    ",held=${if (promptHeld) 1 else 0}" +
+    ",postAuth=${if (promptPostAuth) 1 else 0}" +
+    ",skippedPostAuth=${if (promptSkippedPostAuth) 1 else 0}" +
+    " launchHolder=$launchHolder"

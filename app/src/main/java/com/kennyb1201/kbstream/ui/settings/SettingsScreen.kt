@@ -5524,6 +5524,7 @@ fun SettingsScreen(
 
                 if (selectedPane == SettingsPane.SYNC) {
                     // Sign-in leads the pane (settings reorg §10.1, Q1). Only the
+                    // The "Sync keys" status/unlock row lives in SyncSection below.
                     // CALL moved: SyncSection's fields, credentialsValid rule,
                     // busy/error state, signed-in block and kids-profile hiding are
                     // unchanged.

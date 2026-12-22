@@ -410,6 +410,9 @@
     <string name="sync_ring_start_fresh">新しく始めてください…</string>
     <string name="sync_ring_starting">開始中…</string>
     <string name="sync_ring_start_fresh_now">今すぐ新たに始めましょう</string>
+    <string name="sync_keys_unlocked_status">同期キー: このデバイスでロック解除済み</string>
+    <string name="sync_keys_locked_status">同期キー: ロック中 — 他のデバイスのトラッカー キーはここで開けません</string>
+    <string name="sync_keys_reconnect_status">同期キー: 再接続が必要 — 古い暗号化キーはここで開けません</string>
     <string name="trakt_connect_title">トラクトコネクト</string>
     <string name="trakt_connect_body">Trakt アカウントを接続して再生をスクロブルし、視聴状態を同期させます。接続を解除しても、視聴履歴はこのデバイスに残ります。</string>
     <string name="trakt_unconfigured_title">このビルドでは使用できません</string>

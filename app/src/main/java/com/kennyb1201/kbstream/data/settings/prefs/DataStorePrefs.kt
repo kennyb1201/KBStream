@@ -152,6 +152,13 @@ internal class DataStorePrefs(
 
     private val loaded = AtomicBoolean(false)
 
+    /** True when the latest disk read failed; the snapshot is not trusted yet. */
+    @Volatile
+    private var loadFailed = false
+
+    /** Exposes a failed decode to callers that must not treat it as empty. */
+    internal fun lastLoadFailed(): Boolean = loadFailed
+
     /**
      * The decoded store. Replaced wholesale, never mutated in place, so a read
      * on any thread sees one consistent map.
@@ -305,7 +312,18 @@ internal class DataStorePrefs(
             done?.complete(false)
             return
         }
-        ensureLoaded()
+        if (!ensureLoaded()) {
+            // Never rewrite an unreadable file from an empty snapshot: that is
+            // how one failed decode becomes permanent key loss.
+            if (clear && name.startsWith("sync_keyring")) {
+                Log.i("SYNC_KEYRING", "clear store=$name accepted=false reason=read-failed")
+            }
+            done?.complete(false)
+            return
+        }
+        if (clear && name.startsWith("sync_keyring")) {
+            Log.i("SYNC_KEYRING", "clear store=$name accepted=true")
+        }
         val changed = synchronized(this) {
             val next = if (clear) LinkedHashMap() else LinkedHashMap(snapshot)
             values.forEach { (key, value) ->
@@ -428,31 +446,48 @@ internal class DataStorePrefs(
         ensureLoaded()
     }
 
-    private fun ensureLoaded() {
-        if (loaded.get()) return
+    private fun ensureLoaded(): Boolean {
+        if (loaded.get()) return true
         synchronized(this) {
-            if (loaded.get()) return
-            snapshot = readStore()
+            if (loaded.get()) return true
+            val decoded = readStore()
+            if (decoded == null) {
+                loadFailed = true
+                return false
+            }
+            snapshot = decoded
+            loadFailed = false
             loaded.set(true)
+            return true
         }
     }
 
     private fun reload() {
         val reread = readStore()
+        if (reread == null) {
+            loadFailed = true
+            loaded.set(false)
+            return
+        }
         synchronized(this) {
             snapshot = reread
+            loadFailed = false
         }
     }
 
-    private fun readStore(): Map<String, Any?> {
+    private fun readStore(): Map<String, Any?>? {
         val decoded = try {
             runBlocking { store.data.first() }
         } catch (e: Exception) {
             // A store that cannot be read must not take the caller down with
-            // it: a preference read is never worth a crash, and the next write
-            // recreates the file.
+            // it: a preference read is never worth a crash. Keep it unloaded so
+            // a retry can recover it, and never let a later write replace the
+            // file with an empty snapshot.
             Log.w(TAG, "could not read '$name': ${e.message}")
-            return emptyMap()
+            if (name.startsWith("sync_keyring")) {
+                Log.w("SYNC_KEYRING", "read-failure-empty store=$name error=${e.javaClass.simpleName}")
+            }
+            return null
         }
         return decoded.asMap().entries.associate { (key, value) -> key.name to value }
     }

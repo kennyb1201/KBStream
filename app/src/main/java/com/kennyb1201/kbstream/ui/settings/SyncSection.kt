@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,7 +111,9 @@ fun SyncSection() {
             }
             Text(
                 text = stringResource(R.string.sync_signed_in_as, accountLabel),
-                color = KBTextHi
+                color = KBTextHi,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             val lastSyncLine = if (lastSync > 0L) {
                 stringResource(
@@ -162,6 +165,10 @@ fun SyncSection() {
             )
 
             if (!kidsProfile) {
+                com.kennyb1201.kbstream.ui.sync.SyncKeyRingSettingsRow(
+                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
+                    openKeyboardOnFocus = false
+                )
                 Text(
                     text = stringResource(R.string.sync_sign_in_methods),
                     color = KBTextHi,

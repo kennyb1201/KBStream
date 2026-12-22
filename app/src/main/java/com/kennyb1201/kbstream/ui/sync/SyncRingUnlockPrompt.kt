@@ -9,11 +9,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -72,7 +72,9 @@ internal object SyncRingDialogRules {
             restoreSettled &&
             !launchDialogHeld &&
             !postAuthGateActive &&
-            !postAuthSkipped &&
+            // postAuthSkipped only silences the prompt while the post-auth gate
+            // is still active (postAuthGateActive above). Once that gate is
+            // gone, a still-LOCKED ring prompts in the same launch.
             !dismissed &&
             ringState == SyncKeyRing.State.LOCKED &&
             (profileCount == 0 || skippedLocked > 0)
@@ -91,9 +93,22 @@ internal object SyncRingDialogRules {
             restoreSettled &&
             !launchDialogHeld &&
             !postAuthGateActive &&
-            !postAuthSkipped &&
             !dismissed &&
             ringState == SyncKeyRing.State.NEEDS_RECONNECT
+}
+
+/** Whether the launch prompt was dismissed this launch, for diagnostics. */
+internal object SyncRingPromptTrace {
+    @Volatile
+    var dismissed: Boolean = false
+
+    @Volatile
+    var reconnectDismissed: Boolean = false
+
+    internal fun reset() {
+        dismissed = false
+        reconnectDismissed = false
+    }
 }
 
 /**
@@ -241,7 +256,10 @@ fun SyncRingUnlockPrompt() {
     val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
     val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
 
-    var dismissed by rememberSaveable { mutableStateOf(false) }
+    // Process/launch scoped, not saveable: NOT NOW silences this launch only,
+    // and a restored saved-state must not keep it silent on the next launch.
+    var dismissed by remember { mutableStateOf(false) }
+    SideEffect { SyncRingPromptTrace.dismissed = dismissed }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -327,6 +345,7 @@ fun SyncRingUnlockPrompt() {
                             if (opened) {
                                 password = ""
                                 dismissed = true
+                                SyncRingPromptTrace.dismissed = true
                             } else {
                                 failed = true
                             }
@@ -336,7 +355,10 @@ fun SyncRingUnlockPrompt() {
                 KBButton(
                     label = stringResource(R.string.sync_password_not_now),
                     enabled = !busy,
-                    onClick = { dismissed = true }
+                    onClick = {
+                        dismissed = true
+                        SyncRingPromptTrace.dismissed = true
+                    }
                 )
             }
         }
@@ -351,8 +373,6 @@ fun SyncRingUnlockPrompt() {
  */
 @Composable
 fun SyncRingReconnectNotice() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
     val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
@@ -364,11 +384,7 @@ fun SyncRingReconnectNotice() {
     )
     val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
     val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
-    var dismissed by rememberSaveable { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-    var confirmStart by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var dismissed by remember { mutableStateOf(false) }
 
     val signedIn = authState is SupabaseSync.AuthState.SignedIn
     // Same two gates as the prompt above: a restore must have answered, and the
@@ -386,9 +402,27 @@ fun SyncRingReconnectNotice() {
     if (!showing) return
     if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_RECONNECT)) return
 
+    SyncRingReconnectDialog(
+        onDismiss = {
+            dismissed = true
+            SyncRingPromptTrace.reconnectDismissed = true
+        }
+    )
+}
+
+/** The reconnect / start-fresh dialog, shared by the launch notice and Settings. */
+@Composable
+fun SyncRingReconnectDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var confirmStart by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
     SyncDialog(
         title = stringResource(R.string.sync_ring_reconnect_title),
-        onDismissRequest = { if (!busy) dismissed = true }
+        onDismissRequest = { if (!busy) onDismiss() }
     ) {
         Column {
             Text(
@@ -440,12 +474,16 @@ fun SyncRingReconnectNotice() {
                             busy = true
                             failed = false
                             scope.launch {
-                                runCatching {
+                                val result = runCatching {
                                     SupabaseSync.startFreshSecretKeyRing(context, password)
                                 }
                                 busy = false
-                                password = ""
-                                dismissed = true
+                                if (result.isSuccess) {
+                                    password = ""
+                                    onDismiss()
+                                } else {
+                                    failed = true
+                                }
                             }
                         }
                     )
@@ -453,7 +491,7 @@ fun SyncRingReconnectNotice() {
                 KBButton(
                     label = stringResource(R.string.sync_password_not_now),
                     enabled = !busy,
-                    onClick = { dismissed = true }
+                    onClick = onDismiss
                 )
             }
         }

@@ -410,6 +410,9 @@
     <string name="sync_ring_start_fresh">Frisch anfangen…</string>
     <string name="sync_ring_starting">ANFANG…</string>
     <string name="sync_ring_start_fresh_now">JETZT FRISCH STARTEN</string>
+    <string name="sync_keys_unlocked_status">Synchronisierungsschlüssel: Auf diesem Gerät entsperrt</string>
+    <string name="sync_keys_locked_status">Synchronisierungsschlüssel: Gesperrt — Tracker-Schlüssel von Ihren anderen Geräten können hier nicht geöffnet werden</string>
+    <string name="sync_keys_reconnect_status">Synchronisierungsschlüssel: Neu verbinden erforderlich — die alten verschlüsselten Schlüssel können hier nicht geöffnet werden</string>
     <string name="trakt_connect_title">TRAKT-VERBINDUNG</string>
     <string name="trakt_connect_body">Verbinden Sie Ihr Trakt-Konto, um die Wiedergabe zu scrobblen und den Wiedergabestatus synchron zu halten. Ihr Wiedergabeverlauf bleibt auf diesem Gerät erhalten, wenn Sie die Verbindung trennen.</string>
     <string name="trakt_unconfigured_title">In diesem Build nicht verfügbar</string>

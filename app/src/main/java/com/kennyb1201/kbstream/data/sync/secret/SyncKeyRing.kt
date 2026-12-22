@@ -3,7 +3,10 @@ package com.kennyb1201.kbstream.data.sync.secret
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.security.SecureTokenStore
+import com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs
+import java.io.File
 import java.util.Base64
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,9 +45,17 @@ internal object SyncKeyRing {
 
     private const val TAG = "SYNC_KEYRING"
     private const val STORE = "sync_keyring"
+    private const val BACKUP_STORE = "sync_keyring_backup"
     private const val KEY_DEK = "dek"
     private const val KEY_KID = "kid"
     private const val KEY_ACCOUNT = "account"
+
+    enum class PersistVerdict(val word: String) {
+        NEVER("never"),
+        VERIFIED_DISK("verified-disk"),
+        SNAPSHOT_ONLY("snapshot-only"),
+        FAILED("failed")
+    }
 
     enum class State { LOCKED, NEEDS_RECONNECT, UNLOCKED }
 
@@ -121,6 +132,10 @@ internal object SyncKeyRing {
     @Volatile
     private var persistFailure: Boolean = false
 
+    /** Last install/persist proof level, for the diagnostics line. */
+    @Volatile
+    private var persistVerdict: PersistVerdict = PersistVerdict.NEVER
+
     /** True when SECRET blobs may be read and published for [account]. */
     fun isUnlockedFor(account: String?): Boolean =
         state == State.UNLOCKED && account != null && accountId == account && dek != null
@@ -153,31 +168,66 @@ internal object SyncKeyRing {
 
         val encoded = Base64.getEncoder().encodeToString(dek)
         val appContext = context.applicationContext
+        var committedOk = false
         val persisted = runCatching {
-            val prefs = SecureTokenStore.prefs(appContext, STORE)
+            val primary = SecureTokenStore.prefs(appContext, STORE)
             // F3: commit and read back. An apply() queued write can be lost
             // when the update restarts the process, and a session-only store
             // cannot survive a restart at all.
-            val committed = prefs.edit()
+            val primaryCommitted = primary.edit()
                 .putString(KEY_DEK, encoded)
                 .putString(KEY_KID, kid)
                 .putString(KEY_ACCOUNT, accountId)
                 .commit()
-            val readBack = prefs.getString(KEY_DEK, null) == encoded &&
-                prefs.getString(KEY_KID, null) == kid &&
-                prefs.getString(KEY_ACCOUNT, null) == accountId
+            val backup = SecureTokenStore.prefs(appContext, BACKUP_STORE)
+            val backupCommitted = backup.edit()
+                .putString(KEY_DEK, encoded)
+                .putString(KEY_KID, kid)
+                .putString(KEY_ACCOUNT, accountId)
+                .commit()
+            val readBack = primary.getString(KEY_DEK, null) == encoded &&
+                primary.getString(KEY_KID, null) == kid &&
+                primary.getString(KEY_ACCOUNT, null) == accountId &&
+                backup.getString(KEY_DEK, null) == encoded &&
+                backup.getString(KEY_KID, null) == kid &&
+                backup.getString(KEY_ACCOUNT, null) == accountId
             val durableMode =
-                SecureTokenStore.mode(STORE) != SecureTokenStore.StoreMode.SESSION_ONLY
-            committed && readBack && durableMode
+                SecureTokenStore.mode(STORE) != SecureTokenStore.StoreMode.SESSION_ONLY &&
+                    SecureTokenStore.mode(BACKUP_STORE) != SecureTokenStore.StoreMode.SESSION_ONLY
+            committedOk = primaryCommitted && backupCommitted && durableMode && readBack
+            if (!committedOk) {
+                false
+            } else {
+                // Prove disk, not memory: reopen both fresh stores and read the
+                // triple back from the files a new process would open.
+                var prefs = SecureTokenStore.reopenForRetry(appContext, STORE)
+                val primaryDisk = prefs.getString(KEY_DEK, null) == encoded &&
+                    prefs.getString(KEY_KID, null) == kid &&
+                    prefs.getString(KEY_ACCOUNT, null) == accountId
+                prefs = SecureTokenStore.reopenForRetry(appContext, BACKUP_STORE)
+                val backupDisk = prefs.getString(KEY_DEK, null) == encoded &&
+                    prefs.getString(KEY_KID, null) == kid &&
+                    prefs.getString(KEY_ACCOUNT, null) == accountId
+                primaryDisk && backupDisk
+            }
         }.getOrElse { e ->
             // The cloud row still holds the wrapped key, so losing the local copy
             // costs a password prompt, not the data. Never a plaintext file.
             Log.w(TAG, "could not persist the data key: ${e.javaClass.simpleName}")
+            committedOk = false
             false
         }
         persistFailure = !persisted
+        persistVerdict = when {
+            persisted -> PersistVerdict.VERIFIED_DISK
+            committedOk -> PersistVerdict.SNAPSHOT_ONLY
+            else -> PersistVerdict.FAILED
+        }
         if (!persisted) {
-            Log.w(TAG, "data key persistence could not be verified; persist=failed")
+            Log.w(
+                TAG,
+                "data key persistence could not be verified; persist=failed verdict=${persistVerdict.word}"
+            )
         }
     }
 
@@ -197,14 +247,12 @@ internal object SyncKeyRing {
             Log.w(TAG, "key ring restore skipped: account id is not available")
             return false
         }
-        if (isUnlockedFor(accountId)) {
-            restoreOutcome = SyncRingRestoreRules.Outcome.UNLOCKED
-            restoreRetriesUsed = 0
-            restoreSettled = true
-            return true
-        }
         val appContext = context.applicationContext
-        var result = readStoredKey(appContext, accountId, reopen = false)
+        // Read fresh from disk rather than trusting a cached snapshot: a store
+        // file can disappear or change while this process still has an old
+        // instance, and restore is the launch-time truth check. Reopening also
+        // lets a deleted primary be noticed and repaired from the backup.
+        var result = readStoredKey(appContext, accountId, reopen = true)
         var retries = 0
         while (result is RingRead.ReadFailed &&
             SyncRingRestoreRules.shouldRetry(SyncRingRestoreRules.ReadResult.READ_FAILED, retries)
@@ -212,6 +260,35 @@ internal object SyncKeyRing {
             retries++
             runCatching { Thread.sleep(SyncRingRestoreRules.retryDelayMs(retries)) }
             result = readStoredKey(appContext, accountId, reopen = true)
+        }
+        var repairOk = true
+        if (result is RingRead.Unlocked) {
+            // The primary copy worked: make sure the redundant copy is intact.
+            repairOk = persistTriple(appContext, BACKUP_STORE, accountId, result.dek, result.kid)
+        } else {
+            // Primary missing/corrupt: the independent backup is the survivor,
+            // and the primary is repaired from it so the next launch is whole.
+            // The backup gets its own bounded retry budget rather than
+            // inheriting an exhausted primary budget.
+            var backupRetries = 0
+            var backup = readBackupKey(appContext, accountId, reopen = true)
+            while (backup is RingRead.ReadFailed &&
+                SyncRingRestoreRules.shouldRetry(
+                    SyncRingRestoreRules.ReadResult.READ_FAILED,
+                    backupRetries
+                )
+            ) {
+                backupRetries++
+                retries++
+                runCatching { Thread.sleep(SyncRingRestoreRules.retryDelayMs(backupRetries)) }
+                backup = readBackupKey(appContext, accountId, reopen = true)
+            }
+            if (backup is RingRead.Unlocked) {
+                result = backup
+                repairOk = persistTriple(appContext, STORE, accountId, backup.dek, backup.kid)
+            } else if (backup is RingRead.ReadFailed) {
+                result = RingRead.ReadFailed
+            }
         }
         // EVERY outcome settles, including "no key for this account": that is
         // the Fire Stick case this prompt exists for, and it must still ask.
@@ -224,14 +301,21 @@ internal object SyncKeyRing {
                 this.accountId = accountId
                 state = State.UNLOCKED
                 restoreOutcome = SyncRingRestoreRules.Outcome.UNLOCKED
-                persistFailure = false
+                persistFailure = !repairOk
+                persistVerdict = if (repairOk) {
+                    PersistVerdict.VERIFIED_DISK
+                } else {
+                    PersistVerdict.FAILED
+                }
                 true
             }
             RingRead.NoKey -> {
+                clearHeldKey()
                 restoreOutcome = SyncRingRestoreRules.Outcome.LOCKED_NO_KEY
                 false
             }
             RingRead.ReadFailed -> {
+                clearHeldKey()
                 restoreOutcome = SyncRingRestoreRules.Outcome.LOCKED_READ_FAILED
                 false
             }
@@ -242,6 +326,14 @@ internal object SyncKeyRing {
         class Unlocked(val dek: ByteArray, val kid: String) : RingRead()
         object NoKey : RingRead()
         object ReadFailed : RingRead()
+    }
+
+    /** Restore answered without a usable local key: never leave a stale unlock. */
+    private fun clearHeldKey() {
+        dek = null
+        keyId = ""
+        accountId = null
+        if (state != State.NEEDS_RECONNECT) state = State.LOCKED
     }
 
     /** One bounded read attempt; never logs a key, an account id or a value. */
@@ -257,6 +349,9 @@ internal object SyncKeyRing {
             Log.w(TAG, "key ring store open failed: ${e.javaClass.simpleName}")
             return RingRead.ReadFailed
         }
+        if (prefs is DataStorePrefs && prefs.lastLoadFailed()) {
+            return RingRead.ReadFailed
+        }
         val hasDisk = runCatching {
             SecureTokenStore.hasPersistedData(appContext, STORE)
         }.getOrDefault(false)
@@ -269,6 +364,9 @@ internal object SyncKeyRing {
             storedDek = prefs.getString(KEY_DEK, null)
         } catch (e: Exception) {
             Log.w(TAG, "key ring read failed: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        if (prefs is DataStorePrefs && prefs.lastLoadFailed()) {
             return RingRead.ReadFailed
         }
         if (storedAccount == null && storedDek == null) {
@@ -291,6 +389,127 @@ internal object SyncKeyRing {
         if (bytes.isEmpty()) return RingRead.ReadFailed
         return RingRead.Unlocked(bytes, storedKid.orEmpty())
     }
+
+    private fun readBackupKey(
+        appContext: Context,
+        accountId: String,
+        reopen: Boolean
+    ): RingRead {
+        val prefs = try {
+            if (reopen) SecureTokenStore.reopenForRetry(appContext, BACKUP_STORE)
+            else SecureTokenStore.prefs(appContext, BACKUP_STORE)
+        } catch (e: Exception) {
+            Log.w(TAG, "key ring backup store open failed: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        if (prefs is DataStorePrefs && prefs.lastLoadFailed()) {
+            return RingRead.ReadFailed
+        }
+        val hasDisk = runCatching {
+            SecureTokenStore.hasPersistedData(appContext, BACKUP_STORE)
+        }.getOrDefault(false)
+        val storedAccount: String?
+        val storedKid: String?
+        val storedDek: String?
+        try {
+            storedAccount = prefs.getString(KEY_ACCOUNT, null)
+            storedKid = prefs.getString(KEY_KID, null)
+            storedDek = prefs.getString(KEY_DEK, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "key ring backup read failed: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        if (prefs is DataStorePrefs && prefs.lastLoadFailed()) {
+            return RingRead.ReadFailed
+        }
+        if (storedAccount == null && storedDek == null) {
+            return if (hasDisk) RingRead.ReadFailed else RingRead.NoKey
+        }
+        if (storedAccount != null && storedAccount != accountId) return RingRead.NoKey
+        if (storedAccount.isNullOrBlank() || storedDek.isNullOrBlank()) return RingRead.ReadFailed
+        val bytes = try {
+            Base64.getDecoder().decode(storedDek)
+        } catch (e: Exception) {
+            Log.w(TAG, "stored backup key could not be decoded: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        if (bytes.isEmpty()) return RingRead.ReadFailed
+        return RingRead.Unlocked(bytes, storedKid.orEmpty())
+    }
+
+    /** Writes and fresh-reopen verifies one store's copy of the DEK triple. */
+    private fun persistTriple(
+        appContext: Context,
+        storeName: String,
+        accountId: String,
+        dek: ByteArray,
+        kid: String
+    ): Boolean {
+        val encoded = Base64.getEncoder().encodeToString(dek)
+        fun writeAndVerify(): Boolean = runCatching {
+            val prefs = SecureTokenStore.prefs(appContext, storeName)
+            val committed = prefs.edit()
+                .putString(KEY_DEK, encoded)
+                .putString(KEY_KID, kid)
+                .putString(KEY_ACCOUNT, accountId)
+                .commit()
+            val durableMode =
+                SecureTokenStore.mode(storeName) != SecureTokenStore.StoreMode.SESSION_ONLY
+            if (!committed || !durableMode) return@runCatching false
+            val fresh = SecureTokenStore.reopenForRetry(appContext, storeName)
+            fresh.getString(KEY_DEK, null) == encoded &&
+                fresh.getString(KEY_KID, null) == kid &&
+                fresh.getString(KEY_ACCOUNT, null) == accountId
+        }.getOrDefault(false)
+        if (writeAndVerify()) return true
+        // Repair path: the caller already holds a verified DEK (from the
+        // survivor store or memory). Recreate the target only when its own
+        // read failed; a transient write failure must keep any readable copy.
+        val target = runCatching { SecureTokenStore.prefs(appContext, storeName) }.getOrNull()
+        if (target !is DataStorePrefs || !target.lastLoadFailed()) return false
+        SecureTokenStore.discard(appContext, storeName)
+        return writeAndVerify()
+    }
+
+    /**
+     * Retries a persistence write that was not disk-verified (on launch or when
+     * the app returns to the foreground). Keeps the session unlocked either way.
+     */
+    fun retryPersist(context: Context): Boolean {
+        val account = accountId ?: return false
+        val key = dek ?: return false
+        if (state != State.UNLOCKED) return false
+        if (persistVerdict == PersistVerdict.VERIFIED_DISK && !persistFailure) return true
+        val appContext = context.applicationContext
+        val primaryOk = persistTriple(appContext, STORE, account, key, keyId)
+        val backupOk = persistTriple(appContext, BACKUP_STORE, account, key, keyId)
+        val ok = primaryOk && backupOk
+        persistFailure = !ok
+        persistVerdict = if (ok) PersistVerdict.VERIFIED_DISK else PersistVerdict.FAILED
+        if (ok) Log.i(TAG, "data key persistence verified on retry") else {
+            Log.w(TAG, "data key persistence retry still failed; persist=failed")
+        }
+        return ok
+    }
+
+    /** Diagnostics only: `verified-disk` / `snapshot-only` / `failed` / `never`. */
+    fun persistWord(): String = persistVerdict.word
+
+    /** Diagnostics only: presence of the primary ring store file. */
+    fun storePresenceWord(context: Context): String {
+        val dir = File(context.applicationContext.filesDir, "secure")
+        val encrypted = File(dir, "$STORE.secure")
+        val plain = File(dir, "$STORE.plain")
+        return when {
+            encrypted.isFile -> if (encrypted.length() == 0L) "present-empty" else "present-encrypted"
+            plain.isFile -> if (plain.length() == 0L) "present-empty" else "present-plain"
+            else -> "absent"
+        }
+    }
+
+    /** Diagnostics only: mode the primary store opened in this process. */
+    fun storeModeWord(): String =
+        SecureTokenStore.mode(STORE)?.name?.lowercase(Locale.US)?.replace('_', '-') ?: "not-opened"
 
     /** Diagnostics only: `unlocked` / `locked-no-key` / `locked-read-failed`. */
     fun restoreOutcomeWord(): String = restoreOutcome.word
@@ -339,8 +558,16 @@ internal object SyncKeyRing {
         restoreOutcome = SyncRingRestoreRules.Outcome.LOCKED_NO_KEY
         restoreRetriesUsed = 0
         persistFailure = false
+        persistVerdict = PersistVerdict.NEVER
+        Log.i(TAG, "wipe store=$STORE+$BACKUP_STORE")
         runCatching {
-            SecureTokenStore.prefs(context.applicationContext, STORE).edit().clear().commit()
+            val appContext = context.applicationContext
+            // Delete both files rather than clear().commit(), which can leave a
+            // zero-length file behind and read as corrupt forever after.
+            SecureTokenStore.discard(appContext, STORE)
+            SecureTokenStore.discard(appContext, BACKUP_STORE)
+        }.onFailure { e ->
+            Log.w(TAG, "key ring wipe failed: ${e.javaClass.simpleName}")
         }
     }
 

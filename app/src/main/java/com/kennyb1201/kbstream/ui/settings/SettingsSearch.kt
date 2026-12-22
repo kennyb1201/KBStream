@@ -898,6 +898,14 @@ internal object SettingsSearchIndex {
             "metered mobile data updates guide refreshes downloads connection"
         ),
 
+        // ── Sync keys ring row (TV SyncSection and phone Sync pane) ──────────
+        SettingSearchEntry(
+            "sync.keys-ring",
+            SettingsPane.SYNC,
+            "Sync keys",
+            "unlock sync keys ring password tracker keys locked encrypt data key"
+        ),
+
         // ── Pane sections (no row of their own: anchored by key) ──────────────
         SettingSearchEntry(
             "${SECTION_KEY_PREFIX}sync-health",

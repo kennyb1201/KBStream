@@ -1343,12 +1343,38 @@ object Diagnostics {
             appendLine()
             append(
                 com.kennyb1201.kbstream.data.sync.secret.syncSecretsLine(
-                    com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.counts(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateWord(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.lockedSkipCount(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.restoreOutcomeWord(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.restoreRetryCount(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.persistFailed()
+                    counts = com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.counts(),
+                    ringState = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateWord(),
+                    skippedLocked = com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.lockedSkipCount(),
+                    restoreOutcome = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .restoreOutcomeWord(),
+                    restoreRetries = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .restoreRetryCount(),
+                    persistFailed = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .persistFailed(),
+                    ringStore = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .storePresenceWord(context),
+                    ringStoreMode = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .storeModeWord(),
+                    ringPersist = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .persistWord(),
+                    promptSignedIn = SupabaseSync.authState.value is
+                        SupabaseSync.AuthState.SignedIn,
+                    promptSettled = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                        .restoreSettled,
+                    promptProfiles = ProfileManager.profiles.value.size,
+                    promptSkipped = com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace
+                        .lockedSkipCount(),
+                    promptDismissed = com.kennyb1201.kbstream.ui.sync.SyncRingPromptTrace
+                        .dismissed,
+                    promptHeld = com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.heldAtOrAbove(
+                        priority = com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Priority.SYNC_KEYS,
+                        except = com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.SYNC_UNLOCK
+                    ),
+                    promptPostAuth = SupabaseSync.postAuthGate.value != null,
+                    promptSkippedPostAuth = SupabaseSync.postAuthSkipped.value,
+                    launchHolder = com.kennyb1201.kbstream.ui.sync.LaunchDialogGate
+                        .holderDiagnosticName
                 )
             )
             // One word per SECRET row this device has seen (field 2026-12-13):

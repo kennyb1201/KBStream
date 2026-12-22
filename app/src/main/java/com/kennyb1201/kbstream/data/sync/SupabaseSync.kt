@@ -560,6 +560,10 @@ object SupabaseSync {
                             context,
                             currentUserId().orEmpty()
                         )
+                        runCatching {
+                            com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+                                .retryPersist(context)
+                        }
                         _authState.value = signedInState(
                             context = context,
                             email = email,
@@ -5789,21 +5793,42 @@ object SupabaseSync {
         return true
     }
 
-    private suspend fun unlockSecretKeyRing(context: Context, password: String): Boolean {
+    /** Sign-in path: auth already accepted [password] before this runs. */
+    private suspend fun unlockSecretKeyRing(context: Context, password: String): Boolean =
+        unlockSecretKeyRingChecked(context, password, authAccepted = true)
+
+    /** Screen/post-auth path: a wrong password must stay LOCKED for retry. */
+    private suspend fun unlockSecretKeyRingManual(context: Context, password: String): Boolean =
+        unlockSecretKeyRingChecked(context, password, authAccepted = false)
+
+    private suspend fun unlockSecretKeyRingChecked(
+        context: Context,
+        password: String,
+        authAccepted: Boolean
+    ): Boolean {
         // Every answer settles the ring for the launch-dialog rule (2026-12-13,
         // F1): a key-ring read that times out at sign-in returns false with the
         // ring still LOCKED, and a device in that state knows it holds no key. The
         // prompt may ask again; it may not draw before an attempt has answered.
         try {
-            return unlockSecretKeyRingNow(context, password)
+            return unlockSecretKeyRingNow(context, password, authAccepted)
         } finally {
             com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.markAttemptSettled()
         }
     }
 
-    private suspend fun unlockSecretKeyRingNow(context: Context, password: String): Boolean {
+    private suspend fun unlockSecretKeyRingNow(
+        context: Context,
+        password: String,
+        authAccepted: Boolean
+    ): Boolean {
         val account = currentUserId() ?: return false
         val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+        // A LOCKED device trying the screen/post-auth password must fail in
+        // place and stay LOCKED so the viewer can retry a typo. A password
+        // already accepted by auth that still cannot unwrap is the password
+        // reset/tamper case: keep NEEDS_RECONNECT unchanged for that path.
+        val heldKey = ring.isUnlockedFor(account)
         val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
         val row = try {
             pullRows(TABLE_KEYS, "pref_key")
@@ -5851,7 +5876,7 @@ object SupabaseSync {
             ring.install(context, account, dek, crypto.rowKeyId(row))
             true
         } catch (e: com.kennyb1201.kbstream.data.sync.secret.SyncSecretOpenException) {
-            ring.markNeedsReconnect()
+            if (authAccepted || heldKey) ring.markNeedsReconnect()
             Log.w(
                 TAG,
                 "key ring did not open with this password; SECRET blobs are not read or published"
@@ -5876,7 +5901,7 @@ object SupabaseSync {
      */
     suspend fun unlockRingWithPassword(context: Context, password: String): Boolean {
         if (!isSignedIn() || password.isBlank()) return false
-        val opened = unlockSecretKeyRing(context, password)
+        val opened = unlockSecretKeyRingManual(context, password)
         if (!opened) return false
         runCatching {
             pullAllNow(context)

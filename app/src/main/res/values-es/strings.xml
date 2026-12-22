@@ -410,6 +410,9 @@
     <string name="sync_ring_start_fresh">COMIENZA DE NUEVO...</string>
     <string name="sync_ring_starting">COMENZANDO…</string>
     <string name="sync_ring_start_fresh_now">COMIENCE DE NUEVO AHORA</string>
+    <string name="sync_keys_unlocked_status">Claves de sincronización: desbloqueadas en este dispositivo</string>
+    <string name="sync_keys_locked_status">Claves de sincronización: bloqueadas — las claves de seguimiento de sus otros dispositivos no se pueden abrir aquí</string>
+    <string name="sync_keys_reconnect_status">Claves de sincronización: es necesario reconectar — las claves cifradas antiguas no se pueden abrir aquí</string>
     <string name="trakt_connect_title">CONECTAR TRAKT</string>
     <string name="trakt_connect_body">Conecte su cuenta Trakt a la reproducción scrobble y mantenga sincronizado el estado de visualización. Tu historial de reproducciones permanece en este dispositivo si lo desconectas.</string>
     <string name="trakt_unconfigured_title">No disponible en esta versión</string>

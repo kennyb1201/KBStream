@@ -5158,7 +5158,9 @@ private fun SyncPaneMobile() {
                             state.email.ifBlank { stringResource(R.string.sync_your_account) }
                         ),
                         color = KBTextHi,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     SettingsCaptionMobile(
                         if (lastPull > 0L || lastPush > 0L) {
@@ -5181,6 +5183,9 @@ private fun SyncPaneMobile() {
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    com.kennyb1201.kbstream.ui.sync.SyncKeyRingSettingsRow(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(14.dp))

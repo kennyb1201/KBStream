@@ -484,6 +484,9 @@
     <string name="sync_ring_start_fresh">START FRESH…</string>
     <string name="sync_ring_starting">STARTING…</string>
     <string name="sync_ring_start_fresh_now">START FRESH NOW</string>
+    <string name="sync_keys_unlocked_status">Sync keys: unlocked on this device</string>
+    <string name="sync_keys_locked_status">Sync keys: locked — tracker keys from your other devices can\'t open here</string>
+    <string name="sync_keys_reconnect_status">Sync keys: reconnect needed — the old encrypted keys can\'t be opened here</string>
 
     <!-- Batch O2 (continued): Trakt connect screens (TV and phone). -->
     <string name="trakt_connect_title">TRAKT CONNECT</string>

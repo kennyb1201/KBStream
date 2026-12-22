@@ -97,6 +97,13 @@ object SecureTokenStore {
 
     private const val TAG = "SECURE_PREFS"
 
+    private const val KEYRING_TAG = "SYNC_KEYRING"
+
+    private const val RING_STORE = "sync_keyring"
+
+    private fun isKeyRingStore(name: String): Boolean =
+        name == RING_STORE || name == "${RING_STORE}_backup"
+
     /**
      * Master-key alias. Versioned so a future rotation can introduce
      * `..._v2` and re-encrypt without colliding with the existing key.
@@ -365,6 +372,7 @@ object SecureTokenStore {
     fun discard(context: Context, name: String): Boolean {
         val appContext = context.applicationContext
         evict(name)
+        if (isKeyRingStore(name)) Log.i(KEYRING_TAG, "discard store=$name")
         return runCatching {
             val dir = secureDir(appContext)
             val encrypted = File(dir, "$name$ENCRYPTED_SUFFIX")
@@ -426,6 +434,9 @@ object SecureTokenStore {
                 "token store '$name' cannot be encrypted and the fallback is off " +
                     "(${keyFailureWord()}) - keeping it in memory only"
             )
+            if (isKeyRingStore(name)) {
+                Log.w(KEYRING_TAG, "fallback-open store=$name mode=session-only")
+            }
             reportFallback(name, "session-only")
             return SessionOnlyPrefs()
         }
@@ -435,6 +446,9 @@ object SecureTokenStore {
             "token store '$name' has no keyset (${keyFailureWord()}) - " +
                 "persisting to the plain file, retried for encryption next launch"
         )
+        if (isKeyRingStore(name)) {
+            Log.w(KEYRING_TAG, "fallback-open store=$name mode=plain")
+        }
         reportFallback(name, "plain")
         val store = plain(context, name)
         adopt(context, name, store, legacyPlaintext)
@@ -483,21 +497,34 @@ object SecureTokenStore {
         if (!file.exists()) return
         val marker = Prefs.file(context, MIGRATION_PREFS)
         val key = "recovered:$name"
-        if (marker.getBoolean(key, false)) {
-            // Already drained in an earlier run; the file is dead weight.
-            runCatching { file.delete() }
-            return
-        }
+        // A marker never authorises deleting an unexamined file: an update
+        // may have written a new plain fallback after the first recovery, and
+        // that copy can be the only DEK left. Always read and merge it first;
+        // only an absent or verifiably empty file is safe to remove.
         // Opening the old plain file is the only way to read it, and it is
         // opened through the same encrypted-or-plain factory so its format is
         // whatever the build that wrote it used.
         val reader = plain(context, name)
         val read = runCatching { reader.all }
+        val readFailed = reader.lastLoadFailed()
         reader.close()
         if (read.isFailure) {
             // A failed read is not an empty store: keep the file so the next
             // open retries instead of deleting the only copy of the key.
             Log.w(TAG, "could not read the plaintext fallback for '$name'; will retry")
+            if (isKeyRingStore(name)) {
+                Log.w(KEYRING_TAG, "plain-recovery-keep store=$name reason=read-failed")
+            }
+            return
+        }
+        if (readFailed) {
+            // DataStorePrefs surfaces a decode failure as lastLoadFailed rather
+            // than by throwing; an empty snapshot from that path is not proof
+            // the file is empty, so keep it for the next launch.
+            Log.w(TAG, "could not decode the plaintext fallback for '$name'; will retry")
+            if (isKeyRingStore(name)) {
+                Log.w(KEYRING_TAG, "plain-recovery-keep store=$name reason=decode-failed")
+            }
             return
         }
         val entries: Map<String, *> = read.getOrNull().orEmpty()
@@ -505,6 +532,9 @@ object SecureTokenStore {
         if (!copied) return
         runCatching { file.delete() }
         marker.edit().putBoolean(key, true).apply()
+        if (isKeyRingStore(name)) {
+            Log.i(KEYRING_TAG, "plain-recovery-delete store=$name entries=${entries.size}")
+        }
         Log.i(TAG, "moved '$name' from the plaintext fallback into the encrypted store")
     }
 
@@ -638,19 +668,23 @@ object SecureTokenStore {
         marker: SharedPreferences
     ) {
         val key = "retired:$name"
-        if (marker.getBoolean(key, false)) return
         val retiredName = "$name.legacy"
         val retired = File(prefsDir(context), "$retiredName.xml")
         if (!retired.exists()) {
-            marker.edit().putBoolean(key, true).apply()
+            if (!marker.getBoolean(key, false)) {
+                marker.edit().putBoolean(key, true).apply()
+            }
             return
         }
         // Through the shim: it adopts the XML (and deletes it), so this is a
         // plain read of a file that is about to stop existing.
         val source = Prefs.file(context, retiredName)
-        if (!copyInto(target, source.all)) return
+        val entries = source.all
+        if (source is DataStorePrefs && source.lastLoadFailed()) return
+        if (!copyInto(target, entries)) return
         Prefs.delete(context, retiredName)
         marker.edit().putBoolean(key, true).apply()
+        if (isKeyRingStore(name)) Log.i(KEYRING_TAG, "adoption-delete store=$name source=legacy")
         Log.i(TAG, "drained the retired plaintext file for '$name'")
     }
 
@@ -662,11 +696,12 @@ object SecureTokenStore {
         marker: SharedPreferences
     ) {
         val key = "adopted:$name"
-        if (marker.getBoolean(key, false)) return
         val legacy = File(prefsDir(context), "$name.xml")
         if (!legacy.exists()) {
             // Nothing to adopt. Mark it so this is not re-checked on every open.
-            marker.edit().putBoolean(key, true).apply()
+            if (!marker.getBoolean(key, false)) {
+                marker.edit().putBoolean(key, true).apply()
+            }
             return
         }
         if (!isEncryptedSharedPreferences(legacy)) {
@@ -711,6 +746,7 @@ object SecureTokenStore {
         // that name any more, so there is no cached instance left to clear.
         runCatching { File(prefsDir(context), "$name.xml").delete() }
         marker.edit().putBoolean(key, true).apply()
+        if (isKeyRingStore(name)) Log.i(KEYRING_TAG, "adoption-delete store=$name source=encrypted")
         Log.i(TAG, "adopted the encrypted store '$name' (${entries.size} entries)")
     }
 
@@ -728,17 +764,47 @@ object SecureTokenStore {
         markerKey: String
     ) {
         val source = Prefs.file(context, name)
-        if (!copyInto(target, source.all)) return
+        val entries = source.all
+        if (source is DataStorePrefs && source.lastLoadFailed()) return
+        if (!copyInto(target, entries)) return
         Prefs.delete(context, name)
         marker.edit().putBoolean(markerKey, true).apply()
+        if (isKeyRingStore(name)) Log.i(KEYRING_TAG, "adoption-delete store=$name source=plain")
         Log.i(TAG, "adopted the plaintext store '$name'")
     }
 
-    /** Writes [entries] into [target]; true only when the write committed. */
+    /**
+     * Merges [entries] into [target]; true only when the merge committed.
+     *
+     * Existing encrypted values win per key. The key-ring triple (account,
+     * kid, DEK) moves as a unit: a partial triple is never copied, and a target
+     * that already holds any of it keeps all of it.
+     */
     private fun copyInto(target: SharedPreferences, entries: Map<String, *>): Boolean {
         if (entries.isEmpty()) return true
-        val editor = target.edit()
+        if (target is DataStorePrefs && target.lastLoadFailed()) return false
+        val existing = target.all
+        if (target is DataStorePrefs && target.lastLoadFailed()) return false
+        val triple = setOf("dek", "kid", "account")
+        val targetHasTriple = triple.any { existing.containsKey(it) }
+        val targetHasFullTriple = triple.all { existing.containsKey(it) }
+        val sourceHasTriple = triple.any { entries.containsKey(it) }
+        val sourceHasFullTriple = triple.all { entries.containsKey(it) }
+        val sourcePartialTriple = sourceHasTriple && !sourceHasFullTriple &&
+            !targetHasFullTriple
+        val merged = LinkedHashMap<String, Any?>()
         entries.forEach { (key, value) ->
+            if (key in triple) {
+                if ((!targetHasTriple || !targetHasFullTriple) && sourceHasFullTriple) {
+                    merged[key] = value
+                }
+            } else if (!existing.containsKey(key)) {
+                merged[key] = value
+            }
+        }
+        if (merged.isEmpty()) return !sourcePartialTriple
+        val editor = target.edit()
+        merged.forEach { (key, value) ->
             when (value) {
                 is String -> editor.putString(key, value)
                 is Boolean -> editor.putBoolean(key, value)
@@ -749,7 +815,10 @@ object SecureTokenStore {
                 editor.putStringSet(key, value as Set<String>)
             }
         }
-        return editor.commit()
+        val committed = editor.commit()
+        // A source with a partial triple is not a mergeable unit: keep its file
+        // so a later build can inspect it instead of deleting unexamined data.
+        return committed && !sourcePartialTriple
     }
 
     private fun evict(name: String) {

@@ -1573,6 +1573,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         runCatching {
+            com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.retryPersist(this)
+        }
+        runCatching {
             addonManager
                 .refreshInstalledAddonsSoon()
         }.onFailure { error ->
