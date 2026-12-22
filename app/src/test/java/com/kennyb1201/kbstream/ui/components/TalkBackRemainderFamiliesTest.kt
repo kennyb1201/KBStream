@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -25,7 +24,6 @@ import com.kennyb1201.kbstream.ui.library.CalendarEpisodeRow
 import com.kennyb1201.kbstream.ui.library.calendarReminderActions
 import com.kennyb1201.kbstream.ui.library.toggleCalendarReminder
 import java.time.LocalDate
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -336,22 +334,23 @@ class TalkBackRemainderFamiliesTest {
         assertTrue(store.isFlagged(showId))
         assertEquals(true, changed)
 
-        // Resource-backed: a German context gives the localized armed label,
-        // and it differs from the English string regardless of the ambient locale.
-        val german = context.createConfigurationContext(
-            Configuration(context.resources.configuration).apply { setLocale(Locale.GERMANY) }
-        )
-        val english = context.createConfigurationContext(
-            Configuration(context.resources.configuration).apply { setLocale(Locale.US) }
-        )
-        val armed = calendarReminderActions(german, showId, reminderArmed = true) {}
-        val unarmed = calendarReminderActions(german, showId, reminderArmed = false) {}
-        assertEquals(german.getString(R.string.app_reminder_on_2), armed.single().label)
-        assertEquals(german.getString(R.string.app_remind_me_when_it_airs), unarmed.single().label)
-        assertTrue(
-            "the armed label must come from resources, not a hardcoded English string",
-            armed.single().label != english.getString(R.string.app_reminder_on_2)
-        )
+        // Resource-backed: sentinel strings on the two resource ids prove the
+        // labels come through Context.getString, not hardcoded English. The app
+        // ships only en resources (localeFilters), so a German context cannot
+        // be used to prove this.
+        val sentinelArmed = "sentinel-reminder-armed"
+        val sentinelUnarmed = "sentinel-remind-me"
+        val localized = object : ContextWrapper(context) {
+            override fun getString(resId: Int): String = when (resId) {
+                R.string.app_reminder_on_2 -> sentinelArmed
+                R.string.app_remind_me_when_it_airs -> sentinelUnarmed
+                else -> super.getString(resId)
+            }
+        }
+        val armed = calendarReminderActions(localized, showId, reminderArmed = true) {}
+        val unarmed = calendarReminderActions(localized, showId, reminderArmed = false) {}
+        assertEquals(sentinelArmed, armed.single().label)
+        assertEquals(sentinelUnarmed, unarmed.single().label)
         assertTrue(calendarReminderActions(context, null, reminderArmed = false) {}.isEmpty())
         store.setFlagged(showId, false)
     }

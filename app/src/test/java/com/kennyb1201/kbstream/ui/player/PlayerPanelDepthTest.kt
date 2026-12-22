@@ -435,6 +435,7 @@ class PlayerPanelDepthTest {
                 val rect = Rect()
                 stop.getDrawingRect(rect)
                 scroller.offsetDescendantRectToMyCoords(stop, rect)
+                rect.offset(0, -scroller.scrollY)
                 val margin = (14 * context.resources.displayMetrics.density).toInt() - 1
                 assertTrue(
                     "stop $index top ${rect.top} inside ${scroller.paddingTop}..${scroller.height}",

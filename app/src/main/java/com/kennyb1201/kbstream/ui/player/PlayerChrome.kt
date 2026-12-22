@@ -1644,8 +1644,8 @@ class PlayerChrome(
             scroller.offsetDescendantRectToMyCoords(view, rect)
         }.onFailure { return }
         if (rect.height() <= 0 && rect.width() <= 0) return
-        val topLimit = scroller.paddingTop + margin
-        val bottomLimit = scroller.height - scroller.paddingBottom - margin
+        val topLimit = scroller.scrollY + scroller.paddingTop + margin
+        val bottomLimit = scroller.scrollY + scroller.height - scroller.paddingBottom - margin
         when {
             rect.top < topLimit -> scroller.scrollBy(0, rect.top - topLimit)
             rect.bottom > bottomLimit -> scroller.scrollBy(0, rect.bottom - bottomLimit)
@@ -1660,8 +1660,8 @@ class PlayerChrome(
                     view.getDrawingRect(bandRect)
                     parent.offsetDescendantRectToMyCoords(view, bandRect)
                 }.onFailure { return }
-                val leftLimit = parent.paddingLeft + margin
-                val rightLimit = parent.width - parent.paddingRight - margin
+                val leftLimit = parent.scrollX + parent.paddingLeft + margin
+                val rightLimit = parent.scrollX + parent.width - parent.paddingRight - margin
                 when {
                     bandRect.left < leftLimit -> parent.scrollBy(bandRect.left - leftLimit, 0)
                     bandRect.right > rightLimit -> parent.scrollBy(bandRect.right - rightLimit, 0)

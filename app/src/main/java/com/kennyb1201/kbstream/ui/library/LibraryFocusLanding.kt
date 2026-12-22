@@ -284,7 +284,36 @@ internal suspend fun landLibraryObserved(
         waitForFrame = observedNow
         attempts++
         if (streak >= 2) {
-            return finish(targetTrace, index, attempts, "explicit", observedLabel(), "landed", null)
+            // One settling frame before accepting: a list republish applied on
+            // this frame can retarget or dispose the node that just answered.
+            try {
+                withFrameNanos { }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            }
+            if (context.cancelled()) {
+                return finish(targetTrace, index, attempts, "explicit", observedLabel(), "failed", "cancelled")
+            }
+            val confirm = resolve()
+            val confirmedIndex = confirm?.index ?: index
+            if (confirm != null && confirm.traceTarget == targetTrace) {
+                val askedAgain = runCatching { confirm.request() }.getOrDefault(false)
+                if (askedAgain && confirm.isObserved()) {
+                    return finish(
+                        targetTrace,
+                        confirmedIndex,
+                        attempts,
+                        "explicit",
+                        observedLabel(),
+                        "landed",
+                        null
+                    )
+                }
+            }
+            streak = 0
+            waitForFrame = false
         }
     }
 

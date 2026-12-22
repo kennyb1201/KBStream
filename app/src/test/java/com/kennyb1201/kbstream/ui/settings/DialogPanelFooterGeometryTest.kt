@@ -57,8 +57,9 @@ import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.iptv.CatchupPanel
-import com.kennyb1201.kbstream.ui.iptv.ChannelSearchDialog
+import com.kennyb1201.kbstream.ui.iptv.ChannelSearchDialogPanel
 import com.kennyb1201.kbstream.ui.iptv.GuideProgramHit
+import com.kennyb1201.kbstream.ui.iptv.ProgramHitPress
 import com.kennyb1201.kbstream.ui.mobile.AppLanguagePickerPanelMobile
 import com.kennyb1201.kbstream.ui.mobile.AppRegionPickerPanelMobile
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
@@ -281,26 +282,36 @@ class DialogPanelFooterGeometryTest {
                 )
             )
         }
-        // The dialog keeps its own 30s clock; leave the test clock manual so
-        // waitForIdle does not advance that ticker forever.
-        composeRule.mainClock.autoAdvance = false
+        val firstHitFocus = remember { FocusRequester() }
+        val closeFocus = remember { FocusRequester() }
         composeRule.setContent {
             KBStreamTheme {
-                ChannelSearchDialog(
-                    query = "channel",
-                    results = results,
-                    programHits = programHits,
-                    channelKey = { it.channel.id },
-                    onQueryChanged = {},
-                    onInputEditingChanged = {},
-                    endEditingSignal = 0,
-                    onPlay = {},
-                    onDismiss = {},
-                    onClose = {}
-                )
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ChannelSearchDialogPanel(
+                        query = "channel",
+                        results = results,
+                        programHits = programHits,
+                        channelKey = { it.channel.id },
+                        onQueryChanged = {},
+                        onInputEditingChanged = {},
+                        endEditingSignal = 0,
+                        onSubmit = {},
+                        onVoiceTranscript = {},
+                        pressFor = { ProgramHitPress.WATCH_LIVE },
+                        use24Hour = false,
+                        voiceSearchHere = false,
+                        firstResultFocusRequester = firstHitFocus,
+                        closeFocusRequester = closeFocus,
+                        onToggleProgramReminder = {},
+                        onPlay = {},
+                        onClose = {}
+                    )
+                }
             }
         }
-        composeRule.mainClock.advanceTimeBy(600)
         composeRule.waitForIdle()
         val panel = boundsOf(DIALOG_PANEL_TEST_TAG)
         assertTrue("guide search panel height must be bounded: $panel", panel.height <= 500.dp)

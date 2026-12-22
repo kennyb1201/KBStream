@@ -4637,13 +4637,63 @@ internal fun ChannelSearchDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = stringResource(R.string.guide_search_guide)) {
+        ChannelSearchDialogPanel(
+            query = query,
+            results = results,
+            programHits = programHits,
+            channelKey = channelKey,
+            onQueryChanged = onQueryChanged,
+            onInputEditingChanged = onInputEditingChanged,
+            endEditingSignal = endEditingSignal,
+            onSubmit = { submitTick++ },
+            onVoiceTranscript = { spoken ->
+                onQueryChanged(spoken)
+                submitTick++
+            },
+            pressFor = { hit -> pressFor(hit) },
+            use24Hour = use24Hour,
+            voiceSearchHere = voiceSearchHere,
+            firstResultFocusRequester = firstResultFocusRequester,
+            closeFocusRequester = closeFocusRequester,
+            onToggleProgramReminder = onToggleProgramReminder,
+            onPlay = onPlay,
+            onClose = onClose
+        )
+    }
+}
+
+/**
+ * The guide-search panel without its Dialog window, so geometry tests can
+ * compose the exact panel layout directly and the clock ticker stays in the
+ * window host.
+ */
+@Composable
+internal fun ChannelSearchDialogPanel(
+    query: String,
+    results: List<IptvChannelWithEpg>,
+    programHits: List<GuideProgramHit>,
+    channelKey: (IptvChannelWithEpg) -> String,
+    onQueryChanged: (String) -> Unit,
+    onInputEditingChanged: (Boolean) -> Unit,
+    endEditingSignal: Int,
+    onSubmit: () -> Unit,
+    onVoiceTranscript: (String) -> Unit,
+    pressFor: (GuideProgramHit) -> ProgramHitPress,
+    use24Hour: Boolean,
+    voiceSearchHere: Boolean,
+    firstResultFocusRequester: FocusRequester,
+    closeFocusRequester: FocusRequester,
+    onToggleProgramReminder: (GuideProgramHit) -> Unit,
+    onPlay: (IptvChannelWithEpg) -> Unit,
+    onClose: () -> Unit
+) {
+    KBDialogPanel(title = stringResource(R.string.guide_search_guide)) {
             KBTextField(
                 value = query,
                 onValueChange = onQueryChanged,
                 placeholder = stringResource(R.string.guide_channel_number_or_program),
                 modifier = Modifier.fillMaxWidth(),
-                onDone = { submitTick++ },
+                onDone = onSubmit,
                 // The hits sit below this field in the same focus group, so the
                 // field must stop asking for the IME once focus leaves it.
                 // An editable field re-opens the keyboard every time it takes
@@ -4667,10 +4717,7 @@ internal fun ChannelSearchDialog(
             // all - that was the reported "voice search just doesn't work".
             if (voiceSearchHere) {
                 VoiceSearchChip(
-                    onTranscript = { spoken ->
-                        onQueryChanged(spoken)
-                        submitTick++
-                    },
+                    onTranscript = onVoiceTranscript,
                     prompt = stringResource(R.string.guide_search_channels_and_programs)
                 )
             }
@@ -4932,7 +4979,6 @@ internal fun ChannelSearchDialog(
             }
         }
     }
-}
 
 private enum class HiddenItemsTab { GROUPS, CHANNELS }
 
