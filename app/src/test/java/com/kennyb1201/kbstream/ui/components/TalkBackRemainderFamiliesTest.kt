@@ -9,7 +9,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.ComposeHostActivityRule
@@ -125,7 +124,7 @@ class TalkBackRemainderFamiliesTest {
                     menuRows.forEach { it.onClick() }
                     val menuIntents = launchContext.started.toList()
                     launchContext.started.clear()
-                    semantics.forEach { it.action() }
+                    semantics.forEach { it.onAction() }
                     val semanticsIntents = launchContext.started.toList()
                     assertEquals(menuEvents, semanticEvents)
                     assertEquals(
@@ -176,7 +175,7 @@ class TalkBackRemainderFamiliesTest {
         )
         assertEquals(menuRows.map { it.label }, semantics.map { it.label })
         menuRows.forEach { it.onClick() }
-        semantics.forEach { it.action() }
+        semantics.forEach { it.onAction() }
         assertEquals(listOf("season", "series"), menuEvents)
         assertEquals(menuEvents, semanticEvents)
     }
@@ -212,7 +211,7 @@ class TalkBackRemainderFamiliesTest {
         assertEquals(menuActions.map { it.label }, semantics.map { it.label })
         menuActions.single().onClick()
         assertEquals(1, completed)
-        semantics.single().action()
+        semantics.single().onAction()
         assertEquals(2, completed)
     }
 
@@ -333,7 +332,7 @@ class TalkBackRemainderFamiliesTest {
             listOf(context.getString(R.string.app_remind_me_when_it_airs)),
             exposed.map { it.label }
         )
-        exposed.single().action()
+        exposed.single().onAction()
         assertTrue(store.isFlagged(showId))
         assertEquals(true, changed)
 

@@ -479,7 +479,7 @@ class PlayerPanelUiTest {
 
         // Down past the cast tile lands at the top stop, not at crew.
         assertEquals(topStop, layer.findFocus())
-        val scroll = (extension.getChildAt(0) as ScrollView)
+        val scroll = ((extension as ViewGroup).getChildAt(0) as ScrollView)
         assertEquals(0, scroll.scrollY)
         val byId = focusStops.associateBy { it.id }
         assertEquals(tile0.id, topStop.nextFocusUpId)
