@@ -489,6 +489,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** The ranked source list this session was launched with. */
     private var sources: List<Stream> = emptyList()
 
+    /** Index of the playing row in [sources], or -1 when unknown. */
+    private var currentSourceIndex = -1
+
+    /** Session bitrate carried from the launch, for the return ticket. */
+    private var streamBitrate = 0
+
+    /** True when the carried source list is the persisted actor-ticket window. */
+    private var sourcesWindowed = false
+
     /**
      * The add-on behind each entry of [sources], same order and same length
      * (null when unknown). It rides the launch extras beside `sources_json`
@@ -2401,6 +2410,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             parsedSources
         }
         sources = orderedSources.withCurrentSource(currentSourceStream(currentUrl, currentAudioUrl))
+        currentSourceIndex = restoredSourceIndex(
+            sources = sources,
+            restoredIndex = intent.getIntExtra("current_source_index", -1),
+            currentUrl = currentUrl,
+            currentAudioUrl = currentAudioUrl
+        )
+        streamBitrate = intent.getIntExtra("stream_bitrate", 0).coerceAtLeast(0)
         // Resolved by stream identity, so the re-rank above and a prepended
         // current source both keep every name with its own row.
         sourceAddons = addonsFor(sources, parsedSources, parsedAddons)
@@ -3171,7 +3187,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // No DRM fields: this engine is never the one a protected
                 // stream is handed to (the license is the app's to request),
                 // so it holds none to carry.
-                cast = castMembers
+                cast = castMembers,
+                sources = sources,
+                sourceAddons = sourceAddons,
+                selectedAddon = selectedAddon,
+                pickedFromStreams = sourceOrigin == AudioLanguageGuard.MANUAL,
+                linkCacheKey = intent.getStringExtra("played_link_key"),
+                currentSourceIndex = currentSourceIndex.takeIf { it in sources.indices }
+                    ?: sources.indexOfFirst { it.url == currentUrl },
+                streamBitrate = streamBitrate,
+                sourcesWindowed = sourcesWindowed
             )
         )
         setResult(
@@ -4883,6 +4908,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         val resumeAt = (if (positionMs > 0L) positionMs else startPositionMs).coerceAtLeast(0L)
         currentUrl = newUrl
+        currentSourceIndex = sources.indexOfFirst { it === stream }
+            .takeIf { it >= 0 }
+            ?: sources.indexOfFirst {
+                it.url == newUrl && it.audioUrl == stream.audioUrl
+            }
         // F1: the marker belongs to ONE link. A different row has not been tried
         // by the other engine, so this session may cross on it.
         crossEngineTried = null

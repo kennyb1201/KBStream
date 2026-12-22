@@ -1,0 +1,250 @@
+package com.kennyb1201.kbstream.ui.player
+
+import android.app.Application
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.Screen
+import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.data.addon.StreamDrm
+import com.kennyb1201.kbstream.data.addon.StreamProxyHeaders
+import com.kennyb1201.kbstream.data.badges.StreamBadge
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * Actor-return ticket (spec 2026-12-22, Batch A).
+ *
+ * The old ticket deliberately dropped the ranked source list. Returning from a
+ * person page then rebuilt a session on one implicit source: one fetch lane for
+ * a heavy file, no recovery ladder, and an empty source picker. These pin the
+ * carried session state, its bounded persisted window, tolerant decode, and both
+ * engines' call sites.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(application = ActorReturnSessionContractTest.NoopApplication::class, sdk = [35])
+class ActorReturnSessionContractTest {
+
+    class NoopApplication : Application()
+
+    private fun stream(index: Int, badges: Boolean = false) = Stream(
+        name = "Addon $index",
+        title = "Release $index",
+        description = "Row $index",
+        url = "https://cdn.example.test/source-$index.mkv",
+        audioUrl = "https://cdn.example.test/source-$index.audio.m4a",
+        infoHash = "hash$index",
+        fileIdx = index,
+        behaviorHints = StreamBehaviorHints(
+            bingeGroup = "group-$index",
+            filename = "release-$index.mkv",
+            videoSize = 1_000_000_000L + index,
+            proxyHeaders = StreamProxyHeaders(
+                request = mapOf("Referer" to "https://example.test/$index")
+            )
+        ),
+        drm = StreamDrm(
+            type = "widevine",
+            licenseUrl = "https://drm.example.test/$index",
+            headers = mapOf("Authorization" to "Bearer $index")
+        ),
+        headers = mapOf("User-Agent" to "agent-$index"),
+        badges = if (badges) listOf(StreamBadge(name = "Cached")) else emptyList()
+    )
+
+    private fun pending(
+        sources: List<Stream> = listOf(stream(0, badges = true), stream(1), stream(2)),
+        addons: List<String?> = listOf("Addon 0", "Addon 1", "Addon 2"),
+        currentSourceIndex: Int = 1
+    ) = ActorHandoff.PendingActor(
+        personId = 287,
+        resumePositionMs = 1_845_000L,
+        url = "https://cdn.example.test/source-1.mkv",
+        parentId = "tt1234567",
+        parentType = "series",
+        season = 2,
+        episode = 11,
+        itemName = "The Show",
+        sources = sources,
+        sourceAddons = addons,
+        selectedAddon = "Addon 1",
+        pickedFromStreams = true,
+        linkCacheKey = "played-key",
+        currentSourceIndex = currentSourceIndex,
+        streamBitrate = 28_000_000
+    )
+
+    @Test
+    fun `a full source list round trips with every player-read field`() {
+        val original = stream(0, badges = true)
+        val decoded = ActorHandoff.decode(
+            ActorHandoff.encode(
+                pending(sources = listOf(original, stream(1)), addons = listOf("A", null))
+            )
+        )
+        assertNotNull(decoded)
+        decoded ?: return
+        assertEquals(2, decoded.sources.size)
+        assertEquals(
+            "every field the player reads survives, but client badges are recomputed",
+            original.copy(badges = emptyList()),
+            decoded.sources[0]
+        )
+        assertEquals(
+            "headers, behaviorHints and drm travel with the row",
+            original.requestHeaders,
+            decoded.sources[0].requestHeaders
+        )
+        assertEquals(original.behaviorHints, decoded.sources[0].behaviorHints)
+        assertEquals(original.drm, decoded.sources[0].drm)
+        assertEquals(listOf("A", null), decoded.sourceAddons)
+        assertEquals("Addon 1", decoded.selectedAddon)
+        assertTrue(decoded.pickedFromStreams)
+        assertEquals("played-key", decoded.linkCacheKey)
+        assertEquals(1, decoded.currentSourceIndex)
+        assertEquals(28_000_000, decoded.streamBitrate)
+        assertFalse(decoded.sourcesWindowed)
+    }
+
+    @Test
+    fun `persisted copy caps a long list around the current row and remaps the index`() {
+        val sources = List(40) { stream(it) }
+        val addons = List(40) { "addon-$it" }
+        val decoded = ActorHandoff.decode(
+            ActorHandoff.encode(pending(sources = sources, addons = addons, currentSourceIndex = 20))
+        )
+        assertNotNull(decoded)
+        decoded ?: return
+        assertEquals(ActorHandoff.PERSISTED_SOURCE_WINDOW, decoded.sources.size)
+        assertEquals("https://cdn.example.test/source-12.mkv", decoded.sources.first().url)
+        assertEquals("https://cdn.example.test/source-35.mkv", decoded.sources.last().url)
+        assertEquals(8, decoded.currentSourceIndex)
+        assertEquals("https://cdn.example.test/source-20.mkv", decoded.sources[8].url)
+        assertEquals((12..35).map { "addon-$it" }, decoded.sourceAddons)
+        assertTrue("the persisted copy marks that it is a window", decoded.sourcesWindowed)
+        assertTrue(
+            "the current row and rows below it are non-negotiable",
+            decoded.sources.any { it.url == sources[20].url } &&
+                decoded.sources.any { it.url == sources[21].url } &&
+                decoded.sources.any { it.url == sources[35].url }
+        )
+    }
+
+    @Test
+    fun `window slides near the end so below-current rows stay in it`() {
+        val sources = List(40) { stream(it) }
+        val window = sourceWindowForPersistence(sources, emptyList(), currentSourceIndex = 38)
+        assertEquals(ActorHandoff.PERSISTED_SOURCE_WINDOW, window.sources.size)
+        assertEquals("https://cdn.example.test/source-16.mkv", window.sources.first().url)
+        assertEquals("https://cdn.example.test/source-39.mkv", window.sources.last().url)
+        assertEquals(22, window.currentSourceIndex)
+        assertTrue(window.sources.any { it.url == sources[39].url })
+    }
+
+    @Test
+    fun `an old ticket decodes to today's empty-sources behavior`() {
+        val old = """{"personId":287,"resumePositionMs":1845000,"url":"https://cdn.example.test/a.mkv","parentId":"tt1","parentType":"movie","itemName":"Film"}"""
+        val decoded = ActorHandoff.decode(old)
+        assertNotNull(decoded)
+        decoded ?: return
+        assertEquals(287, decoded.personId)
+        assertEquals("https://cdn.example.test/a.mkv", decoded.url)
+        assertTrue(decoded.sources.isEmpty())
+        assertTrue(decoded.sourceAddons.isEmpty())
+        assertNull(decoded.selectedAddon)
+        assertFalse(decoded.pickedFromStreams)
+        assertNull(decoded.linkCacheKey)
+        assertEquals(-1, decoded.currentSourceIndex)
+        assertEquals(0, decoded.streamBitrate)
+    }
+
+    @Test
+    fun `a corrupt sources array degrades to empty sources without losing the ticket`() {
+        val itemName = "Film"
+        val badType = """{"personId":287,"url":"https://cdn.example.test/a.mkv","itemName":"$itemName","sources":"broken"}"""
+        val badRows = """{"personId":287,"url":"https://cdn.example.test/a.mkv","itemName":"$itemName","sources":[{"url":"https://cdn.example.test/a.mkv"},"not-an-object"]}"""
+        listOf(badType, badRows).forEach { raw ->
+            val decoded = ActorHandoff.decode(raw)
+            assertNotNull("a corrupt list must not eat the person page", decoded)
+            decoded ?: return@forEach
+            assertEquals(287, decoded.personId)
+            assertEquals(itemName, decoded.itemName)
+            assertTrue(decoded.sources.isEmpty())
+            assertTrue(decoded.sourceAddons.isEmpty())
+        }
+    }
+
+    @Test
+    fun `toPlayer forwards every session field into Screen Player`() {
+        val ticket = pending()
+        val returnTo = Screen.Home
+        val player = ticket.toPlayer(returnTo = returnTo)
+        assertEquals(ticket.sources, player.sources)
+        assertEquals(ticket.sourceAddons, player.sourceAddons)
+        assertEquals(ticket.selectedAddon, player.selectedAddon)
+        assertEquals(ticket.pickedFromStreams, player.pickedFromStreams)
+        assertEquals(ticket.linkCacheKey, player.linkCacheKey)
+        assertEquals(ticket.currentSourceIndex, player.currentSourceIndex)
+        assertEquals(ticket.streamBitrate, player.streamBitrate)
+        assertEquals(ticket.sourcesWindowed, player.sourcesWindowed)
+        assertEquals(ticket.resumePositionMs, player.startPositionMs)
+        assertTrue(player.fromActorReturn)
+        assertEquals(returnTo, player.returnTo)
+    }
+
+    @Test
+    fun `both engines populate every carried field at their navigateToActor call site`() {
+        val fields = listOf(
+            "sources = sources,",
+            "sourceAddons = sourceAddons,",
+            "selectedAddon = selectedAddon,",
+            "pickedFromStreams = sourceOrigin == AudioLanguageGuard.MANUAL,",
+            "linkCacheKey = intent.getStringExtra(\"played_link_key\"),",
+            "currentSourceIndex = currentSourceIndex.takeIf { it in sources.indices } " +
+                "?: sources.indexOfFirst { it.url == currentUrl },",
+            "streamBitrate = streamBitrate,",
+            "sourcesWindowed = sourcesWindowed"
+        )
+        listOf(NATIVE, MPV).forEach { relative ->
+            val normalized = source(relative).replace(Regex("\\s+"), " ")
+            val body = normalized.substringAfter("private fun navigateToActor(")
+                .substringBefore("setResult(")
+            fields.forEach { field ->
+                assertTrue(
+                    "$relative navigateToActor must carry `$field`",
+                    body.contains(field)
+                )
+            }
+        }
+    }
+
+    private fun source(relative: String): String {
+        val file = File(findSourceRoot(), relative)
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText()
+    }
+
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("main source root not found")
+    }
+
+    private companion object {
+        const val NATIVE = "com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+        const val MPV = "com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
+    }
+}

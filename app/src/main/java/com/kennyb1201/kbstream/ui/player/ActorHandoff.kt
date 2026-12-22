@@ -3,9 +3,12 @@ package com.kennyb1201.kbstream.ui.player
 import android.content.Context
 import android.content.SharedPreferences
 import com.kennyb1201.kbstream.Screen
+import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.Moshi
 import org.json.JSONArray
 import org.json.JSONObject
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
  * The ticket a cast tap in the player overlay leaves behind, made to outlive
@@ -33,18 +36,31 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  * cannot resurrect a playback the viewer has since left: consuming clears it,
  * and any player result that is not `navigate_actor` clears a stale one.
  *
- * What it deliberately does not carry: the ranked [com.kennyb1201.kbstream.data.addon.Stream]
- * list. That list is what the RESOLVER produced for the launch, and the session
- * being resumed already has its URL; re-persisting every source's badges and
- * headers made the ticket an order of magnitude larger than the identity it is
- * for, and a resumed session that needs another source can still be backed out
- * of. Cast is carried (it is a handful of names), because the returned-to
- * overlay is the one place the viewer was, and an empty band there would be a
- * new hole.
+ * The ranked sources list IS carried (spec 2026-12-22). Dropping it left the
+ * returned session on the legacy `current source` only: one fetch lane for a
+ * heavy source, no stall downshift or next-source recovery, and an empty source
+ * picker - the exact field report on The Lowdown S01E1. The ticket keeps the
+ * full list in memory, and persists a bounded window around the current row
+ * (see [PERSISTED_SOURCE_WINDOW]) so the synchronous click commit stays small
+ * while a process-death return still gets lanes, downshift and a populated
+ * picker. Client-attached badges are recomputed and never persisted.
  */
 object ActorHandoff {
     private const val PREFS_NAME = "kbstream_actor_handoff"
     private const val KEY_PENDING = "pending_actor_json"
+
+    /**
+     * Retained source window in the PERSISTED copy. The in-memory ticket keeps
+     * every row. The window keeps up to [PERSISTED_SOURCES_ABOVE_CURRENT] rows
+     * above the playing row for picker completeness and fills the remaining
+     * slots below it with downshift candidates; at the ends the window slides to
+     * stay full while always containing the current row.
+     */
+    internal const val PERSISTED_SOURCE_WINDOW = 24
+    internal const val PERSISTED_SOURCES_ABOVE_CURRENT = 8
+
+    private val streamAdapter: JsonAdapter<Stream> =
+        Moshi.Builder().build().adapter(Stream::class.java)
 
     @Volatile
     private var pendingActor: PendingActor? = null
@@ -85,7 +101,23 @@ object ActorHandoff {
         val streamHeaders: Map<String, String> = emptyMap(),
         val drmLicenseUrl: String? = null,
         val drmHeaders: Map<String, String> = emptyMap(),
-        val cast: List<PlayerCastMember> = emptyList()
+        val cast: List<PlayerCastMember> = emptyList(),
+        /** The ranked session sources, full in memory; persisted as a window. */
+        val sources: List<Stream> = emptyList(),
+        /** Parallel to [sources]: the add-on behind each row, in the same order. */
+        val sourceAddons: List<String?> = emptyList(),
+        /** The source-picker tab this session was launched from, if any. */
+        val selectedAddon: String? = null,
+        /** Whether the playing source was a manual pick from the streams picker. */
+        val pickedFromStreams: Boolean = false,
+        /** Cache key of the reused debrid link, when this session had one. */
+        val linkCacheKey: String? = null,
+        /** Index of the playing row in [sources], or -1 when unknown. */
+        val currentSourceIndex: Int = -1,
+        /** The session's known bitrate, so return lanes match the first open. */
+        val streamBitrate: Int = 0,
+        /** True when [sources] is the persisted window rather than the full list. */
+        val sourcesWindowed: Boolean = false
     )
 
     fun persist(context: Context, pending: PendingActor) {
@@ -173,7 +205,13 @@ object ActorHandoff {
      * would have to be escaped out of, and headers and cast that are naturally
      * objects and arrays.
      */
-    internal fun encode(p: PendingActor): String = JSONObject().apply {
+    internal fun encode(p: PendingActor): String {
+        val persisted = sourceWindowForPersistence(
+            sources = p.sources,
+            sourceAddons = p.sourceAddons,
+            currentSourceIndex = p.currentSourceIndex
+        )
+        return JSONObject().apply {
         put("personId", p.personId)
         put("resumePositionMs", p.resumePositionMs)
         put("url", p.url)
@@ -216,7 +254,31 @@ object ActorHandoff {
                 }
             )
         }
+        if (persisted.sources.isNotEmpty()) {
+            put("sources", encodeSources(persisted.sources))
+        }
+        if (persisted.sourceAddons.isNotEmpty()) {
+            put(
+                "sourceAddons",
+                JSONArray().apply {
+                    persisted.sourceAddons.forEach { name ->
+                        put(name ?: JSONObject.NULL)
+                    }
+                }
+            )
+        }
+        p.selectedAddon?.takeIf { it.isNotBlank() }?.let { put("selectedAddon", it) }
+        if (p.pickedFromStreams) put("pickedFromStreams", true)
+        p.linkCacheKey?.takeIf { it.isNotBlank() }?.let { put("linkCacheKey", it) }
+        if (persisted.currentSourceIndex >= 0) {
+            put("currentSourceIndex", persisted.currentSourceIndex)
+        }
+        if (p.streamBitrate > 0) put("streamBitrate", p.streamBitrate)
+        if (persisted.sources.size < p.sources.size || p.sourcesWindowed) {
+            put("sourcesWindowed", true)
+        }
     }.toString()
+    }
 
     /** The [encode] counterpart, tolerant of a truncated or corrupt copy. */
     internal fun decode(raw: String?): PendingActor? {
@@ -227,6 +289,7 @@ object ActorHandoff {
         val personId = json.optInt("personId", -1)
         val url = json.optString("url", "")
         if (personId <= 0 || url.isBlank()) return null
+        val sources = json.optSources()
         return PendingActor(
             personId = personId,
             resumePositionMs = json.optLong("resumePositionMs", 0L),
@@ -249,8 +312,52 @@ object ActorHandoff {
             streamHeaders = json.optHeaders("streamHeaders"),
             drmLicenseUrl = json.optNullableString("drmLicenseUrl"),
             drmHeaders = json.optHeaders("drmHeaders"),
-            cast = json.optCast()
+            cast = json.optCast(),
+            sources = sources,
+            sourceAddons = if (sources.isEmpty()) emptyList() else json.optSourceAddons(sources.size),
+            selectedAddon = json.optNullableString("selectedAddon")?.takeIf { it.isNotBlank() },
+            pickedFromStreams = json.optBoolean("pickedFromStreams", false),
+            linkCacheKey = json.optNullableString("linkCacheKey")?.takeIf { it.isNotBlank() },
+            currentSourceIndex = json.optInt("currentSourceIndex", -1),
+            streamBitrate = json.optInt("streamBitrate", 0).coerceAtLeast(0),
+            sourcesWindowed = json.optBoolean("sourcesWindowed", false)
         )
+    }
+
+    private fun encodeSources(sources: List<Stream>): JSONArray = JSONArray().apply {
+        sources.forEach { stream ->
+            // Client-attached badges are recomputed by the player, not carried.
+            val plain = stream.copy(badges = emptyList())
+            val encoded = runCatching { JSONObject(streamAdapter.toJson(plain)) }.getOrNull()
+            if (encoded != null) put(encoded)
+        }
+    }
+
+    private fun JSONObject.optSources(): List<Stream> {
+        if (!has("sources") || isNull("sources")) return emptyList()
+        val array = optJSONArray("sources") ?: return emptyList()
+        return runCatching {
+            (0 until array.length()).map { index ->
+                val obj = array.getJSONObject(index)
+                val stream = streamAdapter.fromJson(obj.toString())
+                    ?: error("empty stream")
+                stream.copy(badges = emptyList())
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun JSONObject.optSourceAddons(expectedSize: Int): List<String?> {
+        if (!has("sourceAddons") || isNull("sourceAddons")) return emptyList()
+        val array = optJSONArray("sourceAddons") ?: return emptyList()
+        return runCatching {
+            List(expectedSize) { index ->
+                if (index >= array.length() || array.isNull(index)) {
+                    null
+                } else {
+                    array.optString(index).ifBlank { null }
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun JSONObject.optNullableString(key: String): String? =
@@ -290,6 +397,56 @@ object ActorHandoff {
     }
 }
 
+/** The persisted source window: rows, parallel add-ons, and the remapped current index. */
+internal data class PersistedSourceWindow(
+    val sources: List<Stream>,
+    val sourceAddons: List<String?>,
+    val currentSourceIndex: Int
+)
+
+/**
+ * Chooses the bounded window persisted with an actor ticket.
+ *
+ * The current row and the downshift rows below it are non-negotiable; from the
+ * 24-row cap up to [ActorHandoff.PERSISTED_SOURCES_ABOVE_CURRENT] rows above it
+ * stay for picker completeness. The window slides near the ends so it stays
+ * full, and [PersistedSourceWindow.currentSourceIndex] is remapped into it.
+ */
+internal fun sourceWindowForPersistence(
+    sources: List<Stream>,
+    sourceAddons: List<String?>,
+    currentSourceIndex: Int
+): PersistedSourceWindow {
+    if (sources.isEmpty()) return PersistedSourceWindow(emptyList(), emptyList(), -1)
+    val anchor = currentSourceIndex.takeIf { it in sources.indices }
+    if (sources.size <= ActorHandoff.PERSISTED_SOURCE_WINDOW) {
+        val addons = if (sourceAddons.isEmpty()) {
+            emptyList()
+        } else {
+            List(sources.size) { index -> sourceAddons.getOrNull(index) }
+        }
+        return PersistedSourceWindow(sources, addons, anchor ?: -1)
+    }
+    val current = anchor ?: 0
+    val above = minOf(current, ActorHandoff.PERSISTED_SOURCES_ABOVE_CURRENT)
+    var start = current - above
+    var end = minOf(sources.size, start + ActorHandoff.PERSISTED_SOURCE_WINDOW)
+    if (end - start < ActorHandoff.PERSISTED_SOURCE_WINDOW) {
+        start = maxOf(0, end - ActorHandoff.PERSISTED_SOURCE_WINDOW)
+    }
+    val slicedSources = sources.subList(start, end)
+    val slicedAddons = if (sourceAddons.isEmpty()) {
+        emptyList()
+    } else {
+        List(end - start) { index -> sourceAddons.getOrNull(start + index) }
+    }
+    return PersistedSourceWindow(
+        sources = slicedSources,
+        sourceAddons = slicedAddons,
+        currentSourceIndex = anchor?.minus(start) ?: -1
+    )
+}
+
 /**
  * The playback a consumed [ActorHandoff.PendingActor] stands for: the session's
  * own fields, the playhead the cast tap saved, and the actor-return flag the
@@ -323,5 +480,13 @@ fun ActorHandoff.PendingActor.toPlayer(returnTo: Screen): Screen.Player = Screen
     totalEpisodesInSeason = totalEpisodesInSeason,
     runtimeMinutes = runtimeMinutes,
     drmLicenseUrl = drmLicenseUrl,
-    drmHeaders = drmHeaders
+    drmHeaders = drmHeaders,
+    sources = sources,
+    sourceAddons = sourceAddons,
+    selectedAddon = selectedAddon,
+    pickedFromStreams = pickedFromStreams,
+    linkCacheKey = linkCacheKey,
+    currentSourceIndex = currentSourceIndex,
+    streamBitrate = streamBitrate,
+    sourcesWindowed = sourcesWindowed
 )

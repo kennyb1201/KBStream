@@ -3204,6 +3204,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var overview: String? = null
     private var sources: List<Stream> = emptyList()
 
+    /** True when the carried source list is the persisted actor-ticket window. */
+    private var sourcesWindowed = false
+
     /**
      * The add-on behind each entry of [sources], same order and same length
      * (null when unknown). Read from the `source_addons` launch extra, which
@@ -20408,7 +20411,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 streamHeaders = streamHeaders,
                 drmLicenseUrl = drmLicenseUrl,
                 drmHeaders = drmHeaders,
-                cast = castMembers
+                cast = castMembers,
+                sources = sources,
+                sourceAddons = sourceAddons,
+                selectedAddon = selectedAddon,
+                pickedFromStreams = sourceOrigin == AudioLanguageGuard.MANUAL,
+                linkCacheKey = intent.getStringExtra("played_link_key"),
+                currentSourceIndex = currentSourceIndex.takeIf { it in sources.indices }
+                    ?: sources.indexOfFirst { it.url == currentUrl },
+                streamBitrate = streamBitrate,
+                sourcesWindowed = sourcesWindowed
             )
         )
         setResult(

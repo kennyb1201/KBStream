@@ -615,7 +615,13 @@ sealed class Screen {
          * Non-null when this launch reused a cached debrid link; the key doubles
          * as the invalidation handle if the link turns out to be dead.
          */
-        val linkCacheKey: String? = null
+        val linkCacheKey: String? = null,
+        /** Restored playing-row index on an actor return, or -1 to derive it. */
+        val currentSourceIndex: Int = -1,
+        /** Restored session bitrate for actor return lanes, or 0 when unknown. */
+        val streamBitrate: Int = 0,
+        /** True when [sources] came from the persisted window, not the full list. */
+        val sourcesWindowed: Boolean = false
     ) : Screen()
 }
 

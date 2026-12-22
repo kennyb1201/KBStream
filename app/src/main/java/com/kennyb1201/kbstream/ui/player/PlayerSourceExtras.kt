@@ -106,6 +106,28 @@ internal fun List<Stream>.withCurrentSource(current: Stream): List<Stream> =
     if (any { it.url == current.url }) this else listOf(current) + this
 
 /**
+ * Resolves the session's playing-row index: the carried index wins when it
+ * still names the playing row, so duplicate URLs do not move it; URL matching
+ * is only the sanity fallback when the index is missing or stale.
+ */
+internal fun restoredSourceIndex(
+    sources: List<Stream>,
+    restoredIndex: Int,
+    currentUrl: String,
+    currentAudioUrl: String?
+): Int {
+    if (restoredIndex in sources.indices) {
+        val row = sources[restoredIndex]
+        if (row.url == currentUrl && row.audioUrl == currentAudioUrl) return restoredIndex
+    }
+    val exact = sources.indexOfFirst {
+        it.url == currentUrl && it.audioUrl == currentAudioUrl
+    }
+    if (exact >= 0) return exact
+    return sources.indexOfFirst { it.url == currentUrl }
+}
+
+/**
  * The `source_addons` extra: each source's addon name, in the same order as
  * `sources_json`.
  *
