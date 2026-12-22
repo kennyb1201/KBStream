@@ -493,12 +493,93 @@ fun LibraryScreen(
         return
     }
 
-    val context = LocalContext.current
     val stateRaw by viewModel.uiState.collectAsStateWithLifecycle()
+    val hiddenTitleKeys = rememberHiddenTitleKeys()
+    val actions = remember(viewModel, onItemClick) {
+        object : LibraryHostActions {
+            override fun onItemClick(mediaType: String, id: String) {
+                onItemClick(mediaType, id)
+            }
+
+            override fun setFilter(filter: LibraryFilter) = viewModel.setFilter(filter)
+            override fun toggleHideWatched() = viewModel.toggleHideWatched()
+            override fun setTypeFilter(filter: TitleTypeFilter) = viewModel.setTypeFilter(filter)
+            override fun setSort(sort: LibrarySort) = viewModel.setSort(sort)
+            override fun selectList(list: LibraryList?) = viewModel.selectList(list)
+            override fun createList(source: LibrarySource, name: String) =
+                viewModel.createList(source, name)
+            override fun importTvdbList(listId: Int) = viewModel.importTvdbList(listId)
+            override fun removeItem(item: LibraryItem) = viewModel.removeItem(item)
+            override fun clearListActionMessage() = viewModel.clearListActionMessage()
+            override fun renameList(list: LibraryList, name: String) =
+                viewModel.renameList(list, name)
+            override fun deleteLocalList(listId: Int) = viewModel.deleteLocalList(listId)
+            override fun deleteRemoteList(list: LibraryList) = viewModel.deleteRemoteList(list)
+            override fun refresh() = viewModel.refresh()
+        }
+    }
+    LibraryScreenContent(
+        stateRaw = stateRaw,
+        hiddenTitleKeys = hiddenTitleKeys,
+        actions = actions
+    )
+}
+
+/**
+ * The TV Library host's actions. Production binds them to [LibraryViewModel];
+ * the production-host walk binds them to test state.
+ */
+internal interface LibraryHostActions {
+    fun onItemClick(mediaType: String, id: String) {}
+    fun setFilter(filter: LibraryFilter) {}
+    fun toggleHideWatched() {}
+    fun setTypeFilter(filter: TitleTypeFilter) {}
+    fun setSort(sort: LibrarySort) {}
+    fun selectList(list: LibraryList?) {}
+    fun createList(source: LibrarySource, name: String) {}
+    fun importTvdbList(listId: Int) {}
+    fun removeItem(item: LibraryItem) {}
+    fun clearListActionMessage() {}
+    fun renameList(list: LibraryList, name: String) {}
+    fun deleteLocalList(listId: Int) {}
+    fun deleteRemoteList(list: LibraryList) {}
+    fun refresh() {}
+}
+
+/**
+ * The calendar pane slot in the production host. Production renders
+ * [LibraryCalendarPane]; the production-host walk injects the same pane body
+ * with seeded state instead of its Hilt ViewModel.
+ */
+internal data class LibraryCalendarHostSlot(
+    val modifier: Modifier,
+    val takeInitialFocus: Boolean,
+    val focusRequestSignal: Int,
+    val sort: LibrarySort,
+    val focusObservation: LibraryFocusObservation,
+    val sortRequester: FocusRequester,
+    val landingGeneration: () -> Int,
+    val onUpToSort: () -> Unit
+)
+
+/**
+ * The production TV Library host: root restorer + screensaver preview handler,
+ * header, strip, weighted pane, entry landing and overlays.
+ */
+@Composable
+internal fun LibraryScreenContent(
+    stateRaw: LibraryUiState,
+    hiddenTitleKeys: Set<String>,
+    actions: LibraryHostActions,
+    calendarPane: (@Composable (LibraryCalendarHostSlot) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val onItemClick: (String, String) -> Unit = { mediaType, id ->
+        actions.onItemClick(mediaType, id)
+    }
     // A hidden title leaves My List, the merged All list and every
     // personal list at once. Filtered here rather than in the store so
     // the rows the user is looking at update on the spot.
-    val hiddenTitleKeys = rememberHiddenTitleKeys()
     fun hiddenItem(item: LibraryItem): Boolean =
         HiddenTitles.hides(
             hiddenTitleKeys,
@@ -748,7 +829,7 @@ fun LibraryScreen(
     LaunchedEffect(state.listActionMessage) {
         val message = state.listActionMessage ?: return@LaunchedEffect
         listFeedback.show(message)
-        viewModel.clearListActionMessage()
+        actions.clearListActionMessage()
     }
 
     LaunchedEffect(Unit) {
@@ -757,7 +838,7 @@ fun LibraryScreen(
         // through the Library tab is the ordinary chip landing.
         if (LibraryCalendarEntry.consume()) {
             calendarTakeFocus = true
-            viewModel.setFilter(LibraryFilter.CALENDAR)
+            actions.setFilter(LibraryFilter.CALENDAR)
             return@LaunchedEffect
         }
 
@@ -766,7 +847,7 @@ fun LibraryScreen(
         // snapshot it took the first time it was visited — a title added from
         // a detail page (or removed here) never appeared, which made
         // "Add to Library" look like it had silently failed.
-        viewModel.refresh()
+        actions.refresh()
         // Then read back where this page's Detail page was opened from, if it
         // was opened from here: the poster the viewer pressed is where the
         // grid comes back to, instead of the top with the first filter chip
@@ -927,11 +1008,11 @@ fun LibraryScreen(
             focus = stripFocus,
             onSetFilter = { filter ->
                 calendarTakeFocus = false
-                viewModel.setFilter(filter)
+                actions.setFilter(filter)
             },
-            onToggleHideWatched = { viewModel.toggleHideWatched() },
-            onSetTypeFilter = { viewModel.setTypeFilter(it) },
-            onSetSort = { viewModel.setSort(it) },
+            onToggleHideWatched = { actions.toggleHideWatched() },
+            onSetTypeFilter = { actions.setTypeFilter(it) },
+            onSetSort = { actions.setSort(it) },
             onSortDown = {
                 val filter = state.filter
                 val sort = state.sort
@@ -1147,19 +1228,33 @@ fun LibraryScreen(
             }
 
             LibraryFilter.CALENDAR -> {
-                LibraryCalendarPane(
-                    onOpenDetails = { navigationId ->
-                        onItemClick("series", navigationId)
-                    },
+                val slot = LibraryCalendarHostSlot(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     takeInitialFocus = calendarTakeFocus,
                     focusRequestSignal = calendarFocusSignal,
-                    onUpToSort = { moveToSortChip() },
                     sort = state.sort,
                     focusObservation = focusObservation,
                     sortRequester = sortLandingRequester,
                     landingGeneration = { focusLandingGeneration },
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    onUpToSort = { moveToSortChip() }
                 )
+                if (calendarPane != null) {
+                    calendarPane(slot)
+                } else {
+                    LibraryCalendarPane(
+                        onOpenDetails = { navigationId ->
+                            onItemClick("series", navigationId)
+                        },
+                        takeInitialFocus = slot.takeInitialFocus,
+                        focusRequestSignal = slot.focusRequestSignal,
+                        onUpToSort = slot.onUpToSort,
+                        sort = slot.sort,
+                        focusObservation = slot.focusObservation,
+                        sortRequester = slot.sortRequester,
+                        landingGeneration = slot.landingGeneration,
+                        modifier = slot.modifier
+                    )
+                }
             }
 
             LibraryFilter.LISTS -> {
@@ -1171,7 +1266,7 @@ fun LibraryScreen(
                     listLoading = state.listLoading,
                     listReadFailed = state.listReadFailed,
                     typeEmptyText = typeEmptyText,
-                    onListSelect = { viewModel.selectList(it) },
+                    onListSelect = { actions.selectList(it) },
                     onListLongPress = { list ->
                         // EVERY list row gets the menu now, not only the ones
                         // this app can rename: "Show on Home" is an answer
@@ -1185,10 +1280,10 @@ fun LibraryScreen(
                     homeRailPins = homeRailPins,
                     showCreateField = showCreateField,
                     onShowCreateFieldChange = { showCreateField = it },
-                    onCreateList = { source, name -> viewModel.createList(source, name) },
+                    onCreateList = { source, name -> actions.createList(source, name) },
                     showTvdbField = showTvdbField,
                     onShowTvdbFieldChange = { showTvdbField = it },
-                    onImportTvdbList = { id -> viewModel.importTvdbList(id) },
+                    onImportTvdbList = { id -> actions.importTvdbList(id) },
                     createSources = listOfNotNull(
                         LibrarySource.LOCAL_LIST,
                         LibrarySource.TRAKT_LIST.takeIf { state.traktConnected },
@@ -1269,7 +1364,7 @@ fun LibraryScreen(
                 // removal, the same successor the browse rails' Hide uses.
                 val successor = menuSuccessorKey
                 menuItem = null
-                viewModel.removeItem(item)
+                actions.removeItem(item)
                 closeMenu(successor)
             }
         )
@@ -1333,7 +1428,7 @@ fun LibraryScreen(
             onDismiss = { listPendingRename = null },
             onConfirm = { name ->
                 listPendingRename = null
-                viewModel.renameList(list, name)
+                actions.renameList(list, name)
             }
         )
     }
@@ -1345,9 +1440,9 @@ fun LibraryScreen(
             onConfirm = {
                 listPendingDelete = null
                 if (list.source.isLocalList) {
-                    viewModel.deleteLocalList(list.id)
+                    actions.deleteLocalList(list.id)
                 } else {
-                    viewModel.deleteRemoteList(list)
+                    actions.deleteRemoteList(list)
                 }
             }
         )
@@ -2402,11 +2497,10 @@ internal fun ItemGrid(
                                         false
                                     } else {
                                         val atTopRow =
-                                            state.firstVisibleItemIndex == 0 &&
-                                                state.layoutInfo.visibleItemsInfo.none { other ->
-                                                    other.index != cardIndex &&
-                                                        other.offset.y < info.offset.y
-                                                }
+                                            state.layoutInfo.visibleItemsInfo.none { other ->
+                                                other.index != cardIndex &&
+                                                    other.offset.y < info.offset.y
+                                            }
                                         if (atTopRow) {
                                             onUp()
                                             true

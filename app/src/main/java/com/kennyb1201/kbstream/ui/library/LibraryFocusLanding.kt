@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.withFrameNanos
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.data.library.LibraryList
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
@@ -15,6 +16,7 @@ import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
@@ -243,8 +245,25 @@ internal suspend fun landLibraryObserved(
         )
     }
 
+    var waitForFrame = false
     while (attempts < BROWSE_RETURN_FOCUS_STEPS) {
-        if (attempts > 0) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+        if (attempts > 0) {
+            // After an observed ask, wait one composition frame before the
+            // confirming ask so a node disposed a frame later cannot pass as a
+            // landing. A miss waits the usual retry delay. The frame wait also
+            // advances under the Compose test clock.
+            if (waitForFrame) {
+                try {
+                    withFrameNanos { }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+                }
+            } else {
+                delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            }
+        }
         if (context.cancelled()) {
             return finish(targetTrace, index, attempts, "explicit", observedLabel(), "failed", "cancelled")
         }
@@ -261,6 +280,7 @@ internal suspend fun landLibraryObserved(
         val asked = runCatching { target.request() }.getOrDefault(false)
         val observedNow = asked && target.isObserved()
         streak = if (observedNow) streak + 1 else 0
+        waitForFrame = observedNow
         attempts++
         if (streak >= 2) {
             return finish(targetTrace, index, attempts, "explicit", observedLabel(), "landed", null)
