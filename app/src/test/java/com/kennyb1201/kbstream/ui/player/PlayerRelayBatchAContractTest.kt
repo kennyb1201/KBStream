@@ -220,12 +220,12 @@ class PlayerRelayBatchAContractTest {
         // The two early returns are what a rewind trips first (a position at
         // 0): they must not abandon the write for a finished session.
         assertTrue(
-            "a zero-duration finished session must still be written",
-            mpv.contains("if (duration <= 0L && !sessionCompleted) return")
+            "a zero-duration finished session (or a paused actor-return fallback) must still be written",
+            mpv.contains("if (duration <= 0L && !sessionCompleted && !allowFallback)")
         )
         assertTrue(
             "and so must one whose playhead is back at the start",
-            mpv.contains("if (position < MIN_RESUME_POSITION_MS && !sessionCompleted) return")
+            mpv.contains("if (position < MIN_RESUME_POSITION_MS && !sessionCompleted && !allowFallback)")
         )
         val ended = normalized(functionBody(MPV_PLAYER, "private fun onPlaybackEnded() {"))
         assertTrue(
