@@ -20133,6 +20133,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // scrub actually went (see [resumeAfterSeek]).
         if (scrubInFlight) scrubLandingTargetMs = positionMs
         exoPlayer?.seekTo(positionMs)
+        if (!chromeIsPlaying()) chrome?.refreshPanelContext(positionMs)
     }
 
     /**

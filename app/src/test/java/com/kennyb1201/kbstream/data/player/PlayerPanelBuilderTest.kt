@@ -126,7 +126,7 @@ class PlayerPanelBuilderTest {
         assertEquals("2025-01-02", panel.airDate)
         assertEquals(8.2, panel.voteAverage!!, 0.001)
         assertEquals("Overview 1", panel.previousOverview)
-        assertEquals(listOf(10, 10), panel.guests.map { it.id })
+        assertEquals(listOf(10, 11), panel.guests.map { it.id })
         assertEquals("https://image.tmdb.org/t/p/w185/g1.jpg", panel.guests.first().profilePath)
         assertNull(panel.guests.last().profilePath)
         assertEquals(mapOf(10 to 2), panel.guestSeasonCounts)
@@ -248,5 +248,24 @@ class PlayerPanelBuilderTest {
             kids = false
         )
         assertEquals("mid_season", finale.episodeType)
+    }
+
+    @Test
+    fun `episode crew puts directors first and caps writers before directors`() {
+        val writers = (0 until 6).map { EpisodeCrewCredit(100 + it, "Writer $it", listOf("Writer")) }
+        val directors = (0 until 6).map { EpisodeCrewCredit(200 + it, "Director $it", listOf("Director")) }
+        val panel = buildPlayerPanel(
+            routeId = "tt1",
+            season = 1,
+            episode = 1,
+            isMovie = false,
+            episodes = listOf(episode(1, crew = writers + directors)),
+            detail = null,
+            kids = false
+        )
+        assertEquals(8, panel.crew.size)
+        assertEquals((0 until 6).map { "Director $it" }, panel.crew.take(6).map { it.name })
+        assertEquals(listOf("Writer 0", "Writer 1"), panel.crew.drop(6).map { it.name })
+        assertTrue(panel.crew.all { it.jobs == listOf("Director") || it.jobs == listOf("Writer") })
     }
 }

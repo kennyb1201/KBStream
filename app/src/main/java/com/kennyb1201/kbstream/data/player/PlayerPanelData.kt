@@ -264,6 +264,9 @@ private fun profileUrl(path: String?): String? {
     else "https://image.tmdb.org/t/p/w185/$clean"
 }
 
+/** Crew tiles rendered below the cast band: directors first, writers after, TMDB order within a job. */
+private const val MAX_PANEL_CREW_TILES = 8
+
 private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
     data class Acc(
         var name: String,
@@ -362,7 +365,7 @@ fun buildPlayerPanel(
         )
     }
     val crew = if (isMovie) {
-        movieCrew(detail?.credits?.crew.orEmpty())
+        movieCrew(detail?.credits?.crew.orEmpty()).take(MAX_PANEL_CREW_TILES)
     } else {
         episodeRow?.episodeCrew.orEmpty().map { credit: EpisodeCrewCredit ->
             PlayerPanelCrew(
@@ -372,6 +375,8 @@ fun buildPlayerPanel(
                 profilePath = profileUrl(credit.profilePath)
             )
         }
+            .sortedBy { if ("Director" in it.jobs) 0 else 1 }
+            .take(MAX_PANEL_CREW_TILES)
     }
     val review = detail?.reviews?.results.orEmpty()
         .firstOrNull { !it.spoiler && it.content.isNotBlank() }

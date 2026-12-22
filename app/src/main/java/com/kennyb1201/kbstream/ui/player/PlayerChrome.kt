@@ -359,6 +359,7 @@ class PlayerChrome(
     private var panelContextView: TextView? = null
     private var panelContextSlot: LinearLayout? = null
     private val panelInteractive: MutableList<View> = mutableListOf()
+    private val panelGroups: MutableList<MutableList<View>> = mutableListOf()
     private val panelChapterRows: MutableList<Pair<View, Long>> = mutableListOf()
     private var panelShown = false
     private var lastCastTile: View? = null
@@ -429,7 +430,7 @@ class PlayerChrome(
             // dismissals only hand focus back (audit U-F1, 2026-10-27). Reposted,
             // the bar drops on the first beat after whatever is holding it down
             // lets go.
-            if (!host.chromeMayAutoHide()) {
+            if (panelShown || !host.chromeMayAutoHide()) {
                 handler.postDelayed(this, autoHideMs)
                 return
             }
@@ -1420,11 +1421,23 @@ class PlayerChrome(
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (panelInteractive.isEmpty()) {
-                            hidePanel(returnFocus = true)
+                        if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
+                        if (scroller.canScrollVertically(1)) {
+                            scroller.smoothScrollBy(0, panelDp(110))
                             true
                         } else {
-                            false
+                            hidePanel(returnFocus = true)
+                            true
+                        }
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
+                        if (scroller.canScrollVertically(-1)) {
+                            scroller.smoothScrollBy(0, -panelDp(110))
+                            true
+                        } else {
+                            hidePanel(returnFocus = true)
+                            true
                         }
                     }
                     else -> false
@@ -1579,6 +1592,7 @@ class PlayerChrome(
         hidePanel(returnFocus = false)
         content.removeAllViews()
         panelInteractive.clear()
+        panelGroups.clear()
         panelChapterRows.clear()
         panelContextView = null
         panelContextSlot = null
@@ -1698,10 +1712,10 @@ class PlayerChrome(
         if (data.crew.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_crew)
             val crewRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            val crewTiles = mutableListOf<View>()
             data.crew.forEach { member ->
                 val itemView = crewRow.inflateCastTile()
                 itemView.id = View.generateViewId()
-                itemView.nextFocusDownId = R.id.chrome_seekbar
                 itemView.findViewById<TextView>(R.id.cast_member_name).text = member.name
                 val jobs = member.jobs.map { job ->
                     when (job.trim().lowercase(Locale.US)) {
@@ -1736,7 +1750,9 @@ class PlayerChrome(
                 }
                 crewRow.addView(itemView)
                 panelInteractive += itemView
+                crewTiles += itemView
             }
+            if (crewTiles.isNotEmpty()) panelGroups += crewTiles
             retintPlayerChrome(crewRow, ctx)
             val hsv = HorizontalScrollView(ctx).apply {
                 isHorizontalScrollBarEnabled = false
@@ -1922,14 +1938,14 @@ class PlayerChrome(
                     background = ctx.getDrawable(R.drawable.picker_item_bg)
                     setPadding(panelDp(10), panelDp(7), panelDp(10), panelDp(7))
                     setOnClickListener {
-                        hidePanel(returnFocus = false)
+                        hidePanel(returnFocus = true)
                         host.onChromeSeekTo(mark.timeMs)
-                        refreshPanelContext()
-                        keepVisible()
+                        refreshPanelContext(mark.timeMs)
                     }
                 }
                 addPanelText(content, row, topMarginDp = 4)
                 panelInteractive += row
+                panelGroups += mutableListOf(row)
                 panelChapterRows += row to mark.timeMs
             }
         }
@@ -1959,40 +1975,67 @@ class PlayerChrome(
                 }
                 addPanelText(content, row, topMarginDp = 4)
                 panelInteractive += row
+                panelGroups += mutableListOf(row)
             }
         }
 
-        // The TV focus chain matches the painted order: each interactive row
-        // links to the one before/after it; the first goes up to the cast tile
-        // that opened the panel (or the seek bar when nothing cast is in hand),
-        // the last goes down to the seek bar.
+        // The TV focus chain matches the painted order: a horizontal band
+        // (crew tiles) is one vertical stop, walked Left/Right inside the band;
+        // a row (chapter/bonus video) is a stop of its own. Down/Up move between
+        // stops; the first goes up to the cast tile that opened the panel (or
+        // the seek bar), and the last goes down to the seek bar. Non-interactive
+        // sections are never stops.
         panelInteractive.forEach { row -> row.id = View.generateViewId() }
-        panelInteractive.forEachIndexed { index, row ->
-            row.nextFocusUpId = if (index == 0) {
-                lastCastTile?.id ?: R.id.chrome_seekbar
+        val groups = panelGroups.filter { it.isNotEmpty() }
+        val castUpTarget = lastCastTile?.id ?: R.id.chrome_seekbar
+        groups.forEachIndexed { groupIndex, group ->
+            val upTarget = if (groupIndex == 0) {
+                castUpTarget
             } else {
-                panelInteractive[index - 1].id
+                groups[groupIndex - 1].first().id
             }
-            row.nextFocusDownId = if (index == panelInteractive.lastIndex) {
+            val downTarget = if (groupIndex == groups.lastIndex) {
                 R.id.chrome_seekbar
             } else {
-                panelInteractive[index + 1].id
+                groups[groupIndex + 1].first().id
             }
-            row.setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus) {
-                    lastPanelFocused = row
-                } else {
-                    root.post {
-                        if (panelShown && panelScroll?.findFocus() == null) hidePanel(returnFocus = false)
+            val lastGroup = groupIndex == groups.lastIndex
+            group.forEachIndexed { tileIndex, row ->
+                row.nextFocusUpId = upTarget
+                row.nextFocusDownId = downTarget
+                if (group.size > 1) {
+                    row.nextFocusLeftId = if (tileIndex == 0) View.NO_ID else group[tileIndex - 1].id
+                    row.nextFocusRightId =
+                        if (tileIndex == group.lastIndex) View.NO_ID else group[tileIndex + 1].id
+                }
+                row.setOnFocusChangeListener { _, hasFocus ->
+                    if (hasFocus) {
+                        lastPanelFocused = row
+                    } else {
+                        root.post {
+                            if (panelShown && panelScroll?.findFocus() == null) {
+                                hidePanel(returnFocus = false)
+                            }
+                        }
                     }
                 }
-            }
-            row.setOnKeyListener { _, keyCode, event ->
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
-                    hidePanel(returnFocus = true)
-                    true
-                } else {
-                    false
+                row.setOnKeyListener { _, keyCode, event ->
+                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                    when {
+                        keyCode == KeyEvent.KEYCODE_BACK -> {
+                            hidePanel(returnFocus = true)
+                            true
+                        }
+                        // Last interactive stop: reveal any non-interactive
+                        // sections painted beneath it before leaving for the
+                        // control bar.
+                        keyCode == KeyEvent.KEYCODE_DPAD_DOWN && lastGroup &&
+                            panelScroll?.canScrollVertically(1) == true -> {
+                            panelScroll?.smoothScrollBy(0, panelDp(110))
+                            true
+                        }
+                        else -> false
+                    }
                 }
             }
         }
@@ -2007,24 +2050,24 @@ class PlayerChrome(
         null -> null
     }
 
-    private fun panelContextText(): String {
-        val position = host.chromePositionMs()
+    private fun panelContextText(positionMs: Long = host.chromePositionMs()): String {
         val sep = panelSeparator()
         val parts = ArrayList<String>()
-        currentChapter(position, chapterMarks)?.title?.trim()?.takeIf { it.isNotBlank() }?.let { parts += it }
-        panelSegmentLabel(host.chromeSegment(position))?.let { parts += it }
+        currentChapter(positionMs, chapterMarks)?.title?.trim()?.takeIf { it.isNotBlank() }?.let { parts += it }
+        panelSegmentLabel(host.chromeSegment(positionMs))?.let { parts += it }
         return parts.joinToString(sep)
     }
 
     /** Recomputes the context line on show, pause, seek-paused and chapter changes. */
-    fun refreshPanelContext() {
-        val contextText = panelContextText()
+    fun refreshPanelContext(positionMs: Long? = null) {
+        val position = positionMs ?: host.chromePositionMs()
+        val contextText = panelContextText(position)
         panelContextView?.let { view ->
             view.text = contextText
             view.visibility = if (contextText.isBlank()) View.GONE else View.VISIBLE
         }
         panelContextSlot?.visibility = if (contextText.isBlank()) View.GONE else View.VISIBLE
-        val current = currentChapter(host.chromePositionMs(), chapterMarks)
+        val current = currentChapter(position, chapterMarks)
         panelChapterRows.forEach { (row, timeMs) ->
             val selected = current != null && current.timeMs == timeMs
             (row as? TextView)?.setTextColor(
@@ -2044,8 +2087,14 @@ class PlayerChrome(
         return panelInteractive.isNotEmpty() || (panelContent?.childCount ?: 0) > 1
     }
 
+    private fun applyPanelFirstUpTarget() {
+        val target = lastCastTile?.id ?: R.id.chrome_seekbar
+        panelGroups.firstOrNull()?.forEach { it.nextFocusUpId = target }
+    }
+
     private fun showPanelFromCast(castTile: View): Boolean {
         lastCastTile = castTile
+        applyPanelFirstUpTarget()
         if (!panelHasContent()) return false
         return showPanel(returnFocus = true)
     }
@@ -2061,15 +2110,15 @@ class PlayerChrome(
         if (!panelHasContent()) return false
         refreshPanelContext()
         val rootHeight = root.height
-        val cap = if (rootHeight > 0) (rootHeight * 0.48f).toInt() else panelDp(198)
-        val height = minOf(panelDp(198), cap).coerceAtLeast(panelDp(120))
+        val cap = if (rootHeight > 0) (rootHeight * 0.60f).toInt() else panelDp(300)
+        val height = minOf(panelDp(300), cap).coerceAtLeast(panelDp(140))
         scroller.layoutParams = (scroller.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height)).apply {
             this.height = height
         }
         container.visibility = View.VISIBLE
         panelShown = true
-        val firstTarget = panelInteractive.firstOrNull() ?: scroller
+        val firstTarget = panelGroups.firstOrNull()?.firstOrNull() ?: panelInteractive.firstOrNull() ?: scroller
         firstTarget.requestFocus()
         if (returnFocus) keepVisible()
         return true

@@ -10519,6 +10519,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // of the landing, so the label has to name the chapter it actually
         // seeked to. Guarded on the drag: an ordinary seek repaints nothing.
         if (chromeScrubInFlight) refreshChapterTitle(positionMs)
+        if (!chromeIsPlaying()) chrome?.refreshPanelContext(positionMs)
     }
 
     // ── The bar's finger drag (U-F3) ───────────────────────────────────
