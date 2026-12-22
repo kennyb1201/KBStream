@@ -1659,7 +1659,7 @@ class PlayerChrome(
                 runCatching {
                     view.getDrawingRect(bandRect)
                     parent.offsetDescendantRectToMyCoords(view, bandRect)
-                }.onFailure { return@runCatching }
+                }.onFailure { return }
                 val leftLimit = parent.paddingLeft + margin
                 val rightLimit = parent.width - parent.paddingRight - margin
                 when {

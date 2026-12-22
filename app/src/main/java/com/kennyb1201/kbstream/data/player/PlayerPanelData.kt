@@ -747,7 +747,7 @@ fun buildPlayerPanel(
             )
         }.distinctBy { it.id }.take(MAX_PANEL_CAST_TILES)
     } else {
-        data class CastAcc(val member: PlayerPanelCast, var count: Int)
+        data class CastAcc(var member: PlayerPanelCast, var count: Int)
         val counts = LinkedHashMap<Int, CastAcc>()
         episodes.forEach { ep ->
             ep.guestCast.forEach { g ->
