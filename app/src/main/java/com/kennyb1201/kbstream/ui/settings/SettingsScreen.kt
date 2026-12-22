@@ -1809,6 +1809,7 @@ fun SettingsScreen(
                             // kidsKeysHidden.
                             KBSecretField(
                                 value = mdbListKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     mdbListKeyInput = it.trim()
@@ -1963,6 +1964,7 @@ fun SettingsScreen(
                             // kidsKeysHidden for the chip's kids-profile rule.
                             KBSecretField(
                                 value = omdbKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     omdbKeyInput = it.trim()
@@ -2073,6 +2075,7 @@ fun SettingsScreen(
                             // registration and is treated like the rest.
                             KBSecretField(
                                 value = animeSkipKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     animeSkipKeyInput = it.trim()
@@ -2185,6 +2188,7 @@ fun SettingsScreen(
                         ) {
                             KBSecretField(
                                 value = theSportsDbKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     theSportsDbKeyInput = it.trim()
@@ -2294,6 +2298,7 @@ fun SettingsScreen(
                             // chip on a kids profile.
                             KBSecretField(
                                 value = subsKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     subsKeyInput = it.trim()
@@ -2408,6 +2413,7 @@ fun SettingsScreen(
                         ) {
                             KBSecretField(
                                 value = fanartKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     fanartKeyInput = it.trim()
@@ -2683,6 +2689,7 @@ fun SettingsScreen(
                             // kids profile.
                             KBSecretField(
                                 value = torboxKeyInput,
+                                openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
                                     torboxKeyInput = it.trim()
@@ -4266,6 +4273,7 @@ fun SettingsScreen(
                         ) {
                             KBTextField(
                                 value = badgePackInput,
+                                openKeyboardOnFocus = false,
                                 onValueChange = {
                                     badgePackInput = it.trim()
                                     badgeStatus = null
@@ -8708,7 +8716,7 @@ private fun KeyRefusalLine(refusal: String?) {
  * read back - the same rule every other key field here follows.
  */
 @Composable
-private fun TvdbKeyFieldCard(
+internal fun TvdbKeyFieldCard(
     title: String,
     description: String,
     placeholder: String,
@@ -8767,6 +8775,7 @@ private fun TvdbKeyFieldCard(
             ) {
                 KBSecretField(
                     value = input,
+                    openKeyboardOnFocus = false,
                     revealable = revealable,
                     onValueChange = onInput,
                     placeholder = placeholder,

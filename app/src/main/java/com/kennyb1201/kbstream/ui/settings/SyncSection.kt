@@ -155,7 +155,10 @@ fun SyncSection() {
             }
 
             com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
-                modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
+                // Inline on the scrolling TV pane: D-pad focus crosses these
+                // fields silently; OK starts editing and opens the keyboard.
+                openKeyboardOnFocus = false
             )
 
             if (!kidsProfile) {
@@ -266,6 +269,7 @@ fun SyncSection() {
                         ),
                         keyboardType = KeyboardType.Email,
                         keepFocusOnDone = true,
+                        openKeyboardOnFocus = false,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 6.dp)
@@ -276,6 +280,7 @@ fun SyncSection() {
                         onValueChange = { deletePassword = it },
                         placeholder = stringResource(R.string.password_placeholder),
                         keepFocusOnDone = true,
+                        openKeyboardOnFocus = false,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 6.dp)
@@ -374,6 +379,9 @@ fun SyncSection() {
                 // must not drop focus or the next Down escapes into the
                 // page scroll behind the form.
                 keepFocusOnDone = true,
+                // Inline sign-in field on the scrolling pane: focus is
+                // silent, OK starts editing and opens the keyboard.
+                openKeyboardOnFocus = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
@@ -393,6 +401,7 @@ fun SyncSection() {
                 onValueChange = { password = it },
                 placeholder = stringResource(R.string.sync_password_hint),
                 keepFocusOnDone = true,
+                openKeyboardOnFocus = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)

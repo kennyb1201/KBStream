@@ -747,6 +747,13 @@ fun KBSecretField(
      */
     keepFocusOnDone: Boolean = false,
     /**
+     * Forwarded to the inner [KBTextField]. False makes an inline TV field
+     * focus silently and start editing only on OK/click, so D-pad scrolling
+     * across it does not raise the system keyboard. The default (true) keeps
+     * deliberate-open prompts auto-opening the keyboard.
+     */
+    openKeyboardOnFocus: Boolean = true,
+    /**
      * Whether the eye chip exists at all. False for a field a viewer must not
      * be able to read back (a kids profile's API-key cards, see m11): the value
      * stays masked and the chip that would unmask it is not composed, so there
@@ -782,6 +789,7 @@ fun KBSecretField(
             visualTransformation = secretFieldTransformation(revealed),
             onDone = onDone,
             keepFocusOnDone = keepFocusOnDone,
+            openKeyboardOnFocus = openKeyboardOnFocus,
             // Left / Right leave the field for the chips beside it (follow-up 4).
             horizontalFocusExit = true,
             onFocusChanged = { focused ->

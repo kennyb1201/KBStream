@@ -141,7 +141,7 @@ class KeyFieldFocusAndClearContractTest {
             7,
             settings.split("KeyRefusalLine(").size - 2
         )
-        val tvdbCard = settings.substringAfter("private fun TvdbKeyFieldCard(")
+        val tvdbCard = settings.substringAfter("fun TvdbKeyFieldCard(")
             .substringBefore("private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS")
         assertTrue(
             "the TVDB cards take a refusal and draw it",

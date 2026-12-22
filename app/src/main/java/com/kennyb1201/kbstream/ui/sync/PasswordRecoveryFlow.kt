@@ -267,9 +267,18 @@ fun ForgotPasswordControl(email: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Signed-in in-app password change (current password + new password). */
+/**
+ * Signed-in in-app password change (current password + new password).
+ *
+ * [openKeyboardOnFocus] is supplied by the caller: the TV Sync pane passes
+ * false so D-pad scrolling crosses both fields silently, while the phone keeps
+ * the default touch behavior.
+ */
 @Composable
-fun ChangePasswordControl(modifier: Modifier = Modifier) {
+fun ChangePasswordControl(
+    modifier: Modifier = Modifier,
+    openKeyboardOnFocus: Boolean = true
+) {
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
@@ -283,6 +292,7 @@ fun ChangePasswordControl(modifier: Modifier = Modifier) {
             value = current,
             onValueChange = { current = it },
             placeholder = stringResource(R.string.change_password_current_placeholder),
+            openKeyboardOnFocus = openKeyboardOnFocus,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -290,6 +300,7 @@ fun ChangePasswordControl(modifier: Modifier = Modifier) {
             value = next,
             onValueChange = { next = it },
             placeholder = stringResource(R.string.new_password_placeholder),
+            openKeyboardOnFocus = openKeyboardOnFocus,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))

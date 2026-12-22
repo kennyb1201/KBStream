@@ -415,7 +415,7 @@ class TvdbKeyFallbackContractTest {
         // is how 0.9.929 showed the row with no line at all. The card is the
         // focus stop, so the line is drawn inside the card's own Column, under
         // the field row.
-        val card = settings.substringAfter("private fun TvdbKeyFieldCard(")
+        val card = settings.substringAfter("fun TvdbKeyFieldCard(")
             .substringBefore("private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS")
         val fieldRowAt = card.indexOf("KBPasteChip(")
         val appKeyTextAt = card.indexOf("text = appKeyLine,")
