@@ -749,7 +749,7 @@ fun buildPlayerPanel(
     } else {
         data class CastAcc(var member: PlayerPanelCast, var count: Int)
         val counts = LinkedHashMap<Int, CastAcc>()
-        episodes.forEach { ep ->
+        episodes.filterNot { ep -> isFutureDate(ep.airDate, today) }.forEach { ep ->
             ep.guestCast.forEach { g ->
                 val existing = counts[g.id]
                 if (existing != null) {

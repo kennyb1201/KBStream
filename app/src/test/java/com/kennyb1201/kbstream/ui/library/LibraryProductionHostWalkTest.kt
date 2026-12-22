@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
@@ -34,6 +35,8 @@ import com.kennyb1201.kbstream.data.reporting.LibraryFocusTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
+import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
+import com.kennyb1201.kbstream.ui.components.rememberPosterMenuHostState
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
 import java.time.YearMonth
@@ -540,16 +543,20 @@ class LibraryProductionHostWalkTest {
     ) {
         setContent {
             KBStreamTheme {
-                LibraryScreenContent(
-                    stateRaw = state.value,
-                    hiddenTitleKeys = emptySet(),
-                    actions = actions,
-                    calendarPane = if (calendar == null) {
-                        null
-                    } else {
-                        { slot -> SeededCalendarPane(calendar, slot) }
-                    }
-                )
+                CompositionLocalProvider(
+                    LocalPosterMenuHost provides rememberPosterMenuHostState()
+                ) {
+                    LibraryScreenContent(
+                        stateRaw = state.value,
+                        hiddenTitleKeys = emptySet(),
+                        actions = actions,
+                        calendarPane = if (calendar == null) {
+                            null
+                        } else {
+                            { slot -> SeededCalendarPane(calendar, slot) }
+                        }
+                    )
+                }
             }
         }
     }

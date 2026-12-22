@@ -1493,7 +1493,7 @@ class PlayerChrome(
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(0, 0, 0, panelDp(12))
+            setPadding(0, 0, 0, panelDp(16))
         }
         scroller.addView(
             content,
@@ -1673,7 +1673,7 @@ class PlayerChrome(
     }
 
     private fun scheduleFocusedPanelViewVisibility(view: View) {
-        view.post { if (panelShown) ensurePanelViewVisible(view) }
+        handler.post { if (panelShown) ensurePanelViewVisible(view) }
     }
 
     private fun addPanelBandRow(

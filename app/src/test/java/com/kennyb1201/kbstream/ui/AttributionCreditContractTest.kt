@@ -174,9 +174,12 @@ class AttributionCreditContractTest {
         )
 
         val detail = readMainSource(DETAIL)
+        val detailMenu = readMainSource(DETAIL_MENU)
         assertTrue(
             "the detail screen no longer links the Simkl-watched title",
-            detail.contains("simklPageUrl?.let { url ->") && detail.contains("R.string.detail_view_on_simkl")
+            detail.contains("simklPageUrl = simklPageUrl,") &&
+                detailMenu.contains("simklPageUrl?.let { url ->") &&
+                detailMenu.contains("R.string.detail_view_on_simkl")
         )
         assertTrue(
             "the link must be built from Simkl's own id for the show",
@@ -230,6 +233,7 @@ class AttributionCreditContractTest {
         const val MOBILE_SETTINGS = "java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt"
         const val LIBRARY = "java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt"
         const val DETAIL = "java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
+        const val DETAIL_MENU = "java/com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt"
         const val DETAIL_VM = "java/com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt"
         const val TMDB_MARK = "res/drawable/ic_tmdb_attribution.xml"
         const val SIMKL_MARK = "res/drawable-xhdpi/ic_simkl_mark.png"

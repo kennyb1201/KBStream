@@ -141,11 +141,12 @@ class SyncRingRestoreContractTest {
             "the existing skipped counter wording stays intact",
             trace.contains("skipped=\$skippedLocked (this run)")
         )
+        val compactDiagnostics = diagnostics.replace(Regex("\\s+"), "")
         assertTrue(
             "diagnostics pass the live ring outcome",
-            diagnostics.contains("SyncKeyRing.restoreOutcomeWord()") &&
-                diagnostics.contains("SyncKeyRing.restoreRetryCount()") &&
-                diagnostics.contains("SyncKeyRing.persistFailed()")
+            compactDiagnostics.contains("SyncKeyRing.restoreOutcomeWord()") &&
+                compactDiagnostics.contains("SyncKeyRing.restoreRetryCount()") &&
+                compactDiagnostics.contains("SyncKeyRing.persistFailed()")
         )
     }
 

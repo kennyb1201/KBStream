@@ -336,9 +336,13 @@ class TalkBackRemainderFamiliesTest {
         assertTrue(store.isFlagged(showId))
         assertEquals(true, changed)
 
-        // Resource-backed: a German context gives the localized armed label.
+        // Resource-backed: a German context gives the localized armed label,
+        // and it differs from the English string regardless of the ambient locale.
         val german = context.createConfigurationContext(
             Configuration(context.resources.configuration).apply { setLocale(Locale.GERMANY) }
+        )
+        val english = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { setLocale(Locale.US) }
         )
         val armed = calendarReminderActions(german, showId, reminderArmed = true) {}
         val unarmed = calendarReminderActions(german, showId, reminderArmed = false) {}
@@ -346,7 +350,7 @@ class TalkBackRemainderFamiliesTest {
         assertEquals(german.getString(R.string.app_remind_me_when_it_airs), unarmed.single().label)
         assertTrue(
             "the armed label must come from resources, not a hardcoded English string",
-            armed.single().label != context.getString(R.string.app_reminder_on_2)
+            armed.single().label != english.getString(R.string.app_reminder_on_2)
         )
         assertTrue(calendarReminderActions(context, null, reminderArmed = false) {}.isEmpty())
         store.setFlagged(showId, false)

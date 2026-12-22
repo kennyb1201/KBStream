@@ -365,7 +365,14 @@ class FrameMeterWalkContractTest {
     private fun block(source: String, declaration: String): String {
         val at = source.indexOf(declaration)
         require(at >= 0) { "missing: $declaration" }
-        val bodyStart = source.indexOf("{", at)
+        // Find the body brace after the parameter list: a lambda default in the
+        // signature (`= { 0 }`) would make the first brace end the block early.
+        val closeParen = source.indexOf(") {", at)
+        val bodyStart = if (closeParen > at) {
+            closeParen + 2
+        } else {
+            source.indexOf("{", at)
+        }
         require(bodyStart > at) { "no body: $declaration" }
         var depth = 0
         for (i in bodyStart until source.length) {

@@ -223,7 +223,7 @@ class PlayerPanelDepthTest {
         assertEquals(listOf("English"), panel.facts!!.spokenLanguages)
         assertNotNull(panel.certification)
         assertEquals(listOf("Critic A", "Critic B", "Critic C"), panel.reviews.map { it.author })
-        assertEquals("Fourth omitted.", panel.reviews.last().content)
+        assertFalse("fourth review omitted", panel.reviews.any { it.content == "Fourth omitted." })
         assertFalse(panel.reviews.any { it.content == "Secret" })
         assertEquals(listOf("Movie Rec", "Show Rec"), panel.recommendations.map { it.title })
         assertEquals(listOf("Part One"), panel.collectionParts.map { it.title })

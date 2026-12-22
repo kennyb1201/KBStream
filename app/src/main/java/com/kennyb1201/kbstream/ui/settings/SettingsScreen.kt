@@ -8093,7 +8093,7 @@ internal fun AppLanguagePickerPanel(
     val selectedIndex = AppLanguage.PICKER_OPTIONS
         .indexOfFirst { it.second == selected }
         .coerceAtLeast(0)
-    val listState = rememberLazyListState(
+    val pickerListState = rememberLazyListState(
         initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0)
     )
     LaunchedEffect(Unit) {
@@ -8107,7 +8107,7 @@ internal fun AppLanguagePickerPanel(
     }
     KBDialogPanel(title = stringResource(R.string.settings_app_language), width = 560.dp) {
         LazyColumn(
-            state = listState,
+            state = pickerListState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
@@ -8178,7 +8178,7 @@ internal fun AppRegionPickerPanel(
     val selectedIndex = options
         .indexOfFirst { it.second == selected }
         .coerceAtLeast(0)
-    val listState = rememberLazyListState(
+    val pickerListState = rememberLazyListState(
         initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0)
     )
     LaunchedEffect(Unit) {
@@ -8192,7 +8192,7 @@ internal fun AppRegionPickerPanel(
     }
     KBDialogPanel(title = stringResource(R.string.settings_region), width = 560.dp) {
         LazyColumn(
-            state = listState,
+            state = pickerListState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
@@ -8749,7 +8749,9 @@ internal fun TvdbKeyFieldCard(
     val focusRequester = remember { FocusRequester() }
     KBCard(
         onClick = { focusRequester.requestFocus() },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusProperties { canFocus = false }
     ) {
         Column(
             modifier = Modifier

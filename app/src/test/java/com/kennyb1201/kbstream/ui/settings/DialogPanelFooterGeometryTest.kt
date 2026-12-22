@@ -281,6 +281,9 @@ class DialogPanelFooterGeometryTest {
                 )
             )
         }
+        // The dialog keeps its own 30s clock; leave the test clock manual so
+        // waitForIdle does not advance that ticker forever.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             KBStreamTheme {
                 ChannelSearchDialog(
@@ -297,6 +300,7 @@ class DialogPanelFooterGeometryTest {
                 )
             }
         }
+        composeRule.mainClock.advanceTimeBy(600)
         composeRule.waitForIdle()
         val panel = boundsOf(DIALOG_PANEL_TEST_TAG)
         assertTrue("guide search panel height must be bounded: $panel", panel.height <= 500.dp)
