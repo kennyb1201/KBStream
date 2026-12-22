@@ -313,19 +313,10 @@ fun KBFolderScreen(
                     normalizedType
                 ) in watchedKeys
         } ?: false
-        val spec = PosterMenuSpec(
-            hasLibrary = true,
-            hasHide = hide != null,
-            hasTaste = hide != null,
-            hasGoToDetails = true,
-            hasWatchedToggle = true,
-            watched = if (watched) WatchedState.FULLY else WatchedState.NONE,
-            callerRows = listOf(
-                PosterMenuCallerRow(
-                    handlerKey = "grid_toggle",
-                    label = if (showAsGrid) "Show as Rails" else "Open in Grid"
-                )
-            )
+        val spec = kbFolderItemMenuSpec(
+            showAsGrid = showAsGrid,
+            watched = watched,
+            hasHide = hide != null
         )
         posterCardMenuActions(
             context = menuContext,
@@ -530,6 +521,29 @@ fun KBFolderScreen(
         onBack()
     }
 }
+
+/**
+ * The folder card's menu shape: library, hide, taste, details, watched toggle
+ * and the grid/rails layout row. Shared by the folder screen and its tests.
+ */
+internal fun kbFolderItemMenuSpec(
+    showAsGrid: Boolean,
+    watched: Boolean,
+    hasHide: Boolean = true
+): PosterMenuSpec = PosterMenuSpec(
+    hasLibrary = true,
+    hasHide = hasHide,
+    hasTaste = hasHide,
+    hasGoToDetails = true,
+    hasWatchedToggle = true,
+    watched = if (watched) WatchedState.FULLY else WatchedState.NONE,
+    callerRows = listOf(
+        PosterMenuCallerRow(
+            handlerKey = "grid_toggle",
+            label = if (showAsGrid) "Show as Rails" else "Open in Grid"
+        )
+    )
+)
 
 /** Per-card menu actions for the folder bodies, provided by KBFolderScreen. */
 internal val LocalKBFolderItemMenuActions =

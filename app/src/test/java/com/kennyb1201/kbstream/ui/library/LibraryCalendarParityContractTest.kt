@@ -364,7 +364,7 @@ class LibraryCalendarParityContractTest {
     fun `both form factors can hold the row open`() {
         val row = section(
             PANE,
-            "private fun CalendarEpisodeRow(",
+            "internal fun CalendarEpisodeRow(",
             " * The Calendar row's menu: the air reminder for the SHOW"
         )
 

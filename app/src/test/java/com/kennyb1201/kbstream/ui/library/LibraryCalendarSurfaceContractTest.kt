@@ -294,7 +294,7 @@ class LibraryCalendarSurfaceContractTest {
         // unclickable". One cause each.
         val dayCell = pane.substringAfter("private fun CalendarDayCell(")
             .substringBefore("private fun CalendarDayCellContent(")
-        val episodeRow = pane.substringAfter("private fun CalendarEpisodeRow(")
+        val episodeRow = pane.substringAfter("internal fun CalendarEpisodeRow(")
             .substringBefore("private fun RowScope.CalendarEpisodeContent(")
         val chip = pane.substringAfter("private fun CalendarChip(")
             .substringBefore("private fun CalendarChipLabel(")

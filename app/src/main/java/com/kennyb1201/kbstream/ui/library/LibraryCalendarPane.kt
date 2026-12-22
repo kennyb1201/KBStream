@@ -1037,25 +1037,19 @@ private fun CalendarDayList(
                             AirReminderStore(reminderContext).isFlagged(reminderShowId)
                     )
                 }
-                val episodeActions = if (reminderShowId != null) {
-                    listOf(
-                        KBCustomAction(
-                            label = if (reminderArmed) {
-                                stringResource(R.string.app_reminder_on_2)
-                            } else {
-                                stringResource(R.string.app_remind_me_when_it_airs)
-                            }
-                        ) {
-                            toggleCalendarReminder(
-                                context = reminderContext,
-                                feedback = reminderFeedback,
-                                episode = episode,
-                                showId = reminderShowId
-                            ) { reminderArmed = it }
-                        }
-                    )
-                } else {
-                    emptyList()
+                val episodeActions = calendarReminderActions(
+                    context = reminderContext,
+                    reminderShowId = reminderShowId,
+                    reminderArmed = reminderArmed
+                ) {
+                    reminderShowId?.let { showId ->
+                        toggleCalendarReminder(
+                            context = reminderContext,
+                            feedback = reminderFeedback,
+                            episode = episode,
+                            showId = showId
+                        ) { reminderArmed = it }
+                    }
                 }
                 CalendarEpisodeRow(
                     episode = episode,
@@ -1108,7 +1102,7 @@ private fun CalendarNotice(text: String, modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CalendarEpisodeRow(
+internal fun CalendarEpisodeRow(
     episode: CalendarEpisode,
     watched: Boolean,
     touch: Boolean,
@@ -1273,8 +1267,26 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
     )
 }
 
+/** The Calendar row's reminder action: the same resource labels and toggle seam. */
+internal fun calendarReminderActions(
+    context: Context,
+    reminderShowId: String?,
+    reminderArmed: Boolean,
+    onToggle: () -> Unit
+): List<KBCustomAction> = if (reminderShowId == null) {
+    emptyList()
+} else {
+    listOf(
+        KBCustomAction(
+            label = context.getString(
+                if (reminderArmed) R.string.app_reminder_on_2 else R.string.app_remind_me_when_it_airs
+            )
+        ) { onToggle() }
+    )
+}
+
 /** Toggles the show's air reminder and confirms it on the feedback channel. */
-private fun toggleCalendarReminder(
+internal fun toggleCalendarReminder(
     context: Context,
     feedback: KBFeedbackState,
     episode: CalendarEpisode,
