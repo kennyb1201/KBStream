@@ -31,6 +31,9 @@ class LibraryGridGlideContractTest {
 
     private val library by lazy { source(LIBRARY) }
     private val glide by lazy { source(HOLD_TO_GLIDE) }
+    private val landing by lazy {
+        source("com/kennyb1201/kbstream/ui/library/LibraryFocusLanding.kt")
+    }
 
     /** The grid call itself, from its own composable's modifier to the items. */
     private val grid: String by lazy {
@@ -72,17 +75,24 @@ class LibraryGridGlideContractTest {
     @Test
     fun `the landing goes through the key, and never to the strip`() {
         assertTrue(
-            "the landed index is resolved through the grid's dedupe keys",
-            grid.contains("val key = itemKeys.getOrNull(index)")
+            "the landed index is handed to the shared observed landing helper",
+            grid.contains("landLibraryGrid(") &&
+                grid.contains("LibraryGridPolicy.FixedIndex(index)")
         )
         assertTrue(
-            "and asked for through the card's own requester",
+            "which re-resolves the card by current dedupe key and asks its requester",
+            landing.contains("libraryGridTargetKey(items, index)") &&
+                landing.contains("cardFocusRequesters[key]")
+        )
+        assertTrue(
+            "a failed request is retried on the browse-return constants, never a single accept",
+            landing.contains("attempts < BROWSE_RETURN_FOCUS_STEPS") &&
+                landing.contains("delay(BROWSE_RETURN_FOCUS_DELAY_MS)") &&
+                landing.contains("streak >= 2")
+        )
+        assertFalse(
+            "the grid keeps no private single-accept ask loop",
             grid.contains("cardFocusRequesters[key]?.requestFocus()")
-        )
-        assertTrue(
-            "a failed request is retried on the browse-return constants, not given up on",
-            grid.contains("attempts < BROWSE_RETURN_FOCUS_STEPS") &&
-                grid.contains("delay(BROWSE_RETURN_FOCUS_DELAY_MS)")
         )
         assertFalse(
             "there is no focus request against the strip or the screen's top requester: " +

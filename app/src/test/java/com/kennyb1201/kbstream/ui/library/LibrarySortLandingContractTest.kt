@@ -26,6 +26,13 @@ class LibrarySortLandingContractTest {
             .substringBefore("private fun ListsPane(")
     }
 
+    private val landing by lazy {
+        File(
+            findMainSourceRoot(),
+            "com/kennyb1201/kbstream/ui/library/LibraryFocusLanding.kt"
+        ).readText()
+    }
+
     @Test
     fun `the grid knows the sort field it is showing`() {
         assertTrue(
@@ -57,13 +64,14 @@ class LibrarySortLandingContractTest {
             grid.contains("gridState.scrollToItem(0)")
         )
         assertTrue(
-            "and the first cell's own handle is asked for by key",
-            grid.contains("val key = itemKeys.firstOrNull() ?: return@LaunchedEffect") &&
-                grid.contains("cardFocusRequesters[key]?.requestFocus() ?: false")
+            "and the new first cell is landed through the shared observed helper",
+            grid.contains("landLibraryGrid(") &&
+                grid.contains("LibraryGridPolicy.FixedIndex(0)")
         )
         assertTrue(
-            "a request is retried rather than read as a landing, like the glide's",
-            grid.contains("while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS)")
+            "the shared helper re-resolves and retries rather than reading one ask as a landing",
+            landing.contains("while (attempts < BROWSE_RETURN_FOCUS_STEPS)") &&
+                landing.contains("streak >= 2")
         )
     }
 

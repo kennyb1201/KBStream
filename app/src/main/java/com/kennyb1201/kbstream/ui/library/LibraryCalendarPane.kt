@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,7 +60,6 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
-import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import android.content.Context
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBFeedbackState
@@ -69,7 +70,7 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
-import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.home.formatAirDateLabel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
@@ -88,7 +89,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlinx.coroutines.delay
 
 /**
  * The Library calendar pane: one month at a time, of the whole year, of every
@@ -138,6 +138,8 @@ fun LibraryCalendarPane(
     onUpToSort: (() -> Unit)? = null,
     sort: LibrarySort = LibrarySort.ADDED,
     focusObservation: LibraryFocusObservation? = null,
+    sortRequester: FocusRequester? = null,
+    landingGeneration: () -> Int = { 0 },
     viewModel: LibraryCalendarViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -150,6 +152,8 @@ fun LibraryCalendarPane(
         onUpToSort = onUpToSort,
         sort = sort,
         focusObservation = focusObservation,
+        sortRequester = sortRequester,
+        landingGeneration = landingGeneration,
         onSelect = viewModel::select,
         onPageMonth = viewModel::pageMonth,
         onGoToToday = viewModel::goToToday,
@@ -175,7 +179,9 @@ internal fun LibraryCalendarPaneContent(
     focusRequestSignal: Int = 0,
     onUpToSort: (() -> Unit)? = null,
     sort: LibrarySort = LibrarySort.ADDED,
-    focusObservation: LibraryFocusObservation? = null
+    focusObservation: LibraryFocusObservation? = null,
+    sortRequester: FocusRequester? = null,
+    landingGeneration: () -> Int = { 0 }
 ) {
     val touch = !FormFactor.isTv
 
@@ -216,95 +222,70 @@ internal fun LibraryCalendarPaneContent(
      */
     var listLandRequest by remember { mutableStateOf(0) }
 
+    val focusManager = LocalFocusManager.current
+    val observation = focusObservation ?: remember { LibraryFocusObservation() }
+    val latestState = rememberUpdatedState(state)
+    val latestRequesters = rememberUpdatedState(dayRequesters)
+
     var handledFocusSignal by remember { mutableStateOf(focusRequestSignal) }
-    var traceSortSignal by remember { mutableStateOf<LibrarySort?>(null) }
     LaunchedEffect(focusRequestSignal) {
         // Only a press AFTER composition hands focus in; re-entering the
         // Library on CALENDAR must not replay an old sort Down over the entry
         // landing on the filter chip.
         if (focusRequestSignal == handledFocusSignal) return@LaunchedEffect
         handledFocusSignal = focusRequestSignal
-        if (state.loading) {
-            traceLibraryFocus(
-                event = "sort-down",
-                filter = LibraryFilter.CALENDAR,
-                sort = sort,
-                items = state.days.values.sumOf { it.size },
-                target = "none",
-                index = null,
-                attempts = 0,
-                via = "stay",
-                observed = "sort",
-                result = "stay",
-                reason = "loading"
-            )
-        } else {
-            traceSortSignal = sort
-        }
-        // Same landing node takeInitialFocus uses: the selected day cell.
-        landDay = state.selected
-        landRequest++
+        val current = latestState.value
+        val token = landingGeneration()
+        val context = LibraryFocusPressContext(
+            event = "sort-down",
+            filter = LibraryFilter.CALENDAR,
+            sort = sort,
+            items = current.days.values.sumOf { it.size },
+            cancelled = { landingGeneration() != token }
+        )
+        landLibraryCalendarDay(
+            context = context,
+            currentState = { latestState.value },
+            currentRequesters = { latestRequesters.value },
+            observation = observation,
+            sortRequester = sortRequester,
+            focusManager = focusManager,
+            loadingWait = true,
+            recordTrace = true
+        )
     }
 
     LaunchedEffect(listLandRequest) {
         if (listLandRequest == 0) return@LaunchedEffect
-        var landed = false
-        var attempts = 0
-        var waitBeforeAsk = false
-        while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
-            if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
-            landed = runCatching {
-                firstEpisodeRequester.requestFocus()
-            }.getOrDefault(false)
-            waitBeforeAsk = !landed
-            attempts++
-        }
+        landFocusOn(firstEpisodeRequester)
     }
 
     /*
      * One landing effect for both cases it has to serve: the initial focus the
      * Home shortcut asks for, and the cell a month page must hand the D-pad to.
-     * Both are delivered AFTER composition and retried, because a requester
-     * asked in the same frame as its node's attach answers false rather than
-     * throwing - the same rule the Detail hand-backs and the Library's return
-     * landing follow.
      */
     LaunchedEffect(landRequest, state.loading, state.month) {
         if (landRequest == 0 || state.loading) return@LaunchedEffect
-        var landed = false
-        var attempts = 0
-        var waitBeforeAsk = false
-        var targetDay = landDay.takeIf { YearMonth.from(it) == state.month }
-            ?: state.selected
-        while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
-            if (waitBeforeAsk) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
-            val day = landDay.takeIf { YearMonth.from(it) == state.month }
-                ?: state.selected
-            targetDay = day
-            landed = runCatching {
-                dayRequesters[day]?.requestFocus() ?: false
-            }.getOrDefault(false)
-            waitBeforeAsk = !landed
-            attempts++
-        }
-        val pendingSort = traceSortSignal
-        if (pendingSort != null) {
-            traceSortSignal = null
-            val observed = focusObservation?.focusedCalendarDay?.toString() ?: "none"
-            traceLibraryFocus(
-                event = "sort-down",
-                filter = LibraryFilter.CALENDAR,
-                sort = pendingSort,
-                items = state.days.values.sumOf { it.size },
-                target = targetDay.toString(),
-                index = targetDay.dayOfMonth,
-                attempts = attempts,
-                via = "explicit",
-                observed = observed,
-                result = if (landed) "landed" else "failed",
-                reason = if (landed) null else "verdict-timeout"
-            )
-        }
+        val current = latestState.value
+        val token = landingGeneration()
+        val context = LibraryFocusPressContext(
+            event = "calendar-month",
+            filter = LibraryFilter.CALENDAR,
+            sort = sort,
+            items = current.days.values.sumOf { it.size },
+            cancelled = { landingGeneration() != token }
+        )
+        landLibraryCalendarDay(
+            context = context,
+            currentState = { latestState.value },
+            currentRequesters = { latestRequesters.value },
+            observation = observation,
+            sortRequester = null,
+            focusManager = focusManager,
+            loadingWait = false,
+            preferredDay = { landDay },
+            recordTrace = false
+        )
     }
 
     fun page(delta: Int) {

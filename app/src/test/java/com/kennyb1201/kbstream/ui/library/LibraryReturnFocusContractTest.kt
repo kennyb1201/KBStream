@@ -150,25 +150,32 @@ class LibraryReturnFocusContractTest {
 
     @Test
     fun `the return scrolls the grid to the poster and lands focus with a retry`() {
+        val landing = File(
+            findMainSourceRoot(),
+            "com/kennyb1201/kbstream/ui/library/LibraryFocusLanding.kt"
+        ).readText()
         assertTrue(
-            "the grid is scrolled to the recorded position, which is what puts " +
-                "the card in the composition so it can be focused at all",
-            source.contains("gridState.scrollToItem(index)")
+            "the return uses the shared observed landing with the recorded key and position",
+            source.contains("landLibraryGrid(") &&
+                source.contains("LibraryGridPolicy.Recorded(") &&
+                source.contains("itemKey = target.itemId") &&
+                source.contains("fallbackPosition = target.position")
         )
         assertTrue(
-            "and the landing is retried, because a card that is not composed " +
-                "yet has no focus node",
-            source.contains("BROWSE_RETURN_FOCUS_STEPS") &&
-                source.contains("BROWSE_RETURN_FOCUS_DELAY_MS") &&
-                source.contains("landed = runCatching { returnFocusRequester.requestFocus() } .getOrDefault(false)")
+            "the shared helper scrolls the recorded poster into composition",
+            landing.contains("gridState.scrollToItem(resolved)")
         )
         assertTrue(
-            "the record is found by the key the grid keys it with, with the " +
-                "recorded position as the fallback",
-            source.contains(
-                "val index = items.indexOfFirst { LocalLibraryStore.dedupeKey(it) == target.itemId }" +
-                    ".takeIf { it >= 0 } ?: target.position.takeIf { it in items.indices }"
-            )
+            "and retries with the observed two-frame verdict instead of one ask",
+            landing.contains("attempts < BROWSE_RETURN_FOCUS_STEPS") &&
+                landing.contains("BROWSE_RETURN_FOCUS_DELAY_MS") &&
+                landing.contains("streak >= 2") &&
+                source.contains("onReturnHandled(outcome.result == \"landed\")")
+        )
+        assertTrue(
+            "the current list resolves the key first, with the recorded position as fallback",
+            landing.contains("libraryResolvedReturnIndex(") &&
+                landing.contains("val byKey = items.indexOfFirst")
         )
     }
 

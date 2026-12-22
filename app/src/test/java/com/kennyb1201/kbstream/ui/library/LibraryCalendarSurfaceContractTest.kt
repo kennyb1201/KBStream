@@ -95,7 +95,7 @@ class LibraryCalendarSurfaceContractTest {
             pane.contains("if (hasEpisodesBelow) onOpenDay()") &&
                 pane.contains("onEnterDayList = { listLandRequest++ }") &&
                 pane.contains("LaunchedEffect(listLandRequest) {") &&
-                pane.contains("landed = runCatching { firstEpisodeRequester.requestFocus() }")
+                pane.contains("landFocusOn(firstEpisodeRequester)")
         )
         assertTrue(
             "Down on the grid's bottom row is consumed on a fresh press; it only " +
