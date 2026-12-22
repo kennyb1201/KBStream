@@ -679,6 +679,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var playerSwitchStarted = false
 
     /**
+     * Set when this session leaves for a person page. Navigation is a pause,
+     * not an exit: the navigate path files its own save and pause scrobble, and
+     * onStop must not follow with a stop that would mark the episode watched.
+     */
+    private var actorHandoffStarted = false
+
+    /**
      * True while a side panel is up - the settings box or the picker (see
      * [showPicker]) - so BACK closes it first, the chrome stops auto-hiding,
      * and the focus system owns the D-pad. [pickerOpen] says which one it is.
@@ -3167,8 +3174,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun navigateToActor(member: PlayerCastMember) {
         val resumeAt = positionMs.coerceAtLeast(0L)
+        actorHandoffStarted = true
         surface?.setPaused(true)
-        saveProgress(reason = "actor")
+        saveProgress(
+            reason = "actor",
+            fallbackPositionMs = resumeAt,
+            fallbackDurationMs = launchRuntimeMinutes?.let { it * 60_000L }
+        )
+        scrobble("pause")
         BywHandoff.clear(this)
         // The actor ticket, on disk before this activity finishes - the same
         // handoff the main player writes on its cast tap, and persisted first
@@ -7711,13 +7724,32 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun saveProgress(
         reason: String,
         forceCompleted: Boolean = false,
-        onWritten: ((Boolean, String?) -> Unit)? = null
+        onWritten: ((Boolean, String?) -> Unit)? = null,
+        fallbackPositionMs: Long? = null,
+        fallbackDurationMs: Long? = null
     ) {
-        val view = surface ?: return
-        if (parentId.isBlank() || historyId.isBlank()) return
+        val view = surface
+        if (parentId.isBlank() || historyId.isBlank()) {
+            traceSaveBailed(reason, "invalid-session")
+            return
+        }
+        if (view == null && fallbackPositionMs == null) {
+            traceSaveBailed(reason, "no-player")
+            return
+        }
 
-        val position = view.positionMs().coerceAtLeast(0L)
-        val duration = view.durationMs()
+        val position = (
+            view?.let { runCatching { it.positionMs() }.getOrNull() }?.takeIf { it > 0L }
+                ?: fallbackPositionMs
+                ?: 0L
+            ).coerceAtLeast(0L)
+        val rawDuration = view?.let { runCatching { it.durationMs() }.getOrNull() } ?: 0L
+        val duration = if (rawDuration > 0L) {
+            rawDuration
+        } else {
+            fallbackDurationMs?.takeIf { it > 0L } ?: 0L
+        }
+        val allowFallback = fallbackPositionMs != null
         // "This episode reached its end" is sticky for the session (see
         // [endedHandled], set by onPlaybackEnded), so EVERY save in a finished
         // session is judged by the same fact as the end itself - a pause taken
@@ -7736,14 +7768,21 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the completion write at end of file, which is the one fact the
         // player can state without knowing how long the file was. A finished
         // episode then kept no watch marker and its old resume bar.
-        if (duration <= 0L && !sessionCompleted) return
-        if (position < MIN_RESUME_POSITION_MS && !sessionCompleted) return
+        if (duration <= 0L && !sessionCompleted && !allowFallback) {
+            traceSaveBailed(reason, "no-duration")
+            return
+        }
+        if (position < MIN_RESUME_POSITION_MS && !sessionCompleted && !allowFallback) {
+            traceSaveBailed(reason, "under-floor")
+            return
+        }
 
         // With no length the played position is the best duration we have.
         val effectiveDuration = if (duration > 0L) duration else position.coerceAtLeast(1L)
         val completed =
             sessionCompleted ||
-                position >= (effectiveDuration * COMPLETION_THRESHOLD_RATIO).toLong()
+                (duration > 0L &&
+                    position >= (effectiveDuration * COMPLETION_THRESHOLD_RATIO).toLong())
         val safePosition = if (completed) 0L else position.coerceAtMost(effectiveDuration)
         val now = System.currentTimeMillis()
         // Filed BEFORE the write is launched, so a second save racing this one
@@ -7816,8 +7855,37 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             )
             if (completed) pushCompletion()
+            // Announce the write AFTER it lands: actor and ordinary exit saves
+            // ask Home to re-read so the Continue Watching card appears on first
+            // paint instead of waiting for a restart.
+            val writtenAtMs = android.os.SystemClock.elapsedRealtime()
+            val announce = result.ok && isAnnouncedSave(reason)
+            if (announce) {
+                ContinueWatchingRefreshBus.notePlayerExitWrite(writtenAtMs)
+                ContinueWatchingRefreshBus.requestRefresh()
+            }
+            val refreshRequestedAtMs = android.os.SystemClock.elapsedRealtime()
+            if (isAnnouncedSave(reason)) {
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "save $reason verdict=${if (result.ok) "written" else "write-failed"} " +
+                        "profile=${result.profileId ?: "-"} writtenAtMs=$writtenAtMs " +
+                        "refresh=${if (announce) "requestedAtMs=$refreshRequestedAtMs " +
+                            "deltaMs=${(refreshRequestedAtMs - writtenAtMs).coerceAtLeast(0L)}" else "none"} " +
+                        "s=${season ?: "-"} e=${episode ?: "-"}"
+                )
+            }
             onWritten?.invoke(result.ok, result.profileId)
         }
+    }
+
+    private fun isAnnouncedSave(reason: String): Boolean =
+        reason == "actor" || reason == "stop" || reason == "exit"
+
+    private fun traceSaveBailed(reason: String, bail: String) {
+        if (!isAnnouncedSave(reason)) return
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "save $reason verdict=bailed bail=$bail s=${season ?: "-"} e=${episode ?: "-"}"
+        )
     }
 
     /**
@@ -10029,7 +10097,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // 409 "already ended" and the title was never marked watched.
         // Not when the end-of-episode card already filed this episode and
         // closed its tracker session ([fileEpisodeForHandoff]).
-        if (!playerSwitchStarted && !nextEpisodeHandoffStarted) {
+        if (!playerSwitchStarted && !nextEpisodeHandoffStarted && !actorHandoffStarted) {
             // The same verdict the Back path computes ([exitPlayer]): ending the
             // session from the SYSTEM - Home, a call, the task switcher - while
             // the end card is up at 90-95% must file a completion, not a resume
@@ -10055,7 +10123,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "exit save: s=${season?.toString() ?: "-"} e=${episode?.toString() ?: "-"} " +
                     "completed=$completedOnExit reason=stop"
             )
-            saveProgress(reason = "stop", forceCompleted = completedOnExit)
+            if (fromActorReturn) {
+                saveProgress(
+                    reason = "stop",
+                    forceCompleted = completedOnExit,
+                    fallbackPositionMs = startPositionMs,
+                    fallbackDurationMs = launchRuntimeMinutes?.let { it * 60_000L }
+                )
+            } else {
+                saveProgress(reason = "stop", forceCompleted = completedOnExit)
+            }
             scrobble("stop")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) abandonAudioFocus()
@@ -10510,7 +10587,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             played = sessionHasPlayed(),
             completionFiled = completionFiled
         )
-        saveProgress(reason = "exit", forceCompleted = completedOnExit)
+        val actorReturn = fromActorReturn
+        saveProgress(
+            reason = "exit",
+            forceCompleted = completedOnExit,
+            fallbackPositionMs = if (actorReturn) startPositionMs else null,
+            fallbackDurationMs = if (actorReturn) {
+                launchRuntimeMinutes?.let { it * 60_000L }
+            } else {
+                null
+            }
+        )
         scrobble("stop")
         finish()
     }

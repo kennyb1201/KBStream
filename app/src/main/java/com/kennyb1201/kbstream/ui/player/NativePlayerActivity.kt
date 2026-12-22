@@ -3518,6 +3518,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var mpvHandoffStarted = false
 
     /**
+     * Set when this session leaves for a person page. Navigation is a pause,
+     * not an exit: the navigate path files its own save and pause scrobble, and
+     * onStop must not follow with a stop that would mark the episode watched.
+     */
+    private var actorHandoffStarted = false
+
+    /** Ticket playhead for a paused actor-return session, used as the save fallback. */
+    private var actorReturnFallbackPositionMs = 0L
+
+    /**
      * Result of an MPV handoff (see [handOffToMpv]).
      *
      * Started FOR RESULT rather than with startActivity so this activity stays
@@ -4856,6 +4866,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             savedInstanceState?.getLong(STATE_PLAYER_POSITION_MS, 0L) ?: 0L
         if (restoredPositionMs > startPositionMs) startPositionMs = restoredPositionMs
         fromActorReturn = intent.getBooleanExtra("from_actor_return", false)
+        actorReturnFallbackPositionMs = if (fromActorReturn) startPositionMs else 0L
         startFromBeginning = intent.getBooleanExtra("from_beginning", false)
         // A handoff from MPV carries the speed that session was playing at;
         // a fresh launch carries none and keeps 1x (see EXTRA_PLAYBACK_SPEED).
@@ -17725,18 +17736,37 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun saveProgress(
         reason: String,
         forceCompleted: Boolean = false,
-        onWritten: ((Boolean, String?) -> Unit)? = null
+        onWritten: ((Boolean, String?) -> Unit)? = null,
+        fallbackPositionMs: Long? = null,
+        fallbackDurationMs: Long? = null
     ) {
-        val player = exoPlayer ?: return
-        if (isLiveChannel || parentId.isBlank() || historyId.isBlank()) return
+        val player = exoPlayer
+        if (isLiveChannel || parentId.isBlank() || historyId.isBlank()) {
+            traceSaveBailed(reason, "invalid-session")
+            return
+        }
+        if (player == null && fallbackPositionMs == null) {
+            traceSaveBailed(reason, "no-player")
+            return
+        }
 
         // Capture playback position synchronously: onStop() releases the
         // player immediately after this returns, so the position has to be
         // read while the player is still alive. The Room write then runs off
         // the main thread via lifecycleScope instead of blocking it.
-        val pos = player.currentPosition.coerceAtLeast(0L)
-        val rawDur = player.duration
-        val dur = if (rawDur == C.TIME_UNSET || rawDur <= 0L) null else rawDur
+        // A paused actor-return session may not have prepared/seated yet: its
+        // ticket playhead and launch runtime remain the fallback record.
+        val pos = (
+            player?.let { runCatching { it.currentPosition }.getOrNull() }?.takeIf { it > 0L }
+                ?: fallbackPositionMs
+                ?: 0L
+            ).coerceAtLeast(0L)
+        val rawDur = player?.let { runCatching { it.duration }.getOrNull() } ?: C.TIME_UNSET
+        val dur = when {
+            rawDur == C.TIME_UNSET || rawDur <= 0L -> fallbackDurationMs?.takeIf { it > 0L }
+            else -> rawDur
+        }
+        val allowFallback = fallbackPositionMs != null
         // A missing duration used to abandon the write entirely - including
         // the completion write onPlaybackEnded issues, which is the one fact
         // the player can state without knowing how long the file was. A
@@ -17760,8 +17790,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // session is completed too, so the pause/exit save that follows can no
         // longer race it and put a resume point back over the watched marker.
         val sessionCompleted = forceCompleted || playbackEndReached || completionFiled
-        if (dur == null && !sessionCompleted) return
-        if (pos < MIN_RESUME_POSITION_MS && !sessionCompleted) return
+        if (dur == null && !sessionCompleted && !allowFallback) {
+            traceSaveBailed(reason, "no-duration")
+            return
+        }
+        if (pos < MIN_RESUME_POSITION_MS && !sessionCompleted && !allowFallback) {
+            traceSaveBailed(reason, "under-floor")
+            return
+        }
         // With no length the played position is the best duration we have:
         // the row is completed anyway (position reset to 0), and a non-zero
         // duration keeps it from reading as a broken card.
@@ -17849,8 +17885,38 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     }
                 }
             }
+            // Announce the write AFTER it lands: actor and ordinary exit saves
+            // now ask Home to re-read so the Continue Watching card appears on
+            // first paint instead of waiting for a restart. Credits-tail and
+            // completion requests stay where they were above.
+            val writtenAtMs = android.os.SystemClock.elapsedRealtime()
+            val announce = result.ok && isAnnouncedSave(reason)
+            if (announce) {
+                ContinueWatchingRefreshBus.notePlayerExitWrite(writtenAtMs)
+                ContinueWatchingRefreshBus.requestRefresh()
+            }
+            val refreshRequestedAtMs = android.os.SystemClock.elapsedRealtime()
+            if (isAnnouncedSave(reason)) {
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "save $reason verdict=${if (result.ok) "written" else "write-failed"} " +
+                        "profile=${result.profileId ?: "-"} writtenAtMs=$writtenAtMs " +
+                        "refresh=${if (announce) "requestedAtMs=$refreshRequestedAtMs " +
+                            "deltaMs=${(refreshRequestedAtMs - writtenAtMs).coerceAtLeast(0L)}" else "none"} " +
+                        "s=${season ?: "-"} e=${episode ?: "-"}"
+                )
+            }
             onWritten?.invoke(result.ok, result.profileId)
         }
+    }
+
+    private fun isAnnouncedSave(reason: String): Boolean =
+        reason == "actor" || reason == "stop" || reason == "exit"
+
+    private fun traceSaveBailed(reason: String, bail: String) {
+        if (!isAnnouncedSave(reason)) return
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "save $reason verdict=bailed bail=$bail s=${season ?: "-"} e=${episode ?: "-"}"
+        )
     }
 
     /**
@@ -19096,7 +19162,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // happened while the player was still alive and before the next
         // episode's scrobble "start", which is exactly what onStop cannot
         // promise here.
-        if (!mpvHandoffStarted && !externalHandoffStarted && !nextEpisodeHandoffStarted) {
+        if (!mpvHandoffStarted && !externalHandoffStarted && !nextEpisodeHandoffStarted &&
+            !actorHandoffStarted) {
             val completedOnExit = shouldRecordCompletion(
                 playbackEnded = playbackEndedHandled || playbackEndReached,
                 endPanelsShown = endPanelsShown,
@@ -19116,7 +19183,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "exit save: s=${season?.toString() ?: "-"} e=${episode?.toString() ?: "-"} " +
                     "completed=$completedOnExit reason=stop"
             )
-            saveProgress(reason = "stop", forceCompleted = completedOnExit)
+            val actorReturn = fromActorReturn
+            saveProgress(
+                reason = "stop",
+                forceCompleted = completedOnExit,
+                fallbackPositionMs = if (actorReturn) actorReturnFallbackPositionMs else null,
+                fallbackDurationMs = if (actorReturn) {
+                    launchRuntimeMinutes?.let { it * 60_000L }
+                } else {
+                    null
+                }
+            )
             scrobbleSimkl("stop")
         }
         // A guide left open when the player is backgrounded had its scope
@@ -20393,8 +20470,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * already knows how to turn into `Screen.Actor(returnTo = <this session>)`.
      */
     private fun navigateToActor(member: PlayerCastMember) {
-        // Save current position before navigating away
-        val currentPosition = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
+        // Navigation to a person page is a pause, not a stop: the session is
+        // coming back. File the playhead explicitly (the onStop exit save would
+        // bail on an unknown duration or settle race), mirror the pause to the
+        // trackers, and suppress the onStop stop scrobble.
+        actorHandoffStarted = true
+        val currentPosition = (exoPlayer?.currentPosition?.takeIf { it > 0L }
+            ?: carryPositionMs.takeIf { it > 0L }
+            ?: actorReturnFallbackPositionMs).coerceAtLeast(0L)
+        saveProgress(
+            reason = "actor",
+            fallbackPositionMs = currentPosition,
+            fallbackDurationMs = launchRuntimeMinutes?.let { it * 60_000L }
+        )
+        scrobbleSimkl("pause")
         BywHandoff.clear(this)
         ActorHandoff.persist(
             this,

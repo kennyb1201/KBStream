@@ -325,6 +325,84 @@ class ActorReturnSessionContractTest {
         assertTrue(mpv.contains("actor return: engine=mpv sources="))
     }
 
+    @Test
+    fun `person navigation saves and pauses before finish on both engines`() {
+        listOf(NATIVE to "scrobbleSimkl(\"pause\")", MPV to "scrobble(\"pause\")").forEach {
+            (relative, pauseCall) ->
+            val normalized = source(relative).replace(Regex("\\s+"), " ")
+            val navigate = normalized.substringAfter("private fun navigateToActor(")
+            assertTrue(
+                "$relative must file the actor save explicitly",
+                navigate.contains("saveProgress( reason = \"actor\"")
+            )
+            assertTrue(
+                "$relative must pause-scrobble, not stop on person navigation",
+                navigate.contains(pauseCall)
+            )
+            val finishIndex = navigate.indexOf("finish()")
+            val saveIndex = navigate.indexOf("saveProgress( reason = \"actor\"")
+            assertTrue(
+                "$relative must save before finish",
+                saveIndex >= 0 && finishIndex > saveIndex
+            )
+        }
+        assertTrue(
+            "Exo onStop must skip the stop save/scrobble after actor navigation",
+            source(NATIVE).replace(Regex("\\s+"), " ").contains(
+                "!mpvHandoffStarted && !externalHandoffStarted && !nextEpisodeHandoffStarted && !actorHandoffStarted"
+            )
+        )
+        assertTrue(
+            "MPV onStop must skip the stop save/scrobble after actor navigation",
+            source(MPV).replace(Regex("\\s+"), " ").contains(
+                "!playerSwitchStarted && !nextEpisodeHandoffStarted && !actorHandoffStarted"
+            )
+        )
+    }
+
+    @Test
+    fun `actor and exit saves refresh Continue Watching after the write lands`() {
+        listOf(NATIVE, MPV).forEach { relative ->
+            val raw = source(relative)
+            val normalized = raw.replace(Regex("\\s+"), " ")
+            val save = raw.substringAfter("private fun saveProgress(")
+                .substringBefore("private fun isAnnouncedSave(")
+            val writeIndex = save.indexOf("PlaybackHistoryWriter.write(")
+            assertTrue("$relative saveProgress must write history", writeIndex >= 0)
+            val afterWrite = save.substring(writeIndex)
+            assertTrue(
+                "$relative refresh must be requested after the write completes",
+                afterWrite.contains("ContinueWatchingRefreshBus.requestRefresh()")
+            )
+            assertTrue(
+                "$relative must announce actor and ordinary exit saves",
+                normalized.contains("reason == \"actor\" || reason == \"stop\" || reason == \"exit\"")
+            )
+            assertTrue(
+                "$relative must trace save verdicts and refresh timing",
+                normalized.contains("verdict=bailed bail=") &&
+                    normalized.contains("writtenAtMs=") &&
+                    normalized.contains("deltaMs=")
+            )
+            assertTrue(
+                "$relative credits-tail refresh is still present",
+                normalized.contains(
+                    "isCreditsTail(pos, dur)) { ContinueWatchingRefreshBus.requestRefresh() }"
+                ) ||
+                    normalized.contains(
+                        "isCreditsTail(position, duration)) { " +
+                            "ContinueWatchingRefreshBus.requestRefresh() }"
+                    )
+            )
+            assertTrue(
+                "$relative paused return exit files the ticket fallback position",
+                save.contains("fallbackPositionMs") &&
+                    normalized.contains("if (fromActorReturn)") &&
+                    normalized.contains("fallbackPositionMs =")
+            )
+        }
+    }
+
     private fun source(relative: String): String {
         val file = File(findSourceRoot(), relative)
         assertTrue("source missing: $file", file.isFile)

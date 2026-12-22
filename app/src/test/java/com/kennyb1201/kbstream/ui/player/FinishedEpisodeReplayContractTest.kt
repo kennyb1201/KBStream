@@ -232,12 +232,12 @@ class FinishedEpisodeReplayContractTest {
         // The two early returns are what a rewind hits first (a position at 0):
         // they must not abandon the write for a session that has finished.
         assertTrue(
-            "a zero-duration finished session must still be written",
-            save.contains("if (dur == null && !sessionCompleted) return")
+            "a zero-duration finished session (or a paused actor-return fallback) must still be written",
+            save.contains("if (dur == null && !sessionCompleted && !allowFallback)")
         )
         assertTrue(
             "and so must one whose playhead is back at the start",
-            save.contains("if (pos < MIN_RESUME_POSITION_MS && !sessionCompleted) return")
+            save.contains("if (pos < MIN_RESUME_POSITION_MS && !sessionCompleted && !allowFallback)")
         )
     }
 
