@@ -514,6 +514,7 @@ private fun SettingsPaneContentMobile(
                         onOpenBingeCatPublicLists = onOpenBingeCatPublicLists,
                         onOpenPublicLists = onOpenPublicLists,
                         onOpenProfiles = onOpenProfiles,
+                        onOpenGuideSetup = onOpenGuideSetup,
                         onOpenTorBoxFile = onOpenTorBoxFile
                     )
 
@@ -1135,6 +1136,7 @@ private fun IntegrationsPaneMobile(
     onOpenBingeCatPublicLists: () -> Unit,
     onOpenPublicLists: (String) -> Unit,
     onOpenProfiles: () -> Unit,
+    onOpenGuideSetup: () -> Unit,
     onOpenTorBoxFile: (
         type: String,
         id: String,

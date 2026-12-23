@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -464,7 +465,7 @@ private fun PickerHeader(
 @Composable
 private fun <T> PickerChipRow(
     options: List<T>,
-    label: (T) -> String,
+    label: @Composable (T) -> String,
     selected: T,
     onSelect: (T) -> Unit,
     /** One requester per chip, in the order [options] is drawn. */
@@ -1095,28 +1096,30 @@ private fun localizedPickerReason(candidate: PickerCandidate, filters: PickerFil
 }
 
 @Composable
-private fun localizedPickerEmptyHint(filters: PickerFilters): String = when {
-    filters.runtime != PickerRuntime.ANY && filters.mood != PickerMood.ANY ->
-        stringResource(
-            R.string.picker_empty_runtime_mood,
-            runtimeLabel(filters.runtime),
-            moodLabel(filters.mood),
-            runtimeLabel(filters.runtime.looser)
-        )
-    filters.runtime != PickerRuntime.ANY ->
-        stringResource(
-            R.string.picker_empty_runtime,
-            runtimeLabel(filters.runtime),
-            runtimeLabel(filters.runtime.looser)
-        )
-    filters.mood != PickerMood.ANY ->
-        stringResource(R.string.picker_empty_mood, moodLabel(filters.mood))
-    filters.sources != PickerSource.defaults ->
-        stringResource(
-            R.string.picker_empty_sources,
-            filters.sources.joinToString(", ") { sourceLabel(it) }
-        )
-    else -> stringResource(R.string.picker_empty_all)
+private fun localizedPickerEmptyHint(filters: PickerFilters): String {
+    val sourceNames = buildList {
+        filters.sources.forEach { add(sourceLabel(it)) }
+    }.joinToString(", ")
+    return when {
+        filters.runtime != PickerRuntime.ANY && filters.mood != PickerMood.ANY ->
+            stringResource(
+                R.string.picker_empty_runtime_mood,
+                runtimeLabel(filters.runtime),
+                moodLabel(filters.mood),
+                runtimeLabel(filters.runtime.looser)
+            )
+        filters.runtime != PickerRuntime.ANY ->
+            stringResource(
+                R.string.picker_empty_runtime,
+                runtimeLabel(filters.runtime),
+                runtimeLabel(filters.runtime.looser)
+            )
+        filters.mood != PickerMood.ANY ->
+            stringResource(R.string.picker_empty_mood, moodLabel(filters.mood))
+        filters.sources != PickerSource.defaults ->
+            stringResource(R.string.picker_empty_sources, sourceNames)
+        else -> stringResource(R.string.picker_empty_all)
+    }
 }
 
 /**

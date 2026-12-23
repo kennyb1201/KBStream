@@ -463,7 +463,7 @@ class EpgRefreshWorker(
                                 sourceIndex,
                                 EpgRefreshDiagnostics.SourceOutcome.SKIPPED
                             )
-                            stoppedSources = results.sortedBy { it.sourceIndex }
+                            stoppedSources = results.sortedBy { it.index }
                         }
                         Log.i(
                             TAG,
@@ -550,7 +550,7 @@ class EpgRefreshWorker(
                                     // The class only: a message can carry the source URL.
                                     error::class.java.simpleName
                                 )
-                                stoppedSources = results.sortedBy { it.sourceIndex }
+                                stoppedSources = results.sortedBy { it.index }
                                 stoppedImported = importedCount.get()
                             }
                             Log.w(
@@ -563,7 +563,7 @@ class EpgRefreshWorker(
             }.awaitAll()
         }
         val imported = importedCount.get()
-        val sortedResults = results.sortedBy { it.sourceIndex }
+        val sortedResults = results.sortedBy { it.index }
         stoppedSources = sortedResults
         stoppedImported = imported
         inFlightIndex = 0

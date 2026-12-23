@@ -2123,6 +2123,7 @@ internal fun GuideGridView(
                         // the walk (2026-12-07).
                         headerVisitHeld = false
                     },
+                    groupLabel = groupLabel,
                 )
             }
 
@@ -2508,6 +2509,7 @@ private fun GroupsSidebar(
     requesters: MutableMap<String, FocusRequester>,
     onKey: (Int, Key) -> Boolean,
     onRowFocus: () -> Unit,
+    groupLabel: (String) -> String = { it },
 ) {
     Column(
         modifier = Modifier
@@ -3003,13 +3005,6 @@ internal fun ProgramCell(
         gapOnlyRow = gapOnlyRow,
         gapText = stringResource(R.string.guide_grid_no_program)
     )
-    val spoken = buildList {
-        if (channelName.isNotBlank()) add(channelName)
-        add(readableTitle)
-        add(formatTimeRange(cell.startUtcMillis, cell.endUtcMillis, use24Hour))
-        if (isLive) add(stringResource(R.string.guide_on_now))
-        if (reminderSet) add(stringResource(R.string.guide_grid_reminder_set))
-    }.joinToString(" · ")
     val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
     val width = widthDp.dp
     // F7.3: per-cell derived state - only a cell whose live/score status
@@ -3036,6 +3031,13 @@ internal fun ProgramCell(
     val reminderSet = score == null && !cell.isGap && reminderKeys.contains(
         ReminderRules.reminderKey(channelId, cell.startUtcMillis)
     )
+    val spoken = buildList {
+        if (channelName.isNotBlank()) add(channelName)
+        add(readableTitle)
+        add(formatTimeRange(cell.startUtcMillis, cell.endUtcMillis, use24Hour))
+        if (isLive) add(stringResource(R.string.guide_on_now))
+        if (reminderSet) add(stringResource(R.string.guide_grid_reminder_set))
+    }.joinToString(" · ")
     val animatedFill by animateFloatAsState(
         targetValue = fillFraction,
         animationSpec = tween(durationMillis = 240),

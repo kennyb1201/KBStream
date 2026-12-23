@@ -8,7 +8,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.iptv.IptvReminderStore
 import com.kennyb1201.kbstream.data.notifications.ReminderNotifier
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
@@ -75,7 +75,7 @@ class ReminderWorker(
 
         /** Arms (or re-arms) the job for one reminder at its start time. */
         fun arm(context: Context, reminderKey: String, startUtcMillis: Long) {
-            val profileId = ProfileManager.activeProfileId(context)
+            val profileId = ProfileStorage.activeProfileId(context)
             runCatching {
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     workName(reminderKey, profileId),
@@ -101,7 +101,7 @@ class ReminderWorker(
         fun cancel(context: Context, reminderKey: String) {
             runCatching {
                 WorkManager.getInstance(context).cancelUniqueWork(
-                    workName(reminderKey, ProfileManager.activeProfileId(context))
+                    workName(reminderKey, ProfileStorage.activeProfileId(context))
                 )
             }
         }

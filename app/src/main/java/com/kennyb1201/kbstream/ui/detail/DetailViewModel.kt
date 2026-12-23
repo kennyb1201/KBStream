@@ -3691,9 +3691,10 @@ for ((metaAddon, response, error) in probeResults) {
                         if (collectionId != null) {
                             runCatchingCancellable { tmdbRepository.getCollection(collectionId) }
                                 .onSuccess { collection ->
+                                    val loaded = collection ?: return@onSuccess
                                     val hiddenKeys = HiddenTitles.keys(app)
                                     val onlyLanguage = AppLanguage.browseFilter(app)
-                                    var parts = collection.parts.filter { part ->
+                                    var parts = loaded.parts.filter { part ->
                                         val title = part.title ?: part.name.orEmpty()
                                         val hidden = HiddenTitles.hides(
                                             hiddenKeys,
@@ -3715,7 +3716,7 @@ for ((metaAddon, response, error) in probeResults) {
                                             it.id to "movie"
                                         }
                                     }
-                                    _collection.value = collection.copy(parts = parts)
+                                    _collection.value = loaded.copy(parts = parts)
                                 }
                         }
                         refreshPosterWatchedStatus(normalizedType)

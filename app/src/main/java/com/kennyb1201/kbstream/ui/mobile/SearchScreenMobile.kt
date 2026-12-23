@@ -532,15 +532,15 @@ fun SearchScreenMobile(
                     }
                 }
 
-                val statusText = when {
-                    isLoading -> stringResource(R.string.search_searching)
-                    query.isBlank() -> ""
-                    shownCount == 1 -> stringResource(R.string.search_one_match)
-                    shownCount > 1 -> stringResource(R.string.search_matches, shownCount)
-                    else -> ""
-                }
-                if (statusText.isNotBlank()) {
+                if (isLoading || shownCount > 0) {
                     item(key = "status") {
+                        val statusText = when {
+                            isLoading -> stringResource(R.string.search_searching)
+                            query.isBlank() -> ""
+                            shownCount == 1 -> stringResource(R.string.search_one_match)
+                            shownCount > 1 -> stringResource(R.string.search_matches, shownCount)
+                            else -> ""
+                        }
                         Column(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)

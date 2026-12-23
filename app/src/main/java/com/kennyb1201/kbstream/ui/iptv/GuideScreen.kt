@@ -1164,6 +1164,7 @@ fun GuideScreen(
     // placement below IS the screen, and Back already treats it that way. The
     // flag now means only what its name says - the viewer asked for the panel.
     var showSetup by remember { mutableStateOf(false) }
+    var showHiddenManager by remember { mutableStateOf(false) }
     LaunchedEffect(guideSetupLocked) {
         if (guideSetupLocked) {
             showSetup = false
@@ -1171,7 +1172,6 @@ fun GuideScreen(
             GuideSetupRequest.clear()
         }
     }
-    var showHiddenManager by remember { mutableStateOf(false) }
     LaunchedEffect(
         guideView,
         groupedChannels.isEmpty(),
@@ -2925,8 +2925,7 @@ Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SetupPanel(
     playlistUrl: String,
@@ -4503,7 +4502,6 @@ private fun InlineErrorChip(
 }
 
 @Composable
-@Composable
 private fun HeaderEpgTrustDialog(
     url: String,
     onAdd: () -> Unit,
@@ -4529,6 +4527,7 @@ private fun HeaderEpgTrustDialog(
     }
 }
 
+@Composable
 private fun rememberNowMillis(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 

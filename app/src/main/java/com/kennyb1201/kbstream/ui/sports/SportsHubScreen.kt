@@ -100,6 +100,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -495,6 +496,7 @@ fun SportsHubScreen(
     // that is already composed claims focus on the first pass, as it always
     // did.
     var entryFocusPlacements by remember { mutableStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
     LaunchedEffect(
         leagues,
         selectedPath,
@@ -533,7 +535,6 @@ fun SportsHubScreen(
     // what is already loaded, so nothing here belongs in the data layer, and
     // nothing here can fetch. The query is dropped with the composition, like
     // any other scroll position.
-    var searchQuery by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     var searchEditing by remember { mutableStateOf(false) }
     // Hung on the field to end its editing session when this screen decides a
@@ -1124,7 +1125,10 @@ fun SportsHubScreen(
                         message = if (nextKickoff != null) {
                             stringResource(
                                 R.string.sports_next_kickoff,
-                                DateFormats.time(nextKickoff, rememberUse24HourClock())
+                                DateFormats.time(
+                                    nextKickoff,
+                                    DateFormats.clock(rememberUse24HourClock())
+                                )
                             )
                         } else {
                             stringResource(R.string.sports_nothing_live_now)
@@ -4565,6 +4569,7 @@ private fun TournamentDetailSheet(
 ) {
     val watchButton = remember { FocusRequester() }
     val closeButton = remember { FocusRequester() }
+    val reminderFocus = remember { FocusRequester() }
     val channel = channels.firstOrNull()
     val backups = channels.drop(1)
     // The game sheet's own explicit D-pad walk, for the same reason: the pills
@@ -4897,6 +4902,7 @@ private fun GameDetailSheet(
     onClose: () -> Unit,
 ) {
     val watchButton = remember { FocusRequester() }
+    val closeButton = remember { FocusRequester() }
     val reminderFocus = remember { FocusRequester() }
     val reminderActionable = !editingLocked && remindersEnabled && leagueEnabled
     val schedulable = listOf(game.away, game.home)

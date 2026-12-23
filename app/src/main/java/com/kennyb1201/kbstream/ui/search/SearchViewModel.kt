@@ -2202,7 +2202,7 @@ class SearchViewModel @Inject constructor(
         _studioHasMore.value = studioCompanyAll.size > studioLimit || studioPage < studioTotalPages
     }
 
-    private fun publishCollections() {
+    private suspend fun publishCollections() {
         val visible = collectionAll.take(collectionLimit)
         _collectionResults.value = if (tmdbRepository.kidsMaxAge() == null) {
             visible
@@ -2213,7 +2213,7 @@ class SearchViewModel @Inject constructor(
             collectionAll.size > collectionLimit || collectionPage < collectionTotalPages
     }
 
-    private fun publishKeywords() {
+    private suspend fun publishKeywords() {
         val visible = keywordAll.take(keywordLimit)
         _keywordResults.value = if (tmdbRepository.kidsMaxAge() == null) {
             visible

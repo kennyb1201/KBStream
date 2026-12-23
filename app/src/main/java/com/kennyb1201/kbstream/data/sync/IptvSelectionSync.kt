@@ -51,7 +51,7 @@ object IptvSelectionSync {
         after: Set<String>,
         now: Long = System.currentTimeMillis()
     ) {
-        val touched = before xor after
+        val touched = (before - after) + (after - before)
         if (touched.isEmpty()) return
         val times = readTimes(prefs, setKey).toMutableMap()
         touched.forEach { times[it] = now }

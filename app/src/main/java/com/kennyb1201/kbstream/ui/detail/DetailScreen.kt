@@ -2890,7 +2890,7 @@ fun DetailScreen(
             tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
             fanart = fanartMediaArt,
             tvdb = tvdbArt,
-            title = context.getString(R.string.detail_media_backdrop)
+            title = mediaArtContext.getString(R.string.detail_media_backdrop)
         )
     }
     val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
@@ -2898,39 +2898,39 @@ fun DetailScreen(
             tmdb = tmdbDetail?.images?.posters.orEmpty(),
             fanart = fanartMediaArt,
             tvdb = tvdbArt,
-            title = context.getString(R.string.detail_media_poster)
+            title = mediaArtContext.getString(R.string.detail_media_poster)
         )
     }
     val mediaBanners = remember(fanartMediaArt) {
         DetailMediaArt.banners(
             fanartMediaArt,
-            title = context.getString(R.string.detail_media_banner),
-            movieArtReason = context.getString(R.string.detail_media_movie_art_unused)
+            title = mediaArtContext.getString(R.string.detail_media_banner),
+            movieArtReason = mediaArtContext.getString(R.string.detail_media_movie_art_unused)
         )
     }
     val mediaThumbs = remember(fanartMediaArt) {
         DetailMediaArt.thumbs(
             fanartMediaArt,
-            title = context.getString(R.string.detail_media_thumb)
+            title = mediaArtContext.getString(R.string.detail_media_thumb)
         )
     }
     val mediaClearart = remember(fanartMediaArt) {
         DetailMediaArt.clearart(
             fanartMediaArt,
-            title = context.getString(R.string.detail_media_clearart)
+            title = mediaArtContext.getString(R.string.detail_media_clearart)
         )
     }
     val mediaCharacterArt = remember(fanartMediaArt) {
         DetailMediaArt.characterArt(
             fanartMediaArt,
-            title = context.getString(R.string.detail_media_character_art)
+            title = mediaArtContext.getString(R.string.detail_media_character_art)
         )
     }
     val mediaDiscArt = remember(fanartMediaArt) {
         DetailMediaArt.discArt(
             fanartMediaArt,
-            title = context.getString(R.string.detail_media_disc_art),
-            discReason = context.getString(R.string.detail_media_disc_art_unused)
+            title = mediaArtContext.getString(R.string.detail_media_disc_art),
+            discReason = mediaArtContext.getString(R.string.detail_media_disc_art_unused)
         )
     }
 
@@ -11028,10 +11028,10 @@ fun DetailScreen(
                         // Details has no sentence: its facts and ratings are
                         // leaf surfaces, and an empty Details tab is exactly
                         // what the content sink is for (acceptance 6).
-                        val emptyTabMessage = when (activeTab) {
+                        val emptyTabRes = when (activeTab) {
                             DetailTab.EPISODES ->
                                 if (!pageRowPresence.hasEpisodesRow) {
-                                    DetailTabChain.placeholder(
+                                    DetailTabChain.placeholderRes(
                                         activeTab,
                                         rowsStillArriving()
                                     )
@@ -11047,13 +11047,13 @@ fun DetailScreen(
                                     mdbListRatings?.hasAny != true &&
                                     (tmdbDetail?.voteAverage ?: 0.0) <= 0.0
                                 ) {
-                                    DetailTabChain.placeholder(activeTab, false)
+                                    DetailTabChain.placeholderRes(activeTab, false)
                                 } else {
                                     null
                                 }
                             DetailTab.RATINGS ->
                                 if (!ratingsHasScores) {
-                                    DetailTabChain.placeholder(
+                                    DetailTabChain.placeholderRes(
                                         activeTab,
                                         rowsStillArriving()
                                     )
@@ -11066,7 +11066,7 @@ fun DetailScreen(
                                     m.cast.isNullOrEmpty() &&
                                     m.director.isNullOrEmpty()
                                 ) {
-                                    DetailTabChain.placeholder(
+                                    DetailTabChain.placeholderRes(
                                         activeTab,
                                         rowsStillArriving()
                                     )
@@ -11078,7 +11078,7 @@ fun DetailScreen(
                                     !pageRowPresence.hasCollectionRow &&
                                     !pageRowPresence.hasMoreLikeThisRow
                                 ) {
-                                    DetailTabChain.placeholder(
+                                    DetailTabChain.placeholderRes(
                                         activeTab,
                                         rowsStillArriving()
                                     )
@@ -11092,7 +11092,7 @@ fun DetailScreen(
                             DetailTab.REVIEWS -> null
                             DetailTab.MEDIA ->
                                 if (!pageRowPresence.hasMediaRow) {
-                                    DetailTabChain.placeholder(
+                                    DetailTabChain.placeholderRes(
                                         activeTab,
                                         rowsStillArriving()
                                     )
@@ -11100,13 +11100,13 @@ fun DetailScreen(
                                     null
                                 }
                         }
-                        if (emptyTabMessage != null) {
+                        if (emptyTabRes != null) {
                             item(
                                 key = "tabplaceholder:${activeTab.name}",
                                 contentType = "status"
                             ) {
                                 Text(
-                                    text = emptyTabMessage,
+                                    text = stringResource(emptyTabRes),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(
@@ -13281,7 +13281,7 @@ private fun MediaTabStrip(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = stringResource(tab.labelRes).uppercase(Locale.US),
+                    text = tab.label.uppercase(Locale.US),
                     color = if (active) KBAccent else KBTextLo,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,

@@ -76,7 +76,6 @@ import com.kennyb1201.kbstream.ui.iptv.halfHourStripeEven
 import com.kennyb1201.kbstream.ui.iptv.guideRowGuideState
 import com.kennyb1201.kbstream.ui.iptv.cellWidthDp
 import com.kennyb1201.kbstream.ui.iptv.formatTimeRange
-import com.kennyb1201.kbstream.ui.iptv.guideChannelKey
 import com.kennyb1201.kbstream.ui.iptv.guideGridRowHeightDp
 import com.kennyb1201.kbstream.ui.iptv.gridCellTitle
 import com.kennyb1201.kbstream.ui.iptv.gridContentWidthDp
@@ -166,7 +165,7 @@ internal fun GuideGridMobileView(
     // channel's row when the new category contains it.
     LaunchedEffect(items, landingChannelKey) {
         val wanted = landingChannelKey ?: return@LaunchedEffect
-        val index = items.indexOfFirst { it.channelKey() == wanted }
+        val index = items.indexOfFirst { guideChannelKey(it) == wanted }
         if (index >= 0) listState.scrollToItem(index)
     }
     // G4: only an untouched timeline follows the clock. A drag marks it

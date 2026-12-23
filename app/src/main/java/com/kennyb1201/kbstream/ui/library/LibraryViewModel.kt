@@ -3325,7 +3325,8 @@ class LibraryViewModel @Inject constructor(
      * that KNOW only one list's rows moved pass the narrow set - see the
      * enrichment publish and [com.kennyb1201.kbstream.data.library.LibraryModels].
      */
-    private fun pushDisplay(sections: Set<DisplaySection> = ALL_SECTIONS) {
+    private fun pushDisplay(touched: Set<DisplaySection>? = ALL_SECTIONS) {
+        val sections = touched ?: ALL_SECTIONS
         val state = _uiState.value
         val sort = state.sort
         val ascending = state.sortAscending

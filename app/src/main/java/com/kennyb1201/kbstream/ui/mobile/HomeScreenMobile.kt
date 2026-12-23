@@ -219,6 +219,7 @@ import com.kennyb1201.kbstream.ui.home.UpNextBadge
 import com.kennyb1201.kbstream.ui.home.UpNextItem
 import com.kennyb1201.kbstream.ui.home.UpcomingEpisode
 import com.kennyb1201.kbstream.ui.home.UpNextWatchedTarget
+import com.kennyb1201.kbstream.ui.home.upNextWatchedTarget
 import com.kennyb1201.kbstream.ui.home.formatTimeLeft
 import com.kennyb1201.kbstream.ui.home.heroMetaLineParts
 import com.kennyb1201.kbstream.ui.home.localizedHomeStatus
@@ -2665,6 +2666,7 @@ private fun MobileHero(
      */
     onPreviousPage: (() -> Unit)? = null,
     onNextPage: (() -> Unit)? = null,
+    onPillUpPressed: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -4236,8 +4238,8 @@ internal fun MobileBillboard(
                 val sweep = remember(index) { billboardSweep(index) }
                 MobileHero(
                     meta = page.meta,
-                    isWatched = isWatched(page.meta),
-                    isPartiallyWatched = isPartiallyWatched(page.meta),
+                    isWatched = isWatched(page.preview),
+                    isPartiallyWatched = isPartiallyWatched(page.preview),
                     yearRange = page.yearRange,
                     statusLabel = localizedHomeStatus(page.statusLabel),
                     settled = page.settled,
@@ -4314,6 +4316,7 @@ internal fun MobileBillboard(
                     } else {
                         null
                     },
+                    onPillUpPressed = onPillUpPressed,
                     onClick = { onDetails(page) }
                 )
             }

@@ -351,6 +351,10 @@ class M3uParser {
         val QUOTED_ATTR = Regex("""([\w-]+)=(?:"([^"]*)"|'([^']*)')""")
         val BARE_ATTR = Regex("""([\w-]+)=([^\s,]+)""")
         val ANY_ATTR = Regex("""[\w-]+=(?:"[^"]*"|'[^']*'|[^\s,]+)""")
+
+        /** A6: the legacy URL-derived id, used only to migrate stored keys. */
+        fun legacyUrlChannelId(name: String, streamUrl: String): String =
+            "url:${UUID.nameUUIDFromBytes("$name|$streamUrl".toByteArray())}"
     }
 
     private fun firstNonBlank(vararg values: String?): String? =
@@ -372,11 +376,6 @@ class M3uParser {
         else -> "name:${UUID.nameUUIDFromBytes("${name.trim().lowercase(Locale.US)}|${groupTitle.orEmpty().trim().lowercase(Locale.US)}".toByteArray())}"
     }
 
-    companion object {
-        /** A6: the legacy URL-derived id, used only to migrate stored keys. */
-        fun legacyUrlChannelId(name: String, streamUrl: String): String =
-            "url:${UUID.nameUUIDFromBytes("$name|$streamUrl".toByteArray())}"
-    }
 
     /**
      * Guarantees every channel id emitted by this parse is unique, without

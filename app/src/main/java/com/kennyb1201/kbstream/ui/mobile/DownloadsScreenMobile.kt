@@ -84,6 +84,7 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
         val context = LocalContext.current
         val records = rememberDownloadRecords()
         val scope = rememberCoroutineScope()
+        var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
 
         Column(
             modifier = Modifier
@@ -96,7 +97,6 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                 onBack = onBack
             )
 
-            var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
                 state = listState,

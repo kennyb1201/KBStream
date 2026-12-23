@@ -427,7 +427,7 @@ class SimklRepository(
     suspend fun getWatchlistItems(): List<LibraryItem> = getWatchlistRead().items
 
     suspend fun getWatchlistRead(): WatchlistRead {
-        if (!isConfigured() || !hasToken()) return emptyList()
+        if (!isConfigured() || !hasToken()) return WatchlistRead(emptyList())
         val token = requireAccessToken()
 
         val cached = cachedWatchlistSnapshot
@@ -492,8 +492,8 @@ class SimklRepository(
         if (!SimklDailyBudget.allows(SimklBudgetLeg.WATCHLIST)) {
             return cachedWatchlistSnapshot
                 ?.takeIf { cachedWatchlistToken == token }
-                ?.let { watchlistItemsFrom(it) }
-                .orEmpty()
+                ?.let { WatchlistRead(watchlistItemsFrom(it)) }
+                ?: WatchlistRead(emptyList())
         }
 
         val moviesResponse =

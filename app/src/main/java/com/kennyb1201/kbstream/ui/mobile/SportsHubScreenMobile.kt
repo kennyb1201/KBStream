@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -702,7 +703,10 @@ fun SportsHubScreenMobile(
                             message = if (nextKickoff != null) {
                                 stringResource(
                                     R.string.sports_next_kickoff,
-                                    DateFormats.time(nextKickoff, rememberUse24HourClock())
+                                    DateFormats.time(
+                                        nextKickoff,
+                                        DateFormats.clock(rememberUse24HourClock())
+                                    )
                                 )
                             } else {
                                 stringResource(R.string.sports_nothing_live_now)

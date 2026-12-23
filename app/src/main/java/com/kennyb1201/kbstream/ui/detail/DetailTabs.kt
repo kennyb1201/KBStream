@@ -262,8 +262,7 @@ internal object DetailTabChain {
      * Details has no message: its facts and ratings are leaf surfaces, and an
      * empty Details tab is the case the content sink exists for (acceptance 6).
      */
-    @Composable
-    fun placeholder(tab: DetailTab, loading: Boolean): String? {
+    fun placeholderRes(tab: DetailTab, loading: Boolean): Int? {
         val res = when (tab) {
             DetailTab.DETAILS -> return null
             DetailTab.EPISODES -> if (loading) {
@@ -297,8 +296,12 @@ internal object DetailTabChain {
                 R.string.detail_placeholder_media_empty
             }
         }
-        return stringResource(res)
+        return res
     }
+
+    @Composable
+    fun placeholder(tab: DetailTab, loading: Boolean): String? =
+        placeholderRes(tab, loading)?.let { stringResource(it) }
 
     /**
      * The rows of [tab], in the shape the existing vertical chain reads.

@@ -10,6 +10,9 @@ import com.kennyb1201.kbstream.data.db.DB_SWAP_RETRY_LONG_ATTEMPTS
 import com.kennyb1201.kbstream.data.db.isTransientDatabaseError
 import com.kennyb1201.kbstream.data.db.withDatabaseSwapRetry
 import com.kennyb1201.kbstream.data.iptv.EpgMatchType
+import com.kennyb1201.kbstream.data.iptv.PendingChannelTune
+import com.kennyb1201.kbstream.data.iptv.epgIdCandidates
+import com.kennyb1201.kbstream.data.iptv.epgNameCandidates
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
@@ -3232,8 +3235,9 @@ class IptvViewModel @Inject constructor(
             // I4: sources import in parallel, each with its own watchdog and
             // error isolation. One dead source cannot delay a healthy sibling.
             kotlinx.coroutines.coroutineScope {
+                val parallel = this
                 urls.mapIndexed { index, url ->
-                    kotlinx.coroutines.async {
+                    parallel.async {
                         GuideImportProgress.startSource(index + 1)
                         try {
                             // Watched: a source that stops sending data is aborted and
@@ -3594,9 +3598,9 @@ class IptvViewModel @Inject constructor(
         )
         val edit = guidePrefs.edit()
         var changed = false
-        guidePrefs.getStringSet("favorites", emptySet())?.toSet().orEmpty()
+        guidePrefs.getStringSet("favorites", emptySet<String>())?.toSet().orEmpty()
             .map { remap[it] ?: it }.toSet().let { next ->
-                if (next != guidePrefs.getStringSet("favorites", emptySet())?.toSet().orEmpty()) {
+                if (next != guidePrefs.getStringSet("favorites", emptySet<String>())?.toSet().orEmpty()) {
                     edit.putStringSet("favorites", next)
                     changed = true
                 }
@@ -3612,9 +3616,9 @@ class IptvViewModel @Inject constructor(
                     changed = true
                 }
             }
-        guidePrefs.getStringSet("recent_channels", emptySet())?.toSet().orEmpty()
+        guidePrefs.getStringSet("recent_channels", emptySet<String>())?.toSet().orEmpty()
             .map { remap[it] ?: it }.toSet().let { next ->
-                if (next != guidePrefs.getStringSet("recent_channels", emptySet())?.toSet().orEmpty()) {
+                if (next != guidePrefs.getStringSet("recent_channels", emptySet<String>())?.toSet().orEmpty()) {
                     edit.putStringSet("recent_channels", next)
                     changed = true
                 }
