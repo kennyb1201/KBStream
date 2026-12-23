@@ -18,6 +18,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 
 internal fun Modifier.episodeRowSemantics(actions: List<KBCustomAction>): Modifier =
     kbCustomActions(actions)
@@ -274,6 +275,7 @@ internal fun DetailEpisodeMenuOverlay(
 
             add(
                 PosterContextAction(
+                    menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                     label = stringResource(R.string.detail_play_from_beginning),
                     description =
                         stringResource(R.string.detail_start_this_episode_over_from_the_beginning)
@@ -331,6 +333,7 @@ internal fun DetailEpisodeMenuOverlay(
 
             add(
                 PosterContextAction(
+                    menuId = PosterMenuActionId.PLAY_MANUALLY,
                     label = stringResource(R.string.detail_play_manually)
                 ) {
                     val selected = target
@@ -393,6 +396,9 @@ internal fun DetailEpisodeMenuOverlay(
                                         }
                         )
 
+                    com.kennyb1201.kbstream.ui.components.ManualSourceSelection.request(
+                        "series:${selected.streamId}"
+                    )
                     onNavigateStreams(
                         episodePlayTarget,
                         id,

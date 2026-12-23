@@ -349,7 +349,7 @@ class M3uParserTest {
     // ── Identity ─────────────────────────────────────────────────────────
 
     @Test
-    fun `an entry with no identifying attributes gets a stable url-derived id`() {
+    fun `an entry with no identifying attributes gets a stable name-derived id`() {
         val body = """
             #EXTM3U
             #EXTINF:-1,Nameless Source
@@ -362,7 +362,7 @@ class M3uParserTest {
         val second = parse(body).channels.single().id
 
         assertEquals(first, second)
-        assertTrue(first.startsWith("url:"))
+        assertTrue(first.startsWith("name:"))
     }
 
     @Test

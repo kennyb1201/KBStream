@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.iptv
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
@@ -23,6 +24,10 @@ object IptvHttpClient {
 
     /** The status a guide server answers when the stored validators still hold. */
     private const val HTTP_NOT_MODIFIED = 304
+
+    /** I4: hard caps so a hostile or broken feed cannot exhaust memory. */
+    private const val MAX_PLAYLIST_BYTES = 32 * 1024 * 1024
+    private const val MAX_GUIDE_BYTES = 150 * 1024 * 1024
 
     /**
      * The longest a single call may take — connect, download, and the parse
@@ -132,18 +137,24 @@ object IptvHttpClient {
             // `ByteArray?.orEmpty()` does not exist in the stdlib (the
             // primitive arrays have no such overload), so the empty fallback
             // is explicit.
-            val raw = response.body?.bytes() ?: ByteArray(0)
+            val raw = response.body?.let { body ->
+                body.byteStream().use { readCapped(it, MAX_PLAYLIST_BYTES) }
+            } ?: ByteArray(0)
             val decoded = if (raw.size >= 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
                 runCatching {
-                    GZIPInputStream(ByteArrayInputStream(raw), 64 * 1024)
-                        .use { it.readBytes() }
-                }.getOrDefault(raw)
+                    GZIPInputStream(ByteArrayInputStream(raw), 64 * 1024).use {
+                        readCapped(it, MAX_PLAYLIST_BYTES)
+                    }
+                }.getOrElse { t ->
+                    if (t is PermanentHttpException) throw t
+                    raw
+                }
             } else {
                 raw
             }
             val bodyText = decoded.toString(Charsets.UTF_8)
             if (!response.isSuccessful) {
-                error("HTTP ${response.code} ${response.message}: ${bodyText.take(300)}")
+                throw httpStatusError(response.code, response.message)
             }
             if (bodyText.isBlank()) {
                 error("Empty response body")
@@ -187,8 +198,7 @@ object IptvHttpClient {
                 }
                 val body = response.body ?: error("Empty response body")
                 if (!response.isSuccessful) {
-                    val preview = response.peekBody(4096).string().take(300)
-                    error("HTTP ${response.code} ${response.message}: $preview")
+                    throw httpStatusError(response.code, response.message)
                 }
 
                 val buffered = BufferedInputStream(body.byteStream(), 64 * 1024)
@@ -208,13 +218,18 @@ object IptvHttpClient {
                 val isGzip = isGzipByMagic
 
                 val stream: InputStream =
-                    if (isGzip) GZIPInputStream(buffered, 64 * 1024) else buffered
+                    if (isGzip) {
+                        GZIPInputStream(buffered, 64 * 1024)
+                    } else {
+                        buffered
+                    }
+                val capped = CappedInputStream(stream, MAX_GUIDE_BYTES)
 
                 val responseValidators = GuideCacheValidators(
                     etag = response.header("ETag"),
                     lastModified = response.header("Last-Modified")
                 )
-                val value = stream.use { input -> block(input, responseValidators) }
+                val value = capped.use { input -> block(input, responseValidators) }
                 XmltvFetch.Streamed(
                     value = value,
                     etag = responseValidators.etag,
@@ -258,6 +273,58 @@ object IptvHttpClient {
         }
     }
 
+    private fun httpStatusError(code: Int, message: String): Throwable {
+        val safe = "HTTP $code ${message.orEmpty()}".trim()
+        return if (code in 400..499 && code != 408 && code != 429) {
+            PermanentHttpException(safe)
+        } else {
+            IllegalStateException(safe)
+        }
+    }
+
+    internal class PermanentHttpException(message: String) : Exception(message)
+
+    private fun readCapped(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) throw PermanentHttpException("Response too large")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private class CappedInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Int
+    ) : InputStream() {
+        private var total = 0
+
+        override fun read(): Int {
+            val value = delegate.read()
+            if (value >= 0) {
+                total++
+                if (total > maxBytes) throw PermanentHttpException("Response too large")
+            }
+            return value
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val read = delegate.read(b, off, len)
+            if (read > 0) {
+                total += read
+                if (total > maxBytes) throw PermanentHttpException("Response too large")
+            }
+            return read
+        }
+
+        override fun close() = delegate.close()
+    }
+
     private suspend fun <T> retryWithBackoff(
         maxAttempts: Int,
         initialDelayMs: Long,
@@ -277,6 +344,8 @@ object IptvHttpClient {
                 // the coroutine for another backoff window. Rethrow it so the
                 // cancel propagates like any other suspend call.
                 if (t is CancellationException) throw t
+                // I4: permanent HTTP errors must not burn retries.
+                if (t is PermanentHttpException) throw t
                 lastError = t
                 val isLastAttempt = attempt == maxAttempts - 1
                 if (isLastAttempt) throw t

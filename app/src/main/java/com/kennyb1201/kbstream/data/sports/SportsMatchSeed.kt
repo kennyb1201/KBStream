@@ -156,8 +156,9 @@ internal object SportsMatchSeed {
     }
 
     /**
-     * Partial-slate paint for an incremental refresh: all identity terms must
-     * match and only cards present on the landed slate are seeded.
+     * Partial-slate paint for an incremental refresh: the full key (slate
+     * included) must match, so a flexed-broadcast slate never seeds stale
+     * channels, and only cards present on the landed slate are seeded.
      */
     suspend fun loadForSlate(
         context: Context,
@@ -175,7 +176,7 @@ internal object SportsMatchSeed {
             return null
         }
         if (!isFreshIdentity(store, dayOffset, nowMs)) return null
-        if (!sameIdentityExceptSlate(store.key, expectedKey)) return null
+        if (store.key != expectedKey) return null
         return resolve(store, channelById).filterKeys { it in currentCardIds }
     }
 

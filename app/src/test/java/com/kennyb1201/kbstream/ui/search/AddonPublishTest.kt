@@ -373,8 +373,8 @@ class AddonPublishTest {
     fun `a snapshot and the consolidated list are the same groups, earlier`() {
         val vm = viewModel()
         assertTrue(
-            "the snapshot coalesces the slots the consolidated list is built from",
-            vm.split("coalesceAddonGroups(\n            (0 until slots.length())").size - 1 == 2
+            "the snapshot and consolidated list share the same interleaved, deduped slots",
+            vm.split("dedupAcrossAddonGroups(\n            coalesceAddonGroups(\n                interleaveAddonGroups(").size - 1 == 2
         )
         assertTrue(
             "both publishes take the same rail cap",

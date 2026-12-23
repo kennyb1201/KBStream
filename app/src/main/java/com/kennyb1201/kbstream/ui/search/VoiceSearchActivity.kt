@@ -210,7 +210,8 @@ class VoiceSearchActivity : ComponentActivity() {
         val (allowedMovies, allowedShows) = kidsFilteredTmdbSearch(tmdb, movies, shows)
         val match = pickPlayFromSearchMatch(
             movies = allowedMovies,
-            shows = allowedShows
+            shows = allowedShows,
+            query = query
         ) ?: return null
         // TMDB names the two kinds "movie" / "tv"; the external-id lookup wants
         // the "series" spelling for the second, which is the app's own name for

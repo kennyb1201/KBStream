@@ -378,7 +378,7 @@ class SimklRequestVolumeContractTest {
         )
         assertTrue(
             "the cache answer comes before the reads",
-            watchlist.indexOf("return watchlistItemsFrom(cached)") in
+            watchlist.indexOf("return WatchlistRead(watchlistItemsFrom(cached))") in
                 0 until watchlist.indexOf("api.getWatchlistMovies(")
         )
         assertTrue(

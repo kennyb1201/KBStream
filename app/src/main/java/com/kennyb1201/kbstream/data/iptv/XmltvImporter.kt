@@ -6,8 +6,12 @@ import com.kennyb1201.kbstream.data.iptv.db.EpgProgramEntity
 import com.kennyb1201.kbstream.data.iptv.db.IptvDao
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.SequenceInputStream
+import java.nio.charset.Charset
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -119,9 +123,13 @@ class XmltvImporter(
         // retried onto the same mutex, and surfaced EpgStalledException for a
         // perfectly healthy provider. Publishing "waiting" lets the watchdog
         // suspend its clock until this import has actually begun reading.
+        // I4: serialize only the same source, so one dead source never blocks
+        // another source's import. Different sources can parse and promote in
+        // parallel with independent staging keys and transactions.
+        val sourceMutex = SOURCE_MUTEXES.getOrPut(sourceUrl.trim()) { Mutex() }
         GuideImportProgress.beginWaiting(sourceUrl)
         try {
-            IMPORT_MUTEX.lock()
+            sourceMutex.lock()
         } finally {
             // Ends as soon as the lock is HELD: from here this import is the
             // one reading, and its own watchdog must run.
@@ -130,7 +138,7 @@ class XmltvImporter(
         try {
             importInternal(sourceUrl, input, windowStartMs, windowEndMs, resume, checkpoint)
         } finally {
-            IMPORT_MUTEX.unlock()
+            sourceMutex.unlock()
         }
     }
 
@@ -203,6 +211,27 @@ class XmltvImporter(
         val counting = CountingInputStream(decodedInput)
         xmlInput = counting
 
+        // I1: honour the XML declaration's encoding, not UTF-8 blindly. Probe
+        // the first block, strip a BOM, then replay the prefix through the
+        // sanitizing reader so the parser sees the same bytes as before.
+        val probe = ByteArray(512)
+        var probed = 0
+        while (probed < probe.size) {
+            val read = counting.read(probe, probed, probe.size - probed)
+            if (read < 0) break
+            probed += read
+        }
+        val prefix = probe.copyOf(probed)
+        val (declaredCharset, bomBytes) = detectXmltvCharset(prefix)
+        val replay = if (bomBytes < prefix.size) {
+            SequenceInputStream(
+                ByteArrayInputStream(prefix, bomBytes, prefix.size - bomBytes),
+                counting
+            )
+        } else {
+            counting
+        }
+
         val factory = XmlPullParserFactory.newInstance().apply {
             isNamespaceAware = false
         }
@@ -215,7 +244,7 @@ class XmltvImporter(
             // pass through byte-for-byte.
             setInput(
                 XmltvEntitySanitizingReader(
-                    InputStreamReader(xmlInput, Charsets.UTF_8)
+                    InputStreamReader(replay, declaredCharset)
                 )
             )
         }
@@ -233,6 +262,7 @@ class XmltvImporter(
         var parsedPrograms = 0
         var keptPrograms = 0
         var skippedPrograms = 0
+        var droppedPrograms = 0
 
         // How much is actually IN the staging table: the resumed attempt's rows
         // plus every batch this attempt has flushed. The checkpoint is written
@@ -335,6 +365,16 @@ class XmltvImporter(
         flushChannelBatch()
         flushProgramBatch()
 
+        // I2: prune orphan programmes (their channel is not in this guide) and
+        // collapse duplicate channel/start variants before the swap. The stats
+        // then report what the staging table actually holds, not raw parse hits.
+        EpgWriteGate.holdWhilePlaying()
+        dao.deleteOrphanProgramsForSourceId(stagingSourceId)
+        dao.dedupeProgramsForSourceId(stagingSourceId)
+        val keptBeforeCleanup = keptPrograms
+        keptPrograms = dao.countProgramsForSourceId(stagingSourceId)
+        droppedPrograms = (keptBeforeCleanup - keptPrograms).coerceAtLeast(0)
+
         // Full document parsed: atomically swap the staged rows into the
         // live guide. @Transaction — the old guide is never briefly absent
         // while reads land between the delete and the re-key.
@@ -384,7 +424,15 @@ class XmltvImporter(
         // stores its validators as usual), it is the CONTENT that is empty, and
         // when the feed regenerates its validators change and the next refresh
         // fetches it in full.
-        if (keptPrograms == 0) {
+        // I2 shrink guard: one programme, or a feed that collapsed to less than
+        // a tenth of the live guide in this window, never replaces the full
+        // guide. Keep the last good guide and surface the existing kept-live
+        // status instead of calling a partial feed complete.
+        val suspiciousShrink = liveProgramsInWindow > 1 && (
+            keptPrograms <= 1 ||
+                keptPrograms * SHRINK_GUARD_DENOMINATOR < liveProgramsInWindow
+            )
+        if (keptPrograms == 0 || suspiciousShrink) {
             // The staged rows go, exactly as a failed attempt's are swept at
             // the start of the next one - but now, so the discarded parse
             // cannot sit in the database waiting for that next import.
@@ -394,7 +442,9 @@ class XmltvImporter(
                 parsedPrograms = parsedPrograms,
                 keptPrograms = keptPrograms,
                 skippedPrograms = skippedPrograms,
-                emptyFeedKeptLive = true,
+                droppedPrograms = droppedPrograms,
+                emptyFeedKeptLive = keptPrograms == 0,
+                shrinkGuardKeptLive = suspiciousShrink,
                 resumed = resumeRows.resumed
             )
             logImportEnd(
@@ -412,8 +462,9 @@ class XmltvImporter(
             // built for.
             Log.w(
                 TAG,
-                "IMPORT EMPTY FEED refused source=${Redaction.url(sourceUrl)} " +
-                    "liveProgramsInWindow=$liveProgramsInWindow " +
+                "IMPORT GUARD refused source=${Redaction.url(sourceUrl)} " +
+                    "reason=${if (suspiciousShrink) "shrink" else "empty"} " +
+                    "keptPrograms=$keptPrograms liveProgramsInWindow=$liveProgramsInWindow " +
                     "hadLiveGuide=$hadLiveGuide"
             )
             return refused
@@ -450,6 +501,7 @@ class XmltvImporter(
             parsedPrograms = parsedPrograms,
             keptPrograms = keptPrograms,
             skippedPrograms = skippedPrograms,
+            droppedPrograms = droppedPrograms,
             resumed = resumeRows.resumed
         )
         logImportEnd(
@@ -510,7 +562,8 @@ class XmltvImporter(
             "IMPORT END channels=${stats.parsedChannels} " +
                 "parsedPrograms=${stats.parsedPrograms} " +
                 "keptPrograms=${stats.keptPrograms} " +
-                "skippedPrograms=${stats.skippedPrograms} promoted=$promoted " +
+                "skippedPrograms=${stats.skippedPrograms} " +
+                "droppedPrograms=${stats.droppedPrograms} promoted=$promoted " +
                 "hadLiveGuide=$hadLiveGuide liveProgramsInWindow=$liveProgramsInWindow " +
                 "elapsedMs=$elapsedMs source=${Redaction.url(sourceUrl)}"
         )
@@ -615,7 +668,7 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
             // readProgram/skip both handle END_DOCUMENT, and without the same
             // exit here an unclosed channel would leave the loop calling
             // next() forever - never suspending, so neither cancellation nor
-            // the stall watchdog could stop it, holding IMPORT_MUTEX for the
+            // the stall watchdog could stop it, holding the source mutex for the
             // rest of the process.
             if (nextType == XmlPullParser.END_DOCUMENT) return null
             if (nextType == XmlPullParser.END_TAG && parser.name == "channel") break
@@ -753,8 +806,40 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         }
     }
 
+    /**
+     * I1: read the declared XML encoding from the opening declaration and
+     * return the charset plus how many BOM bytes to skip. Falls back to UTF-8.
+     */
+    private fun detectXmltvCharset(prefix: ByteArray): Pair<Charset, Int> {
+        if (prefix.size >= 2 && prefix[0] == 0xFF.toByte() && prefix[1] == 0xFE.toByte()) {
+            return Charsets.UTF_16LE to 2
+        }
+        if (prefix.size >= 2 && prefix[0] == 0xFE.toByte() && prefix[1] == 0xFF.toByte()) {
+            return Charsets.UTF_16BE to 2
+        }
+        if (
+            prefix.size >= 3 &&
+            prefix[0] == 0xEF.toByte() &&
+            prefix[1] == 0xBB.toByte() &&
+            prefix[2] == 0xBF.toByte()
+        ) {
+            return Charsets.UTF_8 to 3
+        }
+        val head = String(prefix, Charsets.ISO_8859_1)
+        val declared = Regex(
+            "<\\?xml[^>]*encoding\\s*=\\s*[\"']([^\"']+)[\"']",
+            RegexOption.IGNORE_CASE
+        ).find(head)?.groupValues?.getOrNull(1)?.trim()
+        if (!declared.isNullOrEmpty()) {
+            val charset = runCatching { Charset.forName(declared) }.getOrNull()
+            if (charset != null) return charset to 0
+        }
+        return Charsets.UTF_8 to 0
+    }
+
     private companion object {
         const val TAG = "XmltvImporter"
+        const val SHRINK_GUARD_DENOMINATOR = 10
         const val CHANNEL_BATCH_SIZE = 500
         const val PROGRAM_BATCH_SIZE = 1000
         const val CHANNEL_LOG_INTERVAL = 5_000
@@ -778,7 +863,7 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         const val DEFAULT_PAST_WINDOW_MS = EpgWindow.PAST_MS
         const val DEFAULT_FUTURE_WINDOW_MS = EpgWindow.FUTURE_MS
 
-        val IMPORT_MUTEX = Mutex()
+        val SOURCE_MUTEXES = ConcurrentHashMap<String, Mutex>()
 
         var dateParseFailureLogsRemaining = MAX_DATE_PARSE_FAILURE_LOGS
     }
@@ -799,6 +884,8 @@ data class GuideImportStats(
     val parsedPrograms: Int = 0,
     val keptPrograms: Int = 0,
     val skippedPrograms: Int = 0,
+    /** I2/I6: duplicates or orphan rows removed before promotion. */
+    val droppedPrograms: Int = 0,
     /**
      * True when this parse kept NO programs, so the swap was refused and the
      * live guide left in place (see the empty-feed guard in
@@ -812,6 +899,9 @@ data class GuideImportStats(
      */
     val emptyFeedKeptLive: Boolean = false,
 
+    /** I2: a one-programme or implausibly small feed was refused; live kept. */
+    val shrinkGuardKeptLive: Boolean = false,
+
     /**
      * True when this attempt continued a stopped one instead of starting over:
      * its staged rows were kept and the document's first rows were skipped.
@@ -820,4 +910,7 @@ data class GuideImportStats(
      * question is whether the retry picked the import up or began it again.
      */
     val resumed: Boolean = false
-)
+) {
+    /** True when either guard refused the import and kept the live guide. */
+    val keptLiveByGuard: Boolean get() = emptyFeedKeptLive || shrinkGuardKeptLive
+}

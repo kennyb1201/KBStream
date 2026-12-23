@@ -14,6 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -47,7 +50,12 @@ fun KBSwitch(
             onValueChange = onCheckedChange
         )
     } else {
-        modifier
+        // The surrounding row owns the press, but the switch still announces
+        // its on/off state to TalkBack.
+        modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        }
     }
     Box(
         contentAlignment = Alignment.CenterStart,

@@ -141,10 +141,11 @@ class HomeColdStartPaintFirstContractTest {
     fun `the hidden set is read once per batch, not inside the legs`() {
         val vm = source(VIEW_MODEL)
         assertEquals(
-            "one read in the batch, one in the custom-catalog loader, and the two " +
-                "kids self-heal reads (watchdog visible check and targeted retry) - " +
-                "a read inside a pinned leg would let a mid-build toggle split the legs",
-            4,
+            "one read before the fan-out hides add-on catalogs, one in the batch, " +
+                "one in the custom-catalog loader, and the two kids self-heal reads " +
+                "(watchdog visible check and targeted retry) - a read inside a pinned " +
+                "leg would let a mid-build toggle split the legs",
+            5,
             Regex("hiddenSet").findAll(vm).count()
         )
         listOf(
@@ -285,7 +286,7 @@ class HomeColdStartPaintFirstContractTest {
         assertTrue(
             "the catalog snapshot must be per profile + ceiling",
             vm.contains(
-                "HomeCatalogSnapshot.scopeOf(\n                        profileId = profileIdAtStart.orEmpty(),\n                        kidsCeiling = tmdbRepository.kidsMaxAge() != null"
+                "HomeCatalogSnapshot.scopeOf(\n                        profileId = profileIdAtStart.orEmpty(),\n                        kidsCeiling = tmdbRepository.kidsMaxAge() != null,\n                        ceiling = tmdbRepository.kidsMaxAge(),\n                        languageTag = AppLanguage.preferredContentLanguage(getApplication())"
             )
         )
         val snapshot = source(CATALOG_SNAPSHOT)

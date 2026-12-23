@@ -53,3 +53,33 @@ internal fun dedupAddonGroups(
 internal fun dropEmptyAddonGroups(
     groups: List<AddonResultGroup>
 ): List<AddonResultGroup> = groups.filter { group -> group.results.isNotEmpty() }
+
+/**
+ * Round-robin rails across add-ons so one catalog-heavy add-on cannot take
+ * all 14 slots and starve later add-ons; order stays deterministic.
+ */
+internal fun interleaveAddonGroups(
+    perAddon: List<List<AddonResultGroup>>
+): List<AddonResultGroup> {
+    val out = mutableListOf<AddonResultGroup>()
+    val maxRails = perAddon.maxOfOrNull { it.size } ?: 0
+    for (railIndex in 0 until maxRails) {
+        perAddon.forEach { rails ->
+            rails.getOrNull(railIndex)?.let(out::add)
+        }
+    }
+    return out
+}
+
+/** Dedupe the same title across add-on rails, preserving first occurrence. */
+internal fun dedupAcrossAddonGroups(
+    groups: List<AddonResultGroup>
+): List<AddonResultGroup> {
+    val seen = HashSet<String>()
+    return groups.mapNotNull { group ->
+        val kept = group.results.filter { result ->
+            seen.add("${result.type.trim().lowercase()}:${result.id.trim()}")
+        }
+        if (kept.isEmpty()) null else group.copy(results = kept)
+    }
+}

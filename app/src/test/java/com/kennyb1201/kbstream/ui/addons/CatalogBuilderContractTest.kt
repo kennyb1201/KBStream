@@ -253,8 +253,9 @@ class CatalogBuilderContractTest {
             home.contains("tmdbRepository.discoverKB(")
         )
         assertTrue(
-            "the loader must send the catalog's own rules",
-            home.contains("filters = catalog.effectiveFilters()")
+            "the loader must send the catalog's own rules plus the app-language filter",
+            home.contains("catalog.effectiveFilters()") &&
+                home.contains("withOriginalLanguage = language")
         )
         assertTrue(
             "and its media-agnostic sort translated for the media type",

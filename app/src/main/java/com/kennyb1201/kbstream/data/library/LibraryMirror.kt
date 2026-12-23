@@ -189,8 +189,13 @@ object LibraryMirror {
         posterUrl: String? = null
     ): Boolean {
         val r = ref(mediaType, imdbId, tmdbId, title, year, posterUrl) ?: return false
+        val capturedProfile = activeProfileId()
 
         if (listId > 0) {
+            if (activeProfileId() != capturedProfile) {
+                Log.w(TAG, "list add mirror dropped: profile changed before execution")
+                return false
+            }
             // MDBList personal list: remote only, no local copy. The caller
             // waits for the POST because this is the case that used to report
             // success unconditionally: the row ticked "ADDED ✓" and the add
@@ -262,6 +267,15 @@ object LibraryMirror {
         title: String? = null
     ) {
         val label = title?.takeIf { it.isNotBlank() } ?: "$mediaType $imdbId/$tmdbId"
+        val capturedProfile = activeProfileId()
+        val profileUnchanged = {
+            if (activeProfileId() != capturedProfile) {
+                Log.w(TAG, "mirror remove dropped for $label: profile changed before execution")
+                false
+            } else {
+                true
+            }
+        }
         val type = when (mediaType.lowercase()) {
             "tv", "series" -> "series"
             else -> "movie"
@@ -278,6 +292,7 @@ object LibraryMirror {
             )
             if (entry.imdbId != null || entry.tmdbId != null) {
                 mirrorScope.launch {
+                    if (!profileUnchanged()) return@launch
                     runCatchingCancellable {
                         MdbListClient.removeFromWatchlist(context, listOf(entry))
                     }.onFailure { e ->
@@ -295,6 +310,7 @@ object LibraryMirror {
             val isMovie = type == "movie"
             if (imdbId != null || tmdbId != null) {
                 mirrorScope.launch {
+                    if (!profileUnchanged()) return@launch
                     runCatchingCancellable {
                         TraktRepository.getInstance(context).removeFromWatchlist(
                             isMovie = isMovie,
@@ -321,6 +337,7 @@ object LibraryMirror {
             val isMovie = type == "movie"
             if (imdbId != null || tmdbId != null) {
                 mirrorScope.launch {
+                    if (!profileUnchanged()) return@launch
                     runCatchingCancellable {
                         BingeCatRepository.getInstance(context).removeFromWatchlist(
                             isMovie = isMovie,
@@ -348,6 +365,7 @@ object LibraryMirror {
         if (simklConnected(context)) {
             if (imdbId != null || tmdbId != null) {
                 mirrorScope.launch {
+                    if (!profileUnchanged()) return@launch
                     runCatchingCancellable {
                         SimklRepository.getInstance(context).removeFromWatchlist(
                             mediaType = type,
@@ -387,6 +405,7 @@ object LibraryMirror {
         onFailure: (() -> Unit)? = null
     ) {
         if (!mdbListConnected(context)) return
+        val capturedProfile = activeProfileId()
         val type = when (mediaType.lowercase()) {
             "tv", "series" -> "series"
             else -> "movie"
@@ -401,6 +420,10 @@ object LibraryMirror {
         )
         if (entry.imdbId == null && entry.tmdbId == null) return
         mirrorScope.launch {
+            if (activeProfileId() != capturedProfile) {
+                Log.w(TAG, "mdblist list remove dropped: profile changed before execution")
+                return@launch
+            }
             runCatchingCancellable {
                 MdbListClient.removeFromList(context, listId, listOf(entry))
             }.onFailure { e ->
@@ -422,8 +445,20 @@ object LibraryMirror {
     }
 
     /** Watchlist mirrors for one add (Simkl plan-to-watch + MDBList). */
+    private fun activeProfileId(): String? =
+        runCatching {
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
+        }.getOrNull()
+
     private fun launchMirrors(context: Context, r: TitleRef) {
+        // Batch C1: capture the profile at enqueue time. A mirror that runs
+        // after a switch is dropped with a log, never written to the new one.
+        val capturedProfile = activeProfileId()
         mirrorScope.launch {
+            if (activeProfileId() != capturedProfile) {
+                Log.w(TAG, "mirror add dropped: profile changed before execution")
+                return@launch
+            }
             if (simklConnected(context)) {
                 runCatchingCancellable {
                     SimklRepository.getInstance(context).addToWatchlist(

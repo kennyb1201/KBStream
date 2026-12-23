@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.iptv
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -20,6 +21,7 @@ import java.util.Locale
 internal fun epgLookupKey(value: String): String =
     value.trim()
         .lowercase(Locale.US)
+        .let(::foldDiacritics)
         .replace(BRACKETED_TEXT, " ")
         .replace(PARENTHESIZED_TEXT, " ")
         .replace("&", " and ")
@@ -137,6 +139,7 @@ internal fun epgProgramChannelKey(value: String): String =
 internal fun simplifyEpgChannelName(value: String): String? {
     val simplified = value
         .lowercase(Locale.US)
+        .let(::foldDiacritics)
         .replace(BRACKETED_TEXT, " ")
         .replace(PARENTHESIZED_TEXT, " ")
         .replace(CHANNEL_QUALIFIERS, " ")
@@ -630,8 +633,15 @@ private const val SEP_PART = '\u0001'
 
 private val BRACKETED_TEXT = Regex("""\[[^\]]*]""")
 private val PARENTHESIZED_TEXT = Regex("""\([^)]*\)""")
-private val NON_LOOKUP_CHARACTERS = Regex("""[^a-z0-9.]+""")
-private val NON_ALPHANUMERIC = Regex("""[^a-z0-9]+""")
+private val NON_LOOKUP_CHARACTERS = Regex("""[^\p{L}\p{N}.]+""")
+private val NON_ALPHANUMERIC = Regex("""[^\p{L}\p{N}]+""")
+
+/** C5: fold Latin accents for comparison, never delete letters. */
+private fun foldDiacritics(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(COMBINING_MARKS, "")
+
+private val COMBINING_MARKS = Regex("""\p{M}+""")
 private val CHANNEL_QUALIFIERS = Regex(
     """\b(hd|uhd|fhd|sd|4k|1080p|720p|hevc|h265|h264|hdr|aac|fps|usa|us|uk|ca|au)\b"""
 )

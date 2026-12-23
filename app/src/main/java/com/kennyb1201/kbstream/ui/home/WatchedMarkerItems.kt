@@ -28,7 +28,9 @@ internal fun watchedMarkerItem(
             .trim()
             .takeIf {
                 it.startsWith("tt") ||
-                    it.startsWith("tmdb:")
+                    it.startsWith("tmdb:") ||
+                    it.startsWith("tvdb:") ||
+                    it.startsWith("anime:")
             }
             ?: return null
 

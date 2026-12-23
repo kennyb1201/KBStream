@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -54,13 +55,13 @@ import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.data.library.LibraryList
 import com.kennyb1201.kbstream.data.library.LibrarySource
-import com.kennyb1201.kbstream.data.library.ListControlWording
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.simkl.simklItemUrl
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.heroSourceOnPress
 import com.kennyb1201.kbstream.ui.components.hideTarget
@@ -91,19 +92,21 @@ import com.kennyb1201.kbstream.data.library.libraryHomeRailIdSpellings
 import com.kennyb1201.kbstream.data.library.libraryHomeRailPinFor
 import com.kennyb1201.kbstream.data.library.pinsNamingList
 import com.kennyb1201.kbstream.data.library.removeActionLabel
-import com.kennyb1201.kbstream.data.library.removeConfirmAction
-import com.kennyb1201.kbstream.data.library.removeConfirmBody
-import com.kennyb1201.kbstream.data.library.removeConfirmTitle
-import com.kennyb1201.kbstream.data.library.renameUnavailableNote
 import com.kennyb1201.kbstream.data.library.sameListAs
 import com.kennyb1201.kbstream.ui.library.LibraryCalendarEntry
 import com.kennyb1201.kbstream.ui.library.LibraryCalendarPane
 import com.kennyb1201.kbstream.ui.library.LibraryFilter
 import com.kennyb1201.kbstream.ui.library.LibrarySort
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
-import com.kennyb1201.kbstream.ui.library.libraryTypeEmptyText
-import com.kennyb1201.kbstream.ui.library.libraryTypeFilterLabel
-import com.kennyb1201.kbstream.ui.library.libraryWatchlistEmptyText
+import com.kennyb1201.kbstream.ui.library.libraryCreateSourceLabelLocalized
+import com.kennyb1201.kbstream.ui.library.libraryRemoveConfirmActionLocalized
+import com.kennyb1201.kbstream.ui.library.libraryRenameUnavailableNoteLocalized
+import com.kennyb1201.kbstream.ui.library.libraryRemoveConfirmBodyLocalized
+import com.kennyb1201.kbstream.ui.library.libraryRemoveConfirmTitleLocalized
+import com.kennyb1201.kbstream.ui.library.libraryListLocationLocalized
+import com.kennyb1201.kbstream.ui.library.libraryListsWithCounts
+import com.kennyb1201.kbstream.ui.library.libraryTypeEmptyTextLocalized
+import com.kennyb1201.kbstream.ui.library.libraryTypeFilterLabelLocalized
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBHairline
@@ -192,11 +195,20 @@ fun LibraryScreenMobile(
                 item.tmdbId?.toString()
             )
         val state = remember(stateRaw, hiddenTitleKeys) {
-            stateRaw.copy(
+            val filtered = stateRaw.copy(
                 localItems = stateRaw.localItems.filterNot(::hiddenItem),
                 allItems = stateRaw.allItems.filterNot(::hiddenItem),
                 watchlistItems = stateRaw.watchlistItems.filterNot(::hiddenItem),
                 selectedListItems = stateRaw.selectedListItems.filterNot(::hiddenItem)
+            )
+            filtered.copy(
+                lists = libraryListsWithCounts(
+                    lists = filtered.lists,
+                    selectedList = filtered.selectedList,
+                    selectedListItems = filtered.selectedListItems,
+                    watchlistItems = filtered.watchlistItems,
+                    allItems = filtered.allItems
+                )
             )
         }
 
@@ -303,7 +315,10 @@ fun LibraryScreenMobile(
         fun openItem(item: LibraryItem, index: Int) {
             val navigationId = item.navigationId
             if (navigationId == null) {
-                notice = "No details page for \"${item.title}\""
+                notice = context.getString(
+                    R.string.library_no_details_page,
+                    item.title
+                )
                 return
             }
             BrowseReturnFocus.record(
@@ -321,14 +336,14 @@ fun LibraryScreenMobile(
         // and never over a load still arriving or a read that failed.
         val typeEmptyText =
             if (state.filter in state.typeFilterEmptied) {
-                libraryTypeEmptyText(state.typeFilter)
+                libraryTypeEmptyTextLocalized(state.typeFilter)
             } else {
                 null
             }
 
         val emptyText = when (state.filter) {
             LibraryFilter.ALL -> if (state.loading) {
-                "Loading…"
+                stringResource(R.string.library_loading)
             } else if (typeEmptyText != null) {
                 typeEmptyText
             } else {
@@ -336,12 +351,11 @@ fun LibraryScreenMobile(
             }
 
             LibraryFilter.MY_LIST -> if (state.loading) {
-                "Loading…"
+                stringResource(R.string.library_loading)
             } else if (typeEmptyText != null) {
                 typeEmptyText
             } else {
-                "Your list is empty. Long-press any poster on a detail page " +
-                    "and choose \"Add to Library\"."
+                stringResource(R.string.library_your_list_is_empty_long_press_any)
             }
 
             // The TV pane's own sentence, not a second copy of it: waiting,
@@ -349,7 +363,8 @@ fun LibraryScreenMobile(
             // answers, and the phone used to collapse all four into one
             // finished-looking empty sentence (see
             // [libraryWatchlistEmptyText]).
-            LibraryFilter.WATCHLIST -> libraryWatchlistEmptyText(
+            LibraryFilter.WATCHLIST ->
+                com.kennyb1201.kbstream.ui.library.libraryWatchlistEmptyTextLocalized(
                 loading = state.loading,
                 remoteLoading = state.remoteLoading,
                 simklConnected = state.simklConnected,
@@ -360,21 +375,21 @@ fun LibraryScreenMobile(
             )
 
             LibraryFilter.LISTS -> when {
-                state.loading && state.selectedList == null -> "Loading lists…"
+                state.loading && state.selectedList == null ->
+                    stringResource(R.string.library_picker_loading)
                 // m5: the phone's half of the TV label - an empty rail made
                 // "Select a list above." a pointer to nothing with no way out.
                 state.selectedList == null && state.lists.isEmpty() ->
-                    "No lists yet. Create one with + NEW LIST above."
-                state.selectedList == null -> "Select a list above."
+                    stringResource(R.string.library_no_lists_above)
+                state.selectedList == null ->
+                    stringResource(R.string.library_select_list_above)
                 // F2: BEFORE the empty sentence - a switch clears the rows
                 // first, so the phone drew "This list is empty" over a list
                 // whose rows were still arriving.
-                state.listLoading -> "Loading list…"
+                state.listLoading -> stringResource(R.string.library_loading_list)
                 // Library L1, the TV sentence: a read that did not answer is
                 // not an empty list.
-                state.listReadFailed -> "This list couldn't be loaded — it did " +
-                    "not answer, or it is too large to read in one pass. " +
-                    "Reopen it to try again."
+                state.listReadFailed -> stringResource(R.string.library_list_load_failed)
                 // F4: the list has rows, the type chips hid them all.
                 typeEmptyText != null -> typeEmptyText
                 else -> when {
@@ -382,15 +397,14 @@ fun LibraryScreenMobile(
                         it.isTraktShelf || it.isSimklShelf ||
                             it == com.kennyb1201.kbstream.data.library.LibrarySource.SIMKL_LIST
                     } == true ->
-                        com.kennyb1201.kbstream.data.library.libraryListEmptyText(
+                        com.kennyb1201.kbstream.ui.library.libraryListEmptyTextLocalized(
                             state.selectedList
                         )
-                    else -> "This list is empty. Long-press any poster app-wide " +
-                        "and choose \"Add to list…\" to fill it."
+                    else -> stringResource(R.string.library_empty_generic)
                 }
             }
 
-            LibraryFilter.CALENDAR -> "The calendar loads itself."
+            LibraryFilter.CALENDAR -> stringResource(R.string.library_calendar_loads_itself)
         }
 
         // Landscape cards are wider than posters, so the columns widen with
@@ -413,7 +427,7 @@ fun LibraryScreenMobile(
             onRefresh = {
                 if (!pullRefreshing && !state.loading) {
                     pullRefreshing = true
-                    viewModel.refresh()
+                    viewModel.refresh(force = true)
                 }
             },
             modifier = Modifier
@@ -552,16 +566,18 @@ fun LibraryScreenMobile(
                                         onClick = { viewModel.setFilter(filter) }
                                     )
                                 }
-                                item(key = "unwatched") {
-                                    TouchChoiceChip(
-                                        label = if (state.hideWatched) {
-                                            stringResource(R.string.library_watched_hidden)
-                                        } else {
-                                            stringResource(R.string.library_unwatched)
-                                        },
-                                        selected = state.hideWatched,
-                                        onClick = { viewModel.toggleHideWatched() }
-                                    )
+                                if (state.filter != LibraryFilter.CALENDAR) {
+                                    item(key = "unwatched") {
+                                        TouchChoiceChip(
+                                            label = if (state.hideWatched) {
+                                                stringResource(R.string.library_watched_hidden)
+                                            } else {
+                                                stringResource(R.string.library_unwatched)
+                                            },
+                                            selected = state.hideWatched,
+                                            onClick = { viewModel.toggleHideWatched() }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -583,7 +599,7 @@ fun LibraryScreenMobile(
                                         key = { "type_${it.name.lowercase()}" }
                                     ) { type ->
                                         TouchChoiceChip(
-                                            label = libraryTypeFilterLabel(type),
+                                            label = libraryTypeFilterLabelLocalized(type),
                                             selected = state.typeFilter == type,
                                             onClick = { viewModel.setTypeFilter(type) }
                                         )
@@ -591,8 +607,8 @@ fun LibraryScreenMobile(
                                 }
                             }
                         }
-                        // Sort segment: each sort chip is a TWO-state control whose
-                        // selected chip carries the direction glyph.
+                        // Sort segment: hidden on CALENDAR (Batch A5).
+                        if (state.filter != LibraryFilter.CALENDAR) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -622,6 +638,7 @@ fun LibraryScreenMobile(
                                 }
                             }
                         }
+                        }
                     }
                 }
 
@@ -650,25 +667,32 @@ fun LibraryScreenMobile(
                 }
 
                 if (state.filter == LibraryFilter.LISTS) {
-                    item(key = "lists", span = { GridItemSpan(maxLineSpan) }) {
+                    // Batch D4: each list row is its own lazy grid cell, so a
+                    // long rail does not compose every row in one column cell.
+                    gridItems(
+                        items = state.lists,
+                        key = { list ->
+                            "list-${list.source.name}-${list.remoteId ?: list.id}"
+                        },
+                        span = { GridItemSpan(maxLineSpan) }
+                    ) { list ->
+                        ListRow(
+                            list = list,
+                            // F3b: the list's identity, not its id -
+                            // a BingeCat row's id is its slot in the
+                            // snapshot.
+                            selected = list.sameListAs(state.selectedList),
+                            onClick = { viewModel.selectList(list) },
+                            // Every row gets the menu, not only the ones
+                            // this app can rename: "Show on Home" is an
+                            // answer about this viewer's Home and needs
+                            // no write to the service. Rename and delete
+                            // stay gated inside the dialog.
+                            onLongClick = { listMenu = list }
+                        )
+                    }
+                    item(key = "list-controls", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.lists.forEach { list ->
-                                ListRow(
-                                    list = list,
-                                    // F3b: the list's identity, not its id -
-                                    // a BingeCat row's id is its slot in the
-                                    // snapshot.
-                                    selected = list.sameListAs(state.selectedList),
-                                    onClick = { viewModel.selectList(list) },
-                                    // Every row gets the menu, not only the ones
-                                    // this app can rename: "Show on Home" is an
-                                    // answer about this viewer's Home and needs
-                                    // no write to the service. Rename and delete
-                                    // stay gated inside the dialog.
-                                    onLongClick = { listMenu = list }
-                                )
-                            }
-
                             if (showCreateField) {
                                 // The create destinations, from what is actually
                                 // connected - the TV rail's four, in its order and
@@ -702,7 +726,7 @@ fun LibraryScreenMobile(
                                             createSources.forEach { source ->
                                                 TouchChoiceChip(
                                                     label =
-                                                        ListControlWording.createSourceLabel(source),
+                                                        libraryCreateSourceLabelLocalized(source),
                                                     selected = createSource == source,
                                                     onClick = { createSource = source }
                                                 )
@@ -717,9 +741,9 @@ fun LibraryScreenMobile(
                                         onDone = {
                                             if (newListName.isNotBlank()) {
                                                 viewModel.createList(createSource, newListName)
+                                                newListName = ""
+                                                showCreateField = false
                                             }
-                                            newListName = ""
-                                            showCreateField = false
                                         }
                                     )
                                     KBButton(
@@ -728,9 +752,9 @@ fun LibraryScreenMobile(
                                     ) {
                                         if (newListName.isNotBlank()) {
                                             viewModel.createList(createSource, newListName)
+                                            newListName = ""
+                                            showCreateField = false
                                         }
-                                        newListName = ""
-                                        showCreateField = false
                                     }
                                 }
                             } else {
@@ -752,18 +776,24 @@ fun LibraryScreenMobile(
                                     placeholder = stringResource(R.string.library_tvdb_list_id),
                                     modifier = Modifier.fillMaxWidth(),
                                     onDone = {
-                                        tvdbListId.toIntOrNull()?.let(viewModel::importTvdbList)
-                                        tvdbListId = ""
-                                        showTvdbField = false
+                                        val id = tvdbListId.toIntOrNull()
+                                        if (id != null) {
+                                            viewModel.importTvdbList(id)
+                                            tvdbListId = ""
+                                            showTvdbField = false
+                                        }
                                     }
                                 )
                                 KBButton(
                                     label = stringResource(R.string.action_import),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    tvdbListId.toIntOrNull()?.let(viewModel::importTvdbList)
-                                    tvdbListId = ""
-                                    showTvdbField = false
+                                    val id = tvdbListId.toIntOrNull()
+                                    if (id != null) {
+                                        viewModel.importTvdbList(id)
+                                        tvdbListId = ""
+                                        showTvdbField = false
+                                    }
                                 }
                             } else {
                                 KBButton(
@@ -889,6 +919,7 @@ fun LibraryScreenMobile(
                         item.navigationId?.let { navigationId ->
                             add(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.GO_TO_DETAILS,
                                     label = stringResource(R.string.action_go_to_details),
                                     description = stringResource(R.string.action_open_detail_page)
                                 ) {
@@ -914,6 +945,7 @@ fun LibraryScreenMobile(
                             // phone's menu offers it like the TV's.
                             LibrarySource.BINGECAT_WATCHLIST -> add(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.LIBRARY_REMOVE,
                                     label = stringResource(R.string.library_remove_from_library),
                                     description =
                                         stringResource(R.string.library_remove_it_here_and_on_every_connected),
@@ -933,9 +965,10 @@ fun LibraryScreenMobile(
                             LibrarySource.SIMKL_LIST,
                             LibrarySource.BINGECAT_LIST -> add(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.LIBRARY_REMOVE,
                                     label = stringResource(R.string.library_remove_from_this_list),
                                     description = item.listName?.let {
-                                        "Take it out of \"$it\""
+                                        stringResource(R.string.library_take_it_out_of, it)
                                     },
                                     isDestructive = true
                                 ) {
@@ -957,6 +990,7 @@ fun LibraryScreenMobile(
                             // closed the menu.
                             LibrarySource.SIMKL_WATCHLIST -> add(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.LIBRARY_REMOVE,
                                     label = stringResource(R.string.library_remove_from_simkl),
                                     description =
                                         stringResource(R.string.library_take_it_off_your_simkl_watchlist),
@@ -974,6 +1008,7 @@ fun LibraryScreenMobile(
                             LibrarySource.SIMKL_ON_HOLD,
                             LibrarySource.SIMKL_DROPPED -> add(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.LIBRARY_REMOVE,
                                     label = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
                                         stringResource(R.string.library_move_to_watchlist)
                                     } else {
@@ -1018,6 +1053,7 @@ fun LibraryScreenMobile(
                             )?.let { url ->
                                 add(
                                     PosterContextAction(
+                                        menuId = PosterMenuActionId.OPEN_ON_SIMKL,
                                         label = stringResource(R.string.detail_view_on_simkl),
                                         description =
                                             stringResource(R.string.detail_open_this_titles_page_on_simkl_com)
@@ -1140,7 +1176,7 @@ fun LibraryScreenMobile(
                             // No rename for a saved community list, and the sheet
                             // explains the gap rather than leaving the viewer to
                             // wonder why their own list offers one.
-                            list.renameUnavailableNote?.let { note ->
+                            libraryRenameUnavailableNoteLocalized(list)?.let { note ->
                                 Text(
                                     text = note,
                                     color = KBTextLo,
@@ -1165,7 +1201,7 @@ fun LibraryScreenMobile(
                 Dialog(onDismissRequest = { listPendingRename = null }) {
                     KBDialogPanel(
                         title = stringResource(R.string.library_rename_list),
-                        subtitle = list.locationLabel
+                        subtitle = libraryListLocationLocalized(list)
                     ) {
                         KBTextField(
                             value = renameListDraft,
@@ -1220,11 +1256,11 @@ fun LibraryScreenMobile(
             listPendingDelete?.let { list ->
                 Dialog(onDismissRequest = { listPendingDelete = null }) {
                     KBDialogPanel(
-                        title = list.removeConfirmTitle,
+                        title = libraryRemoveConfirmTitleLocalized(list),
                         subtitle = list.name
                     ) {
                         Text(
-                            text = list.removeConfirmBody,
+                            text = libraryRemoveConfirmBodyLocalized(list),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -1239,7 +1275,7 @@ fun LibraryScreenMobile(
                                 listPendingDelete = null
                             }
                             KBButton(
-                                label = list.removeConfirmAction,
+                                label = libraryRemoveConfirmActionLocalized(list),
                                 danger = true,
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -1337,8 +1373,7 @@ private fun LibraryTile(
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
         hasReminder = isSeriesType(item.mediaType),
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     Column(
         modifier = modifier.fillMaxWidth(),

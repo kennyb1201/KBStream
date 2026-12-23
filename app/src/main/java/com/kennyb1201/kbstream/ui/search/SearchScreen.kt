@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,7 +62,6 @@ import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
@@ -75,6 +75,7 @@ import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
@@ -131,9 +132,15 @@ fun SearchScreen(
     // onto the query, chips and scroll position exactly as they were left, and
     // nothing in the nav stack, no route and no Home surface is involved.
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    val heroFieldFocus = remember { FocusRequester() }
+    var pickerReturnFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var pickerReturnPulse by remember { mutableStateOf(0) }
     if (pickerOpen) {
         PickerScreen(
-            onClose = { pickerOpen = false },
+            onClose = {
+                pickerOpen = false
+                pickerReturnPulse++
+            },
             onOpenTitle = { candidate ->
                 pickerOpen = false
                 // The picker decides WHAT to watch; the normal path decides how
@@ -157,6 +164,10 @@ fun SearchScreen(
     val studioResults by viewModel.studioResults.collectAsStateWithLifecycle()
     val collectionResults by viewModel.collectionResults.collectAsStateWithLifecycle()
     val keywordResults by viewModel.keywordResults.collectAsStateWithLifecycle()
+    val actorHasMore by viewModel.actorHasMore.collectAsStateWithLifecycle()
+    val studioHasMore by viewModel.studioHasMore.collectAsStateWithLifecycle()
+    val collectionHasMore by viewModel.collectionHasMore.collectAsStateWithLifecycle()
+    val keywordHasMore by viewModel.keywordHasMore.collectAsStateWithLifecycle()
     val addonResultGroupsRaw by viewModel.addonResultGroups.collectAsStateWithLifecycle()
     // Add-ons that never answered (spec audit 2026-11-18, Browse L1): without
     // this, their rails were simply absent and read as "no matches".
@@ -164,6 +175,8 @@ fun SearchScreen(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val addonsLoading by viewModel.addonsLoading.collectAsStateWithLifecycle()
+    val searching = isLoading || addonsLoading
     // A search that did not run is not an empty result set (see C4 in the
     // search deep dive): the phone has read this since the error state was
     // added; the TV page never did, so offline read as "No matches found."
@@ -180,6 +193,7 @@ fun SearchScreen(
     val titlesAvailable by viewModel.titlesAvailable.collectAsStateWithLifecycle()
     val titleTypeFilter by viewModel.titleTypeFilter.collectAsStateWithLifecycle()
     val titleSort by viewModel.titleSort.collectAsStateWithLifecycle()
+    val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     // Hidden titles are dropped as Search reads its own results, so a
@@ -254,6 +268,7 @@ fun SearchScreen(
     var recentMenu by remember {
         mutableStateOf<String?>(null)
     }
+    var focusedSuggestion by remember { mutableStateOf<String?>(null) }
 
     // Long-press context menu for title tiles (trending/search/add-on rails).
     var menuResult by remember {
@@ -403,6 +418,22 @@ fun SearchScreen(
     // silently (see [rememberFocusHandBack]).
     val handFocusBack = rememberFocusHandBack()
 
+    // A suggestion chip vanishing under focus (new results land) lands on the
+    // field, a named target, instead of nowhere.
+    LaunchedEffect(suggestions) {
+        val focused = focusedSuggestion ?: return@LaunchedEffect
+        if (focused !in suggestions) {
+            focusedSuggestion = null
+            handFocusBack(heroFieldFocus)
+        }
+    }
+
+    // Picker close lands on the invoking control (or the field), verified.
+    LaunchedEffect(pickerReturnPulse) {
+        if (pickerReturnPulse == 0) return@LaunchedEffect
+        handFocusBack(pickerReturnFocus ?: heroFieldFocus)
+    }
+
     // ── Hold to glide the result rails (2026-12-05, the all-screens pass) ──
     //
     // The same Settings switch Home and the Library read, on this screen's
@@ -439,6 +470,8 @@ fun SearchScreen(
     fun removeRecentSearch(recent: String) {
         viewModel.removeRecentSearch(recent)
         recentMenu = null
+        // The removed chip cannot keep focus; land on the named fallback.
+        handFocusBack(heroFieldFocus)
     }
 
     fun toggleBrowseChipHome(categoryKey: String, entry: BrowseEntry) {
@@ -546,6 +579,19 @@ fun SearchScreen(
     val totalCount = titlesAvailable + actorResults.size + studioResults.size +
         collectionResults.size + keywordResults.size +
         addonResultGroupsRaw.sumOf { it.results.size }
+    val hiddenMatchCount = if (hiddenTitleKeys.isEmpty()) 0 else {
+        resultsRaw.count(::resultIsHidden) +
+            addonResultGroupsRaw.sumOf { group -> group.results.count(::resultIsHidden) }
+    }
+    // A filter or hidden-title pass that empties the visible rail must keep
+    // pulling pages until a card lands or the rail is truly exhausted.
+    LaunchedEffect(results.size, titlesHaveMore, titlesLoadingMore, titlesPageError, isLoading, addonsLoading, query) {
+        if (query.isNotBlank() && !searching && results.isEmpty() && titlesHaveMore &&
+            !titlesLoadingMore && titlesPageError == null
+        ) {
+            viewModel.loadMoreTitles()
+        }
+    }
 
     // ...but the hero's OWN count line quotes what is on the screen (spec audit
     // 2026-11-18, Browse L5). The addon term above is raw while the addon rails
@@ -610,7 +656,8 @@ fun SearchScreen(
                     // The field reports when the leanback IME owns it, which
                     // holds the screensaver's gate: while the keyboard is up
                     // the D-pad never reaches this screen's key handler.
-                    onEditingChanged = { heroSearchEditing = it }
+                    onEditingChanged = { heroSearchEditing = it },
+                    fieldFocusRequester = heroFieldFocus
                 )
             }
 
@@ -638,7 +685,10 @@ fun SearchScreen(
                             ) { suggestion: String ->
                                 SearchChip(
                                     label = suggestion,
-                                    onClick = { viewModel.onSuggestionClicked(suggestion) }
+                                    onClick = { viewModel.onSuggestionClicked(suggestion) },
+                                    modifier = Modifier.onFocusChanged {
+                                        if (it.isFocused) focusedSuggestion = suggestion
+                                    }
                                 )
                             }
                         }
@@ -706,7 +756,7 @@ fun SearchScreen(
             // A FAILED query is not an invitation to browse: the browser is
             // gated on there being no error, exactly as the phone's condition
             // is (see SearchScreenMobile).
-            if (query.isBlank() || (!isLoading && totalCount == 0 && searchError == null)) {
+            if (query.isBlank()) {
                 item(key = "browse_browser") {
                     val browseSemanticsContext = androidx.compose.ui.platform.LocalContext.current
                     val kbResources = androidx.compose.ui.platform.LocalResources.current
@@ -727,7 +777,10 @@ fun SearchScreen(
                         // category chips, drawn as one of them. One entry, not
                         // two - the row that used to sit under the field is
                         // gone.
-                        onOpenPicker = { pickerOpen = true },
+                        onOpenPicker = {
+                            pickerReturnFocus = lastChipFocusRequester
+                            pickerOpen = true
+                        },
                         onChipLongPress = { categoryKey, entry, chipRequester ->
                             // Kept, not just used to open the menu: it is what
                             // the menu hands focus back with.
@@ -789,7 +842,7 @@ fun SearchScreen(
                 }
             }
 
-            if (isLoading && totalCount == 0) {
+            if (searching && totalCount == 0) {
                 item(key = "loading") {
                     // Poster-shaped placeholders rather than the status card:
                     // loading is the one state whose shape is known in advance
@@ -818,7 +871,7 @@ fun SearchScreen(
             }
 
             val error = searchError
-            if (!isLoading && error != null) {
+            if (!searching && error != null) {
                 item(key = "search_error") {
                     KBStatusMessage(
                         message = error,
@@ -832,14 +885,28 @@ fun SearchScreen(
                 }
             }
 
-            if (!isLoading && searchError == null && query.isNotBlank() && totalCount == 0) {
+            if (!searching && searchError == null && query.isNotBlank() && totalCount == 0) {
                 item(key = "no_results") {
                     KBStatusMessage(
                         icon = KB_STATUS_ICON_EMPTY,
-                        // A full sentence, with the stop every other status
-                        // line on this screen ends on ("Nothing to show
-                        // here.", "All rails are hidden.").
-                        message = stringResource(R.string.search_no_matches_found),
+                        message = if (hiddenMatchCount > 0) {
+                            stringResource(R.string.search_all_results_hidden, hiddenMatchCount)
+                        } else {
+                            stringResource(R.string.search_no_matches_found)
+                        },
+                        modifier = Modifier
+                            .then(kbAnimateItem())
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                    )
+                }
+            } else if (!searching && searchError == null && query.isNotBlank() &&
+                totalCount > 0 && shownCount == 0 && hiddenMatchCount > 0
+            ) {
+                item(key = "all_results_hidden") {
+                    KBStatusMessage(
+                        icon = KB_STATUS_ICON_EMPTY,
+                        message = stringResource(R.string.search_all_results_hidden, hiddenMatchCount),
                         modifier = Modifier
                             .then(kbAnimateItem())
                             .fillMaxWidth()
@@ -866,10 +933,8 @@ fun SearchScreen(
                         // activating one never re-queries TMDB. Chip labels
                         // take the app's all-caps control casing.
                         //
-                        // Selecting a chip hands the D-pad back to the rail -
-                        // focus that stayed in the chip row would leave the
-                        // viewer pressing DOWN to get back to the results they
-                        // just filtered (see the pulse below).
+                        // Selecting a chip keeps the D-pad on the chip just
+                        // pressed (Batch E item 8); results update in place.
                         //
                         // Back from a Detail opened here puts this rail back on
                         // the tile that was pressed (see SearchReturnFocus).
@@ -881,40 +946,11 @@ fun SearchScreen(
                         val titlesRailState = rememberIdleLazyListState(
                             initialFirstVisibleItemIndex =
                                 if (railReturn?.railKey == TITLES_RAIL_FOCUS_KEY) {
-                                    railReturn.position
+                                    railReturn.position + TITLES_WARM_ROW_OFFSET
                                 } else {
                                     0
                                 }
                         )
-                        var railFocusPulse by remember { mutableStateOf(0) }
-                        val returnToRail = {
-                            railFocusPulse++
-                        }
-                        LaunchedEffect(railFocusPulse) {
-                            if (railFocusPulse == 0) return@LaunchedEffect
-                            // Put the row back at its start first: after a
-                            // filter or sort change the old offset means
-                            // nothing, and a card that is not composed has no
-                            // node to focus.
-                            titlesRailState.scrollToItem(0)
-                            repeat(BROWSE_RETURN_FOCUS_STEPS) {
-                                awaitFrame()
-                                val first = results.firstOrNull()
-                                    ?: return@LaunchedEffect
-                                val requester = titleTileFocusRequesters[
-                                    searchTileFocusKey(
-                                        TITLES_RAIL_FOCUS_KEY,
-                                        "${first.type}:${first.id}"
-                                    )
-                                ]
-                                if (requester != null && runCatching {
-                                        requester.requestFocus()
-                                    }.getOrDefault(false)
-                                ) {
-                                    return@LaunchedEffect
-                                }
-                            }
-                        }
                         RailRow(
                             contentPadding = PaddingValues(
                                 top = 2.dp,
@@ -931,7 +967,6 @@ fun SearchScreen(
                                     accent = titleTypeFilter == TitleTypeFilter.ALL,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.ALL)
-                                        returnToRail()
                                     }
                                 )
                             }
@@ -941,7 +976,6 @@ fun SearchScreen(
                                     accent = titleTypeFilter == TitleTypeFilter.MOVIES,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.MOVIES)
-                                        returnToRail()
                                     }
                                 )
                             }
@@ -951,7 +985,6 @@ fun SearchScreen(
                                     accent = titleTypeFilter == TitleTypeFilter.SERIES,
                                     onClick = {
                                         viewModel.setTitleTypeFilter(TitleTypeFilter.SERIES)
-                                        returnToRail()
                                     }
                                 )
                             }
@@ -961,7 +994,6 @@ fun SearchScreen(
                                     accent = titleSort == TitleSort.BEST_MATCH,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.BEST_MATCH)
-                                        returnToRail()
                                     }
                                 )
                             }
@@ -971,7 +1003,24 @@ fun SearchScreen(
                                     accent = titleSort == TitleSort.NEWEST,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.NEWEST)
-                                        returnToRail()
+                                    }
+                                )
+                            }
+                            item(key = "titles_sort_oldest") {
+                                SearchChip(
+                                    label = stringResource(R.string.search_sort_oldest),
+                                    accent = titleSort == TitleSort.OLDEST,
+                                    onClick = {
+                                        viewModel.setTitleSort(TitleSort.OLDEST)
+                                    }
+                                )
+                            }
+                            item(key = "titles_sort_rating") {
+                                SearchChip(
+                                    label = stringResource(R.string.search_sort_rating),
+                                    accent = titleSort == TitleSort.RATING,
+                                    onClick = {
+                                        viewModel.setTitleSort(TitleSort.RATING)
                                     }
                                 )
                             }
@@ -981,8 +1030,14 @@ fun SearchScreen(
                                     accent = titleSort == TitleSort.AZ,
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.AZ)
-                                        returnToRail()
                                     }
+                                )
+                            }
+                            item(key = "titles_hide_watched") {
+                                SearchChip(
+                                    label = stringResource(R.string.search_hide_watched),
+                                    accent = hideWatched,
+                                    onClick = { viewModel.setHideWatched(!hideWatched) }
                                 )
                             }
                         }
@@ -1000,7 +1055,7 @@ fun SearchScreen(
                         // the tail item's TRY AGAIN is the retry.
                         InfiniteScrollEffect(
                             listState = titlesRailState,
-                            itemCount = results.size,
+                            itemCount = results.size + TITLES_WARM_ROW_OFFSET,
                             hasMore = titlesHaveMore && titlesPageError == null,
                             isLoadingMore = titlesLoadingMore,
                             onLoadMore = viewModel::loadMoreTitles
@@ -1033,6 +1088,7 @@ fun SearchScreen(
                                         onGlideActiveChange = { glideActive.value = it },
                                         onLanded = { info ->
                                             val result = glideLandingIndex(info)
+                                                ?.let { titlesResultIndex(it) }
                                                 ?.let { results.getOrNull(it) }
                                             handFocusBack(
                                                 result?.let {
@@ -1058,7 +1114,13 @@ fun SearchScreen(
                                 item(key = "titles_type_empty") {
                                     KBStatusMessage(
                                         icon = KB_STATUS_ICON_EMPTY,
-                                        message = titlesEmptyLabel(titleTypeFilter),
+                                        message = stringResource(
+                                            when (titleTypeFilter) {
+                                                TitleTypeFilter.MOVIES -> R.string.search_titles_empty_movies
+                                                TitleTypeFilter.SERIES -> R.string.search_titles_empty_series
+                                                TitleTypeFilter.ALL -> R.string.search_titles_empty_all
+                                            }
+                                        ),
                                         // A row item, so it needs the row's own
                                         // viewport width to sit in the rail's
                                         // place rather than shrink to the text.
@@ -1104,7 +1166,8 @@ fun SearchScreen(
                                 // tiles fight over one slot.
                                 key = { _, result: SearchTitleResult ->
                                     "${result.type}:${result.id}"
-                                }
+                                },
+                                contentType = { _, _ -> "title" }
                             ) { index, result ->
                                 // From the screen's registry rather than a
                                 // local remember, so the menu's Hide can reach
@@ -1298,7 +1361,8 @@ fun SearchScreen(
                                 // this LazyRow's scroll.
                                 key = { _, result: SearchTitleResult ->
                                     "addon:${result.type}:${result.id}"
-                                }
+                                },
+                                contentType = { _, _ -> "addon-title" }
                             ) { index, result ->
                                 // Rail identity + tile key, so the menu's Hide
                                 // can name the tile that takes a hidden one's
@@ -1415,7 +1479,8 @@ fun SearchScreen(
                             items = collectionResults,
                             key = { _, collection: TmdbSearchCollectionResult ->
                                 "collection:${collection.id}"
-                            }
+                            },
+                            contentType = { _, _ -> "collection" }
                         ) { index, collection ->
                             val tileKey = searchTileFocusKey(
                                 COLLECTIONS_RAIL_FOCUS_KEY,
@@ -1454,6 +1519,14 @@ fun SearchScreen(
                     }
                 }
             }
+            if (collectionHasMore) {
+                item(key = "collections_more") {
+                    SearchChip(
+                        label = stringResource(R.string.app_load_more),
+                        onClick = viewModel::loadMoreCollections
+                    )
+                }
+            }
 
             if (keywordResults.isNotEmpty()) {
                 item(key = "keywords_rail") {
@@ -1489,7 +1562,8 @@ fun SearchScreen(
                             items = keywordResults,
                             key = { _, keyword: TmdbSearchKeywordResult ->
                                 "keyword:${keyword.id}"
-                            }
+                            },
+                            contentType = { _, _ -> "keyword" }
                         ) { index, keyword ->
                             val tileKey = searchTileFocusKey(
                                 KEYWORDS_RAIL_FOCUS_KEY,
@@ -1523,6 +1597,14 @@ fun SearchScreen(
                             )
                         }
                     }
+                }
+            }
+            if (keywordHasMore) {
+                item(key = "keywords_more") {
+                    SearchChip(
+                        label = stringResource(R.string.app_load_more),
+                        onClick = viewModel::loadMoreKeywords
+                    )
                 }
             }
 
@@ -1561,7 +1643,8 @@ fun SearchScreen(
                     ) {
                         itemsIndexed(
                             items = actorResults,
-                            key = { _, person: TmdbSearchPersonResult -> "actor:${person.id}" }
+                            key = { _, person: TmdbSearchPersonResult -> "actor:${person.id}" },
+                            contentType = { _, _ -> "actor" }
                         ) { index, person ->
                             val tileKey = searchTileFocusKey(
                                 ACTORS_RAIL_FOCUS_KEY,
@@ -1604,6 +1687,14 @@ fun SearchScreen(
                     }
                 }
             }
+            if (actorHasMore) {
+                item(key = "actors_more") {
+                    SearchChip(
+                        label = stringResource(R.string.app_load_more),
+                        onClick = viewModel::loadMoreActors
+                    )
+                }
+            }
 
             if (studioResults.isNotEmpty()) {
                 item(key = "studios_rail") {
@@ -1640,7 +1731,8 @@ fun SearchScreen(
                             // The kind is part of the key: a company id and a
                             // network id are different id spaces and collide
                             // (see [StudioSearchHit.key]).
-                            key = { _, studio: StudioSearchHit -> studio.key }
+                            key = { _, studio: StudioSearchHit -> studio.key },
+                            contentType = { _, _ -> "studio" }
                         ) { index, studio ->
                             val tileKey = searchTileFocusKey(
                                 STUDIOS_RAIL_FOCUS_KEY,
@@ -1676,6 +1768,14 @@ fun SearchScreen(
                             )
                         }
                     }
+                }
+            }
+            if (studioHasMore) {
+                item(key = "studios_more") {
+                    SearchChip(
+                        label = stringResource(R.string.app_load_more),
+                        onClick = viewModel::loadMoreStudios
+                    )
                 }
             }
         }
@@ -1772,6 +1872,7 @@ fun SearchScreen(
                 },
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -1833,7 +1934,7 @@ fun SearchScreen(
                 browseHomeShortcuts,
                 categoryKey,
                 entry.id,
-                entry.name
+                entry.canonicalName.ifBlank { entry.name }
             )
             // The rail the chip will land in, named in the menu so the
             // action says WHERE: chips are grouped by kind (genres and tags
@@ -1841,7 +1942,7 @@ fun SearchScreen(
             val railTitle =
                 com.kennyb1201.kbstream.data.kb.browseShortcutRail(categoryKey)
                     ?.title
-                    ?: "Browse"
+                    ?: stringResource(R.string.search_browse_title)
             PosterContextMenu(
                 title = entry.name,
                 subtitle = stringResource(R.string.library_browse_chip),
@@ -1946,6 +2047,13 @@ fun SearchScreen(
 
 /** The TMDB "Titles" rail's key in the tile-focus registry (see searchTileFocusKey). */
 private const val TITLES_RAIL_FOCUS_KEY = "tmdb\u0001titles"
+
+// The Titles rail draws its warm-ahead helper as row item 0, so poster i sits
+// at LazyRow index i + 1. Every reader of the row index (glide, return, the
+// paging sentinel) goes through this one mapping.
+internal const val TITLES_WARM_ROW_OFFSET = 1
+
+internal fun titlesResultIndex(rowIndex: Int): Int = rowIndex - TITLES_WARM_ROW_OFFSET
 
 /** The non-title rails' keys in the same registry, so they can return focus too. */
 private const val ACTORS_RAIL_FOCUS_KEY = "tmdb\u0001actors"

@@ -329,6 +329,10 @@ object PrefsPayloadBuilder {
         "poster_caption_rating",
         "home_rail_hide_upcoming",
         "home_rail_hide_watched",            // hide finished titles on Home: a viewing preference
+        "picker_runtime",                    // Pick something choices: follow the profile TV/phone
+        "picker_mood",
+        "picker_sources",
+        "collection_sort",
         "app_language",                      // whole-app language: per profile, synced TV/phone
         "app_language_defaults_seeded",      // one-time audio/subtitle seed flag: follows the profile
         "app_region",                        // watch-provider/certification region: per profile
@@ -417,6 +421,12 @@ object PrefsPayloadBuilder {
         // and the receiving box picks the value up at its next reminder round
         // rather than by rearming WorkManager from a sync apply.
         "sports_game_reminders",
+        // The hub place (league/view/day) persists per profile and follows the
+        // viewer to the other form factor. Day expiry is checked on restore.
+        "sports_hub_place_league",
+        "sports_hub_place_view",
+        "sports_hub_place_day",
+        "sports_hub_place_day_stamp",
         // The anime trackers' PUBLIC usernames (spec 2026-11-29). Identity, not
         // a credential and not a device capability: the token beside each one
         // already syncs, so without these a second device came up "connected"
@@ -1643,7 +1653,11 @@ object PrefsPayloadBuilder {
         if (previous != signature) {
             prefs.edit().putString(IPTV_SNAPSHOT_KEY, signature).apply()
         }
-        val editedAt = prefs.getLong(IPTV_EDITED_AT_KEY, 0L)
+        val selectionEditedAt = IptvSelectionSync.SET_KEYS.maxOf { key ->
+            val store = if (key == "hidden_channel_ids") prefs else guidePrefs
+            IptvSelectionSync.newestTime(store, key)
+        }
+        val editedAt = maxOf(prefs.getLong(IPTV_EDITED_AT_KEY, 0L), selectionEditedAt)
         return buildJsonObject {
             put("updatedAt", IptvConfigRules.publishStamp(editedAt))
             put("playlist_url", playlistUrl)
@@ -1667,6 +1681,21 @@ object PrefsPayloadBuilder {
             putJsonArray("favorites") {
                 guidePrefs.getStringSet("favorites", emptySet()).orEmpty().forEach { add(it) }
             }
+            // H2: per-item edit times ride beside the sets so a merge never
+            // turns a stale full replace into a resurrection or a wipe.
+            IptvSelectionSync.SET_KEYS.forEach { key ->
+                val store = if (key == "hidden_channel_ids") prefs else guidePrefs
+                put(
+                    "${key}_times",
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        IptvSelectionSync.encodeTimes(IptvSelectionSync.readTimes(store, key))
+                    )
+                )
+            }
+            // H1: reminders sync per profile with the guide prefs they live in.
+            guidePrefs.getString("programme_reminders_json", null)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { put("programme_reminders_json", it) }
         }
     }
 
@@ -1675,8 +1704,15 @@ object PrefsPayloadBuilder {
      * copy's stamp this device last adopted. The push gate compares the two
      * (see [IptvConfigRules.shouldPublish]).
      */
-    fun iptvEditedAt(context: Context): Long =
-        scopedPrefs(context, "iptv_prefs").getLong(IPTV_EDITED_AT_KEY, 0L)
+    fun iptvEditedAt(context: Context): Long {
+        val prefs = scopedPrefs(context, "iptv_prefs")
+        val guidePrefs = scopedPrefs(context, "iptv_guide_preferences")
+        val selectionEditedAt = IptvSelectionSync.SET_KEYS.maxOf { key ->
+            val store = if (key == "hidden_channel_ids") prefs else guidePrefs
+            IptvSelectionSync.newestTime(store, key)
+        }
+        return maxOf(prefs.getLong(IPTV_EDITED_AT_KEY, 0L), selectionEditedAt)
+    }
 
     fun iptvCloudAt(context: Context): Long =
         scopedPrefs(context, "iptv_prefs").getLong(IPTV_SYNCED_AT_KEY, 0L)
@@ -4140,6 +4176,39 @@ object PrefsPayloadApplier {
     ) {
         val prefs = profilePrefs(context, "iptv_prefs", profileId)
         val remoteUpdated = payloadUpdatedAt(payload)
+        val guidePrefs = profilePrefs(context, "iptv_guide_preferences", profileId)
+        // H2: merge each selection item independently before the whole-blob
+        // config gate below. A config edit from one device must not discard a
+        // sibling's concurrent favorite/hidden edit, and a local removal carries
+        // a tombstone so an older remote list cannot bring the item back.
+        IptvSelectionSync.SET_KEYS.forEach { key ->
+            val remoteSet = (payload[key] as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                ?.toSet()
+                ?: return@forEach
+            val remoteTimes = (payload["${key}_times"]
+                as? kotlinx.serialization.json.JsonObject)
+                ?.mapNotNull { (item, value) ->
+                    (value as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.content?.toLongOrNull()?.let { item to it }
+                }
+                ?.toMap()
+                .orEmpty()
+            val store = if (key == "hidden_channel_ids") prefs else guidePrefs
+            val localSet = store.getStringSet(key, emptySet()).orEmpty().toSet()
+            val localTimes = IptvSelectionSync.readTimes(store, key)
+            val mergedSet = IptvSelectionSync.mergeSet(
+                localSet,
+                localTimes,
+                remoteSet,
+                remoteTimes,
+                remoteUpdated ?: 0L
+            )
+            val mergedTimes = IptvSelectionSync.mergeTimes(localTimes, remoteTimes)
+            if (mergedSet != localSet || mergedTimes != localTimes) {
+                IptvSelectionSync.writeMerged(store, key, mergedSet, mergedTimes)
+            }
+        }
         // A remote config wins only when its edit is strictly NEWER than this
         // profile's own last edit here — not, as it used to be, when it beat
         // `iptv_synced_at`: that key was stamped even when the apply wrote
@@ -4178,30 +4247,19 @@ object PrefsPayloadApplier {
         if (payload.containsKey("extra_epg_urls")) {
             editor.putString("extra_epg_urls", extraEpgUrls.joinToString("\n"))
         }
-        (payload["hidden_channel_ids"] as? kotlinx.serialization.json.JsonArray)?.let { arr ->
-            val set = arr.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.toSet()
-            editor.putStringSet("hidden_channel_ids", set)
-        }
-        // Guide-level sets: full replace when present (a device that un-hid
-        // a group should propagate the un-hide), guarded by the same
-        // iptv_synced_at staleness check above.
-        val guidePrefs = profilePrefs(context, "iptv_guide_preferences", profileId)
+        // Selection sets were merged per item above; only the remaining guide
+        // reminder state is written here.
         val guideEditor = guidePrefs.edit()
         var guideChanged = false
-        (payload["hidden_groups"] as? kotlinx.serialization.json.JsonArray)?.let { arr ->
-            guideEditor.putStringSet(
-                "hidden_groups",
-                arr.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.toSet()
-            )
-            guideChanged = true
-        }
-        (payload["favorites"] as? kotlinx.serialization.json.JsonArray)?.let { arr ->
-            guideEditor.putStringSet(
-                "favorites",
-                arr.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.toSet()
-            )
-            guideChanged = true
-        }
+        (payload["programme_reminders_json"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.content
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                if (raw != guidePrefs.getString("programme_reminders_json", null)) {
+                    guideEditor.putString("programme_reminders_json", raw)
+                    guideChanged = true
+                }
+            }
         if (guideChanged) guideEditor.apply()
         editor.putLong(IPTV_SYNCED_AT_KEY, remoteUpdated ?: System.currentTimeMillis())
         editor.apply()

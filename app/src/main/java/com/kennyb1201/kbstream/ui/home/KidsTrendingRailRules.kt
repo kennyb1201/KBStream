@@ -68,7 +68,10 @@ internal object KidsTrendingRailRules {
      * Both rails' queries for [today]. Movies first, then shows, matching the
      * order Home draws them in.
      */
-    fun queries(today: LocalDate): List<KidsRailQuery> = listOf(
+    fun queries(
+        today: LocalDate,
+        originalLanguage: String? = "en"
+    ): List<KidsRailQuery> = listOf(
         KidsRailQuery(
             mediaType = "movie",
             sortBy = "popularity.desc",
@@ -81,9 +84,8 @@ internal object KidsTrendingRailRules {
                 voteCountGte = MIN_VOTE_COUNT,
                 releaseDateGte = windowStartIso(today),
                 releaseDateLte = today.toString(),
-                // English-original only, server-side (with_original_language):
-                // a foreign title with an English dub must not enter the row.
-                withOriginalLanguage = "en"
+                // App-language original filter, server-side (with_original_language).
+                withOriginalLanguage = originalLanguage
             )
         ),
         KidsRailQuery(
@@ -101,9 +103,8 @@ internal object KidsTrendingRailRules {
                 // two fields serve both rails.
                 releaseDateGte = windowStartIso(today),
                 releaseDateLte = today.toString(),
-                // English-original only, server-side (with_original_language):
-                // a foreign title with an English dub must not enter the row.
-                withOriginalLanguage = "en"
+                // App-language original filter, server-side (with_original_language).
+                withOriginalLanguage = originalLanguage
             )
         )
     )

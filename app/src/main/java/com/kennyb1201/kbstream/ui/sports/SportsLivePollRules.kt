@@ -235,6 +235,11 @@ internal object SportsLivePollRules {
                     }
                 }
                 .map { it.league.path }
+            // Batch F1: the LIVE tab watches every enabled league with a live
+            // game or a kickoff inside the arm.
+            selectedPath == SportsLeagues.LIVE_PATH -> sections
+                .filter { section -> hasLive(section) || hasKickoffArmed(section, nowMs) }
+                .map { it.league.path }
             else -> {
                 val section = sections.firstOrNull { it.league.path == selectedPath }
                 if (section != null && (hasLive(section) || hasKickoffArmed(section, nowMs))) {
@@ -269,12 +274,10 @@ internal object SportsLivePollRules {
         nowMs: Long = 0L,
         sheetLeaguePath: String? = null,
     ): Set<String> {
-        val base = when {
-            selectedPath == null -> emptyList()
-            selectedPath == SportsLeagues.FAVORITES_PATH ->
-                liveLeagues(sections, selectedPath, favoriteKeys, nowMs)
-            else -> listOf(selectedPath)
-        }
-        return if (sheetLeaguePath == null) base.toSet() else (base + sheetLeaguePath).toSet()
+        // A forced refresh re-reads every enabled league's source, including
+        // chosen-day windows and the leagues behind Favorites, not only the
+        // selected/live subset.
+        val base = sections.map { it.league.path }.toSet()
+        return if (sheetLeaguePath == null) base else base + sheetLeaguePath
     }
 }

@@ -80,7 +80,8 @@ internal object DetailMediaArt {
     fun backdrops(
         tmdb: List<TmdbImageAsset>,
         fanart: FanartArt?,
-        tvdb: TvdbArt? = null
+        tvdb: TvdbArt? = null,
+        title: String = "Backdrop"
     ): List<MediaCardItem> {
         val fanartUrls = fanart?.backgrounds.orEmpty().map { it.url }
         // F4: TVDB is the last rung and is used only when TMDB and Fanart both
@@ -102,7 +103,7 @@ internal object DetailMediaArt {
                 fullSize = BACKDROP_FULL_SIZE
             ),
             idPrefix = "backdrop",
-            title = "Backdrop",
+            title = title,
             portrait = false
         )
     }
@@ -111,7 +112,8 @@ internal object DetailMediaArt {
     fun posters(
         tmdb: List<TmdbImageAsset>,
         fanart: FanartArt?,
-        tvdb: TvdbArt? = null
+        tvdb: TvdbArt? = null,
+        title: String = "Poster"
     ): List<MediaCardItem> {
         val fanartUrls = fanart?.posters.orEmpty().map { it.url }
         val tvdbUrls = if (tmdb.isEmpty() && fanartUrls.isEmpty()) {
@@ -127,7 +129,7 @@ internal object DetailMediaArt {
                 fullSize = POSTER_FULL_SIZE
             ),
             idPrefix = "poster",
-            title = "Poster",
+            title = title,
             portrait = true
         )
     }
@@ -138,11 +140,15 @@ internal object DetailMediaArt {
      * together, ranked English first and then likes. Season entries keep their
      * season label on the card title.
      */
-    fun banners(fanart: FanartArt?): List<MediaCardItem> {
+    fun banners(
+        fanart: FanartArt?,
+        title: String = "Banner",
+        movieArtReason: String = "No surface uses movie art yet"
+    ): List<MediaCardItem> {
         val movieArtUrls = fanart?.movieArt.orEmpty().map { it.url }.toSet()
         return fanartCards(
             idPrefix = "banner",
-            title = "Banner",
+            title = title,
             images = ranked(
                 fanart?.banners.orEmpty() + fanart?.movieArt.orEmpty() + fanart?.seasonBanners.orEmpty()
             ),
@@ -150,51 +156,64 @@ internal object DetailMediaArt {
             fitContained = true,
             transparent = false,
             viewOnlyReasonFor = { image ->
-                if (image.url in movieArtUrls) "No surface uses movie art yet" else null
+                if (image.url in movieArtUrls) movieArtReason else null
             }
         )
     }
 
     /** The Thumbs page: Fanart thumbs and season thumbs folded together. */
-    fun thumbs(fanart: FanartArt?): List<MediaCardItem> =
+    fun thumbs(
+        fanart: FanartArt?,
+        title: String = "Thumb"
+    ): List<MediaCardItem> =
         fanartCards(
             idPrefix = "thumb",
-            title = "Thumb",
+            title = title,
             images = ranked(fanart?.thumbs.orEmpty() + fanart?.seasonThumbs.orEmpty()),
             seasonAware = true,
             fitContained = true,
             transparent = false
         )
 
-    fun clearart(fanart: FanartArt?): List<MediaCardItem> =
+    fun clearart(
+        fanart: FanartArt?,
+        title: String = "Clearart"
+    ): List<MediaCardItem> =
         fanartCards(
             idPrefix = "clearart",
-            title = "Clearart",
+            title = title,
             images = rankedHd(fanart?.clearart.orEmpty()),
             seasonAware = false,
             fitContained = true,
             transparent = true
         )
 
-    fun characterArt(fanart: FanartArt?): List<MediaCardItem> =
+    fun characterArt(
+        fanart: FanartArt?,
+        title: String = "Character Art"
+    ): List<MediaCardItem> =
         fanartCards(
             idPrefix = "character",
-            title = "Character Art",
+            title = title,
             images = ranked(fanart?.characterArt.orEmpty()),
             seasonAware = false,
             fitContained = true,
             transparent = true
         )
 
-    fun discArt(fanart: FanartArt?): List<MediaCardItem> =
+    fun discArt(
+        fanart: FanartArt?,
+        title: String = "Disc Art",
+        discReason: String = "No surface uses disc art yet"
+    ): List<MediaCardItem> =
         fanartCards(
             idPrefix = "disc",
-            title = "Disc Art",
+            title = title,
             images = ranked(fanart?.discArt.orEmpty()),
             seasonAware = false,
             fitContained = true,
             transparent = true,
-            viewOnlyReasonFor = { "No surface uses disc art yet" }
+            viewOnlyReasonFor = { discReason }
         )
 
     private fun ranked(images: List<FanartImage>): List<FanartImage> =

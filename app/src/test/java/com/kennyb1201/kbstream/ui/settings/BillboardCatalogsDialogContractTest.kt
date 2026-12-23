@@ -33,7 +33,7 @@ class BillboardCatalogsDialogContractTest {
         settings,
         // The section takes the sync revision (spec 2026-11-30, TV Settings
         // synced rows stale), so the marker names its new signature.
-        "private fun BillboardSettingsSection(syncedRevision: Long)",
+        "internal fun BillboardSettingsSection(syncedRevision: Long)",
         "private fun BillboardCatalogsDialog"
     )
 

@@ -24,7 +24,9 @@ enum class PosterMenuActionId(val sectionRank: Int) {
     REMIND_ME(5),
     REMINDER_ON(5),
     HIDE_EVERYWHERE(7),
-    CALLER(6)
+    CALLER(6),
+    LIBRARY_REMOVE(7),
+    OPEN_ON_SIMKL(6)
 }
 
 enum class WatchedState { NONE, PARTLY, FULLY }
@@ -59,6 +61,8 @@ data class PosterMenuSpec(
     val hasReminder: Boolean = false,
     val hasTaste: Boolean = false,
     val hasGoToDetails: Boolean = false,
+    val hasPlayManually: Boolean = false,
+    val hasPlayFromBeginning: Boolean = false,
     val hasWatchedToggle: Boolean = false,
     val watched: WatchedState = WatchedState.NONE,
     val librarySaved: Boolean = false,
@@ -75,12 +79,10 @@ class PosterMenuHandlers(
 ) {
     fun dispatch(row: PosterMenuRowDescriptor): Boolean {
         if (!row.enabled) return false
-        val handler = derived[row.id] ?: when (row.id) {
-            PosterMenuActionId.PLAY_MANUALLY,
-            PosterMenuActionId.PLAY_FROM_BEGINNING -> derived[PosterMenuActionId.GO_TO_DETAILS]
-            else -> null
-        } ?: callers[row.handlerKey]
-        if (handler == null) return false
+        // Batch C1: no silent fallback from one action id to another. An
+        // action with no real handler reports failure instead of running a
+        // different action and claiming success.
+        val handler = derived[row.id] ?: callers[row.handlerKey] ?: return false
         handler()
         return true
     }
@@ -236,17 +238,21 @@ fun posterMenuRows(
                     label = labels.goToDetails
                 )
             )
+        }
+        if (spec.hasPlayManually) {
             add(
                 PosterMenuRowDescriptor(
                     id = PosterMenuActionId.PLAY_MANUALLY,
-                    handlerKey = "details",
+                    handlerKey = "play_manually",
                     label = labels.playManually
                 )
             )
+        }
+        if (spec.hasPlayFromBeginning) {
             add(
                 PosterMenuRowDescriptor(
                     id = PosterMenuActionId.PLAY_FROM_BEGINNING,
-                    handlerKey = "details",
+                    handlerKey = "play_from_beginning",
                     label = labels.playFromBeginning
                 )
             )

@@ -128,7 +128,7 @@ class SportsDivisionStandingsContractTest {
         assertTrue(
             "and the division read is the repository's divisions parameter, on the " +
                 "league's own path",
-            model.contains("espn.standings(path, divisions = true)")
+            model.contains("espn.standings(path, divisions = true, force = force)")
         )
         assertTrue(
             "the failure is read from the division slot of the repository too",
@@ -293,7 +293,7 @@ class SportsDivisionStandingsContractTest {
         assertTrue(
             "the fetch refuses any league without the flag",
             model.contains(
-                "private fun ensureDivisionStandings() { val path = _selectedLeaguePath.value " +
+                "private fun ensureDivisionStandings(force: Boolean = false) { val path = _selectedLeaguePath.value " +
                     "?: return if (!selectedLeagueHasDivisions()) return"
             )
         )

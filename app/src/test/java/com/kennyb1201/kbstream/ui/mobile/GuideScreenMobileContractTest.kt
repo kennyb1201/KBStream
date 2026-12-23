@@ -51,7 +51,7 @@ class GuideScreenMobileContractTest {
     @Test
     fun `the guide dispatches on the form factor at its entry point`() {
         val guide = guideScreen()
-        val dispatch = guide.indexOf("if (!FormFactor.isTv && !overlayMode)")
+        val dispatch = guide.indexOf("if (!FormFactor.isTv)")
         val mobileCall = guide.indexOf("GuideScreenMobile(")
         assertTrue("GuideScreen must branch on FormFactor.isTv", dispatch >= 0)
         assertTrue("the mobile branch must call GuideScreenMobile", mobileCall > dispatch)
@@ -62,8 +62,10 @@ class GuideScreenMobileContractTest {
             callBlock.contains("onBack = onBack") &&
                 callBlock.contains("onPlayChannel = onPlayChannel") &&
                 callBlock.contains("onPlayCatchup = onPlayCatchup") &&
-                callBlock.contains("onOpenSports = onOpenSports") &&
-                callBlock.contains("viewModel = viewModel")
+                callBlock.contains("onOpenSports = if (overlayMode) null else onOpenSports") &&
+                callBlock.contains("viewModel = viewModel") &&
+                callBlock.contains("overlayMode = overlayMode") &&
+                callBlock.contains("overlayPlayingChannelKey = overlayPlayingChannelKey")
         )
         assertTrue(
             "the branch must return, so the D-pad guide never composes on a phone",
@@ -143,7 +145,7 @@ class GuideScreenMobileContractTest {
         )
         assertTrue(
             "the program on air must draw its own progress and remaining label",
-            mobile.contains("formatRemainingLabel(") && mobile.contains("MobileProgramProgress(")
+            mobile.contains("remainingLabelUi(") && mobile.contains("MobileProgramProgress(")
         )
         assertTrue(
             "the guide must still be able to go back without a new callback",
@@ -443,9 +445,10 @@ class GuideScreenMobileContractTest {
                 mobile.contains("getString(\"last_group\"")
         )
         assertTrue(
-            "tuning a channel must feed the Recent queue",
+            "tuning a channel must feed the ordered Recent queue, as on TV",
             mobile.contains("nextRecentKeys(") &&
-                mobile.contains("putStringSet(\"recent_channels\"")
+                mobile.contains("putString(\"recent_channels_ordered\"") &&
+                !mobile.contains("putStringSet(\"recent_channels\"")
         )
     }
 }

@@ -77,6 +77,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.kennyb1201.kbstream.ui.detail.DetailViewModelRetention
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -1840,6 +1842,8 @@ fun AppRoot(
     LaunchedEffect(Unit) {
         com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.collect {
             com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(themeMirrorContext)
+            // A3: never leave the outgoing profile's zap lineup armed after a switch.
+            com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry.clear()
         }
     }
 
@@ -3534,6 +3538,8 @@ fun AppRoot(
         val launcherId = intent?.getStringExtra(TvLauncherPublisher.EXTRA_ID)
         val reminderChannelId =
             intent?.getStringExtra(NotificationCenter.EXTRA_REMINDER_CHANNEL_ID)
+        val reminderProfileId =
+            intent?.getStringExtra(NotificationCenter.EXTRA_REMINDER_PROFILE_ID)
         val spokenQuery = intent?.getStringExtra(SearchSeed.EXTRA_QUERY)
         // A followed-team game reminder: open the hub. The hub is its own
         // Screen, reached from the guide's header, and this is the same
@@ -3551,6 +3557,20 @@ fun AppRoot(
             )
         ) {
             is LaunchIntentRoute.Channel -> {
+                // H1: a reminder belongs to its owning profile. Switch to it
+                // before the guide resolves the channel, so the tap never
+                // tunes under whichever profile happened to be active.
+                if (!reminderProfileId.isNullOrBlank()) {
+                    val owner = com.kennyb1201.kbstream.data.sync.ProfileManager
+                        .profiles.value.firstOrNull { it.id == reminderProfileId }
+                    if (owner != null &&
+                        owner.id != com.kennyb1201.kbstream.data.sync.ProfileManager
+                            .activeProfile.value?.id
+                    ) {
+                        com.kennyb1201.kbstream.data.sync.ProfileManager
+                            .setActive(context, owner)
+                    }
+                }
                 // A live-TV reminder tap: the reminder stores the channel but
                 // not its stream URL, so hand the id to the guide, which
                 // resolves it against the playlist it loads and plays it (see
@@ -4710,6 +4730,18 @@ fun AppRoot(
                     // only rename/create profiles, never switch.
                     screen = Screen.ProfilePicker(returnTo = Screen.Settings)
                 },
+                onOpenGuideSetup = {
+                    val active =
+                        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+                    if (active?.kidsMaxAge != null) {
+                        // H3: on a kids lock, route to the profile/PIN lock.
+                        com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest.clear()
+                        screen = Screen.ProfilePicker(returnTo = Screen.Settings)
+                    } else {
+                        com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest.request()
+                        screen = Screen.Guide
+                    }
+                },
                 // Both rail doors moved off the Add-ons header into Settings'
                 // own "Collections & Catalogs" pane. The manager is still
                 // Add-ons' dialog (it is wired to that screen's view model), so
@@ -5338,6 +5370,12 @@ fun AppRoot(
             val arrivalSuppressed =
                 arrival != null && cancelledDetailAttempt === arrival
 
+            // Keep only a few recent Detail view models (spec 2026-12-23, G1).
+            val detailVmKey = "detail_${current.type}_${current.id}"
+            val detailVmOwner = remember(detailVmKey) {
+                DetailViewModelRetention.ownerFor(detailVmKey)
+            }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides detailVmOwner) {
             DetailScreen(
                 type = current.type,
                 id = current.id,
@@ -5501,6 +5539,7 @@ fun AppRoot(
                     }
                 }
             )
+            }
         }
 
         is Screen.Actor -> {
@@ -6370,8 +6409,25 @@ fun AppRoot(
                 )
                 if (castTookTheLaunch) return@LaunchedEffect
 
+                // B1: live TV always uses ExoPlayer. Stored MPV/external
+                // preferences stay untouched and apply to VOD only.
+                val liveSession = current.parentType == "channel"
+                val mpvPreferredForLaunch = current.drmLicenseUrl == null &&
+                    PlayerEngine.prefersMpvForLaunch(
+                        context = context,
+                        parentId = current.parentId,
+                        parentType = current.parentType,
+                        streamUrl = current.url,
+                        streamHeaders = current.streamHeaders
+                    )
+                // B2: one non-blocking notice when live TV overrides the
+                // stored/remembered non-Exo engine.
+                val liveOverridesEngine = liveSession &&
+                    (PlayerEngine.prefersExternal(context) || mpvPreferredForLaunch)
                 val playerActivity = when {
-                    PlayerEngine.prefersExternal(context) && current.drmLicenseUrl == null ->
+                    !liveSession &&
+                        PlayerEngine.prefersExternal(context) &&
+                        current.drmLicenseUrl == null ->
                         ExternalPlayerActivity::class.java
 
                     // The launch's own title is handed over so the anime verdict
@@ -6387,14 +6443,7 @@ fun AppRoot(
                     // pair the intent below carries, so the probe asks for the
                     // bytes this launch is about to play. A DRM stream never
                     // goes to MPV, so it never asks.
-                    current.drmLicenseUrl == null &&
-                        PlayerEngine.prefersMpvForLaunch(
-                            context = context,
-                            parentId = current.parentId,
-                            parentType = current.parentType,
-                            streamUrl = current.url,
-                            streamHeaders = current.streamHeaders
-                        ) ->
+                    !liveSession && mpvPreferredForLaunch ->
                         MpvPlayerActivity::class.java
 
                     else -> NativePlayerActivity::class.java
@@ -6564,6 +6613,13 @@ fun AppRoot(
                 // (ANDROID-12, onn. 4K Plus): the worst possible answer to "the
                 // system would not open the player". Catch it, report it, and
                 // leave the viewer on the stream list to pick another source.
+                if (liveOverridesEngine) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.guide_live_forces_exoplayer),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
                 runCatching { playerResultLauncher.launch(intent) }
                     // One refusal IS the payload's doing, and it is the common
                     // one: a spill that could not be written (a full cache, a

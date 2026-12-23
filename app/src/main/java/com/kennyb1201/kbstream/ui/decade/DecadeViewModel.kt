@@ -15,6 +15,7 @@ import com.kennyb1201.kbstream.data.tmdb.refreshedSlots
 import com.kennyb1201.kbstream.data.tmdb.sectionsInRailOrder
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import com.kennyb1201.kbstream.ui.search.KIDS_GENRES
 import com.kennyb1201.kbstream.ui.tag.RailPagingState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -31,6 +32,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.supervisorScope
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.ConcurrentHashMap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -53,15 +55,16 @@ class DecadeViewModel @Inject constructor(
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
-    // The UNWATCHED chip (spec 2026-11-29, F1). Session-scoped and NOT
-    // persisted - the Library toggle's semantics verbatim, not the Home
-    // `hideWatchedOnRails` synced pref (see TagViewModel for the full note).
-    private val _hideWatched = MutableStateFlow(false)
+    // Persistent, synced with Home's rails and every Browse surface (batch I).
+    private val _hideWatched =
+        MutableStateFlow(AppPreferences.getHomeRailHideWatched(getApplication()))
     val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
 
     /** Toggles the UNWATCHED chip: hides tiles already marked watched. */
     fun toggleHideWatched() {
-        _hideWatched.value = !_hideWatched.value
+        val next = !_hideWatched.value
+        _hideWatched.value = next
+        AppPreferences.setHomeRailHideWatched(getApplication(), next)
     }
 
     private val _resolvedIds = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -231,7 +234,16 @@ class DecadeViewModel @Inject constructor(
         currentGenreId = genreId
         _selectedGenreId.value = genreId
         viewModelScope.launch {
-            _browseGenres.value = tmdbRepository.getBrowseGenres()
+            runCatchingCancellable { tmdbRepository.getBrowseGenres() }
+                .getOrNull()
+                ?.let { genres ->
+                    _browseGenres.value = if (tmdbRepository.kidsMaxAge() != null) {
+                        val allowed = KIDS_GENRES.mapTo(HashSet()) { it.id }
+                        genres.filter { it.id in allowed }
+                    } else {
+                        genres
+                    }
+                }
         }
 
         loadJob?.cancel()
@@ -252,6 +264,7 @@ class DecadeViewModel @Inject constructor(
                 // The skeleton goes as soon as there is a rail to look at: the
                 // rest of the page keeps filling in behind the viewer.
                 _isLoading.value = false
+                viewModelScope.launch { resolveAndPreloadWatched(listOf(section)) }
             }
         }
 
@@ -306,6 +319,9 @@ class DecadeViewModel @Inject constructor(
                     // tracker that never answers.
                     _error.value = e.message ?: "Failed to load decade"
                 }
+                if (generation == loadGeneration && cached != null) {
+                    BrowseRailCache.markRetry(cacheKey)
+                }
                 Log.e("DECADE_VM", "load failed for decade $decadeStart", e)
             } finally {
                 if (generation == loadGeneration) _isLoading.value = false
@@ -326,7 +342,7 @@ class DecadeViewModel @Inject constructor(
     ): Map<String, RailPagingState> =
         sections.associate { section ->
             section.title to RailPagingState(
-                nextPage = 2,
+                nextPage = section.nextPage,
                 hasMore = section.items.isNotEmpty(),
                 isLoadingMore = false
             )
@@ -451,7 +467,6 @@ class DecadeViewModel @Inject constructor(
                 }
                 .distinct()
                 .filter { (tmdbId, mediaType) -> resolvedNow[lookupKey(tmdbId, mediaType)] == null }
-                .take(300)
 
             if (uniqueItems.isEmpty()) {
                 // A page of already-resolved rows, or a cached page whose

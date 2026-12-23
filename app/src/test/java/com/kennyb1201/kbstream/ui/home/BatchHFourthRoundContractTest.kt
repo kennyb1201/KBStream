@@ -56,7 +56,7 @@ class BatchHFourthRoundContractTest {
         val guideMobile = read("com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt")
         assertTrue(guide.contains("KeyboardArrowUp"))
         assertTrue(guide.contains("contentDescription = spoken"))
-        assertTrue(guide.contains("\"Move up\""))
+        assertTrue(guide.contains("R.string.guide_move_group_up"))
         assertTrue(sports.contains("\"Move league up\""))
         assertTrue(guideMobile.contains("R.string.guide_move_group_up"))
     }

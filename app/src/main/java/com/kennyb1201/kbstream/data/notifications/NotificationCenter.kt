@@ -52,6 +52,7 @@ internal object NotificationCenter {
      * loaded lineup.
      */
     const val EXTRA_REMINDER_CHANNEL_ID = "kbstream_reminder_channel_id"
+    const val EXTRA_REMINDER_PROFILE_ID = "kbstream_reminder_profile_id"
 
     /**
      * Extra on the sports deep link: open the sports hub. A game-reminder tap
@@ -164,7 +165,9 @@ internal object NotificationCenter {
         reminderKey: String,
         channelId: String,
         channelName: String,
-        programTitle: String
+        programTitle: String,
+        profileId: String? = null,
+        profileName: String? = null
     ): Boolean {
         ensureChannels(context)
         if (!canPost(context)) {
@@ -172,25 +175,36 @@ internal object NotificationCenter {
             return false
         }
 
-        val body = buildString {
-            append(programTitle.ifBlank { "Your program" })
-            append(" is starting now")
+        val body = context.getString(
+            R.string.guide_reminder_starting_body,
+            programTitle.ifBlank {
+                context.getString(R.string.guide_notification_your_program)
+            }
+        )
+        val channelTitle = channelName.ifBlank {
+            context.getString(R.string.onboarding_live_tv_title)
         }
+        val title = profileName?.takeIf { it.isNotBlank() }
+            ?.let { "$it · $channelTitle" }
+            ?: channelTitle
+        val notificationId = ReminderRules.notificationId(
+            "${profileId.orEmpty()}|$reminderKey"
+        )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_LIVE_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.kb_accent))
-            .setContentTitle(channelName.ifBlank { "Live TV" })
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .setContentIntent(reminderIntent(context, reminderKey, channelId))
+            .setContentIntent(reminderIntent(context, reminderKey, channelId, profileId))
             .build()
 
         return runCatching {
             NotificationManagerCompat.from(context)
-                .notify(ReminderRules.notificationId(reminderKey), notification)
+                .notify(notificationId, notification)
             true
         }.getOrElse {
             Log.w(TAG, "could not post reminder: ${it.message}")
@@ -207,15 +221,17 @@ internal object NotificationCenter {
     private fun reminderIntent(
         context: Context,
         reminderKey: String,
-        channelId: String
+        channelId: String,
+        profileId: String?
     ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_REMINDER_CHANNEL_ID, channelId)
+            if (!profileId.isNullOrBlank()) putExtra(EXTRA_REMINDER_PROFILE_ID, profileId)
         }
         return PendingIntent.getActivity(
             context,
-            ReminderRules.notificationId(reminderKey),
+            ReminderRules.notificationId("${profileId.orEmpty()}|$reminderKey"),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -245,11 +261,16 @@ internal object NotificationCenter {
             return false
         }
 
-        val body = SportsGameReminderRules.reminderBody(game, System.currentTimeMillis())
+        // Localized in the profile's app language; the pure rules keep the
+        // English fallback for JVM tests without a configured context.
+        val body = com.kennyb1201.kbstream.ui.sports.SportsText.reminderBody(
+            game,
+            System.currentTimeMillis()
+        )
         val builder = NotificationCompat.Builder(context, CHANNEL_GAME_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.kb_accent))
-            .setContentTitle(SportsGameReminderRules.reminderTitle(game))
+            .setContentTitle(com.kennyb1201.kbstream.ui.sports.SportsText.reminderTitle(game))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             // LOW to match the channel: a heads-up, no sound, no vibration.
@@ -274,6 +295,45 @@ internal object NotificationCenter {
      * CLEAR_TOP without SINGLE_TOP deliberately recreates the activity so its
      * launch-intent handler (which reads extras once, at startup) sees this one.
      */
+    /** Batch F3: the tournament twin of [gameReminder]. */
+    fun tournamentReminder(
+        context: Context,
+        event: com.kennyb1201.kbstream.data.sports.TournamentEvent
+    ): Boolean {
+        ensureChannels(context)
+        if (!canPost(context)) {
+            Log.i(TAG, "tournament reminder for ${event.id} skipped: notifications disabled")
+            return false
+        }
+        val body = com.kennyb1201.kbstream.ui.sports.SportsText.tournamentReminderBody(
+            event,
+            System.currentTimeMillis()
+        )
+        val title = event.name.ifBlank {
+            com.kennyb1201.kbstream.ui.sports.SportsText.leagueLabel(
+                com.kennyb1201.kbstream.data.sports.SportsLeagues.byPath(event.league)
+                    ?: com.kennyb1201.kbstream.data.sports.SportsLeagues.LIVE
+            )
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_GAME_REMINDERS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.kb_accent))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setAutoCancel(true)
+            .setContentIntent(sportsIntent(context, event.id))
+        return runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(SportsGameReminderRules.notificationId("tournament:${event.id}"), builder.build())
+            true
+        }.getOrElse {
+            Log.w(TAG, "could not post tournament reminder: ${it.message}")
+            false
+        }
+    }
+
     private fun sportsIntent(context: Context, gameId: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

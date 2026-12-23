@@ -200,7 +200,9 @@ data class SimklWatchlistSnapshot(
     @Json(name = "movies") val movies: SimklWatchlistMoviesResponse =
         SimklWatchlistMoviesResponse(),
     @Json(name = "shows") val shows: SimklWatchlistShowsResponse =
-        SimklWatchlistShowsResponse()
+        SimklWatchlistShowsResponse(),
+    /** Raw verified anime/plantowatch body; null when that leg was not saved. */
+    @Json(name = "animeRaw") val animeRaw: String? = null
 )
 
 /*

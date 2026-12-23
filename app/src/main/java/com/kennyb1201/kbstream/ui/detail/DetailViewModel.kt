@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.Meta
@@ -30,6 +31,7 @@ import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.ReviewsTrace
 import com.kennyb1201.kbstream.data.reporting.TvdbTrace
 import com.kennyb1201.kbstream.data.reporting.WatchedKeysTrace
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.simkl.simklItemUrl
@@ -45,6 +47,7 @@ import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolver
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
 import com.kennyb1201.kbstream.data.tmdb.DetailCompleteness
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.tmdbReadParked
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -61,6 +64,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendationItem
 import com.kennyb1201.kbstream.ui.screensaver.DETAIL_SCREENSAVER_SIMILAR_PAGES
 import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendations
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
+import com.kennyb1201.kbstream.data.tmdb.TmdbVideos
 import com.kennyb1201.kbstream.data.tmdb.buildRecommendationBlend
 import com.kennyb1201.kbstream.data.tmdb.UNSCRIPTED_TV_GENRES
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
@@ -138,7 +142,9 @@ import javax.inject.Inject
  * refines TMDB's own detail (clearlogo, IMDb rating, website), so the screen
  * still paints.
  */
-private const val META_PROBE_CALL_TIMEOUT_MS = 10_000L
+// Named, shorter meta-probe deadline: Detail paints from TMDB without waiting
+// on a slow add-on; a timed-out probe falls back to the add-on's cached meta.
+private const val META_PROBE_CALL_TIMEOUT_MS = 4_000L
 private const val GENRE_VOCABULARY_TIMEOUT_MS = 10_000L
 
 /** Batch D (fifth sweep): stagger meta probes; at most two in flight at once. */
@@ -814,6 +820,20 @@ class DetailViewModel @Inject constructor(
     private var resolvedStableShowId: String? = null
 
     init {
+        // Profile isolation: a retained Detail VM must never keep the outgoing
+        // profile's tracker ticks, anime latch, cloud resume or badges when the
+        // active profile changes. Yield first so every late property is built.
+        viewModelScope.launch {
+            kotlinx.coroutines.yield()
+            var seenProfileId = ProfileManager.activeProfile.value?.id
+            ProfileManager.activeProfile.collect { profile ->
+                val id = profile?.id
+                if (id != seenProfileId) {
+                    seenProfileId = id
+                    resetDetailProfileState()
+                }
+            }
+        }
         // A synced episode-order choice pulled from another device must re-resolve
         // the show currently on Detail (spec 2026-12-16, F4). Local picks already
         // update the flow in selectEpisodeOrder, so the busy guard skips those.
@@ -872,6 +892,8 @@ class DetailViewModel @Inject constructor(
 
     private val _playButtonText = MutableStateFlow("Play")
     val playButtonText: StateFlow<String> = _playButtonText.asStateFlow()
+    private val _playButtonResumes = MutableStateFlow(false)
+    val playButtonResumes: StateFlow<Boolean> = _playButtonResumes.asStateFlow()
 
     /**
      * The root id stream requests for this title are named by: TMDB's own IMDB
@@ -925,6 +947,9 @@ class DetailViewModel @Inject constructor(
      */
     private var loadedDetailKey: String? = null
     private var loadedDetailAtMs: Long = 0L
+    private var loadedDetailLanguage: String? = null
+    private var loadedDetailRegion: String? = null
+    private var loadedDetailCeiling: Int? = null
 
     /**
      * When this load's loading card came down (elapsedRealtime), or -1 before
@@ -1253,7 +1278,7 @@ class DetailViewModel @Inject constructor(
     }
 
     private suspend fun runPosterWatchedRefresh(type: String) {
-        val normalizedType = type.lowercase()
+        val normalizedType = normalizeMediaType(type)
         // Memoised across this pass's rounds: a rail that swaps mid-pass pays for
         // the picks it ADDED, not for the ones it kept.
         val resolvedPosterIds = HashMap<PosterWatchItem, String>()
@@ -1396,10 +1421,44 @@ class DetailViewModel @Inject constructor(
      * the window itself, which re-anchors on every real load so a page that
      * stays open still revalidates once a minute.
      */
+    /**
+     * Age-aware stale-while-revalidate: cached Detail paints first, then an
+     * aged entry (disk, or any series from memory) is refreshed behind it.
+     * Only a changed payload publishes, and focus/scroll are never touched.
+     * Failures are silent: the cached paint stays, with no error surface.
+     */
+    private fun revalidateCachedDetail(
+        detailKey: String,
+        id: String,
+        normalizedType: String,
+        shown: TmdbDetail
+    ) {
+        viewModelScope.launch {
+            val fresh = runCatchingCancellable {
+                tmdbRepository.fetchEnrichedMetaCached(
+                    id,
+                    normalizedType,
+                    full = true,
+                    forceRefresh = true
+                )
+            }.getOrNull() ?: return@launch
+            if (fresh == shown) return@launch
+            if (loadedDetailKey != detailKey) return@launch
+            if (_tmdbDetail.value?.id != shown.id) return@launch
+            _tmdbDetail.value = fresh
+            EpisodePanelStore.publishDetail(id, fresh)
+            refreshGenreTags(fresh, _meta.value)
+            refreshPosterWatchedStatus(normalizedType)
+        }
+    }
+
     private fun isFreshDetailLoad(detailKey: String): Boolean {
         if (loadedDetailKey != detailKey) return false
         if (_isLoading.value || _error.value != null) return false
         if (_tmdbDetail.value == null) return false
+        if (loadedDetailLanguage != TmdbLanguage.cacheTag()) return false
+        if (loadedDetailRegion != tmdbRepository.currentRegion()) return false
+        if (loadedDetailCeiling != tmdbRepository.kidsMaxAge()) return false
 
         return SystemClock.elapsedRealtime() - loadedDetailAtMs < DETAIL_FRESH_WINDOW_MS
     }
@@ -1456,23 +1515,34 @@ class DetailViewModel @Inject constructor(
         // paused Simkl playback session so Detail shows RESUME + progress for
         // cloud-tracked progress too.
         if (_resumeInfo.value == null && cloudResumeFallback) {
-            _resumeInfo.value = simklPlaybackResumeFor(
-                id = parentId,
-                type = normalizedType,
-                tmdbId = tmdbId
-            ) ?: mdbListPlaybackResumeFor(
-                id = parentId,
-                type = normalizedType,
-                tmdbId = tmdbId
-            ) ?: traktPlaybackResumeFor(
-                // The third leg (spec C28): Trakt-only progress used to get a
-                // plain PLAY here, because this fallback chain stopped at two
-                // trackers while the Continue Watching rail already read all
-                // three.
-                id = parentId,
-                type = normalizedType,
-                tmdbId = tmdbId
-            )
+            // All three tracker sessions are asked in parallel; the first
+            // answer in source order wins. They no longer add their latency in
+            // series before the play label can show RESUME.
+            val cloudResumes = coroutineScope {
+                val simkl = async {
+                    simklPlaybackResumeFor(
+                        id = parentId,
+                        type = normalizedType,
+                        tmdbId = tmdbId
+                    )
+                }
+                val mdbList = async {
+                    mdbListPlaybackResumeFor(
+                        id = parentId,
+                        type = normalizedType,
+                        tmdbId = tmdbId
+                    )
+                }
+                val trakt = async {
+                    traktPlaybackResumeFor(
+                        id = parentId,
+                        type = normalizedType,
+                        tmdbId = tmdbId
+                    )
+                }
+                listOf(simkl, mdbList, trakt).awaitAll()
+            }
+            _resumeInfo.value = cloudResumes.firstOrNull { it != null }
             // A cloud session is a resume too: the button has to offer RESUME
             // for it, exactly as it does for a local row.
             publishPlayButtonLabel()
@@ -1892,6 +1962,7 @@ class DetailViewModel @Inject constructor(
         val resume = _resumeInfo.value?.takeIf { it.positionMs > 0L }
 
         if (mediaType != "series") {
+            _playButtonResumes.value = resume != null
             _playButtonText.value = detailPlayLabel(
                 isMovie = true,
                 resuming = resume != null
@@ -1922,6 +1993,7 @@ class DetailViewModel @Inject constructor(
                     ?.takeIf { it.positionMs > 0L }
             }
 
+        _playButtonResumes.value = resumingHere || (target != null && targetProgress != null)
         _playButtonText.value = when {
             resumingHere ->
                 detailPlayLabel(
@@ -2317,6 +2389,32 @@ class DetailViewModel @Inject constructor(
         _historyPresence.value = DetailHistoryPresence.UNKNOWN
     }
 
+    /** Wipes every per-profile latch and state when the active profile changes. */
+    private fun resetDetailProfileState() {
+        trackerSetsFor = null
+        simklKeysReadFor = null
+        mdbListKeysReadFor = null
+        traktKeysReadFor = null
+        bingecatKeysReadFor = null
+        animeKeysReadFor = null
+        _simklWatchedEpisodes.value = emptySet()
+        _simklSeriesWatched.value = false
+        mdbListWatchedEpisodes = emptySet()
+        traktWatchedEpisodes = emptySet()
+        bingecatWatchedEpisodes = emptySet()
+        _animeWatchedEpisodes.value = emptySet()
+        _watchedKeys.value = emptySet()
+        _partialWatchedKeys.value = emptySet()
+        _resumeInfo.value = null
+        cachedHistoryEvidence = null
+        _watchHistoryRead.value = false
+        _historyPresence.value = DetailHistoryPresence.UNKNOWN
+        _playButtonText.value = "Play"
+        _playButtonResumes.value = false
+        watchedKeyAddsInFlight.clear()
+        watchedKeyRemovalsInFlight.clear()
+    }
+
     /** Records a local mark made while a rebuild may be in flight (F2). */
     private fun noteAddedKeys(keys: Set<String>) {
         if (keys.isEmpty()) return
@@ -2400,6 +2498,7 @@ class DetailViewModel @Inject constructor(
         isDeepLinkAutoPlay: Boolean = false
     ) {
         val normalizedType = normalizeMediaType(type)
+        loadedDetailType = normalizedType
         // The active profile is part of the key: the state being reused is
         // profile-scoped (watched badges, and the Kids Mode gate that decides
         // whether the title may be open at all), so a profile switch has to
@@ -2542,6 +2641,7 @@ class DetailViewModel @Inject constructor(
         // first publish (spec 2026-11-22, F1).
         tmdbReviewsSource = emptyList()
         traktReviewsSource = emptyList()
+        deferredReviewsRequested = false
         ReviewsTrace.beginLoad()
         // The watched-episode legs and their merge belong to the title being
         // loaded for the same reason the review legs do.
@@ -2553,6 +2653,7 @@ class DetailViewModel @Inject constructor(
         _targetEpisode.value = null
         _loadedSeason.value = null
         _playButtonText.value = "Play"
+        _playButtonResumes.value = false
         _selectedPersonDetail.value = null
         _selectedPersonLoading.value = false
         _selectedPersonError.value = null
@@ -2757,7 +2858,11 @@ class DetailViewModel @Inject constructor(
                 // the resume row merge in afterwards when those resolve —
                 // they write to their own state flows, so nothing is lost.
                 tmdbDetailResult.onSuccess { earlyDetail ->
-                    if (earlyDetail != null && _tmdbDetail.value == null) {
+                    if (
+                        earlyDetail != null &&
+                        _tmdbDetail.value == null &&
+                        ceilingAtLoad == null
+                    ) {
                         _tmdbDetail.value = earlyDetail
                         EpisodePanelStore.publishDetail(id, earlyDetail)
                     }
@@ -2846,8 +2951,7 @@ class DetailViewModel @Inject constructor(
                         recordDetailTagsDiagnostics()
                         _recommendations.value = null
                         _screensaverSimilar.value = emptyList()
-                        _error.value =
-                            "This title isn't available on this profile."
+                        _error.value = app.getString(R.string.detail_kids_blocked)
                         Log.i(
                             "KBStream",
                             "detail blocked by kids mode type=$normalizedType id=$id"
@@ -3266,9 +3370,7 @@ for ((metaAddon, response, error) in probeResults) {
         )
 
         if (_meta.value == null) {
-            _error.value =
-                "Couldn't load details for this title. " +
-                    "Check that your add-ons are reachable, then try again."
+            _error.value = app.getString(R.string.detail_load_unavailable)
         }
     }
 
@@ -3324,7 +3426,21 @@ for ((metaAddon, response, error) in probeResults) {
         }
     }
 
-                tmdbDetailResult.onSuccess { detail ->
+                tmdbDetailResult.onSuccess { rawDetail ->
+                    val detail = if (
+                        rawDetail != null &&
+                        rawDetail.id > 0 &&
+                        TmdbLanguage.railLanguageTag() != null &&
+                        rawDetail.videos?.results.isNullOrEmpty()
+                    ) {
+                        val englishVideos = tmdbRepository.videosFor(
+                            rawDetail.id,
+                            normalizedType
+                        )
+                        rawDetail.copy(videos = TmdbVideos(results = englishVideos))
+                    } else {
+                        rawDetail
+                    }
                     if (_isSyntheticDetail.value) {
                         // A synthetic addon-videos detail is already in place
                         // (TMDB had no match); never clobber it with a null.
@@ -3370,6 +3486,15 @@ for ((metaAddon, response, error) in probeResults) {
                     refreshGenreTags(detail, _meta.value)
                     recordDetailTagsDiagnostics()
                     _recommendations.value = shownRecommendations
+                    if (
+                        detail != null &&
+                        detail.id > 0 &&
+                        !_isSyntheticDetail.value &&
+                        (tmdbAnswerSource == "disk" ||
+                            (tmdbAnswerSource == "mem" && normalizedType == "series"))
+                    ) {
+                        revalidateCachedDetail(detailKey, id, normalizedType, detail)
+                    }
                     // Watch providers ride their own lazy per-title request
                     // after the page paints. Add-on-only/synthetic details have
                     // no TMDB id, so they never attempt a lookup.
@@ -3476,6 +3601,7 @@ for ((metaAddon, response, error) in probeResults) {
                                 firstAirDate = pick.firstAirDate,
                                 voteAverage = pick.voteAverage,
                                 genreIds = pick.genreIds,
+                                originalLanguage = pick.originalLanguage,
                                 reason = pick.reason?.render(app)
                             )
                         }
@@ -3487,6 +3613,22 @@ for ((metaAddon, response, error) in probeResults) {
                         if (tmdbRepository.isDigitalFilterEnabled()) {
                             items = tmdbRepository.filterByHomeAvailability(items) {
                                 it.id to normalizedType
+                            }
+                        }
+                        val hiddenKeys = HiddenTitles.keys(app)
+                        items = items.filterNot { item ->
+                            HiddenTitles.hides(
+                                hiddenKeys,
+                                normalizedType,
+                                item.title ?: item.name,
+                                null,
+                                "tmdb:${item.id}",
+                                item.id.toString()
+                            )
+                        }
+                        AppLanguage.browseFilter(app)?.let { onlyLanguage ->
+                            items = items.filter {
+                                it.originalLanguage.equals(onlyLanguage, ignoreCase = true)
                             }
                         }
                         // A load the viewer has already left (or a newer one
@@ -3548,12 +3690,36 @@ for ((metaAddon, response, error) in probeResults) {
                     viewModelScope.launch {
                         if (collectionId != null) {
                             runCatchingCancellable { tmdbRepository.getCollection(collectionId) }
-                                .onSuccess { collection -> _collection.value = collection }
+                                .onSuccess { collection ->
+                                    val hiddenKeys = HiddenTitles.keys(app)
+                                    val onlyLanguage = AppLanguage.browseFilter(app)
+                                    var parts = collection.parts.filter { part ->
+                                        val title = part.title ?: part.name.orEmpty()
+                                        val hidden = HiddenTitles.hides(
+                                            hiddenKeys,
+                                            "movie",
+                                            title,
+                                            part.releaseDate?.take(4)?.toIntOrNull(),
+                                            "tmdb:${part.id}",
+                                            part.id.toString()
+                                        )
+                                        val languageOk = onlyLanguage == null ||
+                                            part.originalLanguage.equals(
+                                                onlyLanguage,
+                                                ignoreCase = true
+                                            )
+                                        !hidden && languageOk
+                                    }
+                                    if (tmdbRepository.kidsMaxAge() != null) {
+                                        parts = tmdbRepository.kidsFilter(parts) {
+                                            it.id to "movie"
+                                        }
+                                    }
+                                    _collection.value = collection.copy(parts = parts)
+                                }
                         }
                         refreshPosterWatchedStatus(normalizedType)
                     }
-                    fetchExtraReviews(normalizedType)
-                    fetchTraktComments(normalizedType)
                 }
 
                 // 5. The synthetic fallback only. A TMDB-backed series already
@@ -3576,7 +3742,9 @@ for ((metaAddon, response, error) in probeResults) {
                 // nobody is looking at.
                 throw e
             } catch (e: Exception) {
-                _error.value = "Failed to load: ${e.message}"
+                _error.value = e.message?.takeIf { it.isNotBlank() }?.let { reason ->
+                    app.getString(R.string.detail_load_failed, reason)
+                } ?: app.getString(R.string.detail_load_failed_plain)
                 Log.e("KBStream", "detail load failed", e)
             } finally {
                 _isLoading.value = false
@@ -3590,6 +3758,9 @@ for ((metaAddon, response, error) in probeResults) {
                 // kids-mode block deliberately empties the detail.
                 loadedDetailKey = if (_error.value == null) detailKey else null
                 loadedDetailAtMs = SystemClock.elapsedRealtime()
+                loadedDetailLanguage = TmdbLanguage.cacheTag()
+                loadedDetailRegion = tmdbRepository.currentRegion()
+                loadedDetailCeiling = tmdbRepository.kidsMaxAge()
                 val loadTotalMs = SystemClock.elapsedRealtime() - loadStartedAt
                 PerfTrace.record(
                     label = "detail.load",
@@ -3689,6 +3860,16 @@ for ((metaAddon, response, error) in probeResults) {
      */
     private var tmdbReviewsSource: List<TmdbReview> = emptyList()
     private var traktReviewsSource: List<TmdbReview> = emptyList()
+    private var loadedDetailType: String = "movie"
+    private var deferredReviewsRequested: Boolean = false
+
+    /** Reviews + Trakt comments are fetched when the Reviews tab first opens. */
+    fun loadDeferredReviews() {
+        if (deferredReviewsRequested) return
+        deferredReviewsRequested = true
+        fetchExtraReviews(loadedDetailType)
+        fetchTraktComments(loadedDetailType)
+    }
 
     /** The TMDB leg published: its pages, or the bundled page when it has none. */
     internal fun setAllReviews(value: List<TmdbReview>) {
@@ -3939,6 +4120,22 @@ for ((metaAddon, response, error) in probeResults) {
         }
         if (tmdbRepository.isDigitalFilterEnabled()) {
             recs = tmdbRepository.filterByHomeAvailability(recs) { it.id to type }
+        }
+        val hiddenKeys = HiddenTitles.keys(app)
+        recs = recs.filterNot { item ->
+            HiddenTitles.hides(
+                hiddenKeys,
+                type,
+                item.title ?: item.name,
+                (item.releaseDate ?: item.firstAirDate)?.take(4)?.toIntOrNull(),
+                "tmdb:${item.id}",
+                item.id.toString()
+            )
+        }
+        AppLanguage.browseFilter(app)?.let { onlyLanguage ->
+            recs = recs.filter {
+                it.originalLanguage.equals(onlyLanguage, ignoreCase = true)
+            }
         }
         return recs
     }
@@ -4652,7 +4849,8 @@ for ((metaAddon, response, error) in probeResults) {
                     } else {
                         _episodes.value = emptyList()
                         _tvdbBingeLabel.value = null
-                        _episodeError.value = e.message ?: "Couldn't load episodes"
+                        _episodeError.value = e.message
+                            ?: app.getString(R.string.detail_episodes_load_failed)
                     }
                 }
             } finally {

@@ -90,7 +90,7 @@ internal suspend fun streamBrowseSections(
             async {
                 val page = load(title, true)
                 if (page.items.isNotEmpty()) {
-                    slots[index] = StudioSection(title, page.items)
+                    slots[index] = StudioSection(title, page.items, page.nextPage)
                 }
             }
         }.awaitAll()
@@ -138,7 +138,9 @@ internal suspend fun streamBrowseSections(
                 reported = true
                 publisher.report(
                     index,
-                    shallow.items.takeIf { it.isNotEmpty() }?.let { StudioSection(title, it) }
+                    shallow.items.takeIf { it.isNotEmpty() }?.let {
+                        StudioSection(title, it, shallow.nextPage)
+                    }
                 )
             }
 
@@ -148,7 +150,9 @@ internal suspend fun streamBrowseSections(
                     reported = true
                     publisher.report(
                         index,
-                        deep.items.takeIf { it.isNotEmpty() }?.let { StudioSection(title, it) }
+                        deep.items.takeIf { it.isNotEmpty() }?.let {
+                            StudioSection(title, it, deep.nextPage)
+                        }
                     )
                 }
                 // Both stages failed: this rail has still not reported, and the

@@ -206,13 +206,15 @@ internal fun TmdbDiscoverItem.toBillboardPreview(railType: String): MetaPreview 
 internal fun billboardRandomPages(
     sources: List<List<MetaPreview>>,
     cap: Int = BILLBOARD_MAX_PAGES,
-    random: Random = Random.Default
+    random: Random = Random.Default,
+    eligible: (MetaPreview) -> Boolean = { true }
 ): List<MetaPreview> {
     val seen = HashSet<String>()
     val pool = ArrayList<MetaPreview>()
     for (source in sources) {
         for (item in source) {
             if (item.id.isBlank()) continue
+            if (!eligible(item)) continue
             if (seen.add(billboardPageKey(item))) pool.add(item)
         }
     }
@@ -341,7 +343,9 @@ internal fun billboardChosenFeed(
     defaultFeed: List<MetaPreview>,
     cap: Int = BILLBOARD_MAX_PAGES,
     /** The draw's randomness; a seeded one is what makes this testable. */
-    random: Random = Random.Default
+    random: Random = Random.Default,
+    /** Batch E1: applied before the cap so filtered titles cannot thin the draw. */
+    eligible: (MetaPreview) -> Boolean = { true }
 ): List<MetaPreview>? {
     // Excluded keys are filtered BEFORE the default is applied: a stored
     // Continue Watching pick is not a selection the hero should honour, and it
@@ -356,7 +360,8 @@ internal fun billboardChosenFeed(
             if (isBillboardDefaultFeed(key)) defaultFeed else sources[key].orEmpty()
         },
         cap = cap,
-        random = random
+        random = random,
+        eligible = eligible
     )
     return merged.ifEmpty { null }
 }

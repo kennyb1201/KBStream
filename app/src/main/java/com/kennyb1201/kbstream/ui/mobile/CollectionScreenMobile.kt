@@ -50,12 +50,15 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.collectionBrowseScreenKey
+import com.kennyb1201.kbstream.ui.collection.CollectionSort
 import com.kennyb1201.kbstream.ui.collection.CollectionViewModel
+import com.kennyb1201.kbstream.ui.collection.sortCollectionParts
 import com.kennyb1201.kbstream.ui.components.ART_TYPE_COLLECTION
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
@@ -120,6 +123,7 @@ fun CollectionScreenMobile(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     // The UNWATCHED chip's state (spec 2026-11-29, F2).
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
+    val collectionSort by viewModel.sort.collectAsStateWithLifecycle()
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
@@ -173,8 +177,8 @@ fun CollectionScreenMobile(
 
     // Release order, resolved once: the grid paints in this order and the card
     // a return is coming back for is a position in THIS list.
-    val parts = remember(collection?.parts) {
-        collection?.parts?.sortedBy { it.releaseDate ?: "9999-99-99" }.orEmpty()
+    val parts = remember(collection?.parts, collectionSort) {
+        sortCollectionParts(collection?.parts.orEmpty(), collectionSort)
     }
 
     val screenKey = remember(collectionId) { collectionBrowseScreenKey(collectionId) }
@@ -293,7 +297,8 @@ fun CollectionScreenMobile(
                         // phone page's own chip, labels and styling to the
                         // letter (spec 2026-11-29, F3).
                         Row(
-                            modifier = Modifier.padding(top = 12.dp)
+                            modifier = Modifier.padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             TouchChoiceChip(
                                 label = if (hideWatched) {
@@ -304,6 +309,19 @@ fun CollectionScreenMobile(
                                 selected = hideWatched,
                                 onClick = { viewModel.toggleHideWatched() }
                             )
+                            CollectionSort.entries.forEach { option ->
+                                TouchChoiceChip(
+                                    label = stringResource(
+                                        when (option) {
+                                            CollectionSort.RELEASE -> R.string.collection_sort_release
+                                            CollectionSort.RATING -> R.string.collection_sort_rating
+                                            CollectionSort.TITLE -> R.string.collection_sort_title
+                                        }
+                                    ),
+                                    selected = collectionSort == option,
+                                    onClick = { viewModel.setSort(option) }
+                                )
+                            }
                         }
                     }
                 }
@@ -445,6 +463,7 @@ fun CollectionScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.GO_TO_DETAILS,
                             label = stringResource(R.string.action_go_to_details),
                             description = stringResource(R.string.app_open_this_movies_detail_page)
                         ) {
@@ -652,8 +671,7 @@ private fun CollectionPartTile(
             posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick,
-            onPlayManually = onLongClick
+            onClick = onClick
         )
         // A collection PART is a real title (always a movie), so it follows the
         // global landscape switch like every other title tile.

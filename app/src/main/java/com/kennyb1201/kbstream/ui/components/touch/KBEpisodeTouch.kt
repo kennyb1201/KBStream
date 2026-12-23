@@ -180,7 +180,7 @@ fun KBEpisodeRailCardTouch(
             contentScale = ContentScale.Crop,
             // An unaired episode is dimmed, not only badged: the badge says
             // what the frame cannot.
-            alpha = if (unavailable) 0.45f else 1f,
+            alpha = if (hiddenTitle) 0f else if (unavailable) 0.45f else 1f,
             modifier = Modifier.fillMaxSize()
         )
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +30,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -63,8 +67,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -101,6 +107,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendationItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.director
+import com.kennyb1201.kbstream.data.tmdb.writers
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
@@ -123,6 +131,7 @@ import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
 import com.kennyb1201.kbstream.ui.components.RatingChipSource
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
@@ -146,6 +155,7 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.episodeRuntimeLabel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.isSeriesType
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.touch.TouchStudioChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
@@ -192,6 +202,7 @@ import com.kennyb1201.kbstream.data.youtube.heroTrailerIdentityRefusal
 import com.kennyb1201.kbstream.data.youtube.heroTrailerRetryPlan
 import com.kennyb1201.kbstream.data.youtube.signedUrl
 import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
+import com.kennyb1201.kbstream.ui.detail.formatDisplayDate
 import com.kennyb1201.kbstream.ui.detail.WatchProvidersCluster
 import com.kennyb1201.kbstream.ui.detail.WatchProvidersPhoneClusterMaxWidth
 import com.kennyb1201.kbstream.ui.home.HeroInlineTrailerPlayer
@@ -202,6 +213,7 @@ import com.kennyb1201.kbstream.ui.detail.DetailViewModel
 import com.kennyb1201.kbstream.ui.detail.MediaCardItem
 import com.kennyb1201.kbstream.ui.detail.MediaTab
 import com.kennyb1201.kbstream.ui.detail.StreamsTarget
+import com.kennyb1201.kbstream.ui.player.randomAiredEpisode
 import com.kennyb1201.kbstream.ui.detail.formatEpisodeAirDate
 import com.kennyb1201.kbstream.ui.detail.episodeRowKey
 import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
@@ -802,8 +814,8 @@ fun DetailScreenMobile(
         // remembered per title, never defaulting to Ratings.
         val detailKey = "$type:$id"
         val isSeriesTitle = normalizedType == "series"
-        val availableTabs = remember(isSeriesTitle) {
-            DetailTabChain.stableTabs(isSeriesTitle)
+        val availableTabs = remember(isSeriesTitle, kidsCeiling) {
+            DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)
         }
         val rememberedTab = remember(detailKey, availableTabs) {
             DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }
@@ -834,7 +846,15 @@ fun DetailScreenMobile(
             )
         }
         LaunchedEffect(type, id, activeTab, kidsCeiling) {
+            if (activeTab == DetailTab.REVIEWS) {
+                viewModel.loadDeferredReviews()
+            }
             viewModel.noteDetailTab(activeTab.name.lowercase())
+        }
+        LaunchedEffect(availableTabs) {
+            if (activeTab !in availableTabs) {
+                activeTab = DetailTabChain.stableDefaultTab(isSeriesTitle)
+            }
         }
 
         fun jumpToRatingEpisode(targetSeason: Int, episode: Int) {
@@ -1699,7 +1719,10 @@ fun DetailScreenMobile(
                 // stays silent: it promised nothing, which is the behaviour
                 // this line's comment used to describe for every case.
                 if (asked) {
-                    showPillToast(context, "Couldn't play trailer")
+                    showPillToast(
+                        context,
+                        kbResources.getString(R.string.detail_couldnt_play_trailer)
+                    )
                 }
             }
             val source = resolved.getOrNull()
@@ -1795,8 +1818,8 @@ fun DetailScreenMobile(
         }
         var posterMenu by remember { mutableStateOf<PosterMenuTarget?>(null) }
         var mediaImageMenu by remember { mutableStateOf<MediaCardItem?>(null) }
-        var selectedBackdrop by remember { mutableStateOf<String?>(null) }
-        var selectedBackdropTransparent by remember { mutableStateOf(false) }
+        var viewerPages by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+        var viewerPage by remember { mutableStateOf(0) }
         var selectedReview by remember { mutableStateOf<TmdbReview?>(null) }
         // The review composer, exactly as the TV page keeps it: the dialog owns
         // its text, this body owns open/in-flight/outcome, so a failed post
@@ -1859,21 +1882,50 @@ fun DetailScreenMobile(
             DetailMediaArt.backdrops(
                 tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
                 fanart = fanartMediaArt,
-                tvdb = tvdbArt
+                tvdb = tvdbArt,
+                title = context.getString(R.string.detail_media_backdrop)
             )
         }
         val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
             DetailMediaArt.posters(
                 tmdb = tmdbDetail?.images?.posters.orEmpty(),
                 fanart = fanartMediaArt,
-                tvdb = tvdbArt
+                tvdb = tvdbArt,
+                title = context.getString(R.string.detail_media_poster)
             )
         }
-        val mediaBanners = remember(fanartMediaArt) { DetailMediaArt.banners(fanartMediaArt) }
-        val mediaThumbs = remember(fanartMediaArt) { DetailMediaArt.thumbs(fanartMediaArt) }
-        val mediaClearart = remember(fanartMediaArt) { DetailMediaArt.clearart(fanartMediaArt) }
-        val mediaCharacterArt = remember(fanartMediaArt) { DetailMediaArt.characterArt(fanartMediaArt) }
-        val mediaDiscArt = remember(fanartMediaArt) { DetailMediaArt.discArt(fanartMediaArt) }
+        val mediaBanners = remember(fanartMediaArt) {
+            DetailMediaArt.banners(
+                fanartMediaArt,
+                title = context.getString(R.string.detail_media_banner),
+                movieArtReason = context.getString(R.string.detail_media_movie_art_unused)
+            )
+        }
+        val mediaThumbs = remember(fanartMediaArt) {
+            DetailMediaArt.thumbs(
+                fanartMediaArt,
+                title = context.getString(R.string.detail_media_thumb)
+            )
+        }
+        val mediaClearart = remember(fanartMediaArt) {
+            DetailMediaArt.clearart(
+                fanartMediaArt,
+                title = context.getString(R.string.detail_media_clearart)
+            )
+        }
+        val mediaCharacterArt = remember(fanartMediaArt) {
+            DetailMediaArt.characterArt(
+                fanartMediaArt,
+                title = context.getString(R.string.detail_media_character_art)
+            )
+        }
+        val mediaDiscArt = remember(fanartMediaArt) {
+            DetailMediaArt.discArt(
+                fanartMediaArt,
+                title = context.getString(R.string.detail_media_disc_art),
+                discReason = context.getString(R.string.detail_media_disc_art_unused)
+            )
+        }
         // The theme video has no still of its own, so its card draws the
         // title's backdrop - the same one the hero shows.
         val mediaThemeArt = remember(tmdbDetail?.backdropPath, initialBackdrop) {
@@ -2198,11 +2250,54 @@ fun DetailScreenMobile(
                             KBButton(
                                 label = playButtonText,
                                 modifier = Modifier.weight(1f),
-                                // Hold for the source list (the TV's long
-                                // press on this button); a tap still plays.
-                                onLongClick = { openCurrentStreams() }
+                                // Hold to play from the beginning; a tap still
+                                // resumes or plays.
+                                onLongClick = { playCurrent(fromStart = true) }
                             ) {
                                 playCurrent()
+                            }
+                            if (normalizedType == "series") {
+                                KBButton(
+                                    label = stringResource(R.string.picker_shuffle)
+                                ) {
+                                    scope.launch {
+                                        val pick = randomAiredEpisode(
+                                            context = context,
+                                            showId = id,
+                                            showType = type,
+                                            excludeSeason = currentSeason,
+                                            excludeEpisode = targetEpisode?.episodeNumber
+                                        )
+                                        if (pick == null) {
+                                            playCurrent()
+                                            return@launch
+                                        }
+                                        val randomName = pick.name
+                                            ?.takeIf { it.isNotBlank() }
+                                        openStreams(
+                                            StreamsTarget(
+                                                contentType = "series",
+                                                streamId = pick.streamId,
+                                                title = buildString {
+                                                    append("$displayName S${pick.season}")
+                                                    append(" E${pick.episode}")
+                                                    if (randomName != null) {
+                                                        append(" • $randomName")
+                                                    }
+                                                },
+                                                displayName = displayName,
+                                                season = pick.season,
+                                                episode = pick.episode,
+                                                resumePositionMs = 0L,
+                                                totalEpisodesInSeason = pick.episodeCount,
+                                                runtimeMinutes = pick.runtimeMinutes,
+                                                randomEpisodes = true
+                                            ),
+                                            overview,
+                                            cast
+                                        )
+                                    }
+                                }
                             }
                             // The trailer button plays in the hero above it,
                             // not in the fullscreen player: a second press (or
@@ -2434,9 +2529,9 @@ fun DetailScreenMobile(
                                 showPillToast(
                                     context,
                                     if (sent) {
-                                        "Playing on TV"
+                                        kbResources.getString(R.string.detail_playing_on_tv)
                                     } else {
-                                        "Connect to your TV first: Settings → Remote"
+                                        kbResources.getString(R.string.detail_connect_to_tv_first)
                                     }
                                 )
                             }
@@ -2499,7 +2594,22 @@ fun DetailScreenMobile(
             // the same index lands one section below where it was - the spec asks
             // for an approximate position, not a jump back to the top.
             val leftPaneState = rememberIdleLazyListState()
-            val sectionListState = rememberIdleLazyListState()
+            // One scroll state per tab, keyed by detail, so switching tabs and
+            // returning restores each tab's own scroll position.
+            val sectionListStates = remember(detailKey) {
+                mutableMapOf<DetailTab, LazyListState>()
+            }
+            val sectionListState = sectionListStates.getOrPut(activeTab) {
+                LazyListState()
+            }
+            BackHandler(
+                enabled = sectionListState.firstVisibleItemIndex > 0 ||
+                    sectionListState.firstVisibleItemScrollOffset > 0
+            ) {
+                scope.launch {
+                    runCatching { sectionListState.scrollToItem(0) }
+                }
+            }
             LaunchedEffect(
                 mobileJumpEpisode,
                 activeTab,
@@ -2600,7 +2710,10 @@ fun DetailScreenMobile(
                 // the meta line's genre list used to sit: a genre or a keyword
                 // is a control here, not a caption, and each one opens its Tag
                 // page exactly as the TV chip does.
-                if (genreChips.isNotEmpty() || keywords.isNotEmpty()) {
+                if (
+                    activeTab == DetailTab.DETAILS &&
+                    (genreChips.isNotEmpty() || keywords.isNotEmpty())
+                ) {
                     item(key = "tags") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (genreChips.isNotEmpty()) {
@@ -2680,7 +2793,7 @@ fun DetailScreenMobile(
                             contentType = { "detail-tab" }
                         ) { tab ->
                             TouchChoiceChip(
-                                label = tab.label,
+                                label = stringResource(tab.labelRes),
                                 selected = tab == activeTab,
                                 onClick = {
                                     activeTab = tab
@@ -2714,7 +2827,37 @@ fun DetailScreenMobile(
                             onLongPress = { seasonNumber, episodeNumber ->
                                 openRatingEpisodeMenu(seasonNumber, episodeNumber)
                             },
-                            onSelectionMoved = { ratingsPendingMenu = null }
+                            onSelectionMoved = { ratingsPendingMenu = null },
+                            onPlayCell = { seasonNumber, episodeNumber ->
+                                ratingsEpisodesBySeason[seasonNumber]
+                                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                    ?.let { openEpisode(it, seasonNumber) }
+                            },
+                            onPlayCellManually = { seasonNumber, episodeNumber ->
+                                ratingsEpisodesBySeason[seasonNumber]
+                                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                    ?.let { openEpisode(it, seasonNumber, manual = true) }
+                            },
+                            onToggleCellWatched = { seasonNumber, episodeNumber, watched ->
+                                val streamId = ratingsEpisodesBySeason[seasonNumber]
+                                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                    ?.streamId
+                                if (watched) {
+                                    viewModel.markEpisodeUnwatched(
+                                        seasonNumber,
+                                        episodeNumber
+                                    )
+                                } else {
+                                    viewModel.markEpisodeWatched(
+                                        seasonNumber,
+                                        episodeNumber,
+                                        streamId
+                                    )
+                                }
+                            },
+                            onGoToEpisode = { seasonNumber, episodeNumber ->
+                                jumpToRatingEpisode(seasonNumber, episodeNumber)
+                            }
                         )
                     }
                     if (!ratingsHasScores) {
@@ -2735,16 +2878,37 @@ fun DetailScreenMobile(
                 if (activeTab == DetailTab.DETAILS) {
                     overview?.takeIf { it.isNotBlank() }?.let { text ->
                         item(key = "overview") {
-                        Text(
-                            text = text,
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 6,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                            var expanded by remember(text) { mutableStateOf(false) }
+                            var overflowing by remember(text) { mutableStateOf(false) }
+                            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                Text(
+                                    text = text,
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = if (expanded) Int.MAX_VALUE else 6,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { result ->
+                                        if (!expanded && result.hasVisualOverflow) {
+                                            overflowing = true
+                                        }
+                                    }
+                                )
+                                if (overflowing || expanded) {
+                                    Text(
+                                        text = stringResource(
+                                            if (expanded) R.string.actor_view_less
+                                            else R.string.actor_view_more
+                                        ),
+                                        color = KBAccent,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier
+                                            .clickable { expanded = !expanded }
+                                            .padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
                 }
 
                 // Critic/audience scores, right under the overview exactly as
@@ -3145,8 +3309,36 @@ fun DetailScreenMobile(
                         // different list would warm cards that are not there - and
                         // sized at the 64dp avatar AsyncImage actually draws, not
                         // at the 84dp column that holds the caption too.
-                        val castRow = remember(cast) {
-                            cast.distinctBy { it.id to it.character.orEmpty() }.take(20)
+                        val credits = tmdbDetail?.credits
+                        val mainWriter = credits?.writers()
+                            .orEmpty()
+                            .distinctBy { it.id }
+                            .firstOrNull()
+                        val leadDirector = credits?.director()
+                        val castRow = remember(cast, credits) {
+                            buildList {
+                                mainWriter?.let { writer ->
+                                    add(
+                                        TmdbCastMember(
+                                            id = writer.id,
+                                            name = writer.name,
+                                            character = "Writer",
+                                            profilePath = writer.profilePath
+                                        )
+                                    )
+                                }
+                                leadDirector?.takeIf { it.id != mainWriter?.id }?.let { director ->
+                                    add(
+                                        TmdbCastMember(
+                                            id = director.id,
+                                            name = director.name,
+                                            character = "Director",
+                                            profilePath = director.profilePath
+                                        )
+                                    )
+                                }
+                                addAll(cast.distinctBy { it.id to it.character.orEmpty() })
+                            }.take(25)
                         }
                         val castRowState = rememberIdleLazyListState()
                         val castDensity = LocalDensity.current
@@ -3165,7 +3357,7 @@ fun DetailScreenMobile(
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MobileSectionTitle("Cast")
+                            MobileSectionTitle(kbResources.getString(R.string.detail_tab_cast))
                             LazyRow(
                                 state = castRowState,
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3205,7 +3397,7 @@ fun DetailScreenMobile(
                         MobileStatus(
                             message = DetailTabChain.placeholder(
                                 DetailTab.CAST,
-                                isLoading || episodesLoading
+                                isLoading
                             ).orEmpty()
                         )
                     }
@@ -3324,7 +3516,10 @@ fun DetailScreenMobile(
                                                 posterMenu = PosterMenuTarget(
                                                     tmdbId = part.id,
                                                     mediaType = "movie",
-                                                    name = part.title.orEmpty()
+                                                    name = part.title.orEmpty(),
+                                                    posterUrl = part.posterPath?.let {
+                                                        TmdbRepository.POSTER_BASE + it
+                                                    }
                                                 )
                                             },
                                             artId = part.id.toString(),
@@ -3357,7 +3552,9 @@ fun DetailScreenMobile(
                 if (activeTab == DetailTab.MORE_LIKE_THIS && recommendations.isNotEmpty()) {
                     item(key = "recommendations") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MobileSectionTitle("More Like This")
+                            MobileSectionTitle(
+                                kbResources.getString(R.string.detail_tab_more_like_this)
+                            )
                             LazyRow(
                                 state = rememberIdleLazyListState(),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3382,7 +3579,10 @@ fun DetailScreenMobile(
                                                 mediaType = normalizedType,
                                                 name = item.title
                                                     ?: item.name
-                                                    ?: ""
+                                                    ?: "",
+                                                posterUrl = item.posterPath?.let {
+                                                    TmdbRepository.POSTER_BASE + it
+                                                }
                                             )
                                         }
                                     )
@@ -3403,7 +3603,7 @@ fun DetailScreenMobile(
                 if (activeTab == DetailTab.REVIEWS) {
                 item(key = "reviews") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MobileSectionTitle("Reviews")
+                        MobileSectionTitle(kbResources.getString(R.string.detail_tab_reviews))
                         TraktReviewTile(
                             phone = true,
                             connected = composeConnected,
@@ -3479,7 +3679,7 @@ fun DetailScreenMobile(
                 if (activeTab == DetailTab.MEDIA && mediaTabs.isNotEmpty()) {
                     item(key = "media") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MobileSectionTitle("Media")
+                            MobileSectionTitle(kbResources.getString(R.string.detail_tab_media))
                             LazyRow(
                                 state = rememberIdleLazyListState(),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3584,12 +3784,36 @@ fun DetailScreenMobile(
                                                         // rather than looking like a
                                                         // dead tile.
                                                         onFailure = {
-                                                                                                                         showPillToast(context, "Couldn't play trailer")
+                                                                                                                         showPillToast(
+                                                            context,
+                                                            kbResources.getString(
+                                                                R.string.detail_couldnt_play_trailer
+                                                            )
+                                                        )
                                                         }
                                                     )
                                                 else -> {
-                                                    selectedBackdrop = card.fullImageUrl
-                                                    selectedBackdropTransparent = card.transparent
+                                                    card.fullImageUrl?.let { selectedUrl ->
+                                                        val pages = mediaCards
+                                                            .filter {
+                                                                it.fullImageUrl != null &&
+                                                                    it.video == null &&
+                                                                    !it.isThemeCard
+                                                            }
+                                                            .map {
+                                                                it.fullImageUrl!! to it.transparent
+                                                            }
+                                                        val start = pages.indexOfFirst {
+                                                            it.first == selectedUrl &&
+                                                                it.second == card.transparent
+                                                        }
+                                                        viewerPages = pages.ifEmpty {
+                                                            listOf(
+                                                                selectedUrl to card.transparent
+                                                            )
+                                                        }
+                                                        viewerPage = start.coerceAtLeast(0)
+                                                    }
                                                 }
                                             }
                                         },
@@ -3622,12 +3846,15 @@ fun DetailScreenMobile(
             // ---- overlays ----
 
             // The still, fullscreen, dismissed by Back, the scrim or CLOSE.
-            selectedBackdrop?.let { imageUrl ->
+            if (viewerPages.isNotEmpty()) {
                 ImageViewerDialog(
-                    imageUrl = imageUrl,
+                    pages = viewerPages,
+                    initialPage = viewerPage,
                     contentDescription = displayName,
-                    transparent = selectedBackdropTransparent,
-                    onDismiss = { selectedBackdrop = null }
+                    onDismiss = {
+                        viewerPages = emptyList()
+                        viewerPage = 0
+                    }
                 )
             }
 
@@ -3875,7 +4102,10 @@ fun DetailScreenMobile(
                                 }
                             )
                             add(
-                                PosterContextAction(label = kbResources.getString(R.string.detail_play_manually)) {
+                                PosterContextAction(
+                                    menuId = PosterMenuActionId.PLAY_MANUALLY,
+                                    label = kbResources.getString(R.string.detail_play_manually)
+                                ) {
                                     val selected = episode
                                     episodeMenu = null
                                     openEpisode(
@@ -3887,6 +4117,7 @@ fun DetailScreenMobile(
                             )
                             add(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                                     label = kbResources.getString(R.string.detail_play_from_beginning),
                                     description =
                                         kbResources.getString(R.string.detail_start_this_episode_over_from_the_beginning)
@@ -4000,6 +4231,7 @@ fun DetailScreenMobile(
                         if (!target.fromRatingsGrid) {
                         add(
                             PosterContextAction(
+                                menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                                 label = kbResources.getString(R.string.detail_play_from_beginning),
                                 description =
                                     kbResources.getString(R.string.detail_start_this_episode_over_from_the_beginning)
@@ -4015,11 +4247,12 @@ fun DetailScreenMobile(
                         )
                         add(
                             PosterContextAction(
+                                menuId = PosterMenuActionId.PLAY_MANUALLY,
                                 label = kbResources.getString(R.string.detail_play_manually)
                             ) {
                                 val selected = episode
                                 episodeMenu = null
-                                openEpisode(selected, target.season)
+                                openEpisode(selected, target.season, manual = true)
                             }
                         )
                         }
@@ -4045,16 +4278,17 @@ fun DetailScreenMobile(
                         imdbId = imdbId,
                         tmdbId = target.tmdbId,
                         title = target.name.ifBlank { "Untitled" },
-                        posterUrl = viewModel.currentPosterUrl()
+                        posterUrl = target.posterUrl ?: viewModel.currentPosterUrl()
                     ),
                     hideTarget = hideTarget(
                         target.name.ifBlank { "Untitled" },
                         target.mediaType,
-                        viewModel.currentPosterUrl(),
+                        target.posterUrl ?: viewModel.currentPosterUrl(),
                         listOf("tmdb:${target.tmdbId}", imdbId)
                     ),
                     actions = listOf(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.GO_TO_DETAILS,
                             label = kbResources.getString(R.string.action_go_to_details),
                             description = kbResources.getString(R.string.action_open_detail_page)
                         ) {
@@ -4168,6 +4402,7 @@ private fun MobileDetailHeader(
     chromeAlpha: () -> Float = { 1f }
 ) {
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
 
     Box(
         modifier = Modifier
@@ -4300,7 +4535,10 @@ private fun MobileDetailHeader(
                     .graphicsLayer { alpha = chromeAlpha().coerceIn(0f, 1f) }
             )
         }
-        val titleAreaModifier = if (watchProviders != null) {
+        // Only reserve the top-right cluster's width when there is room for
+        // both. On a 360dp phone the title keeps the full width and sits below
+        // the provider row instead of being squeezed into a narrow column.
+        val titleAreaModifier = if (watchProviders != null && screenWidthDp >= 420) {
             Modifier
                 .fillMaxWidth()
                 .padding(end = WatchProvidersPhoneClusterMaxWidth + 8.dp)
@@ -4413,12 +4651,14 @@ internal fun EpisodeRow(
                 // poster.
                 .then(posterBorderModifier(KBShapeCard))
         ) {
-            AsyncImage(
-                model = episode.thumbnail,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (!hiddenTitle) {
+                AsyncImage(
+                    model = episode.thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             // The same marker the poster tiles and the rail card draw
             // (`WatchedCheckBadge`), at the compact size this 132x74 still
             // leaves room for: the row and the rail must not say "watched" two
@@ -4476,7 +4716,7 @@ internal fun EpisodeRow(
                         text = text,
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
+                        maxLines = Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -4664,9 +4904,8 @@ private fun RecommendationTile(
         ),
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
-        hasReminder = mediaType == "series",
-        onClick = onClick,
-        onPlayManually = onLongClick
+        hasReminder = isSeriesType(mediaType),
+        onClick = onClick
     )
     Column(
         modifier = modifier.width(tileWidth),
@@ -4755,6 +4994,14 @@ private fun ReviewTile(
                     )
                 }
             }
+            formatDisplayDate(review.createdAt?.substringBefore("T"))?.let { date ->
+                Text(
+                    text = date,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1
+                )
+            }
             if (review.spoiler) {
                 Text(
                     text = stringResource(R.string.detail_spoiler_tap_to_reveal),
@@ -4828,11 +5075,15 @@ private fun ReviewDialog(
  */
 @Composable
 private fun ImageViewerDialog(
-    imageUrl: String,
+    pages: List<Pair<String, Boolean>>,
+    initialPage: Int,
     contentDescription: String,
-    onDismiss: () -> Unit,
-    transparent: Boolean = false
+    onDismiss: () -> Unit
 ) {
+    val pagerState = rememberPagerState(
+        initialPage = initialPage.coerceIn(0, pages.lastIndex.coerceAtLeast(0)),
+        pageCount = { pages.size }
+    )
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -4841,18 +5092,44 @@ private fun ImageViewerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 // Neutral mid-grey for transparent art (see the TV overlay).
-                .background(if (transparent) KBLogoPlate else KBVoid.copy(alpha = 0.96f))
-                .clickable(onClick = onDismiss),
+                .background(KBVoid.copy(alpha = 0.96f))
+                .pointerInput(pages) {
+                    var dragged = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onVerticalDrag = { change, amount ->
+                            dragged += amount
+                            if (kotlin.math.abs(dragged) > 96f) {
+                                change.consume()
+                                onDismiss()
+                            }
+                        }
+                    )
+                },
             contentAlignment = Alignment.Center
         ) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp)
-            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                val (imageUrl, transparent) = pages[page]
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (transparent) KBLogoPlate else Color.Transparent)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = contentDescription,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -4939,7 +5216,7 @@ private fun MediaThumb(
         // theme it is: the song on a scrim, the artist and range under it (see
         // MediaCardItem.isThemeCard). Every other page's image is the choice
         // itself and needs no caption.
-        if (card.isThemeCard) {
+        if (card.isThemeCard || card.video != null) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -4959,7 +5236,7 @@ private fun MediaThumb(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                card.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+                card.subtitle?.takeIf { card.isThemeCard && it.isNotBlank() }?.let { sub ->
                     Text(
                         text = sub,
                         color = KBTextLo,
@@ -5093,7 +5370,8 @@ private data class EpisodeVisual(
 private data class PosterMenuTarget(
     val tmdbId: Int,
     val mediaType: String,
-    val name: String
+    val name: String,
+    val posterUrl: String? = null
 )
 
 /** `★ 8.2 · 2024 · 2h 10m`, from whatever TMDB answered. */
@@ -5105,7 +5383,7 @@ private fun detailMetaLine(
 ): String {
     if (detail == null) return ""
     val year = (detail.releaseDate ?: detail.firstAirDate)?.take(4)?.takeIf { it.length == 4 }
-    val runtime = if (type == "movie") {
+    val runtime = if (!isSeriesType(type)) {
         detail.runtime?.takeIf { it > 0 }?.let { minutes ->
             if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
         }

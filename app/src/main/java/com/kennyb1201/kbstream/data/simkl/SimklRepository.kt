@@ -419,7 +419,14 @@ class SimklRepository(
      * snapshot - the per-type fail-soft rule is unchanged, and a failure never
      * publishes an empty list over a good one.
      */
-    suspend fun getWatchlistItems(): List<LibraryItem> {
+    data class WatchlistRead(
+        val items: List<LibraryItem>,
+        val animePartial: Boolean = false
+    )
+
+    suspend fun getWatchlistItems(): List<LibraryItem> = getWatchlistRead().items
+
+    suspend fun getWatchlistRead(): WatchlistRead {
         if (!isConfigured() || !hasToken()) return emptyList()
         val token = requireAccessToken()
 
@@ -430,7 +437,7 @@ class SimklRepository(
             System.currentTimeMillis() - cachedWatchlistFetchedAt <
                 ALL_SHOW_ITEMS_TTL_MS
         ) {
-            return watchlistItemsFrom(cached)
+            return WatchlistRead(watchlistItemsFrom(cached))
         }
 
         // Disk fallback, so a cold Library render does not spend the pair before
@@ -473,7 +480,7 @@ class SimklRepository(
                     cachedWatchlistToken =
                         token
 
-                    return watchlistItemsFrom(parsed)
+                    return WatchlistRead(watchlistItemsFrom(parsed))
                 }
             }
         }
@@ -503,6 +510,19 @@ class SimklRepository(
             }
                 .getOrNull()
 
+        val animeResponse =
+            runCatchingCancellable {
+                api.getStatusAnimeRaw(bearer(token), "plantowatch")
+                    .takeIf { response -> response.isSuccessful }
+            }
+                .getOrNull()
+        val animeRaw = runCatching {
+            animeResponse?.body()?.string()
+        }.getOrNull()?.takeIf { raw ->
+            parseSimklAnimePlanToWatchBody(raw) != null
+        }
+        val animeFailed = animeResponse == null || animeRaw == null
+
         val previous =
             cachedWatchlistSnapshot
                 ?.takeIf { cachedWatchlistToken == token }
@@ -517,16 +537,25 @@ class SimklRepository(
                 shows =
                     showsResponse?.body()
                         ?: previous?.shows
-                        ?: SimklWatchlistShowsResponse()
+                        ?: SimklWatchlistShowsResponse(),
+
+                animeRaw = animeRaw ?: previous?.animeRaw
             )
 
         // Neither leg answered: answer what we have (or nothing) and publish
         // nothing, so a transient failure cannot overwrite a good snapshot.
         if (
             moviesResponse == null &&
-            showsResponse == null
+            showsResponse == null &&
+            animeResponse == null
         ) {
-            return watchlistItemsFrom(merged)
+            return WatchlistRead(watchlistItemsFrom(merged), animePartial = animeFailed)
+        }
+        // A partial anime leg is never cached as a complete snapshot: the next
+        // entry retries it, while the rows already held still paint with the
+        // Library's honest failed-remote state.
+        if (animeFailed) {
+            return WatchlistRead(watchlistItemsFrom(merged), animePartial = true)
         }
 
         val fetchedAt =
@@ -562,7 +591,7 @@ class SimklRepository(
             )
         }
 
-        return watchlistItemsFrom(merged)
+        return WatchlistRead(watchlistItemsFrom(merged), animePartial = animeFailed)
     }
 
     /** The Library rows for one cached plan-to-watch snapshot. */
@@ -599,6 +628,12 @@ class SimklRepository(
                 simklId = show.ids?.simkl,
                 simklSlug = show.ids?.slug?.takeIf { it.isNotBlank() }
             )
+        }
+
+        snapshot.animeRaw?.let { raw ->
+            parseSimklAnimePlanToWatchBody(raw)?.forEach { item ->
+                out += item.copy(source = LibrarySource.SIMKL_WATCHLIST)
+            }
         }
 
         return out

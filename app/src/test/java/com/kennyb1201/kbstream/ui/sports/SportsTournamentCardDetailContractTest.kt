@@ -61,7 +61,7 @@ class SportsTournamentCardDetailContractTest {
         assertTrue("which is the head of the feed list", card.contains("val channel = channels.firstOrNull()"))
         assertTrue(
             "and the whole ordered list, head first, is what it plays - exactly as before",
-            card.contains("onClick = { onPlayChannels(null, null, channels) }")
+            card.contains("onClick = { onOpenDetail(event) }")
         )
         assertTrue(
             "the screen threads both callbacks into the card builder",
@@ -110,8 +110,9 @@ class SportsTournamentCardDetailContractTest {
         assertTrue(sheet.contains("enabled = false"))
         assertTrue(
             "an actionable Watch only exists behind a matched channel, which is what the guard is for",
-            sheet.contains("if (channel != null) {") &&
-                sheet.indexOf("if (channel != null) {") < sheet.indexOf(".focusRequester(watchButton)")
+            sheet.contains("if (channel != null && SportsDetailRules.watchOffered(event)) {") &&
+                sheet.indexOf("if (channel != null && SportsDetailRules.watchOffered(event)) {") <
+                sheet.indexOf(".focusRequester(watchButton)")
         )
         assertTrue(
             "and that Watch plays through the hub's one existing launch",
@@ -126,7 +127,8 @@ class SportsTournamentCardDetailContractTest {
         assertTrue("the name, from the event the card was holding", sheet.contains("text = event.name.ifBlank { event.league }"))
         assertTrue(
             "the league, named from the catalog the hub already knows rather than the raw path",
-            sheet.contains("(SportsLeagues.byPath(event.league)?.label ?: event.league)")
+            sheet.contains("SportsLeagues.byPath(event.league)?.let {") &&
+                sheet.contains("SportsText.leagueDisplayName(it)")
         )
         assertTrue(
             "the status line is the shared one, in the viewer's clock",

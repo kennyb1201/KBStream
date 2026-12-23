@@ -1207,6 +1207,8 @@ object Diagnostics {
             append("seed ").append(count("sports.match.seed")).append(", ")
             append("visible_flips ").append(count("sports.match.visible_flips")).append(", ")
             append("seed_flips ").append(count("sports.match.seed_flips")).append(", ")
+            append("live ").append(count("sports.live.count")).append(", ")
+            append("favorites ").append(count("sports.favorites.count")).append(", ")
             append("epg_parallel ").append(count("sports.match.epg_parallel"))
             if (count("sports.match.epg_failed") > 0) {
                 append(" \u2014 EPG FAILED, tier 2/3 only")

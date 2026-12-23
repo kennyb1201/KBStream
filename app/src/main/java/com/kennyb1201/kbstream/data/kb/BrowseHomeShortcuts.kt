@@ -133,7 +133,9 @@ object BrowseHomeShortcuts {
      * that decides identity.
      */
     fun chipKey(categoryKey: String, id: Int, name: String): String =
-        "$categoryKey$SEPARATOR$id$SEPARATOR${name.trim()}"
+        // The TMDB id is the stable identity. A display name that changes with
+        // the UI language must never create a second copy or orphan the row.
+        "$categoryKey$SEPARATOR$id"
 
     /** True when [key] belongs to a Browse rail's arrangement key space. */
     fun isShortcutKey(key: String?): Boolean =

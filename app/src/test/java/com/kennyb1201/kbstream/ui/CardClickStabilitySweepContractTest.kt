@@ -66,9 +66,9 @@ class CardClickStabilitySweepContractTest {
         val phone = stripComments(source(PHONE_HOME))
         assertEquals(
             "each of the phone's three arranged rails remembers ONE click and " +
-                "shares it with both of its branches, the hero arm lives in it, " +
-                "and Continue Watching and Upcoming remember their own",
-            10,
+                "shares it with both of its branches and its menu actions, the " +
+                "hero arm lives in it, and Continue Watching and Upcoming remember their own",
+            11,
             count(phone, "onClick = cardClick")
         )
         assertEquals(

@@ -22,6 +22,9 @@ data class GameDetailRow(val label: String, val value: String)
  */
 internal object SportsDetailRules {
 
+    /** How close to kickoff an upcoming game may offer Watch as its channel action. */
+    const val WATCH_WINDOW_MS: Long = 60L * 60_000L
+
     /**
      * The matchup, headline style: "Yankees at Red Sox", the feed's own event
      * name where it has one and the two sides otherwise.
@@ -37,8 +40,8 @@ internal object SportsDetailRules {
      * the same helper.
      */
     fun statusLine(game: SportsGame, use24Hour: Boolean): String = when (game.state) {
-        GameState.LIVE -> game.statusDetail.ifBlank { "LIVE" }
-        GameState.FINAL -> "Final"
+        GameState.LIVE -> game.statusDetail.ifBlank { SportsText.liveWord() }
+        GameState.FINAL -> SportsText.finalWord()
         GameState.UPCOMING -> upcomingLabel(game.dateMs, game.statusDetail, use24Hour)
     }
 
@@ -49,8 +52,8 @@ internal object SportsDetailRules {
      * exactly as the card does.
      */
     fun statusLine(event: TournamentEvent, use24Hour: Boolean): String = when (event.state) {
-        GameState.LIVE -> event.statusDetail.ifBlank { "LIVE" }
-        GameState.FINAL -> "Final"
+        GameState.LIVE -> event.statusDetail.ifBlank { SportsText.liveWord() }
+        GameState.FINAL -> SportsText.finalWord()
         GameState.UPCOMING -> upcomingLabel(event.dateMs, event.statusDetail, use24Hour)
     }
 
@@ -72,24 +75,24 @@ internal object SportsDetailRules {
      * the sheet draws no rows at all.
      */
     fun detailRows(game: SportsGame): List<GameDetailRow> = buildList {
-        game.venue?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow("Venue", it)) }
+        game.venue?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow(SportsText.venueLabel(), it)) }
         game.broadcastNames.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { names ->
-            add(GameDetailRow("Broadcast", names.joinToString(", ")))
+            add(GameDetailRow(SportsText.broadcastLabel(), names.joinToString(", ")))
         }
         // The week where the feed numbers one (football), else ESPN's own note
         // as the round ("ALDS - Game 4"). Never both: the card prefers the week,
         // and the sheet tells the same story.
         val week = game.week?.takeIf { it.isNotBlank() }
         if (week != null) {
-            add(GameDetailRow("Week", week))
+            add(GameDetailRow(SportsText.weekLabel(), week))
         } else {
-            game.note?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow("Round", it)) }
+            game.note?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow(SportsText.roundLabel(), it)) }
         }
         // The series is context of its own: "MIL leads series 2-0" is what the
         // 0-0 on a Game 3 card is being played for, while the round row above
         // only names the fixture. Null on every regular-season game, so the row
         // is absent rather than empty.
-        game.series?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow("Playoff series", it)) }
+        game.series?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow(SportsText.playoffSeriesLabel(), it)) }
     }
 
     /**
@@ -100,11 +103,11 @@ internal object SportsDetailRules {
      * rows instead of a sheet of gaps.
      */
     fun detailRows(event: TournamentEvent): List<GameDetailRow> = buildList {
-        event.venue?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow("Venue", it)) }
+        event.venue?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow(SportsText.venueLabel(), it)) }
         event.broadcastNames.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { names ->
-            add(GameDetailRow("Broadcast", names.joinToString(", ")))
+            add(GameDetailRow(SportsText.broadcastLabel(), names.joinToString(", ")))
         }
-        event.note?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow("Event", it)) }
+        event.note?.takeIf { it.isNotBlank() }?.let { add(GameDetailRow(SportsText.eventLabel(), it)) }
     }
 
     /**
@@ -150,7 +153,7 @@ internal object SportsDetailRules {
      * [hasStats] and `EspnSummaryRules.shouldFetch`).
      */
     fun statsHeading(game: SportsGame): String =
-        if (game.state == GameState.FINAL) "FINAL STATS" else "LIVE STATS"
+        if (game.state == GameState.FINAL) SportsText.finalStatsHeading() else SportsText.liveStatsHeading()
 
     /**
      * Whether [team] is the side the feed says has the ball.
@@ -186,15 +189,32 @@ internal object SportsDetailRules {
      * claiming the game is not carried - the same honest loading state the card's
      * own channel line shows, so a tap during the 40-60s load explains itself.
      */
+    /**
+     * Batch E5: Watch is offered only when pressing it plays the game - a live
+     * game, or an upcoming one inside the pre-game window. A final or a far-off
+     * fixture must not launch whatever happens to be on the channel now.
+     */
+    fun watchOffered(game: SportsGame, nowMs: Long = System.currentTimeMillis()): Boolean =
+        game.state == GameState.LIVE ||
+            (game.state == GameState.UPCOMING && game.dateMs > nowMs &&
+                game.dateMs - nowMs <= WATCH_WINDOW_MS)
+
+    fun watchOffered(event: TournamentEvent, nowMs: Long = System.currentTimeMillis()): Boolean =
+        event.state == GameState.LIVE ||
+            (event.state == GameState.UPCOMING && event.dateMs > nowMs &&
+                event.dateMs - nowMs <= WATCH_WINDOW_MS)
+
     fun watchLabel(
         hasChannel: Boolean,
         lineupMissing: Boolean = false,
-        matchingDone: Boolean = true
+        matchingDone: Boolean = true,
+        channelName: String? = null
     ): String = when {
-        hasChannel -> "WATCH"
-        !matchingDone -> "Finding channel…"
-        lineupMissing -> "Lineup not loaded"
-        else -> "Not in your playlist"
+        hasChannel -> channelName?.takeIf { it.isNotBlank() }
+            ?.let(SportsText::watchChannelLabel) ?: SportsText.watchLabel(true)
+        !matchingDone -> SportsText.watchLabel(false, lineupMissing = false, matchingDone = false)
+        lineupMissing -> SportsText.watchLabel(false, lineupMissing = true, matchingDone = true)
+        else -> SportsText.watchLabel(false, lineupMissing = false, matchingDone = true)
     }
 
     /**
@@ -224,7 +244,7 @@ internal object SportsDetailRules {
             // feed could not say, and labelling it Today presented a TBD game
             // as the next one on. TBD is the honest word, and ESPN's own detail
             // (a postponed start, a suspension) beats it when it has one.
-            when_.isBlank() -> detail.ifBlank { "TBD" }
+            when_.isBlank() -> detail.ifBlank { SportsText.tbdLabel() }
             detail.isBlank() || detail.contains("PM", ignoreCase = true) ||
                 detail.contains("AM", ignoreCase = true) ||
                 (use24Hour && timeOnly24.matches(detail)) -> when_

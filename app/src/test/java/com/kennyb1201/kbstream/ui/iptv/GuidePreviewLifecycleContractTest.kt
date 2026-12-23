@@ -116,11 +116,12 @@ class GuidePreviewLifecycleContractTest {
     // ── What the fix must not change ──────────────────────────────────────
 
     @Test
-    fun `the preview still starts playing, with sound`() {
+    fun `the preview still starts playing, muted by default`() {
         assertTrue(preview.contains("player.setMediaItem(MediaItem.fromUri(channel.streamUrl))"))
         assertTrue(preview.contains("player.prepare()"))
         assertTrue(preview.contains("player.playWhenReady = true"))
-        assertTrue(preview.contains("player.volume = 1f"))
+        assertTrue(preview.contains("player.volume = 0f"))
+        assertTrue(preview.contains("val targetVolume = if (muted) 0f else 1f"))
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.notifications
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.iptv.IptvReminderStore
+import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
 /**
@@ -19,12 +20,19 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
  * the reminder on announce would take that away. Reminders are dropped by the
  * same staleness rule the guide uses.
  */
-internal class ReminderNotifier(private val context: Context) {
+internal class ReminderNotifier(
+    private val context: Context,
+    private val profileId: String? = null
+) {
 
     suspend fun run() {
         if (!AppPreferences.getLiveReminderNotifications(context)) return
 
-        val prefs = IptvReminderStore.prefsFor(context)
+        val prefs = IptvReminderStore.prefsFor(context, profileId)
+        val owner = profileId?.let { id ->
+            com.kennyb1201.kbstream.data.sync.ProfileManager.profiles.value
+                .firstOrNull { it.id == id }
+        }
         val reminders = IptvReminderStore.load(prefs)
         if (reminders.isEmpty()) {
             IptvReminderStore.pruneNotified(prefs, emptySet())
@@ -47,7 +55,12 @@ internal class ReminderNotifier(private val context: Context) {
                     reminderKey = reminder.key,
                     channelId = reminder.channelId,
                     channelName = reminder.channelName,
-                    programTitle = reminder.programTitle
+                    programTitle = KidsLiveTvFilter.safeTitleFor(
+                        owner,
+                        reminder.programTitle
+                    ) ?: "",
+                    profileId = profileId,
+                    profileName = owner?.name
                 )
                 // Only record the announcement if the system actually took it:
                 // a blocked notification must not burn the one shot.

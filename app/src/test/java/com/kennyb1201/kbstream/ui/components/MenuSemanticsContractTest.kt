@@ -193,18 +193,24 @@ class MenuSemanticsContractTest {
             "shortcutSemanticsActions = { shortcut ->",
             family = Family.RAIL_ITEM
         ),
-        // Home phone: continue watching, rail cards
+        // Home phone: continue watching, upcoming, rail cards
         Entry(
             "ui/mobile/HomeScreenMobile.kt", "continue watching menu",
             "Phone Continue Watching cards (ContinueWatchingCard)",
             "private fun ContinueWatchingCard(", "semanticsActions = menuActions",
-            evidenceCount = 5, family = Family.CARD_COMPOSABLE
+            evidenceCount = 6, family = Family.CARD_COMPOSABLE
+        ),
+        Entry(
+            "ui/mobile/HomeScreenMobile.kt", "upcoming menu",
+            "Phone Upcoming cards (UpcomingCard)",
+            "private fun UpcomingCard(", "semanticsActions = menuActions",
+            evidenceCount = 6, family = Family.CARD_COMPOSABLE
         ),
         Entry(
             "ui/mobile/HomeScreenMobile.kt", "rail card menu",
             "Phone home rail cards",
             "val menuActions = rememberPosterCardMenuActions(", "semanticsActions = menuActions",
-            evidenceCount = 5, family = Family.CARD_COMPOSABLE
+            evidenceCount = 6, family = Family.CARD_COMPOSABLE
         ),
         // Single-menu screens: each card/row family names its own opening element.
         Entry(

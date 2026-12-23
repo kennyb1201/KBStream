@@ -23,7 +23,17 @@ data class PinnedRailHoldCard(
     val releaseInfo: String? = null
 )
 
-/** One pinned list's last good rows, with the profile they were read for. */
+/** The scope a hold is valid for: profile, kids ceiling and app language. */
+data class PinnedHoldScope(
+    val profileId: String?,
+    val ceiling: Int?,
+    val languageTag: String = "en"
+) {
+    val normalizedLanguage: String
+        get() = languageTag.trim().lowercase().ifBlank { "en" }
+}
+
+/** One pinned list's last good rows, with the scope they were read for. */
 @JsonClass(generateAdapter = true)
 data class PinnedRailHold(
     val source: String,
@@ -31,7 +41,10 @@ data class PinnedRailHold(
     val name: String,
     val mappedId: Long? = null,
     val savedAtMs: Long = 0L,
-    val cards: List<PinnedRailHoldCard> = emptyList()
+    val cards: List<PinnedRailHoldCard> = emptyList(),
+    val profileId: String? = null,
+    val ceiling: Int? = null,
+    val languageTag: String? = null
 ) {
     val key: String get() = libraryHomeRailKey(source, id)
 }
@@ -77,10 +90,46 @@ object PinnedRailHoldStore {
         .build()
         .adapter(PinnedRailHoldsBlob::class.java)
 
-    /** Every hold this profile has, in stored order. */
+    private val cacheLock = Any()
+
+    /** prefs name -> (raw blob, parsed holds). Keyed by blob version. */
+    private val parsedCache = HashMap<String, Pair<String, List<PinnedRailHold>>>()
+
+    private fun prefsName(context: Context): String =
+        ProfileStorage.prefsName(context, PREFS)
+
+    private fun parseLocked(name: String, raw: String): List<PinnedRailHold> {
+        parsedCache[name]?.let { (cachedRaw, cached) ->
+            if (cachedRaw == raw) return cached
+        }
+        val parsed = runCatching { adapter.fromJson(raw) }.getOrNull()?.rails.orEmpty()
+        parsedCache[name] = raw to parsed
+        return parsed
+    }
+
+    /** Every hold this profile has, in stored order. Uses the blob-version cache. */
     fun holds(context: Context): List<PinnedRailHold> {
-        val raw = prefs(context).getString(KEY_BLOB, null) ?: return emptyList()
-        return runCatching { adapter.fromJson(raw) }.getOrNull()?.rails.orEmpty()
+        val name = prefsName(context)
+        val raw = prefs(context).getString(KEY_BLOB, null) ?: ""
+        synchronized(cacheLock) {
+            return parseLocked(name, raw)
+        }
+    }
+
+    /** Batch D4: parse off the caller's thread when a miss needs decoding. */
+    suspend fun holdsOffMain(context: Context): List<PinnedRailHold> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            holds(context)
+        }
+
+    /** Held-first paint may not parse on Main: return only an already-cached answer. */
+    fun holdsIfCached(context: Context): List<PinnedRailHold> {
+        val name = prefsName(context)
+        val raw = prefs(context).getString(KEY_BLOB, null) ?: ""
+        synchronized(cacheLock) {
+            val entry = parsedCache[name]
+            return if (entry != null && entry.first == raw) entry.second else emptyList()
+        }
     }
 
     /**
@@ -91,8 +140,22 @@ object PinnedRailHoldStore {
      * for this pin replaces it, and [retain] drops it when the pin itself goes).
      * Both null is the unmapped case, which is its own answer.
      */
-    fun held(context: Context, pin: LibraryHomeRailPin, mappedId: Long?): PinnedRailHold? =
-        holds(context).firstOrNull { hold -> matches(pin, hold, mappedId) }
+    fun held(
+        context: Context,
+        pin: LibraryHomeRailPin,
+        mappedId: Long?,
+        scope: PinnedHoldScope? = null
+    ): PinnedRailHold? =
+        holds(context).firstOrNull { hold -> matches(pin, hold, mappedId, scope) }
+
+    /** Off-main held lookup for suspend callers. */
+    suspend fun heldOffMain(
+        context: Context,
+        pin: LibraryHomeRailPin,
+        mappedId: Long?,
+        scope: PinnedHoldScope? = null
+    ): PinnedRailHold? =
+        holdsOffMain(context).firstOrNull { hold -> matches(pin, hold, mappedId, scope) }
 
     /**
      * Whether [hold] belongs to [pin] for the current BingeCat [mappedId].
@@ -102,8 +165,19 @@ object PinnedRailHoldStore {
      * invalidate another source's hold. Legacy non-BingeCat holds with a stored
      * mappedId still match; BingeCat holds still require their own mapping.
      */
-    fun matches(pin: LibraryHomeRailPin, hold: PinnedRailHold, mappedId: Long?): Boolean {
+    fun matches(
+        pin: LibraryHomeRailPin,
+        hold: PinnedRailHold,
+        mappedId: Long?,
+        scope: PinnedHoldScope? = null
+    ): Boolean {
         if (hold.key != pin.key || hold.cards.isEmpty()) return false
+        if (scope != null) {
+            if (hold.profileId != scope.profileId) return false
+            if (hold.ceiling != scope.ceiling) return false
+            val heldLanguage = hold.languageTag?.trim()?.lowercase()?.ifBlank { "en" } ?: "en"
+            if (heldLanguage != scope.normalizedLanguage) return false
+        }
         if (pin.source != LibrarySource.BINGECAT_LIST.name) return true
         return hold.mappedId == mappedId
     }
@@ -119,24 +193,32 @@ object PinnedRailHoldStore {
         pin: LibraryHomeRailPin,
         cards: List<PinnedRailHoldCard>,
         mappedId: Long?,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        scope: PinnedHoldScope? = null
     ) {
         if (cards.isEmpty()) return
-        val current = holds(context).filterNot { it.key == pin.key }
-        val identityMappedId = if (pin.source == LibrarySource.BINGECAT_LIST.name) mappedId else null
-        val next = (
-            current +
-                PinnedRailHold(
-                    source = pin.source,
-                    id = pin.id,
-                    name = pin.name,
-                    mappedId = identityMappedId,
-                    savedAtMs = nowMs,
-                    cards = cards.take(MAX_CARDS)
+        synchronized(cacheLock) {
+            val name = prefsName(context)
+            val raw = prefs(context).getString(KEY_BLOB, null) ?: ""
+            val current = parseLocked(name, raw).filterNot { it.key == pin.key }
+            val identityMappedId = if (pin.source == LibrarySource.BINGECAT_LIST.name) mappedId else null
+            val next = (
+                current +
+                    PinnedRailHold(
+                        source = pin.source,
+                        id = pin.id,
+                        name = pin.name,
+                        mappedId = identityMappedId,
+                        savedAtMs = nowMs,
+                        cards = cards.take(MAX_CARDS),
+                        profileId = scope?.profileId,
+                        ceiling = scope?.ceiling,
+                        languageTag = scope?.normalizedLanguage
+                    )
                 )
-            )
-            .takeLast(MAX_HOLDS)
-        write(context, next)
+                .takeLast(MAX_HOLDS)
+            writeLocked(context, name, next)
+        }
     }
 
     /**
@@ -147,26 +229,35 @@ object PinnedRailHoldStore {
      */
     fun retain(context: Context, pins: List<LibraryHomeRailPin>) {
         val keep = pins.mapTo(mutableSetOf()) { it.key }
-        val current = holds(context)
-        val next = current.filter { it.key in keep }
-        if (next.size == current.size) return
-        write(context, next)
+        synchronized(cacheLock) {
+            val name = prefsName(context)
+            val raw = prefs(context).getString(KEY_BLOB, null) ?: ""
+            val current = parseLocked(name, raw)
+            val next = current.filter { it.key in keep }
+            if (next.size == current.size) return
+            writeLocked(context, name, next)
+        }
     }
 
     /** Drops specific pins' holds (a prune just removed them). */
     fun drop(context: Context, keys: Collection<String>) {
         if (keys.isEmpty()) return
         val dropped = keys.toSet()
-        val current = holds(context)
-        val next = current.filterNot { it.key in dropped }
-        if (next.size == current.size) return
-        write(context, next)
+        synchronized(cacheLock) {
+            val name = prefsName(context)
+            val raw = prefs(context).getString(KEY_BLOB, null) ?: ""
+            val current = parseLocked(name, raw)
+            val next = current.filterNot { it.key in dropped }
+            if (next.size == current.size) return
+            writeLocked(context, name, next)
+        }
     }
 
-    private fun write(context: Context, holds: List<PinnedRailHold>) {
+    private fun writeLocked(context: Context, name: String, holds: List<PinnedRailHold>) {
         val encoded = runCatching { adapter.toJson(PinnedRailHoldsBlob(holds)) }.getOrNull()
             ?: return
         prefs(context).edit().putString(KEY_BLOB, encoded).apply()
+        parsedCache[name] = encoded to holds
     }
 
     private fun prefs(context: Context) =

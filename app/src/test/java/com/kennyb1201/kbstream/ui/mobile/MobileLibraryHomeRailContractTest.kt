@@ -159,10 +159,12 @@ class MobileLibraryHomeRailContractTest {
                 "bring-into-view specs stay TV-only",
             rail.contains("FocusRequester") || rail.contains("BringIntoViewSpec")
         )
-        assertFalse(
-            "and no long-press menu of its own - the shared poster menu is keyed " +
-                "on a title, not on the list it was seen in",
-            rail.contains("onLongClick")
+        assertTrue(
+            "Batch C phone parity: the rail uses the shared long-press poster " +
+                "menu with real per-title actions, not a screen-local menu",
+            rail.contains("val pinnedMenuActions = rememberPosterCardMenuActions(") &&
+                rail.contains("semanticsActions = pinnedMenuActions") &&
+                rail.contains("onLongClick = { onLongClick(meta) }")
         )
         assertTrue(
             "watched / partially-watched use the shared card badges, not a second " +

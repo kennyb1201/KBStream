@@ -621,8 +621,10 @@ class TheSportsDbContractTest {
                 client.contains("coerceAtLeast(RETRY_AFTER_MS)")
         )
         assertTrue(
-            "every read inside the window answers its cache and sends nothing",
-            client.contains("if (now < blockedUntilMs) return cached?.value.orEmpty()")
+            "every read inside the window answers its cache and sends nothing, and marks the failure",
+            client.contains("if (now < blockedUntilMs) {") &&
+                client.contains("failed += leagueId") &&
+                client.contains("return cached?.value.orEmpty()")
         )
         assertTrue(
             "a failed fetch answers the cached list, stale or not - never a blank Hub",
@@ -645,7 +647,7 @@ class TheSportsDbContractTest {
         )
         assertTrue(
             "and its table from TheSportsDB, on the same six-hour path",
-            viewModel.contains("theSportsDb.standings(theSportsDbKey(), tsdbLeague)")
+            viewModel.contains("theSportsDb.standings(theSportsDbKey(), tsdbLeague, force = force)")
         )
         assertTrue(
             // Sports M2 (2026-11-18): the ESPN read is chosen by the day chip

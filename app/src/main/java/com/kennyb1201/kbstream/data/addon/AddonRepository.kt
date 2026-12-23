@@ -473,8 +473,11 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
 
         // A cold process has nothing in memory; paint from the previous
         // launch's snapshot rather than waiting on the add-on. Best effort - an
-        // absent or unreadable store is a miss, not an error.
-        seedCatalogCacheFromDisk(cacheKey)
+        // absent or unreadable store is a miss, not an error. Batch D1: an
+        // explicit force-refresh never re-seeds the stale snapshot.
+        if (!forceRefresh) {
+            seedCatalogCacheFromDisk(cacheKey)
+        }
 
         val now =
             System.currentTimeMillis()

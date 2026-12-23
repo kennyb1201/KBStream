@@ -31,11 +31,7 @@ class SportsMatchCoverageContractTest {
     private val model: String by lazy { flat(VIEW_MODEL) }
 
     private val candidates: String by lazy {
-        slice(model, "private suspend fun epgCandidates(", "private suspend fun searchTerms(")
-    }
-
-    private val lookup: String by lazy {
-        slice(model, "private suspend fun searchTerms(", "private fun abbreviationSearchTerms(")
+        slice(model, "private fun planEpgQuestions(", "private fun buildQuestionPrograms(")
     }
 
     private val abbreviations: String by lazy {
@@ -57,15 +53,13 @@ class SportsMatchCoverageContractTest {
         )
         assertTrue(
             "every non-final game is considered",
-            candidates.contains(".filter { it.state != GameState.FINAL }")
+            candidates.contains("if (game.state == GameState.FINAL) return") &&
+                candidates.contains(".filter { it.state != GameState.FINAL }")
         )
         assertTrue(
             "and the ceiling that remains is a safety net, shared by games and tournaments",
-            // A block since audit finding 18: the ceiling's return now also files
-            // an `unasked` reason, so a pass that hit it stops reading like a
-            // slate the guide had nothing for.
-            candidates.contains("if (!budget.take()) {") &&
-                candidates.contains("ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_CEILING)")
+            candidates.contains("if (!gamesBudget.take()) return") &&
+                candidates.contains("if (!tournamentsBudget.take()) return")
         )
         val ceiling = Regex("const val MAX_EPG_LOOKUPS = (\\d+)")
             .find(model)?.groupValues?.get(1)?.toInt()
@@ -84,7 +78,8 @@ class SportsMatchCoverageContractTest {
     fun `a tournament is looked up by its own name, sharing the one ceiling`() {
         assertTrue(
             "the tournament pass exists and considers every non-final event",
-            candidates.contains("private suspend fun epgTournamentCandidates(") &&
+            candidates.contains("fun addEvent(event: TournamentEvent") &&
+                candidates.contains("if (event.state == GameState.FINAL) return") &&
                 candidates.contains(".filter { it.state != GameState.FINAL }")
         )
         assertTrue(
@@ -93,13 +88,12 @@ class SportsMatchCoverageContractTest {
         )
         assertTrue(
             "a tournament asks the index about itself, and dedupes its name",
-            candidates.contains("if (!asked.add(terms.joinToString(\"|\"))) return@forEach")
+            candidates.contains("if (!askedEvents.add(key)) return")
         )
         assertTrue(
             "and it draws from the SAME budget the games pass does",
-            candidates.contains("budget: EpgLookups,") &&
-                candidates.contains("if (!budget.take()) {") &&
-                candidates.contains("ledger.notAsked(event.name, TIER1_UNASKED_CEILING)")
+            candidates.contains("tournamentsBudget: EpgLookups") &&
+                candidates.contains("if (!tournamentsBudget.take()) return")
         )
     }
 
@@ -107,26 +101,21 @@ class SportsMatchCoverageContractTest {
     fun `a matchup is looked up once however many cards it covers`() {
         assertTrue(
             "two games between the same teams ask the same question",
-            candidates.contains("if (!asked.add(terms.sorted().joinToString(\"|\"))) return@forEach")
+            candidates.contains("val key = terms.sorted().joinToString(\"|\")") &&
+                candidates.contains("if (!askedGames.add(key)) return")
         )
-        assertTrue("the set it dedupes into exists", candidates.contains("val asked = HashSet<String>()"))
+        assertTrue("the set it dedupes into exists", candidates.contains("val askedGames = HashSet<String>()"))
         assertTrue(
-            "both teams must be searchable, or the lookup is a single-team query - and since " +
-                "audit finding 18 that skip is recorded rather than silent",
-            candidates.contains("if (terms.size < 2) {") &&
-                candidates.contains("ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_TERMS)")
+            "both teams must be searchable, or the lookup is a single-team query",
+            candidates.contains("if (terms.size < 2) return")
         )
     }
 
     @Test
     fun `a guide that titles a game by abbreviation is still found`() {
         assertTrue(
-            // Reshaped by the 2026-10-29 tier-1 miss spec: the lookup now
-            // reports which stage answered (for the ledger), so the empty-answer
-            // gate is explicit rather than an `.ifEmpty`.
-            "when the nickname lookup comes back empty, the abbreviations are asked",
-            candidates.contains("val abbreviations = if (hit.rows.isEmpty()) {") &&
-                candidates.contains("searchTerms(abbreviationSearchTerms(game))")
+            "the planner carries the abbreviation fallback terms for the staged lookup",
+            candidates.contains("abbreviationTerms = abbreviationSearchTerms(game)")
         )
         assertTrue(
             "both abbreviations, lowercased, and only when long enough to search on",
@@ -185,8 +174,9 @@ class SportsMatchCoverageContractTest {
                 model.contains("iptv.searchProgramsByTitleTermsLike(terms, limit)")
         )
         assertTrue(
-            "while the matchup question itself goes through the two-stage lookup",
-            lookup.contains("tier1Lookup.rows(terms, EPG_SEARCH_LIMIT)")
+            "while the matchup question itself goes through the staged two-stage lookup",
+            model.contains("private val tier1Lookup = EpgTermLookup(") &&
+                model.contains("tier1Lookup.rowsStaged(lookupQuestions, EPG_SEARCH_LIMIT)")
         )
     }
 

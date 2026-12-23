@@ -75,8 +75,10 @@ class SportsTeamScheduleContractTest {
             open.contains("if (_teamSchedule.value?.team?.favoriteKey != team.favoriteKey) return@launch")
         )
         assertTrue(
-            "an empty season is not an error; only a failed read is",
-            open.contains("failed = games.isEmpty() && espn.lastTeamScheduleFailed(leaguePath, teamId)")
+            "an empty season is not an error; only a failed read is, per source",
+            open.contains("failed = games.isEmpty() && if (isTsdb)") &&
+                open.contains("theSportsDb.lastTeamScheduleFailed(teamId, theSportsDbKey())") &&
+                open.contains("espn.lastTeamScheduleFailed(leaguePath, teamId)")
         )
         assertTrue(
             "the season is not run through the channel matcher: matching a season " +

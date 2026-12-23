@@ -223,11 +223,12 @@ class TrackerProfileOwnershipTest {
             rules.contains("internal fun trackerCardOwnedByAnotherProfile(")
         )
         assertTrue(
-            "the RECORD half stays: the ownership map is still TorBox's evidence",
+            "the RECORD half stays: the ownership map is still TorBox's evidence, " +
+                "now written once per publish via recordAll",
             home.contains(
                 "items\n" +
-                    "            .filterNot { item -> isTrackerSourcedCard(item) }"
-            ) && home.contains("profileId = activeProfileId")
+                    "                .filterNot { item -> isTrackerSourcedCard(item) }"
+            ) && home.contains("activeProfileId") && home.contains("recordAll(")
         )
         val apply = home.substringAfter("private fun applyTrackerTitleOwnership(")
             .substringBefore("/**")

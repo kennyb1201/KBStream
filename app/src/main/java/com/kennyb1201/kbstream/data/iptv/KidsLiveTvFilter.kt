@@ -47,7 +47,9 @@ object KidsLiveTvFilter {
      */
     fun keep(profile: ProfileManager.Profile?, displayName: String?, groupTitle: String?): Boolean {
         if (profile?.kidsMaxAge == null || !profile.kidsLockLiveTv) return true
-        return isKidFocused(displayName, groupTitle)
+        // A4: a group label alone never qualifies its channels. Only the
+        // channel's own kid signal can admit it under Kid-safe Live TV.
+        return isKidFocused(displayName, null)
     }
 
     /**
@@ -75,8 +77,11 @@ object KidsLiveTvFilter {
      * ask the profile question again. Text-only: the caller blanks what it was
      * going to draw (a title, a blurb, an image), never the channel.
      */
-    fun programHidden(title: String?, description: String? = null): Boolean {
-        val profile = ProfileManager.activeProfile.value
+    fun programHiddenFor(
+        profile: ProfileManager.Profile?,
+        title: String?,
+        description: String? = null
+    ): Boolean {
         if (profile?.kidsMaxAge == null || !profile.kidsLockLiveTv) return false
         val haystack = "${title.orEmpty()} ${description.orEmpty()}".lowercase()
         return ADULT_PROGRAM_SIGNALS.any { signal ->
@@ -88,7 +93,28 @@ object KidsLiveTvFilter {
         }
     }
 
+    fun programHidden(title: String?, description: String? = null): Boolean =
+        programHiddenFor(ProfileManager.activeProfile.value, title, description)
+
+    /**
+     * A1: the one redaction read every Guide surface uses before painting
+     * programme text. Adult profiles get the original value byte-for-byte.
+     */
+    fun safeTitle(title: String?, description: String? = null): String? =
+        title?.takeIf { !programHidden(it, description) }
+
+    fun safeTitleFor(
+        profile: ProfileManager.Profile?,
+        title: String?,
+        description: String? = null
+    ): String? = title?.takeIf { !programHiddenFor(profile, it, description) }
+
+    /** A1: the description twin of [safeTitle]. */
+    fun safeDescription(title: String?, description: String?): String? =
+        description?.takeIf { !programHidden(title, description) }
+
     /** [channels] filtered for the ACTIVE profile, in one pass. */
+
     fun visible(channels: List<IptvChannel>): List<IptvChannel> {
         val profile = ProfileManager.activeProfile.value
         if (profile?.kidsMaxAge == null || !profile.kidsLockLiveTv) return channels

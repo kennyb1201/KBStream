@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideMatchQuery
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
+import com.kennyb1201.kbstream.data.iptv.PlaylistContentFingerprint
 import com.kennyb1201.kbstream.data.iptv.XumoGuide
 import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.iptv.playlistCallsignKeys
@@ -61,6 +62,7 @@ internal data class SportsWarmKey(
     val profileId: String,
     val profileIdentity: String,
     val playlistUrls: List<String>,
+    val playlistContentFingerprint: String,
     val epgUrls: List<String>,
     val guideStamps: Map<String, String>,
 )
@@ -76,14 +78,23 @@ internal fun sportsWarmKey(context: Context): SportsWarmKey? {
     val epgUrls = sportsEpgUrls(prefs)
     val profile = ProfileManager.activeProfile.value
     val profileId = profile?.id ?: ProfileStorage.activeProfileId(app) ?: "legacy"
+    val lineupFingerprint = playlistUrls.sorted().joinToString("\n") { url ->
+        "$url#${PlaylistContentFingerprint.read(app, url)}"
+    }
     return SportsWarmKey(
         profileId = profileId,
         profileIdentity = sportsProfileIdentity(profileId, profile?.kidsMaxAge, profile?.kidsLockLiveTv == true),
         playlistUrls = playlistUrls,
+        playlistContentFingerprint = digestLineup(lineupFingerprint),
         epgUrls = epgUrls,
         guideStamps = epgUrls.associateWith { url -> GuideImportStamp.of(app, url) },
     )
 }
+
+private fun digestLineup(raw: String): String =
+    java.security.MessageDigest.getInstance("SHA-256")
+        .digest(raw.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte) }
 
 /** One warmed local bundle: lineup, guide index and the channel indexes. */
 internal class SportsWarmBundle(

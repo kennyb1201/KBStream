@@ -6,7 +6,9 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,6 +52,7 @@ import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -103,14 +107,21 @@ internal fun PickerScreen(
     // Library makes; the rows it answers with are handed to the picker.
     LaunchedEffect(Unit) { library.refresh() }
     val libraryState by library.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(libraryState.localItems, libraryState.watchlistItems) {
-        picker.setLibraryRows(libraryState.localItems, libraryState.watchlistItems)
+    LaunchedEffect(libraryState.localItems, libraryState.watchlistItems, libraryState.ratings) {
+        picker.setLibraryRows(
+            libraryState.localItems,
+            libraryState.watchlistItems,
+            libraryState.ratings
+        )
     }
 
     val filters by picker.filters.collectAsStateWithLifecycle()
     val offer by picker.offer.collectAsStateWithLifecycle()
     val picked by picker.picked.collectAsStateWithLifecycle()
     val catalogLoading by picker.catalogLoading.collectAsStateWithLifecycle()
+    val catalogFailed by picker.catalogFailed.collectAsStateWithLifecycle()
+    val shuffleEmpty by picker.shuffleEmpty.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { picker.refreshOnOpen() }
 
     // The long-press menu (spec 2026-12-09): the same PosterContextMenu every
     // other poster surface opens, on both the grid's tiles and the shuffle's
@@ -193,7 +204,7 @@ internal fun PickerScreen(
             )
             PickerChipRow(
                 options = PickerRuntime.entries,
-                label = { it.label },
+                label = { runtimeLabel(it) },
                 selected = filters.runtime,
                 onSelect = picker::setRuntime,
                 focusRequesters = runtimeFocus,
@@ -204,7 +215,7 @@ internal fun PickerScreen(
             )
             PickerChipRow(
                 options = PickerMood.entries,
-                label = { it.label },
+                label = { moodLabel(it) },
                 selected = filters.mood,
                 onSelect = picker::setMood,
                 focusRequesters = moodFocus,
@@ -254,15 +265,30 @@ internal fun PickerScreen(
                 )
             }
 
-            if (offer.isEmpty()) {
-                PickerEmpty(hint = pickerEmptyHint(filters))
-            } else {
-                PickerGrid(
-                    candidates = offer,
-                    onOpen = onOpenTitle,
-                    onLongPress = { candidate, requester -> openMenu(candidate, requester) },
-                    shuffleFocus = shuffleFocus
+            if (shuffleEmpty) {
+                Text(
+                    text = stringResource(R.string.picker_shuffle_empty),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = KBScreenEdge, vertical = 4.dp)
                 )
+            }
+
+            when {
+                offer.isEmpty() && catalogLoading && PickerSource.EVERYWHERE in filters.sources ->
+                    PickerLoading()
+                offer.isEmpty() && catalogFailed ->
+                    PickerError(onRetry = picker::retryCatalog)
+                offer.isEmpty() ->
+                    PickerEmpty(hint = localizedPickerEmptyHint(filters))
+                else ->
+                    PickerGrid(
+                        candidates = offer,
+                        filters = filters,
+                        onOpen = onOpenTitle,
+                        onLongPress = { candidate, requester -> openMenu(candidate, requester) },
+                        shuffleFocus = shuffleFocus
+                    )
             }
         }
 
@@ -288,7 +314,7 @@ internal fun PickerScreen(
         picked?.let { candidate ->
             PickerShuffleOverlay(
                 candidate = candidate,
-                onPlay = { onOpenTitle(candidate) },
+                onDetails = { onOpenTitle(candidate) },
                 onRespin = { picker.shuffle(respin = true) },
                 onNotTonight = {
                     picker.notTonight()
@@ -356,6 +382,7 @@ private fun PickerTileMenu(
         ),
         actions = listOf(
             PosterContextAction(
+                menuId = PosterMenuActionId.GO_TO_DETAILS,
                 label = stringResource(R.string.action_go_to_details),
                 description = stringResource(R.string.action_open_detail_page)
             ) { onOpen() },
@@ -489,7 +516,7 @@ private fun PickerSourceRow(
     ) {
         PickerSource.entries.forEachIndexed { index, source ->
             PickerChip(
-                label = source.label,
+                label = sourceLabel(source),
                 selected = source in sources,
                 onClick = { onToggle(source) },
                 modifier = Modifier.pickerChipEdges(focusRequesters, index, upRow, downRow)
@@ -571,8 +598,47 @@ private fun PickerEmpty(hint: String) {
 }
 
 @Composable
+private fun PickerLoading() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = KBScreenEdge, vertical = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        KBStatusMessage(
+            title = stringResource(R.string.picker_loading),
+            message = stringResource(R.string.picker_loading_catalog)
+        )
+    }
+}
+
+@Composable
+private fun PickerError(onRetry: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = KBScreenEdge, vertical = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            KBStatusMessage(
+                title = stringResource(R.string.picker_catalog_error),
+                message = stringResource(R.string.picker_catalog_error_hint)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            PickerChip(
+                label = stringResource(R.string.picker_retry),
+                selected = false,
+                onClick = onRetry
+            )
+        }
+    }
+}
+
+@Composable
 private fun PickerGrid(
     candidates: List<PickerCandidate>,
+    filters: PickerFilters,
     onOpen: (PickerCandidate) -> Unit,
     /**
      * A hold on a tile (spec 2026-12-09). The tile's own [FocusRequester] comes
@@ -580,7 +646,7 @@ private fun PickerGrid(
      * what "closing it returns focus to the tile" means for a D-pad.
      */
     onLongPress: (PickerCandidate, FocusRequester) -> Unit,
-    /** The Shuffle chip: what Up from any card returns to. */
+    /** The Shuffle chip: what Up from the top row returns to. */
     shuffleFocus: FocusRequester
 ) {
     val posterSize = rememberPosterSize()
@@ -595,7 +661,8 @@ private fun PickerGrid(
     // The filter change that takes the focused title away lands on the nearest
     // card that is still offered (focus spec 2026-12-09, point 7). The grid is
     // put on that card first, so the node exists to be asked for even when the
-    // viewer was scrolled deep into the list.
+    // viewer was scrolled deep into the list. Only when the GRID holds focus:
+    // a chip press leaves the pressed chip focused (Browse batch D).
     LaunchedEffect(candidates) {
         val was = focusedCard ?: return@LaunchedEffect
         if (candidates.any { it.key == was.first }) return@LaunchedEffect
@@ -608,32 +675,42 @@ private fun PickerGrid(
         landFocusOn(requester)
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = tileWidth),
-        state = gridState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = KBScreenEdge,
-            end = KBScreenEdge,
-            top = 12.dp,
-            bottom = KBScreenEdge
-        ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        itemsIndexed(candidates, key = { _, candidate -> candidate.key }) { index, candidate ->
-            val tileFocus = remember(candidate.key) {
-                requesters.getOrPut(candidate.key) { FocusRequester() }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val columns = ((maxWidth + 12.dp) / (tileWidth + 12.dp))
+            .toInt()
+            .coerceAtLeast(1)
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = tileWidth),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = KBScreenEdge,
+                end = KBScreenEdge,
+                top = 12.dp,
+                bottom = KBScreenEdge
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            itemsIndexed(candidates, key = { _, candidate -> candidate.key }) { index, candidate ->
+                val tileFocus = remember(candidate.key) {
+                    requesters.getOrPut(candidate.key) { FocusRequester() }
+                }
+                PickerTile(
+                    candidate = candidate,
+                    filters = filters,
+                    posterSize = posterSize,
+                    onOpen = onOpen,
+                    focusRequester = tileFocus,
+                    shuffleFocus = shuffleFocus,
+                    isTopRow = index < columns,
+                    onFocus = { focusedCard = candidate.key to index },
+                    onBlur = {
+                        if (focusedCard?.first == candidate.key) focusedCard = null
+                    },
+                    onLongPress = { onLongPress(candidate, tileFocus) }
+                )
             }
-            PickerTile(
-                candidate = candidate,
-                posterSize = posterSize,
-                onOpen = onOpen,
-                focusRequester = tileFocus,
-                shuffleFocus = shuffleFocus,
-                onFocus = { focusedCard = candidate.key to index },
-                onLongPress = { onLongPress(candidate, tileFocus) }
-            )
         }
     }
 }
@@ -641,12 +718,15 @@ private fun PickerGrid(
 @Composable
 private fun PickerTile(
     candidate: PickerCandidate,
+    filters: PickerFilters,
     posterSize: com.kennyb1201.kbstream.ui.components.PosterSize,
     onOpen: (PickerCandidate) -> Unit,
     focusRequester: FocusRequester,
     shuffleFocus: FocusRequester,
+    isTopRow: Boolean,
     /** The card reported the D-pad: the grid remembers where it is. */
     onFocus: () -> Unit,
+    onBlur: () -> Unit,
     onLongPress: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -655,7 +735,7 @@ private fun PickerTile(
             .width(rememberPosterTileWidth(posterSize.width))
             .onFocusChanged {
                 focused = it.hasFocus
-                if (it.hasFocus) onFocus()
+                if (it.hasFocus) onFocus() else onBlur()
             }
     ) {
         val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
@@ -666,8 +746,7 @@ private fun PickerTile(
             posterUrl = posterUrlOf(candidate),
             watched = candidate.completeWatched,
             partiallyWatched = candidate.partiallyWatched,
-            onClick = { onOpen(candidate) },
-            onPlayManually = onLongPress
+            onClick = { onOpen(candidate) }
         )
         GlobalPosterCard(
             posterUrl = posterUrlOf(candidate),
@@ -695,7 +774,12 @@ private fun PickerTile(
             // reverse - never to a random chip or the header.
             modifier = Modifier
                 .focusRequester(focusRequester)
-                .focusProperties { up = shuffleFocus }
+                .focusProperties {
+                    // Top row exits to Shuffle; every other row walks to the
+                    // tile above in painted order (default vertical search),
+                    // never jumping straight out of the grid.
+                    if (isTopRow) up = shuffleFocus
+                }
         )
         PosterCaptions(
             title = candidate.name,
@@ -704,6 +788,17 @@ private fun PickerTile(
             rating = candidate.rating,
             modifier = Modifier.padding(top = 5.dp)
         )
+        val reason = localizedPickerReason(candidate, filters)
+        if (reason != null) {
+            Text(
+                text = reason,
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
     }
 }
 
@@ -729,7 +824,7 @@ private enum class ShuffleAnswer { POSTER, PLAY, RESPIN, NOT_TONIGHT, CLOSE }
 @Composable
 private fun PickerShuffleOverlay(
     candidate: PickerCandidate,
-    onPlay: () -> Unit,
+    onDetails: () -> Unit,
     onRespin: () -> Unit,
     onNotTonight: () -> Unit,
     /**
@@ -793,6 +888,11 @@ private fun PickerShuffleOverlay(
                 Column(
                     modifier = Modifier
                         .width(360.dp)
+                        .heightIn(max = 640.dp)
+                        // Small phones cannot fit the poster and every answer;
+                        // the capped, scrollable panel keeps all controls
+                        // reachable by touch and by the remote.
+                        .verticalScroll(rememberScrollState())
                         // The panel is a focus group, so a direction this file
                         // did not name is still bounded by the popup.
                         .focusGroup()
@@ -816,7 +916,7 @@ private fun PickerShuffleOverlay(
                         // (2026-12-13, F4).
                         isWatched = candidate.completeWatched,
                         isPartiallyWatched = candidate.partiallyWatched,
-                        onClick = onPlay,
+                        onClick = onDetails,
                         // A hold opens the same menu the tiles do (spec
                         // 2026-12-09): a poster that ignores a long press is the
                         // dead affordance this surface would otherwise be the
@@ -867,9 +967,9 @@ private fun PickerShuffleOverlay(
                         // made the whole row look chosen at once (spec
                         // 2026-12-08).
                         PickerChip(
-                            label = stringResource(R.string.picker_play),
+                            label = stringResource(R.string.picker_details),
                             selected = false,
-                            onClick = onPlay,
+                            onClick = onDetails,
                             modifier = Modifier
                                 .focusRequester(playFocus)
                                 .focusProperties {
@@ -940,6 +1040,83 @@ private fun PickerShuffleOverlay(
             menu()
         }
     }
+}
+
+@Composable
+private fun runtimeLabel(runtime: PickerRuntime): String = stringResource(
+    when (runtime) {
+        PickerRuntime.ANY -> R.string.picker_runtime_any
+        PickerRuntime.UNDER_60 -> R.string.picker_runtime_under_60
+        PickerRuntime.UNDER_90 -> R.string.picker_runtime_under_90
+        PickerRuntime.UNDER_2H -> R.string.picker_runtime_under_2h
+    }
+)
+
+@Composable
+private fun moodLabel(mood: PickerMood): String = stringResource(
+    when (mood) {
+        PickerMood.ANY -> R.string.picker_mood_any
+        PickerMood.LIGHT -> R.string.picker_mood_light
+        PickerMood.TENSE -> R.string.picker_mood_tense
+        PickerMood.FUNNY -> R.string.picker_mood_funny
+        PickerMood.FAMILY -> R.string.picker_mood_family
+        PickerMood.MIND_BENDING -> R.string.picker_mood_mind_bending
+        PickerMood.BACKGROUND -> R.string.picker_mood_background
+    }
+)
+
+@Composable
+private fun sourceLabel(source: PickerSource): String = stringResource(
+    when (source) {
+        PickerSource.LIBRARY -> R.string.picker_source_library
+        PickerSource.WATCHLIST -> R.string.picker_source_watchlist
+        PickerSource.CONTINUE -> R.string.picker_source_continue
+        PickerSource.EVERYWHERE -> R.string.picker_source_everywhere
+    }
+)
+
+@Composable
+private fun localizedPickerReason(candidate: PickerCandidate, filters: PickerFilters): String? {
+    val parts = buildList {
+        if (filters.runtime != PickerRuntime.ANY) add(runtimeLabel(filters.runtime))
+        if (filters.mood != PickerMood.ANY) add(moodLabel(filters.mood))
+        when {
+            candidate.inContinue && PickerSource.CONTINUE in filters.sources ->
+                add(sourceLabel(PickerSource.CONTINUE))
+            candidate.inLibrary && PickerSource.LIBRARY in filters.sources ->
+                add(sourceLabel(PickerSource.LIBRARY))
+            candidate.inWatchlist && PickerSource.WATCHLIST in filters.sources ->
+                add(sourceLabel(PickerSource.WATCHLIST))
+            candidate.inCatalog && PickerSource.EVERYWHERE in filters.sources ->
+                add(sourceLabel(PickerSource.EVERYWHERE))
+        }
+    }
+    return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+}
+
+@Composable
+private fun localizedPickerEmptyHint(filters: PickerFilters): String = when {
+    filters.runtime != PickerRuntime.ANY && filters.mood != PickerMood.ANY ->
+        stringResource(
+            R.string.picker_empty_runtime_mood,
+            runtimeLabel(filters.runtime),
+            moodLabel(filters.mood),
+            runtimeLabel(filters.runtime.looser)
+        )
+    filters.runtime != PickerRuntime.ANY ->
+        stringResource(
+            R.string.picker_empty_runtime,
+            runtimeLabel(filters.runtime),
+            runtimeLabel(filters.runtime.looser)
+        )
+    filters.mood != PickerMood.ANY ->
+        stringResource(R.string.picker_empty_mood, moodLabel(filters.mood))
+    filters.sources != PickerSource.defaults ->
+        stringResource(
+            R.string.picker_empty_sources,
+            filters.sources.joinToString(", ") { sourceLabel(it) }
+        )
+    else -> stringResource(R.string.picker_empty_all)
 }
 
 /**

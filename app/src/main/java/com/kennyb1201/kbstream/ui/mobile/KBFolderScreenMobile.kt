@@ -51,6 +51,7 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.kbFolderBrowseScreenKey
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
@@ -380,7 +381,16 @@ fun KBFolderScreenMobile(
                                     watched = mobileKbWatchedKeys(item, resolvedIds).any { it in watchedKeys },
                                     partiallyWatched = mobileKbWatchedKeys(item, resolvedIds).any { it in partialWatchedKeys },
                                     onClick = tileClick,
-                                    onPlayManually = tileLongClick
+                                    onWatched = {
+                                        if (
+                                            mobileKbWatchedKeys(item, resolvedIds)
+                                                .any { it in watchedKeys }
+                                        ) {
+                                            viewModel.markUnwatched(item)
+                                        } else {
+                                            viewModel.markAsWatched(item)
+                                        }
+                                    }
                                 )
                                 TouchGlobalPosterTile(
                                     posterUrl = item.posterUrl,
@@ -475,6 +485,7 @@ fun KBFolderScreenMobile(
                 ),
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = "Open this title's detail page"
                     ) {

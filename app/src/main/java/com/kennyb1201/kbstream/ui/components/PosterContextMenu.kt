@@ -372,7 +372,10 @@ fun hideTarget(
 fun rememberHiddenTitleKeys(): Set<String> {
     val context = LocalContext.current
     val version by HiddenTitles.version.collectAsStateWithLifecycle()
-    return remember(version) { HiddenTitles.keys(context) }
+    val profileId by
+        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+            .collectAsStateWithLifecycle()
+    return remember(version, profileId) { HiddenTitles.keys(context) }
 }
 
 /**
@@ -988,12 +991,12 @@ fun PosterContextMenu(
         }
 
         val alreadyOffered =
-            actions.any { it.label == "Play Manually" }
+            actions.any { it.menuId == PosterMenuActionId.PLAY_MANUALLY }
         val alreadyOfferedFromBeginning =
-            actions.any { it.label == "Play from Beginning" }
+            actions.any { it.menuId == PosterMenuActionId.PLAY_FROM_BEGINNING }
         actions.forEach { action ->
             add(action)
-            if (action.label == "Go to Details") {
+            if (action.menuId == PosterMenuActionId.GO_TO_DETAILS) {
                 if (!alreadyOffered) {
                     add(
                         PosterContextAction(
@@ -1473,7 +1476,7 @@ fun PosterContextMenu(
                             }
                         },
                         onClick = {
-                            if (action.label == "Play Manually") {
+                            if (action.menuId == PosterMenuActionId.PLAY_MANUALLY) {
                                 ManualSourceSelection.request()
                             }
                             action.onClick()

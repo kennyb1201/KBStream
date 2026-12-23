@@ -228,7 +228,7 @@ class SearchPagingContractTest {
 
     @Test
     fun `a new query resets paging and cancels the page in flight`() {
-        val newQueryReset = viewModel.substringAfter("fun search(query: String) {")
+        val newQueryReset = viewModel.substringAfter("fun search(query: String, forceRefresh: Boolean = false) {")
             .substringBefore("searchJob = viewModelScope.launch")
         assertTrue(
             "the in-flight page is cancelled, and the token invalidated, so it " +
@@ -259,18 +259,17 @@ class SearchPagingContractTest {
         )
         assertTrue(
             "the rail's count compares what is loaded with the service's total - " +
-                "the wording lives in titleCountLabel (tested in TitlesViewTest), so " +
-                "the two heroes cannot drift apart",
-            hero.contains("add(titleCountLabel(catalogCount, titleTypeFilter, titlesTotal))") &&
-                view.contains("total > count -> \"Showing \$count of \$total titles\"")
+                "the wording lives in localized resources, so the two heroes cannot drift apart",
+            hero.contains("R.plurals.search_title_count") &&
+                hero.contains("R.string.search_showing_title_count")
         )
         assertTrue(
             "and the hero is handed that total by the screen",
             tvScreen.contains("titlesTotal = titlesTotal,")
         )
         assertTrue(
-            "the phone's hero line makes the same statement, through the same helper",
-            phoneScreen.contains("titleCountLabel(")
+            "the phone's hero line makes the same statement, through the same resources",
+            phoneScreen.contains("R.plurals.search_title_count")
         )
     }
 

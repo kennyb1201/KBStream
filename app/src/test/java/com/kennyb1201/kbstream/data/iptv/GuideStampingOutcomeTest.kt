@@ -147,21 +147,21 @@ class GuideStampingOutcomeTest {
         val importer = flat(read(IMPORTER))
 
         assertTrue(
-            "zero kept programs is a refusal whatever the live window holds - the " +
-                "expired-window case is the one that used to be promoted",
-            importer.contains("if (keptPrograms == 0) {") &&
+            "zero kept programs and the I2 shrink guard share one refusal branch",
+            importer.contains("if (keptPrograms == 0 || suspiciousShrink) {") &&
                 !importer.contains("keptPrograms == 0 && liveProgramsInWindow > 0")
         )
         assertTrue(
             "the refusal names both window facts, so an expired-window refusal reads " +
                 "differently from a frozen-feed one in a capture",
-            importer.contains("\"IMPORT EMPTY FEED refused source=") &&
+            importer.contains("\"IMPORT GUARD refused source=") &&
                 importer.contains("liveProgramsInWindow=\$liveProgramsInWindow") &&
                 importer.contains("hadLiveGuide=\$hadLiveGuide")
         )
         assertTrue(
             "the refused stats still say a guide was kept, which is what the callers report",
-            importer.contains("emptyFeedKeptLive = true")
+            importer.contains("emptyFeedKeptLive = keptPrograms == 0") &&
+                importer.contains("shrinkGuardKeptLive = suspiciousShrink")
         )
     }
 

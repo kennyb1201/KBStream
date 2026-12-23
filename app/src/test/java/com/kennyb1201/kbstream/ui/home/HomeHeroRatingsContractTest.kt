@@ -66,13 +66,13 @@ class HomeHeroRatingsContractTest {
     @Test
     fun `runtime rides the first metadata line`() {
         val screen = source(SCREEN)
-        val start = screen.indexOf("val heroInfoParts =")
-        assertTrue("heroInfoParts must exist", start >= 0)
-        val end = screen.indexOf("val heroInfo =", start)
-        assertTrue("heroInfo must follow heroInfoParts", end > start)
+        val start = screen.indexOf("val heroInfo = heroMetaLineParts(")
+        assertTrue("the shared hero meta line must exist", start >= 0)
+        val end = screen.indexOf("// Regular hero description.", start)
+        assertTrue("the hero meta line must precede the description", end > start)
         assertTrue(
             "runtime must be on the first metadata line",
-            screen.substring(start, end).contains("runtime")
+            screen.substring(start, end).contains("runtime =")
         )
     }
 

@@ -65,7 +65,7 @@ class AddonSearchStalePublishContractTest {
             "and the running job is stopped outright",
             retire.contains("addonSearchJob?.cancel()")
         )
-        val search = block("    fun search(query: String) {", "\n    }")
+        val search = block("    fun search(query: String, forceRefresh: Boolean = false) {", "\n    }")
         assertTrue(
             "starting a new search retires the previous add-on wave",
             search.contains("invalidateAddonSearch()")

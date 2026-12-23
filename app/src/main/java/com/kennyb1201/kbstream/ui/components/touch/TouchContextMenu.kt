@@ -218,11 +218,11 @@ fun PosterContextMenu(
             )
         }
 
-        val alreadyOffered = actions.any { it.label == "Play Manually" }
-        val alreadyOfferedFromBeginning = actions.any { it.label == "Play from Beginning" }
+        val alreadyOffered = actions.any { it.menuId == PosterMenuActionId.PLAY_MANUALLY }
+        val alreadyOfferedFromBeginning = actions.any { it.menuId == PosterMenuActionId.PLAY_FROM_BEGINNING }
         actions.forEach { action ->
             add(action)
-            if (action.label == "Go to Details") {
+            if (action.menuId == PosterMenuActionId.GO_TO_DETAILS) {
                 if (!alreadyOffered) {
                     add(
                         PosterContextAction(
@@ -355,7 +355,7 @@ private fun SheetMenuActionRow(action: PosterContextAction) {
         selected = action.selected,
         showChevron = action.submenu,
         onClick = {
-            if (action.label == "Play Manually") {
+            if (action.menuId == PosterMenuActionId.PLAY_MANUALLY) {
                 ManualSourceSelection.request()
             }
             action.onClick()

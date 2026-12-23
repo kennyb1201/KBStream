@@ -289,7 +289,7 @@ class GuideGridCatchUpContractTest {
         assertTrue("the number still wins", cellSource.contains("number != null -> number"))
         assertTrue(
             "loading still says so",
-            cellSource.contains("guidePending -> \"Loading guide…\"")
+            cellSource.contains("guidePending -> stringResource(R.string.guide_loading_guide)")
         )
         assertTrue("otherwise the line is blank", cellSource.contains("else -> \" \""))
         assertFalse(

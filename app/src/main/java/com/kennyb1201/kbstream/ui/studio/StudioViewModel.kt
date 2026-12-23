@@ -14,6 +14,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCompanyDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.refreshedSlots
 import com.kennyb1201.kbstream.data.tmdb.sectionsInRailOrder
+import com.kennyb1201.kbstream.ui.search.KIDS_GENRES
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import kotlinx.coroutines.Job
@@ -32,6 +33,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.supervisorScope
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.ConcurrentHashMap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -52,15 +54,16 @@ class StudioViewModel @Inject constructor(
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
-    // The UNWATCHED chip (spec 2026-11-29, F1). Session-scoped and NOT
-    // persisted - the Library toggle's semantics verbatim, not the Home
-    // `hideWatchedOnRails` synced pref (see TagViewModel for the full note).
-    private val _hideWatched = MutableStateFlow(false)
+    // Persistent, synced with Home's rails and every Browse surface (batch I).
+    private val _hideWatched =
+        MutableStateFlow(AppPreferences.getHomeRailHideWatched(getApplication()))
     val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
 
     /** Toggles the UNWATCHED chip: hides tiles already marked watched. */
     fun toggleHideWatched() {
-        _hideWatched.value = !_hideWatched.value
+        val next = !_hideWatched.value
+        _hideWatched.value = next
+        AppPreferences.setHomeRailHideWatched(getApplication(), next)
     }
 
     private val _resolvedIds = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -337,8 +340,15 @@ class StudioViewModel @Inject constructor(
         // ever populated it. Load the TMDB genre list like DecadeViewModel
         // does so services/networks/studios actually get genre chips.
         viewModelScope.launch {
-            runCatchingCancellable { _browseGenres.value = tmdbRepository.getBrowseGenres() }
-                .onFailure { Log.w("STUDIO_VM", "browse genres failed: ${it.message}") }
+            runCatchingCancellable {
+                val genres = tmdbRepository.getBrowseGenres()
+                _browseGenres.value = if (tmdbRepository.kidsMaxAge() != null) {
+                    val allowed = KIDS_GENRES.mapTo(HashSet()) { it.id }
+                    genres.filter { it.id in allowed }
+                } else {
+                    genres
+                }
+            }.onFailure { Log.w("STUDIO_VM", "browse genres failed: ${it.message}") }
         }
 
         // Anything with a watch provider, or a company-identified brand
@@ -372,6 +382,7 @@ class StudioViewModel @Inject constructor(
                 // rest of the page keeps filling in behind the viewer instead
                 // of holding the whole screen back for its slowest rail.
                 _isLoading.value = false
+                viewModelScope.launch { resolveAndPreloadWatched(listOf(section)) }
             }
         }
 
@@ -489,6 +500,9 @@ class StudioViewModel @Inject constructor(
                     // tracker that never answers.
                     _error.value = e.message ?: "Failed to load studio"
                 }
+                if (generation == loadGeneration && cached != null) {
+                    BrowseRailCache.markRetry(cacheKey)
+                }
                 Log.e("STUDIO_VM", "load failed for id=$id isNetwork=$isNetwork", e)
             }
 
@@ -519,7 +533,7 @@ class StudioViewModel @Inject constructor(
     ): Map<String, StudioRailPagingState> =
         sections.associate { section ->
             section.title to StudioRailPagingState(
-                nextPage = 2,
+                nextPage = section.nextPage,
                 hasMore = section.items.isNotEmpty(),
                 isLoadingMore = false
             )
@@ -663,7 +677,6 @@ class StudioViewModel @Inject constructor(
                 }
                 .distinct()
                 .filter { (tmdbId, mediaType) -> resolvedNow[lookupKey(tmdbId, mediaType)] == null }
-                .take(300)
 
             if (uniqueItems.isEmpty()) {
                 // A page of already-resolved rows, or a cached page whose

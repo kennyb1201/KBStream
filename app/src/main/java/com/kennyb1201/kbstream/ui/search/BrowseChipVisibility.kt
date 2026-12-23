@@ -32,6 +32,82 @@ object BrowseChipVisibility {
     fun hiddenKeys(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_HIDDEN, emptySet()).orEmpty()
 
+    /**
+     * Moves legacy display-name keys onto the entry's canonical name.
+     *
+     * A chip hidden in one UI language keeps that language's display string in
+     * an older prefs record. Matching it against the entries we know (the
+     * canonical English list and the current localized list) maps it back to
+     * the stable canonical key. Unknown keys in a category whose entries are
+     * known are dropped as orphans; runtime keyword/collection categories that
+     * have not resolved yet are kept until their entries arrive.
+     */
+    // Legacy genre records were keyed by the localized TMDB genre name. The
+    // canonical list is English, so a record made in es/de/ja must still map
+    // back when the UI switches language before its first migration read.
+    private val GENRE_ALIASES: Map<Int, List<String>> = mapOf(
+        28 to listOf("Acción", "Action", "アクション"),
+        12 to listOf("Aventura", "Abenteuer", "アドベンチャー"),
+        16 to listOf("Animación", "Animation", "アニメーション"),
+        35 to listOf("Comedia", "Komödie", "コメディ"),
+        80 to listOf("Crimen", "Krimi", "犯罪"),
+        99 to listOf("Documental", "Dokumentarfilm", "ドキュメンタリー"),
+        18 to listOf("Drama", "ドラマ"),
+        10751 to listOf("Familia", "Familie", "ファミリー"),
+        14 to listOf("Fantasía", "Fantasy", "ファンタジー"),
+        36 to listOf("Historia", "Historie", "歴史"),
+        27 to listOf("Terror", "Horror", "ホラー"),
+        10402 to listOf("Música", "Musik", "音楽"),
+        9648 to listOf("Misterio", "Mystery", "ミステリー"),
+        10749 to listOf("Romance", "Liebesfilm", "ロマンス"),
+        878 to listOf("Ciencia ficción", "Science Fiction", "SF"),
+        10770 to listOf("Película de TV", "Fernsehfilm", "テレビ映画"),
+        53 to listOf("Suspense", "Thriller", "スリラー"),
+        10752 to listOf("Bélica", "Kriegsfilm", "戦争"),
+        37 to listOf("Western", "西部劇")
+    )
+
+    fun migrate(keys: Set<String>, categories: List<BrowseCategory>): Set<String> {
+        if (keys.isEmpty()) return emptySet()
+        val byCategory = categories.associateBy { it.key }
+        val aliases = HashMap<String, String>()
+        categories.forEach { category ->
+            val prefix = "${category.key}$SEPARATOR"
+            category.entries.forEach { entry ->
+                val canonical = entry.canonicalName.ifBlank { entry.name }.trim()
+                aliases[prefix + canonical] = prefix + canonical
+                if (entry.name.isNotBlank()) aliases[prefix + entry.name.trim()] = prefix + canonical
+                if (category.key == "genres") {
+                    GENRE_ALIASES[entry.id].orEmpty().forEach { alias ->
+                        aliases.putIfAbsent(prefix + alias, prefix + canonical)
+                    }
+                }
+            }
+        }
+        val out = LinkedHashSet<String>()
+        keys.forEach { stored ->
+            val cut = stored.indexOf(SEPARATOR)
+            if (cut <= 0) return@forEach
+            val categoryKey = stored.substring(0, cut)
+            val category = byCategory[categoryKey] ?: return@forEach
+            val mapped = aliases[stored]
+            when {
+                mapped != null -> out += mapped
+                category.entries.isEmpty() -> out += stored
+                else -> Unit // drop an unmappable orphan after migration
+            }
+        }
+        return out
+    }
+
+    /** Writes a migrated set only when it changed; returns the live set. */
+    fun replaceHiddenKeys(context: Context, keys: Set<String>): Set<String> {
+        val current = hiddenKeys(context)
+        if (current == keys) return current
+        prefs(context).edit().putStringSet(KEY_HIDDEN, keys).apply()
+        return keys
+    }
+
     /** Hides one chip; returns the updated set. */
     fun hide(context: Context, categoryKey: String, name: String): Set<String> {
         val updated = hiddenKeys(context).toMutableSet().apply {

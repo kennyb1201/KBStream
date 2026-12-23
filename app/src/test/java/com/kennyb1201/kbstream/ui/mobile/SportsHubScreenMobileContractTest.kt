@@ -204,13 +204,8 @@ class SportsHubScreenMobileContractTest {
                 mobile.contains("onLongClick = onEditFavorites")
         )
         assertTrue(
-            "a played tournament hands the same launch callback to the guide's player",
-            mobile.contains("onPlayChannels(null, null, channels)") ||
-                mobile.contains("onPlayChannels(")
-        )
-        assertTrue(
-            "a tournament the playlist cannot carry opens its sheet instead",
-            mobile.contains("if (channel != null) onPlayChannels(null, null, channels)")
+            "a tournament card opens its sheet on every press, like a game card",
+            mobile.contains("onClick = { onOpenDetail(event) }")
         )
         assertTrue(
             "a manually picked backup is remembered as a correction",
@@ -225,7 +220,7 @@ class SportsHubScreenMobileContractTest {
         val sheet = mobile.substringAfter("private fun GameDetailSheetMobile(")
             .substringBefore("private fun DetailHeaderMobile(")
         val scroll = sheet.indexOf("verticalScroll(rememberScrollState())")
-        val watch = sheet.lastIndexOf("label = SportsDetailRules.watchLabel(true)")
+        val watch = sheet.lastIndexOf("SportsDetailRules.watchLabel(")
         assertTrue("the sheet must scroll its middle", scroll >= 0)
         assertTrue("and pin the WATCH action after it", watch > scroll)
         assertTrue(
@@ -305,7 +300,8 @@ class SportsHubScreenMobileContractTest {
         )
         assertTrue(
             "both read the one shared sentence, so the two surfaces say the same words",
-            mobile.contains("text = PARTIAL_SLATE_NOTE") && tv.contains("text = PARTIAL_SLATE_NOTE")
+            mobile.contains("text = stringResource(R.string.sports_partial_slate_note)") &&
+                tv.contains("text = stringResource(R.string.sports_partial_slate_note)")
         )
         assertFalse(
             "and neither promotes it into the error state, which stays gated on failed",

@@ -240,15 +240,21 @@ class PlayerGuideOverlayContractTest {
     }
 
     @Test
-    fun `Batch F overlay left from the channel column is a defined no-op and left from cells is unchanged`() {
+    fun `B4 overlay left from the channel column opens the category door`() {
         val channelHandler = grid.slice("fun onChannelKey(rowIndex: Int, key: Key)", "fun onSidebarKey(")
         val left = channelHandler.slice("Key.DirectionLeft -> {", "Key.DirectionRight -> {")
         assertTrue(
-            "the overlay channel-column Left is pinned as a no-op that keeps focus on the channel column",
+            "the overlay channel-column Left opens the same group sidebar as standalone",
             left.contains("if (overlayMode) {") &&
-                left.contains("grid handoff channel-left overlay-noop row=\$rowIndex") &&
+                left.contains("grid handoff channel-left overlay-sidebar row=\$rowIndex") &&
                 left.indexOf("if (overlayMode) {") in
                 0 until left.indexOf("onSidebarVisibleChange(true)")
+        )
+        assertTrue(
+            "choosing a group in overlay collapses the sidebar and lands on the playing channel",
+            grid.contains("pendingEntryChannelKey = overlayLandingChannelKey") &&
+                grid.contains("collapseSidebarForGrid(\"overlay-group\")") &&
+                grid.contains("pendingGridEntry = true")
         )
         assertTrue(
             "standalone Left still brings the sidebar back on the selected group",

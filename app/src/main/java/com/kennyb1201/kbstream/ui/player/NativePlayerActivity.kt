@@ -107,6 +107,7 @@ import com.kennyb1201.kbstream.data.youtube.PoTokenTrace
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.data.youtube.YouTubeClients
 import com.kennyb1201.kbstream.data.youtube.isYouTubeIdentityBlocked
+import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
@@ -2959,7 +2960,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         bindLiveOsdLogo(binding, channel.logoUrl)
         val now = info?.now
         val nowMs = System.currentTimeMillis()
-        val title = now?.title?.trim().orEmpty().ifBlank { channel.name.trim() }
+        val title = KidsLiveTvFilter.safeTitle(now?.title, now?.description)
+            ?.trim().orEmpty().ifBlank { channel.name.trim() }
         val live = now != null &&
             LiveOsdRules.isLive(nowMs, now.startUtcMillis, now.endUtcMillis)
 
@@ -2998,16 +3000,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             View.GONE
         }
 
-        val description = now?.description?.trim().orEmpty()
+        val description = KidsLiveTvFilter.safeDescription(now?.title, now?.description)
+            ?.trim().orEmpty()
         binding.desc.text = description
         binding.desc.visibility = if (description.isEmpty()) View.GONE else View.VISIBLE
 
-        val next = info?.next?.takeIf { it.title.isNotBlank() }
-        val nextLine = next?.let {
+        val next = info?.next?.let { program ->
+            KidsLiveTvFilter.safeTitle(program.title, program.description)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { program to it }
+        }
+        val nextLine = next?.let { (program, safeTitle) ->
             LiveOsdRules.nextLine(
-                zapTime(it.startUtcMillis),
-                zapTime(it.endUtcMillis),
-                it.title
+                zapTime(program.startUtcMillis),
+                zapTime(program.endUtcMillis),
+                safeTitle
             )
         }.orEmpty()
         binding.next.text = nextLine

@@ -27,6 +27,8 @@ enum class TitleTypeFilter {
 enum class TitleSort {
     BEST_MATCH,
     NEWEST,
+    OLDEST,
+    RATING,
     AZ
 }
 
@@ -67,6 +69,8 @@ internal fun sortTitles(
 ): List<SearchTitleResult> = when (sort) {
     TitleSort.BEST_MATCH -> items.sortedWith(searchTitleOrder(lowerQuery, taste))
     TitleSort.NEWEST -> items.sortedWith(newestTitleOrder(lowerQuery))
+    TitleSort.OLDEST -> items.sortedWith(oldestTitleOrder(lowerQuery))
+    TitleSort.RATING -> items.sortedWith(ratingTitleOrder(lowerQuery))
     TitleSort.AZ -> items.sortedWith(alphabeticalTitleOrder(lowerQuery))
 }
 
@@ -105,17 +109,109 @@ internal fun newestTitleOrder(lowerQuery: String): Comparator<SearchTitleResult>
     }
 }
 
+/** Oldest first, unknown years last. */
+internal fun oldestTitleOrder(lowerQuery: String): Comparator<SearchTitleResult> {
+    val lowerNames = java.util.IdentityHashMap<SearchTitleResult, String>()
+    return Comparator { a, b ->
+        val yearA = a.year
+        val yearB = b.year
+        when {
+            yearA != null && yearB == null -> -1
+            yearA == null && yearB != null -> 1
+            yearA != null && yearB != null && yearA != yearB -> yearA.compareTo(yearB)
+            else -> lowerNames.getOrPut(a) { foldSearchName(a.name) }
+                .compareTo(lowerNames.getOrPut(b) { foldSearchName(b.name) })
+        }
+    }
+}
+
+/** Highest rating first, unrated last, then newest and name. */
+internal fun ratingTitleOrder(lowerQuery: String): Comparator<SearchTitleResult> {
+    val lowerNames = java.util.IdentityHashMap<SearchTitleResult, String>()
+    return Comparator { a, b ->
+        val ratingA = a.rating
+        val ratingB = b.rating
+        when {
+            ratingA != null && ratingB == null -> -1
+            ratingA == null && ratingB != null -> 1
+            ratingA != null && ratingB != null && ratingA != ratingB -> ratingB.compareTo(ratingA)
+            else -> {
+                val yearA = a.year
+                val yearB = b.year
+                when {
+                    yearA != null && yearB == null -> -1
+                    yearA == null && yearB != null -> 1
+                    yearA != null && yearB != null && yearA != yearB -> yearB.compareTo(yearA)
+                    else -> lowerNames.getOrPut(a) { foldSearchName(a.name) }
+                        .compareTo(lowerNames.getOrPut(b) { foldSearchName(b.name) })
+                }
+            }
+        }
+    }
+}
+
 /**
  * A-Z by name, case-insensitively, with match quality as the tiebreak (the
  * spec's "name, then match score").
  */
 internal fun alphabeticalTitleOrder(lowerQuery: String): Comparator<SearchTitleResult> {
-    val trimmedLowerNames = java.util.IdentityHashMap<SearchTitleResult, String>()
+    val names = java.util.IdentityHashMap<SearchTitleResult, String>()
     val scores = java.util.IdentityHashMap<SearchTitleResult, Int>()
-    return compareBy<SearchTitleResult> {
-        trimmedLowerNames.getOrPut(it) { it.name.trim().lowercase() }
+    val collator = java.text.Collator.getInstance().apply {
+        strength = java.text.Collator.PRIMARY
     }
-        .thenByDescending { scores.getOrPut(it) { searchMatchScore(lowerQuery, it.name) } }
+    return Comparator { a, b ->
+        val byName = collator.compare(
+            names.getOrPut(a) { a.name.trim() },
+            names.getOrPut(b) { b.name.trim() }
+        )
+        if (byName != 0) {
+            byName
+        } else {
+            scores.getOrPut(b) { searchMatchScore(lowerQuery, b.name) }
+                .compareTo(scores.getOrPut(a) { searchMatchScore(lowerQuery, a.name) })
+        }
+    }
+}
+
+/** Parsed free-text query: year and media type become filters, not words. */
+internal data class ParsedSearchQuery(
+    val text: String,
+    val year: Int? = null,
+    val type: TitleTypeFilter? = null
+)
+
+internal fun parseSearchQuery(raw: String): ParsedSearchQuery {
+    val tokens = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.toMutableList()
+    if (tokens.size <= 1) return ParsedSearchQuery(raw.trim())
+    var year: Int? = null
+    var type: TitleTypeFilter? = null
+    while (tokens.size > 1) {
+        val last = tokens.last().lowercase(java.util.Locale.ROOT)
+        val parsedYear = last.toIntOrNull()
+        when {
+            year == null && parsedYear != null && parsedYear in 1900..2099 -> {
+                year = parsedYear
+                tokens.removeAt(tokens.lastIndex)
+            }
+            type == null && last in setOf("movie", "movies", "film", "films") -> {
+                type = TitleTypeFilter.MOVIES
+                tokens.removeAt(tokens.lastIndex)
+            }
+            type == null && last in setOf("series", "show", "shows", "tv") -> {
+                type = TitleTypeFilter.SERIES
+                tokens.removeAt(tokens.lastIndex)
+            }
+            else -> break
+        }
+    }
+    return ParsedSearchQuery(tokens.joinToString(" "), year, type)
+}
+
+/** Accent-folded, lowercased name so es/de accented titles sort with their letter. */
+internal fun foldSearchName(name: String): String {
+    val normalized = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+    return normalized.replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
 }
 
 /**

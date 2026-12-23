@@ -353,7 +353,9 @@ data class LibraryItem(
      * existed (see [LibraryOrigin]); the TorBox sync's own adds are the only
      * other value.
      */
-    val origin: LibraryOrigin = LibraryOrigin.MANUAL
+    val origin: LibraryOrigin = LibraryOrigin.MANUAL,
+    /** Batch A8: wall-clock add time; 0 for older rows with no stored stamp. */
+    val addedAt: Long = 0L
 ) {
     val navigationId: String?
         get() = imdbId ?: tmdbId?.let { "tmdb:$it" }
@@ -556,6 +558,8 @@ val LibraryList.renameUnavailableNote: String?
 object LocalLibraryStore {
 
     private const val TAG = "LIBRARY_STORE"
+    private const val MAX_PARSE_CACHE_ENTRIES = 24
+    private const val MAX_LISTS_PARSE_CACHE_ENTRIES = 8
     private const val BASE_NAME = "kbstream_library"
     private const val KEY_MY_LIST = "my_list"
     private const val KEY_LISTS = "personal_lists"
@@ -628,12 +632,14 @@ object LocalLibraryStore {
         .put("posterUrl", cleanLibraryPoster(item.posterUrl) ?: "")
         .put("imdbId", item.imdbId ?: "")
         .put("tmdbId", item.tmdbId ?: -1)
+        .put("simklId", item.simklId ?: -1)
         // ADDITIVE: only the non-default marker is written. An absent key is
         // what every library written before this existed holds, and it means
         // manual - so an older build reading a newer blob still parses it, and
         // this build reads an older one unchanged.
         .apply {
             if (item.origin != LibraryOrigin.MANUAL) put("origin", item.origin.wire)
+            if (item.addedAt > 0L) put("addedAt", item.addedAt)
         }
 
     private fun entryFromJson(obj: JSONObject): LibraryItem? {
@@ -657,7 +663,10 @@ object LocalLibraryStore {
             posterUrl = cleanLibraryPoster(obj.optString("posterUrl", "")),
             imdbId = imdbId,
             tmdbId = tmdbId,
-            origin = origin
+            simklId = obj.optInt("simklId", -1).takeIf { it > 0 },
+            simklSlug = obj.optString("simklSlug", "").ifBlank { null },
+            origin = origin,
+            addedAt = obj.optLong("addedAt", 0L).coerceAtLeast(0L)
         )
     }
 
@@ -704,6 +713,11 @@ object LocalLibraryStore {
         }
         lastGood[storeKey] = parsed
         lastParsed[storeKey] = raw to parsed
+        if (lastParsed.size > MAX_PARSE_CACHE_ENTRIES) {
+            lastParsed.keys
+                .take(lastParsed.size - MAX_PARSE_CACHE_ENTRIES)
+                .forEach { lastParsed.remove(it) }
+        }
         return parsed.toMutableList()
     }
 
@@ -1046,7 +1060,7 @@ object LocalLibraryStore {
         removeFromListInternal(context, KEY_MY_LIST, mediaType, imdbId, tmdbId)
     }
 
-    fun myList(context: Context): List<LibraryItem> = readList(context, KEY_MY_LIST)
+    fun myList(context: Context): List<LibraryItem> = readList(context, KEY_MY_LIST).toList()
 
     /**
      * Somebody else's My List, read-only, without switching profiles.
@@ -1136,7 +1150,9 @@ object LocalLibraryStore {
         val storeKey = cacheKey(context, KEY_LISTS)
         lastParsedLists[storeKey]
             ?.takeIf { (cachedRaw, _) -> cachedRaw == raw }
-            ?.let { (_, cached) -> return cached.toMutableList() }
+            ?.let { (_, cached) ->
+                return cached.map { it.copy(items = it.items.toMutableList()) }.toMutableList()
+            }
         val parsed = runCatching {
             val root = JSONObject(raw)
             val out = mutableListOf<StoredList>()
@@ -1177,7 +1193,12 @@ object LocalLibraryStore {
         }
         lastParsedLists[storeKey] = raw to parsed
         lastGood[storeKey] = parsed
-        return parsed.toMutableList()
+        if (lastParsedLists.size > MAX_LISTS_PARSE_CACHE_ENTRIES) {
+            lastParsedLists.keys
+                .take(lastParsedLists.size - MAX_LISTS_PARSE_CACHE_ENTRIES)
+                .forEach { lastParsedLists.remove(it) }
+        }
+        return parsed.map { it.copy(items = it.items.toMutableList()) }.toMutableList()
     }
 
     private fun writeLists(context: Context, lists: List<StoredList>) {
@@ -1491,6 +1512,15 @@ object LocalLibraryStore {
         if (trimmed.isBlank()) return false
         val lists = readListsForWrite(context) ?: return false
         val target = lists.firstOrNull { it.id == listId } ?: return false
+        // Batch C4: a rename to another list's name is rejected instead of
+        // merging or losing either list.
+        if (
+            lists.any {
+                it.id != listId && it.name.equals(trimmed, ignoreCase = true)
+            }
+        ) {
+            return false
+        }
         val renamed = target.copy(name = trimmed, updatedAt = System.currentTimeMillis())
         val updated = lists.map { if (it.id == listId) renamed else it }
         writeLists(context, updated)
@@ -1660,7 +1690,8 @@ object LocalLibraryStore {
             posterUrl = posterUrl,
             imdbId = imdbId,
             tmdbId = tmdbId,
-            origin = origin
+            origin = origin,
+            addedAt = System.currentTimeMillis()
         )
         if (entry.imdbId == null && entry.tmdbId == null) return false
 

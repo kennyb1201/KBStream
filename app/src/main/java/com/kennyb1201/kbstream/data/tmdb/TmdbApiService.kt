@@ -270,6 +270,7 @@ interface TmdbApiService {
         // parameter, because a series' runtime is per EPISODE.
         @Query("with_runtime.gte") withRuntimeGte: Int? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -282,6 +283,7 @@ interface TmdbApiService {
         @Query("vote_count.gte") voteCountGte: Int? = null,
         @Query("first_air_date.lte") firstAirDateLte: String? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -295,6 +297,7 @@ interface TmdbApiService {
         // Movie RECENT only - see discoverMovieByCompany.
         @Query("with_runtime.gte") withRuntimeGte: Int? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -306,6 +309,7 @@ interface TmdbApiService {
         @Query("vote_count.gte") voteCountGte: Int? = null,
         @Query("first_air_date.lte") firstAirDateLte: String? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -319,6 +323,7 @@ interface TmdbApiService {
         // Movie RECENT only - see discoverMovieByCompany.
         @Query("with_runtime.gte") withRuntimeGte: Int? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -330,6 +335,7 @@ interface TmdbApiService {
         @Query("vote_count.gte") voteCountGte: Int? = null,
         @Query("first_air_date.lte") firstAirDateLte: String? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -341,6 +347,7 @@ interface TmdbApiService {
         @Query("vote_count.gte") voteCountGte: Int? = null,
         @Query("first_air_date.lte") firstAirDateLte: String? = null,
         @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbDiscoverResponse
 
@@ -373,19 +380,22 @@ interface TmdbApiService {
     suspend fun searchPerson(
         @Query("query") query: String,
         @Query("api_key") apiKey: String,
-        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage(),
+        @Query("page") page: Int = 1
     ): TmdbSearchPersonResponse
 
     @GET("search/company")
     suspend fun searchCompany(
         @Query("query") query: String,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("page") page: Int = 1
     ): TmdbSearchCompanyResponse
 
     @GET("search/keyword")
     suspend fun searchKeyword(
         @Query("query") query: String,
         @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
         @Query("page") page: Int = 1
     ): TmdbSearchKeywordResponse
 
@@ -400,7 +410,8 @@ interface TmdbApiService {
     @GET("keyword/{keyword_id}")
     suspend fun getKeyword(
         @Path("keyword_id") keywordId: Int,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbSearchKeywordResult
 
     @GET("keyword/{keyword_id}/movies")
@@ -422,7 +433,9 @@ interface TmdbApiService {
     @GET("search/collection")
 suspend fun searchCollection(
     @Query("query") query: String,
-    @Query("api_key") apiKey: String
+    @Query("api_key") apiKey: String,
+    @Query("language") language: String? = TmdbLanguage.railLanguageTag(),
+    @Query("page") page: Int = 1
 ): TmdbSearchCollectionResponse
 
     // TMDB pages both title searches (20 hits a page, `total_results` /
@@ -499,7 +512,8 @@ suspend fun searchCollection(
         // REGION they are read against: TMDB resolves a release type per
         // country, so the two are one rule. Movie-only, like with_cast above.
         @Query("with_release_type") withReleaseType: String? = null,
-        @Query("region") region: String? = null
+        @Query("region") region: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     // TV twin of the generic discover: TV date filters (first_air_date.*)
@@ -540,7 +554,8 @@ suspend fun searchCollection(
         @Query("certification.lte") certificationLte: String? = null,
         @Query("with_status") withStatus: String? = null,
         @Query("with_type") withType: String? = null,
-        @Query("without_networks") withoutNetworks: String? = null
+        @Query("without_networks") withoutNetworks: String? = null,
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbDiscoverResponse
 
     // KB "LIST" sources point at a TMDB list id (/list/{id} items).

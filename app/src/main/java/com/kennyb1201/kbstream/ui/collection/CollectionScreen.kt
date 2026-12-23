@@ -88,6 +88,7 @@ import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.glideLandingIndex
 import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -141,6 +142,7 @@ fun CollectionScreen(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     // The UNWATCHED chip's state (spec 2026-11-29, F2).
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
+    val collectionSort by viewModel.sort.collectAsStateWithLifecycle()
     // A hidden film drops out of its franchise rail too.
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     // Read for the all-hidden branch below, whose only way out of the state it
@@ -284,8 +286,8 @@ fun CollectionScreen(
     // Release order, resolved once: the rail paints in this order and the card
     // a return from Detail is coming back for is a position IN this list, so
     // the two have to be the same list (see [BrowseReturnFocus]).
-    val parts = remember(detail?.parts) {
-        detail?.parts?.sortedBy { it.releaseDate ?: "9999-99-99" }.orEmpty()
+    val parts = remember(detail?.parts, collectionSort) {
+        sortCollectionParts(detail?.parts.orEmpty(), collectionSort)
     }
 
     // Where this page's Detail page was opened from, read once when the films
@@ -478,6 +480,25 @@ fun CollectionScreen(
                     hideWatched = hideWatched,
                     onToggleHideWatched = { viewModel.toggleHideWatched() }
                 )
+            }
+
+            Row(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CollectionSort.entries.forEach { option ->
+                    LibraryFilterChip(
+                        label = stringResource(
+                            when (option) {
+                                CollectionSort.RELEASE -> R.string.collection_sort_release
+                                CollectionSort.RATING -> R.string.collection_sort_rating
+                                CollectionSort.TITLE -> R.string.collection_sort_title
+                            }
+                        ),
+                        selected = collectionSort == option,
+                        onClick = { viewModel.setSort(option) }
+                    )
+                }
             }
 
             when {
@@ -773,6 +794,7 @@ fun CollectionScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.app_open_this_movies_detail_page)
                     ) {
@@ -1075,8 +1097,7 @@ private fun CollectionPosterTile(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick,
-            onPlayManually = onLongClick
+            onClick = onClick
         )
         GlobalPosterCard(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },

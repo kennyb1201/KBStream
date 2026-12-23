@@ -433,7 +433,7 @@ class LibraryProductionHostWalkTest {
         composeRule.awaitFocusedTag("library-sort-${LibrarySort.TITLE.name}")
         composeRule.press(Key.DirectionCenter)
         composeRule.awaitFocusedTag("library-sort-${LibrarySort.TITLE.name}")
-        assertTrue("the second press flips the direction", state.value.sortAscending)
+        assertTrue("the second press flips the direction", !state.value.sortAscending)
     }
 
     private fun assertProductionGridWalk(filter: LibraryFilter) {

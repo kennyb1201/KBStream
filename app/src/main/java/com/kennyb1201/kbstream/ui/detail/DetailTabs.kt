@@ -1,5 +1,9 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.kennyb1201.kbstream.R
+
 /**
  * The detail page's tabs, in the order the strip paints them.
  *
@@ -19,14 +23,14 @@ package com.kennyb1201.kbstream.ui.detail
  * everything that is not a series. A series still OPENS on [EPISODES], but the
  * strip itself reads Details first.
  */
-internal enum class DetailTab(val label: String) {
-    DETAILS("Details"),
-    EPISODES("Episodes"),
-    RATINGS("Ratings"),
-    CAST("Cast"),
-    MORE_LIKE_THIS("More Like This"),
-    REVIEWS("Reviews"),
-    MEDIA("Media")
+internal enum class DetailTab(val labelRes: Int) {
+    DETAILS(R.string.detail_tab_details),
+    EPISODES(R.string.detail_tab_episodes),
+    RATINGS(R.string.detail_tab_ratings),
+    CAST(R.string.detail_tab_cast),
+    MORE_LIKE_THIS(R.string.detail_tab_more_like_this),
+    REVIEWS(R.string.detail_tab_reviews),
+    MEDIA(R.string.detail_tab_media)
 }
 
 /**
@@ -146,8 +150,10 @@ internal object DetailTabChain {
     }
 
     /** The tabs on this page, in strip order (the content-presence rule). */
-    fun tabs(presence: DetailTabPresence): List<DetailTab> =
-        DetailTab.entries.filter { exists(it, presence) }
+    fun tabs(presence: DetailTabPresence, kidsProfile: Boolean = false): List<DetailTab> =
+        DetailTab.entries.filter {
+            exists(it, presence) && !(kidsProfile && it == DetailTab.REVIEWS)
+        }
 
     /**
      * The tabs the strip PAINTS, decided from the title alone (spec
@@ -174,9 +180,10 @@ internal object DetailTabChain {
      * exist, because the pill is the stable surface the viewer holds while the
      * rows below it arrive.
      */
-    fun stableTabs(isSeries: Boolean): List<DetailTab> =
+    fun stableTabs(isSeries: Boolean, kidsProfile: Boolean = false): List<DetailTab> =
         DetailTab.entries.filter { tab ->
-            (tab != DetailTab.EPISODES && tab != DetailTab.RATINGS) || isSeries
+            ((tab != DetailTab.EPISODES && tab != DetailTab.RATINGS) || isSeries) &&
+                !(kidsProfile && tab == DetailTab.REVIEWS)
         }
 
     /**
@@ -255,16 +262,42 @@ internal object DetailTabChain {
      * Details has no message: its facts and ratings are leaf surfaces, and an
      * empty Details tab is the case the content sink exists for (acceptance 6).
      */
-    fun placeholder(tab: DetailTab, loading: Boolean): String? = when (tab) {
-        DetailTab.DETAILS -> null
-        DetailTab.EPISODES -> if (loading) "Loading episodes…" else "No episodes listed for this title."
-        DetailTab.RATINGS -> if (loading) "Loading ratings…" else "No episode ratings for this title."
-        DetailTab.CAST -> if (loading) "Loading cast…" else "No cast listed for this title."
-        DetailTab.MORE_LIKE_THIS ->
-            if (loading) "Loading more titles…" else "No more titles like this one."
-        DetailTab.REVIEWS -> if (loading) "Loading reviews…" else "No reviews for this title."
-        DetailTab.MEDIA ->
-            if (loading) "Loading media…" else "No videos, backdrops or posters for this title."
+    @Composable
+    fun placeholder(tab: DetailTab, loading: Boolean): String? {
+        val res = when (tab) {
+            DetailTab.DETAILS -> return null
+            DetailTab.EPISODES -> if (loading) {
+                R.string.detail_placeholder_episodes_loading
+            } else {
+                R.string.detail_placeholder_episodes_empty
+            }
+            DetailTab.RATINGS -> if (loading) {
+                R.string.detail_placeholder_ratings_loading
+            } else {
+                R.string.detail_placeholder_ratings_empty
+            }
+            DetailTab.CAST -> if (loading) {
+                R.string.detail_placeholder_cast_loading
+            } else {
+                R.string.detail_placeholder_cast_empty
+            }
+            DetailTab.MORE_LIKE_THIS -> if (loading) {
+                R.string.detail_placeholder_more_loading
+            } else {
+                R.string.detail_placeholder_more_empty
+            }
+            DetailTab.REVIEWS -> if (loading) {
+                R.string.detail_placeholder_reviews_loading
+            } else {
+                R.string.detail_placeholder_reviews_empty
+            }
+            DetailTab.MEDIA -> if (loading) {
+                R.string.detail_placeholder_media_loading
+            } else {
+                R.string.detail_placeholder_media_empty
+            }
+        }
+        return stringResource(res)
     }
 
     /**

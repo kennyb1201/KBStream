@@ -18,8 +18,10 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sports.EspnSportsRepository
 import com.kennyb1201.kbstream.data.sports.SportsGame
+import com.kennyb1201.kbstream.data.sports.SportsKind
 import com.kennyb1201.kbstream.data.sports.SportsLeagues
 import com.kennyb1201.kbstream.data.sports.TheSportsDbClient
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -83,44 +85,38 @@ class SportsNotificationWorker(
     }
 
     private suspend fun run() {
-        // The hub's master switch, read HERE as well as by the scheduler
-        // (settings reorg Q4). The switch follows the profile now, and a value
-        // that arrives from the account cannot rearm THIS box's WorkManager: the
-        // scheduler was armed (or cancelled) on the device the viewer toggled.
-        // Without this read, turning reminders off on the TV would leave the
-        // phone's already-armed round posting until someone touched the switch
-        // on the phone itself - which is the opposite of what syncing it is for.
-        if (!AppPreferences.getSportsGameReminders(applicationContext)) return
-        val favorites = AppPreferences.getSportsFavoriteTeams(applicationContext)
+        // Cover EVERY profile, not only the active one: a followed team's
+        // reminder must fire after a profile switch or while another profile is
+        // in use.
+        val profiles = runCatching { ProfileManager.profileIds(applicationContext) }
+            .getOrDefault(emptyList())
+            .ifEmpty {
+                listOf(ProfileManager.resolveActiveId(applicationContext) ?: "legacy")
+            }
+        val repository = EspnSportsRepository.shared()
+        profiles.forEach { profileId ->
+            runCatchingCancellable { runForProfile(profileId, repository) }
+        }
+    }
+
+    private suspend fun runForProfile(profileId: String, repository: EspnSportsRepository) {
+        if (!AppPreferences.getSportsGameRemindersForProfile(applicationContext, profileId)) return
+        val favorites = AppPreferences.getSportsFavoriteTeamsForProfile(applicationContext, profileId)
         // Following a team OR asking for one game is the opt-in (audit: sports
         // F3). This is the belt to the scheduler's braces: a stale request that
         // outlived an unfollow must do nothing rather than buzz about teams
         // nobody follows.
-        val prefs = SportsReminderStore.prefsFor(applicationContext)
+        val prefs = SportsReminderStore.prefsForProfile(applicationContext, profileId)
         val requested = SportsReminderStore.loadRequested(prefs)
         if (!SportsGameReminderRules.shouldSchedule(favorites, requested.keys)) return
 
-        // BOTH sources now (spec audit 2026-11-18, Sports H1). The old comment
-        // said a `tsdb:` league "has no live scores at all" and dropped it - true
-        // about SCORES, and irrelevant to a START REMINDER, which needs nothing
-        // but a kick-off time, and TheSportsDB's fixtures carry one. So a
-        // followed Serie A / Bundesliga / Ligue 1 / Liga MX team never got its
-        // "starts in 15 minutes" while an ESPN team did. The TSDB half reads the
-        // same fixtures endpoint the hub's league tabs read.
         val enabled = SportsLeagues.enabled(
-            AppPreferences.getSportsEnabledLeagues(applicationContext)
+            AppPreferences.getSportsEnabledLeaguesForProfile(applicationContext, profileId)
         )
         if (enabled.isEmpty()) return
         val leagues = enabled.filterNot { it.isTheSportsDb }
         val fixtureLeagues = enabled.filter { it.isTheSportsDb }
 
-        // The shared repository, so a round that lands while the hub is open
-        // reads the same cache the hub is reading.
-        val repository = EspnSportsRepository.shared()
-        // Every enabled league AT ONCE. With the whole catalog on by default a
-        // sequential flatMap would put sixteen scoreboard hops end to end inside
-        // a half-hourly job; the fetches share nothing, and the shared
-        // repository answers a repeat one from its cache.
         val games = coroutineScope {
             leagues.map { league ->
                 async {
@@ -129,14 +125,22 @@ class SportsNotificationWorker(
                 }
             }.awaitAll()
         }.flatten() + theSportsDbFixtures(fixtureLeagues)
-        if (games.isEmpty()) return
+
+        val tournamentLeagues = enabled.filter { it.kind == SportsKind.TOURNAMENT }
+        val tournaments = coroutineScope {
+            tournamentLeagues.map { league ->
+                async {
+                    runCatchingCancellable { repository.tournamentEvents(league.path) }
+                        .getOrDefault(emptyList())
+                }
+            }.awaitAll()
+        }.flatten()
+        if (games.isEmpty() && tournaments.isEmpty()) return
 
         val now = System.currentTimeMillis()
         val due = SportsGameReminderRules.dueGames(games, favorites, now, requested.keys)
-        if (due.isEmpty()) {
-            // Even with nothing due, a request for a game that has started is
-            // past its use: drop it here so the store keeps describing games
-            // that are still ahead.
+        val dueTournaments = SportsGameReminderRules.dueTournaments(tournaments, requested.keys, now)
+        if (due.isEmpty() && dueTournaments.isEmpty()) {
             SportsReminderStore.pruneRequested(prefs, now)
             return
         }
@@ -152,9 +156,16 @@ class SportsNotificationWorker(
                 Log.i(TAG, "SPORTS REMINDER posted game=${game.id}")
             }
         }
-        // Expired records are dropped here, so the store tracks the games it
-        // describes instead of growing for the life of the install. Individual
-        // requests are pruned by their kick-off, not by when they were armed.
+        dueTournaments.forEach { event ->
+            if (!SportsGameReminderRules.shouldNotify(event.id, notified[event.id], now)) {
+                return@forEach
+            }
+            if (NotificationCenter.tournamentReminder(applicationContext, event)) {
+                SportsReminderStore.markNotified(prefs, event.id, now)
+                notified[event.id] = now
+                Log.i(TAG, "SPORTS REMINDER posted tournament=${event.id}")
+            }
+        }
         SportsReminderStore.prune(prefs, now)
         SportsReminderStore.pruneRequested(prefs, now)
     }
@@ -166,30 +177,32 @@ class SportsNotificationWorker(
         const val PERIODIC_WORK_NAME = "sports_game_reminders"
 
         /**
-         * The cadence. Half an hour, not faster: this is a reminder, not a live
-         * ticker, and it matches [SportsGameReminderRules.LEAD_WINDOW_MS] so a
-         * game is announced on exactly one tick before it starts.
+         * The cadence. Fifteen minutes is strictly finer than the thirty-minute
+         * lead window, so a due reminder fires on the next tick.
          */
-        private const val INTERVAL_MINUTES = 30L
+        private const val INTERVAL_MINUTES = 15L
 
         /**
-         * Arms the round from the current prefs: the toggle is on AND there is
-         * something to remind about - a followed team, or a game the viewer
-         * asked for by name (audit: sports F3). Unfollowing the last team with
-         * no individual request cancels the schedule that was there.
+         * Arms the round when ANY profile has reminders on and something to
+         * remind about. The worker itself walks every profile, so switching to
+         * a profile with nothing armed must not cancel another profile's round.
          */
         fun syncScheduleForPrefs(context: Context) {
-            val requested = SportsReminderStore.loadRequested(
-                SportsReminderStore.prefsFor(context)
-            )
-            syncSchedule(
-                context,
-                enabled = AppPreferences.getSportsGameReminders(context) &&
+            val profiles = runCatching { ProfileManager.profileIds(context) }
+                .getOrDefault(emptyList())
+                .ifEmpty {
+                    listOf(ProfileManager.resolveActiveId(context) ?: "legacy")
+                }
+            val enabled = profiles.any { profileId ->
+                val prefs = SportsReminderStore.prefsForProfile(context, profileId)
+                val requested = SportsReminderStore.loadRequested(prefs)
+                AppPreferences.getSportsGameRemindersForProfile(context, profileId) &&
                     SportsGameReminderRules.shouldSchedule(
-                        AppPreferences.getSportsFavoriteTeams(context),
+                        AppPreferences.getSportsFavoriteTeamsForProfile(context, profileId),
                         requested.keys
                     )
-            )
+            }
+            syncSchedule(context, enabled)
         }
 
         /**

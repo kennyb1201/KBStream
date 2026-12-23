@@ -89,7 +89,7 @@ class MobileGuideChromeContractTest {
         assertTrue(
             "the channel and when it is on (F2b)",
             detailStrip.contains("R.string.guide_grid_channel_line") &&
-                detailStrip.contains("gridCellHeadline(cell, nowMs, use24Hour)")
+                detailStrip.contains("gridCellHeadlineUi(cell, nowMs, use24Hour)")
         )
         assertTrue("and its description", detailStrip.contains("cell.description"))
     }

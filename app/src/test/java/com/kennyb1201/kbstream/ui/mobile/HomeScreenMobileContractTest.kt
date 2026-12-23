@@ -225,7 +225,7 @@ class HomeScreenMobileContractTest {
         // three things the phone card used to leave UNDER the artwork.
         listOf(
             "displayBadge",
-            "upNextChipLabel(item)",
+            "upNextChipLabel(LocalContext.current, item)",
             "ep. left",
             "formatTimeLeft(",
             "KBProgressBar("

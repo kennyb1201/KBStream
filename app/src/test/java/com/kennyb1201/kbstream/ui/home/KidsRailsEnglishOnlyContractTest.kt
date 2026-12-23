@@ -91,10 +91,16 @@ class KidsRailsEnglishOnlyContractTest {
             "private suspend fun loadPinnedGuestRails("
         )
 
+        // Batch G3: kids rails follow the app language through the same
+        // browse/original-language leg as catalog rails; Auto/English keeps "en".
+        assertTrue(
+            "the kids leg resolves the app-language browse filter",
+            kids.contains("val kidsLanguage = tmdbRepository.browseLanguage()")
+        )
         assertEquals(
             "one language filter per standing query: Top Kids Movies and Top Kids Shows",
             2,
-            Regex("withOriginalLanguage = \"en\"").findAll(kids).count()
+            Regex("withOriginalLanguage = kidsLanguage").findAll(kids).count()
         )
         assertTrue(
             "and they are the standing pair, not some other row in the function",

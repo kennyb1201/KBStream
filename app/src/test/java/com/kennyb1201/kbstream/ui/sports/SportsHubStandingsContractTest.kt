@@ -33,7 +33,7 @@ class SportsHubStandingsContractTest {
         assertTrue(
             "the toggle needs the selected league to have a table, and the favourites tab is never offered one",
             hub.contains(
-                "val standingsAvailable = !favoritesTab && selectedLeague?.hasStandings == true"
+                "val standingsAvailable = !favoritesTab && !liveTab && selectedLeague?.hasStandings == true"
             )
         )
         assertTrue(
@@ -181,12 +181,12 @@ class SportsHubStandingsContractTest {
         assertTrue(
             "the ViewModel asks the repository for an ESPN league's table",
             model.contains("val groups = withContext(Dispatchers.IO) {") &&
-                model.contains("espn.standings(path)")
+                model.contains("espn.standings(path, force = force)")
         )
         assertTrue(
             "and a TheSportsDB league's table comes from its own client, on the " +
                 "same six-hour path (spec 2026-11-13 F4)",
-            model.contains("theSportsDb.standings(theSportsDbKey(), tsdbLeague)")
+            model.contains("theSportsDb.standings(theSportsDbKey(), tsdbLeague, force = force)")
         )
         assertTrue(
             "and holds a failure state of its own, named for the source that answered",
@@ -195,7 +195,12 @@ class SportsHubStandingsContractTest {
                 model.contains("theSportsDb.lastStandingsFetchFailed(tsdbId)")
         )
         // The standings fetch must not touch the scoreboard match machinery.
-        val ensure = slice(model, "private fun ensureStandings()", "fun setTeamFavorite(")
+        val ensure = slice(model, "private fun ensureStandings(force: Boolean = false) {", "fun setTeamFavorite(")
+        assertTrue(
+            "a forced refresh re-reads every enabled league's held standings",
+            model.contains("leagues.filter { it.hasStandings }.forEach { league ->") &&
+                model.contains("ensureStandingsFor(league.path, force = true)")
+        )
         assertFalse(
             "no game-card matching runs from the standings fetch",
             ensure.contains("resolveMatches(")
@@ -215,7 +220,8 @@ class SportsHubStandingsContractTest {
         )
         assertTrue(
             "the endpoint carries the spec's query",
-            repository.contains("/standings?region=us&lang=en&type=0")
+            repository.contains("/standings?region=\${espnRegion()}&lang=\${espnLanguage()}&type=0") &&
+                repository.contains("espnLanguage()") && repository.contains("espnRegion()")
         )
         assertTrue(
             "and the TTL is six hours",

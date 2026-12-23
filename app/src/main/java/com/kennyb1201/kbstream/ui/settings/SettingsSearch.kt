@@ -61,11 +61,6 @@ internal val TV_ONLY_SEARCH_KEYS: Set<String> = setOf(
     // phone Home is unchanged and offers no layout choice at all.
     "interface.home-layout",
     "interface.card-expand-delay",
-    "interface.billboard-catalogs",
-    "interface.billboard-hold",
-    "interface.billboard-trailer",
-    "interface.billboard-trailer-delay",
-    "interface.billboard-trailer-muted",
     // Tunneled playback keeps A/V in sync over an HDMI link into an AVR, which
     // a phone does not have - so the phone draws no row for it (the stored pref
     // is left alone for the TV that shares the profile).
@@ -154,6 +149,21 @@ internal object SettingsSearchIndex {
 
     val entries: List<SettingSearchEntry> = listOf(
         // ── Integrations ──────────────────────────────────────────────────────
+        // H3: playlist/EPG/Free TV setup and the kid-safe live TV filter are
+        // reachable from Settings search instead of hiding inside Guide or the
+        // profile editor.
+        SettingSearchEntry(
+            "integrations.playlist-setup",
+            SettingsPane.INTEGRATIONS,
+            "Playlist setup",
+            "playlist epg xmltv free tv lineup url guide live tv setup source"
+        ),
+        SettingSearchEntry(
+            "integrations.kid-safe-live-tv",
+            SettingsPane.INTEGRATIONS,
+            "Kid-safe Live TV",
+            "adult filtering kid safe live tv parental filter channel groups"
+        ),
         SettingSearchEntry(
             "integrations.profiles",
             SettingsPane.INTEGRATIONS,
@@ -771,6 +781,12 @@ internal object SettingsSearchIndex {
             "home card expand delay hover preview spotlight seconds no expand"
         ),
         // The Spotlight hero's controls, the phone's Home-manager set on the TV.
+        SettingSearchEntry(
+            "interface.billboard",
+            SettingsPane.INTERFACE,
+            "Billboard",
+            "billboard hero spotlight on off toggle"
+        ),
         SettingSearchEntry(
             "interface.billboard-catalogs",
             SettingsPane.INTERFACE,

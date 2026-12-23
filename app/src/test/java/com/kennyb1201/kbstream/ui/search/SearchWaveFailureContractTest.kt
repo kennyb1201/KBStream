@@ -122,20 +122,20 @@ class SearchWaveFailureContractTest {
     fun `every wave in search asks for the failure-distinguishing variant`() {
         val vm = viewModel()
         listOf(
-            "searchPersonOrNull(normalized)",
-            "searchCompanyOrNull(normalized)",
-            "searchCollectionOrNull(normalized)",
-            "searchKeywordsOrNull(normalized)",
-            "searchMoviesPage(normalized, page = 1)",
-            "searchTvPage(normalized, page = 1)"
+            "searchPersonPageOrNull(searchTerm)",
+            "searchCompanyPageOrNull(searchTerm)",
+            "searchCollectionPageOrNull(searchTerm)",
+            "searchKeywordsPageOrNull(searchTerm)",
+            "searchMoviesPage(searchTerm, page = 1)",
+            "searchTvPage(searchTerm, page = 1)"
         ).forEach { call ->
             assertTrue("the wave must use $call", vm.contains("tmdbRepository.$call"))
         }
         listOf(
-            "searchPerson(normalized)",
-            "searchCompany(normalized)",
-            "searchCollection(normalized)",
-            "searchKeywords(normalized)"
+            "searchPerson(searchTerm)",
+            "searchCompany(searchTerm)",
+            "searchCollection(searchTerm)",
+            "searchKeywords(searchTerm)"
         ).forEach { call ->
             assertFalse(
                 "no wave may fold a failure into emptiness: tmdbRepository.$call",

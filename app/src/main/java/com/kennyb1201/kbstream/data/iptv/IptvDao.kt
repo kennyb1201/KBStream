@@ -76,6 +76,24 @@ interface IptvDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPrograms(programs: List<EpgProgramEntity>)
 
+    /** I2: drops programmes whose channel has no guide channel row. */
+    @Query(
+        "DELETE FROM epg_programs WHERE sourceId = :sourceId AND channelId NOT IN " +
+            "(SELECT id FROM epg_channels WHERE sourceId = :sourceId)"
+    )
+    suspend fun deleteOrphanProgramsForSourceId(sourceId: Long)
+
+    /** I2: keeps one row for each channel/start pair, dropping duplicate variants. */
+    @Query(
+        "DELETE FROM epg_programs WHERE sourceId = :sourceId AND id NOT IN " +
+            "(SELECT MAX(id) FROM epg_programs WHERE sourceId = :sourceId " +
+            "GROUP BY channelId, startUtcMillis)"
+    )
+    suspend fun dedupeProgramsForSourceId(sourceId: Long)
+
+    @Query("SELECT COUNT(*) FROM epg_programs WHERE sourceId = :sourceId")
+    suspend fun countProgramsForSourceId(sourceId: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCachedPlaylistChannels(
         channels: List<CachedPlaylistChannelEntity>
@@ -207,13 +225,48 @@ interface IptvDao {
         offset: Int
     ): List<CachedPlaylistChannelRow>
 
+    @Query(
+        """
+        SELECT
+            playlistUrl,
+            position,
+            id,
+            name,
+            displayName,
+            streamUrl,
+            groupTitle,
+            logoUrl,
+            tvgId,
+            tvgName,
+            tvgChno,
+            catchup,
+            catchupDays,
+            catchupSource,
+            providerChannelId,
+            headersText
+        FROM cached_playlist_channels
+        WHERE playlistUrl = :playlistUrl
+        ORDER BY position ASC
+        """
+    )
+    suspend fun getCachedPlaylistChannelsForMatchCheck(
+        playlistUrl: String
+    ): List<CachedPlaylistChannelRow>
+
     @Transaction
     suspend fun replaceCachedPlaylistChannels(
         playlistUrl: String,
         channels: List<CachedPlaylistChannelEntity>
     ) {
+        val oldInput = getCachedPlaylistChannelsForMatchCheck(playlistUrl)
+            .map { row -> "${row.id}|${row.name}|${row.displayName}|${row.groupTitle.orEmpty()}" }
+        val newInput = channels.map { row ->
+            "${row.id}|${row.name}|${row.displayName}|${row.groupTitle.orEmpty()}"
+        }
         deleteCachedPlaylistChannels(playlistUrl)
-        deletePlaylistEpgMatchesByPlaylist(playlistUrl)
+        if (oldInput.isEmpty() || oldInput != newInput) {
+            deletePlaylistEpgMatchesByPlaylist(playlistUrl)
+        }
 
         if (channels.isNotEmpty()) {
             insertCachedPlaylistChannels(channels)

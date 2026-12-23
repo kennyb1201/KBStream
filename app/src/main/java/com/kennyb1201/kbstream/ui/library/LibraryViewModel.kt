@@ -72,6 +72,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -289,6 +290,9 @@ data class LibraryUiState(
     // the real year too.
     val years: Map<String, Int> = emptyMap(),
 
+    // Batch G1: localized title per dedupe key for non-English profiles.
+    val titles: Map<String, String> = emptyMap(),
+
     // Watched badges: set of "type::imdbId" keys, same convention the
     // genre/actor screens use.
     val watchedKeys: Set<String> = emptyList<String>().toSet(),
@@ -352,6 +356,17 @@ class LibraryViewModel @Inject constructor(
 
     /** Bump to force a remote re-fetch (filter changes, pull-to-refresh). */
     private var requestVersion = 0
+
+    /** Batch D2: coalesce entry refreshes and cancel superseded work. */
+    private var refreshJob: Job? = null
+    private var lastRefreshStartedAt = 0L
+
+    /** Batch D3: opened-list rows paint immediately while the read refreshes. */
+    private val listItemsCache =
+        java.util.concurrent.ConcurrentHashMap<String, List<LibraryItem>>()
+
+    /** Batch G4: rebuild locale-derived enrichment when the language changes. */
+    private var lastEnrichmentLanguageTag: String? = null
 
     /**
      * BingeCat's WALKED timeline, folded per show (spec 2026-11-29, audit G9
@@ -441,6 +456,20 @@ class LibraryViewModel @Inject constructor(
                         first = false
                         return@collect
                     }
+                    // Batch A2: drop every profile-scoped row/map/job before
+                    // the incoming profile's refresh can publish.
+                    requestVersion++
+                    bingeCatEpisodesJob?.cancel()
+                    bingeCatEpisodesJob = null
+                    pendingBingeCatBadgeBatches.clear()
+                    bingeCatEpisodes = null
+                    bingeCatWatchedHint = emptySet()
+                    listItemsCache.clear()
+                    canonicalAll = emptyList()
+                    canonicalLocal = emptyList()
+                    canonicalWatchlist = emptyList()
+                    canonicalListItems = emptyList()
+                    localListFlatCache = emptyList()
                     traktCollectionLastCount = null
                     traktFavoritesLastCount = null
                     simklHoldLastCount = null
@@ -450,6 +479,15 @@ class LibraryViewModel @Inject constructor(
                     SimklListsDiagnostics.clear()
                     TraktShelfDiagnostics.clear()
                     val state = _uiState.value
+                    _uiState.value = LibraryUiState(
+                        filter = state.filter,
+                        sort = state.sort,
+                        sortAscending = state.sortAscending,
+                        hideWatched = state.hideWatched,
+                        typeFilter = state.typeFilter,
+                        loading = true,
+                        remoteLoading = true
+                    )
                     if (state.lists.any { it.source.isTraktShelf } ||
                         state.selectedList?.source?.isTraktShelf == true
                     ) {
@@ -505,14 +543,15 @@ class LibraryViewModel @Inject constructor(
             }
 
             LibraryFilter.MY_LIST -> {
-                // Re-read the store, then run the SAME display pipeline every
-                // other view uses (pushDisplay: year/poster backfill, sort,
-                // UNWATCHED toggle). The old branch set localItems directly
-                // from a bare sortItems(), which dropped the backfills (DATE
-                // mis-ordered, a poster flashed empty) and ignored the
-                // UNWATCHED toggle until the next full refresh.
-                canonicalLocal = LocalLibraryStore.myList(getApplication())
-                pushDisplay()
+                // Re-read the store off main and pass the same kids + digital
+                // gate as remote rows (Batch A1).
+                viewModelScope.launch {
+                    val raw = withContext(Dispatchers.IO) {
+                        LocalLibraryStore.myList(getApplication())
+                    }
+                    canonicalLocal = kidsFiltered(mergeById(raw))
+                    pushDisplay()
+                }
             }
 
             LibraryFilter.WATCHLIST -> refresh()
@@ -548,7 +587,12 @@ class LibraryViewModel @Inject constructor(
         _uiState.value = if (state.sort == sort) {
             state.copy(sortAscending = !state.sortAscending)
         } else {
-            state.copy(sort = sort, sortAscending = true)
+            // First press lands the direction the chip advertises: rating,
+            // date and added are descending-first; title starts A-Z.
+            state.copy(
+                sort = sort,
+                sortAscending = sort == LibrarySort.TITLE
+            )
         }
         pushDisplay()
     }
@@ -590,12 +634,26 @@ class LibraryViewModel @Inject constructor(
      */
     fun selectList(list: LibraryList?) {
         if (list == null) {
-            _uiState.value = _uiState.value.copy(selectedList = null)
+            // Batch C2: closing while an open-list read is in flight must
+            // supersede that read so its rows cannot land in the closed pane.
+            requestVersion++
+            canonicalListItems = emptyList()
+            _uiState.value = _uiState.value.copy(
+                selectedList = null,
+                listLoading = false,
+                listReadFailed = false
+            )
+            pushDisplay()
             return
         }
-        canonicalListItems = emptyList()
-        _uiState.value = _uiState.value.copy(selectedList = list, listLoading = true)
-        pushDisplay()
+        val cached = listItemsCache[listItemsCacheKey(list)]
+        canonicalListItems = cached.orEmpty()
+        _uiState.value = _uiState.value.copy(
+            selectedList = list,
+            listLoading = cached == null,
+            listReadFailed = false
+        )
+        pushDisplay(if (cached != null) sectionsTouching(cached) else null)
         loadListItems(list)
     }
 
@@ -611,7 +669,9 @@ class LibraryViewModel @Inject constructor(
      */
     fun importTvdbList(listId: Int) {
         if (listId <= 0) {
-            noteListAction("Enter a TVDB list ID.")
+            noteListAction(
+                localizedMessage(com.kennyb1201.kbstream.R.string.library_tvdb_enter_id)
+            )
             return
         }
         viewModelScope.launch {
@@ -622,7 +682,11 @@ class LibraryViewModel @Inject constructor(
                 }.getOrNull()
             }
             if (list == null) {
-                noteListAction("Couldn't read that TVDB list.")
+                noteListAction(
+                    localizedMessage(
+                        com.kennyb1201.kbstream.R.string.library_tvdb_read_failed
+                    )
+                )
                 return@launch
             }
             val rows = withContext(Dispatchers.IO) {
@@ -631,7 +695,11 @@ class LibraryViewModel @Inject constructor(
                 }.getOrDefault(emptyList())
             }
             if (rows.isEmpty()) {
-                noteListAction("That TVDB list has no titles KBStream can resolve.")
+                noteListAction(
+                    localizedMessage(
+                        com.kennyb1201.kbstream.R.string.library_tvdb_no_titles
+                    )
+                )
                 return@launch
             }
             val items = rows.map { row ->
@@ -651,7 +719,11 @@ class LibraryViewModel @Inject constructor(
                 )
             }
             if (imported == null) {
-                noteListAction("Couldn't save the TVDB list.")
+                noteListAction(
+                    localizedMessage(
+                        com.kennyb1201.kbstream.R.string.library_tvdb_save_failed
+                    )
+                )
                 return@launch
             }
             val current = _uiState.value.lists
@@ -659,7 +731,12 @@ class LibraryViewModel @Inject constructor(
                 lists = current.filterNot { it.id == imported.id } + imported
             )
             selectList(imported)
-            noteListAction("Imported ${imported.itemCount} titles from TVDB.")
+            noteListAction(
+                localizedMessage(
+                    com.kennyb1201.kbstream.R.string.library_tvdb_imported,
+                    imported.itemCount
+                )
+            )
         }
     }
 
@@ -687,9 +764,14 @@ class LibraryViewModel @Inject constructor(
                 LibrarySource.LOCAL_LIST -> {
                     val local = LocalLibraryStore.createList(appContext, trimmed)
                     if (local != null) {
-                        _uiState.value = _uiState.value.copy(
-                            lists = _uiState.value.lists + local
-                        )
+                        val alreadyListed = _uiState.value.lists.any {
+                            it.id == local.id && it.source == local.source
+                        }
+                        if (!alreadyListed) {
+                            _uiState.value = _uiState.value.copy(
+                                lists = _uiState.value.lists + local
+                            )
+                        }
                         selectList(local)
                     }
                     local != null
@@ -726,7 +808,13 @@ class LibraryViewModel @Inject constructor(
                 // refresh publishes the new row and selects it.
                 refreshListsOnly(selectCreated = source to trimmed)
             } else {
-                noteListAction("Couldn't create \"$trimmed\" on ${listSourceName(source)}.")
+                noteListAction(
+                    localizedMessage(
+                        com.kennyb1201.kbstream.R.string.library_create_list_failed,
+                        trimmed,
+                        listSourceName(source)
+                    )
+                )
             }
         }
     }
@@ -753,8 +841,11 @@ class LibraryViewModel @Inject constructor(
         // (spec F4 - the copy is renameable, the like is not).
         if (list.liked) {
             noteListAction(
-                "\"${list.name}\" is a ${listSourceName(list.source)} community list " +
-                    "you saved by liking it, so its name belongs to its owner."
+                localizedMessage(
+                    com.kennyb1201.kbstream.R.string.library_rename_liked_refused,
+                    list.name,
+                    listSourceName(list.source)
+                )
             )
             return
         }
@@ -796,7 +887,11 @@ class LibraryViewModel @Inject constructor(
             }
             if (renamed == null) {
                 noteListAction(
-                    "Couldn't rename \"${list.name}\" on ${list.locationLabel}."
+                    localizedMessage(
+                        com.kennyb1201.kbstream.R.string.library_rename_list_failed,
+                        list.name,
+                        localizedLocation(list)
+                    )
                 )
                 return@launch
             }
@@ -906,8 +1001,11 @@ class LibraryViewModel @Inject constructor(
                 }
                 if (!unliked) {
                     noteListAction(
-                        "Couldn't remove \"${list.name}\" from your " +
-                            "${listSourceName(list.source)} lists."
+                        localizedMessage(
+                            com.kennyb1201.kbstream.R.string.library_unlink_list_failed,
+                            list.name,
+                            listSourceName(list.source)
+                        )
                     )
                     return@launch
                 }
@@ -955,7 +1053,11 @@ class LibraryViewModel @Inject constructor(
             }
             if (!deleted) {
                 noteListAction(
-                    "Couldn't delete \"${list.name}\" from ${list.locationLabel}."
+                    localizedMessage(
+                        com.kennyb1201.kbstream.R.string.library_delete_list_failed,
+                        list.name,
+                        localizedLocation(list)
+                    )
                 )
                 return@launch
             }
@@ -988,6 +1090,18 @@ class LibraryViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(listActionMessage = null)
     }
 
+    private fun localizedLocation(list: LibraryList): String =
+        if (list.source == LibrarySource.LOCAL_LIST) {
+            localizedMessage(com.kennyb1201.kbstream.R.string.library_this_device)
+        } else {
+            list.locationLabel
+        }
+
+    private fun localizedMessage(id: Int, vararg args: Any): String =
+        com.kennyb1201.kbstream.data.settings.AppLanguage
+            .localizedContext(getApplication())
+            .getString(id, *args)
+
     private fun noteListAction(message: String) {
         _uiState.value = _uiState.value.copy(listActionMessage = message)
     }
@@ -1017,14 +1131,24 @@ class LibraryViewModel @Inject constructor(
 
     /** One message for every refused remote removal - the copy pattern of the sibling writes. */
     private fun reportRemoveRefused(item: LibraryItem) {
-        val from =
-            item.listName?.takeIf { it.isNotBlank() } ?: listSourceName(item.source)
-        noteListAction("Couldn't remove \"${item.title}\" from $from.")
+        val app = getApplication<Application>()
+        val localized = com.kennyb1201.kbstream.data.settings.AppLanguage
+            .localizedContext(app)
+        val from = item.listName?.takeIf { it.isNotBlank() }
+            ?: listSourceName(item.source)
+        noteListAction(
+            localized.getString(
+                com.kennyb1201.kbstream.R.string.library_remove_refused,
+                item.title,
+                from
+            )
+        )
     }
 
     /** The rail's name for a list source, for a failure the viewer has to read. */
     private fun listSourceName(source: LibrarySource): String = when (source) {
-        LibrarySource.LOCAL_LIST -> "this device"
+        LibrarySource.LOCAL_LIST ->
+            localizedMessage(com.kennyb1201.kbstream.R.string.library_this_device)
         LibrarySource.TRAKT_LIST -> "Trakt"
         LibrarySource.MDBLIST_LIST -> "MDBList"
         LibrarySource.BINGECAT_LIST -> "BingeCat"
@@ -1084,7 +1208,9 @@ class LibraryViewModel @Inject constructor(
                         imdbId = item.imdbId,
                         tmdbId = item.tmdbId
                     )
-                    canonicalLocal = LocalLibraryStore.myList(appContext)
+                    canonicalLocal = kidsFiltered(
+                        mergeById(LocalLibraryStore.myList(appContext))
+                    )
                     // The mirror drops the same title from the remote watchlist,
                     // so that canonical must lose it too: recomputeAll rebuilds
                     // from BOTH, and a stale one keeps the removed row on screen
@@ -1105,7 +1231,9 @@ class LibraryViewModel @Inject constructor(
                         imdbId = item.imdbId,
                         tmdbId = item.tmdbId
                     )
-                    canonicalListItems = LocalLibraryStore.listItems(appContext, listId)
+                    canonicalListItems = kidsFiltered(
+                        mergeById(LocalLibraryStore.listItems(appContext, listId))
+                    )
                     recomputeAll()
                     refreshListsOnly()
                 }
@@ -1124,7 +1252,9 @@ class LibraryViewModel @Inject constructor(
                     // removeFromLibrary also clears the LOCAL twin, so refresh
                     // that canonical too - otherwise the stale copy keeps the
                     // removed row visible (LS-P2-12).
-                    canonicalLocal = LocalLibraryStore.myList(appContext)
+                    canonicalLocal = kidsFiltered(
+                        mergeById(LocalLibraryStore.myList(appContext))
+                    )
                     recomputeAll()
                 }
 
@@ -1377,9 +1507,16 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun refresh() {
+    fun refresh(force: Boolean = false) {
+        val languageChanged = rebindLanguageIfChanged()
+        val effectiveForce = force || languageChanged
+        val now = System.currentTimeMillis()
+        if (!effectiveForce && refreshJob?.isActive == true) return
+        if (!effectiveForce && now - lastRefreshStartedAt < REFRESH_COALESCE_TTL_MS) return
+        refreshJob?.cancel()
+        lastRefreshStartedAt = now
         val version = ++requestVersion
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             // The two badge sets are REBUILT by the enrichment pass at the end
             // of this function, one row at a time - each row's own keys are
             // dropped from the sets before this pass's answer is filed, so a
@@ -1423,9 +1560,10 @@ class LibraryViewModel @Inject constructor(
                 )
             }
             localListFlatCache = localListItems
-            canonicalLocal = localItems
-            canonicalAll = mergeAllSources(
-                listOf(localItems, canonicalWatchlist, localListItems)
+            val gatedLocal = kidsFiltered(mergeById(localItems))
+            canonicalLocal = gatedLocal
+            canonicalAll = kidsFiltered(
+                mergeAllSources(listOf(gatedLocal, canonicalWatchlist, localListItems))
             )
             _uiState.value = _uiState.value.copy(
                 loading = false,
@@ -1451,7 +1589,7 @@ class LibraryViewModel @Inject constructor(
             // WATCHLIST merge: Simkl plan-to-watch + MDBList watchlist + Trakt
             // watchlist.
             val simklItems = if (simklConnected) {
-                runCatchingCancellable { simklRepository.getWatchlistItems() }
+                val read = runCatchingCancellable { simklRepository.getWatchlistRead() }
                     .onFailure {
                         Log.w(
                             TAG,
@@ -1459,7 +1597,12 @@ class LibraryViewModel @Inject constructor(
                         )
                         failedRemotes += LibraryRemote.SIMKL
                     }
-                    .getOrDefault(emptyList())
+                    .getOrNull()
+                if (read?.animePartial == true) {
+                    Log.w(TAG, "Simkl anime plan-to-watch leg failed")
+                    failedRemotes += LibraryRemote.SIMKL
+                }
+                read?.items.orEmpty()
             } else {
                 emptyList()
             }
@@ -1543,8 +1686,13 @@ class LibraryViewModel @Inject constructor(
                         Log.w(TAG, "MDBList liked lists fetch failed: ${it.message}")
                     }
                     .getOrNull()
-                    ?.also { mdbLikedAnswered = true }
-                    ?.let { answer -> (answer as? PublicListsAnswer.Loaded)?.value }
+                    ?.let { answer ->
+                        // Batch B1: only a Loaded answer is "answered". A
+                        // Failed/Blocked answer must not prune a pin.
+                        val loaded = answer as? PublicListsAnswer.Loaded
+                        mdbLikedAnswered = loaded != null
+                        loaded?.value
+                    }
                     .orEmpty()
                     .filterNot { card ->
                         val id = card.ref.toIntOrNull() ?: return@filterNot false
@@ -1603,8 +1751,12 @@ class LibraryViewModel @Inject constructor(
                         Log.w(TAG, "Trakt liked lists fetch failed: ${it.message}")
                     }
                     .getOrNull()
-                    ?.also { traktLikedAnswered = true }
-                    ?.let { answer -> (answer as? PublicListsAnswer.Loaded)?.value }
+                    ?.let { answer ->
+                        // Batch B1: only a Loaded answer is "answered".
+                        val loaded = answer as? PublicListsAnswer.Loaded
+                        traktLikedAnswered = loaded != null
+                        loaded?.value
+                    }
                     .orEmpty()
                     // A list the account also OWNS has already been drawn from
                     // the read above, with its hard-delete meaning; drawing it
@@ -1855,7 +2007,7 @@ class LibraryViewModel @Inject constructor(
                     add(
                         watchlistLibraryList(
                             LibrarySource.BINGECAT_WATCHLIST,
-                            bingecatWatchlist.size
+                            bingecatWatchlist.size + bingecatSaved.size
                         )
                     )
                 }
@@ -2049,9 +2201,15 @@ class LibraryViewModel @Inject constructor(
             canonicalListItems = _uiState.value.selectedList
                 ?.let { fetchListItems(it) }
                 ?: emptyList()
-            canonicalAll = kidsFiltered(
-                mergeAllSources(listOf(localItems, watchlistMerged, localListItems))
-            )
+                                canonicalAll = kidsFiltered(
+                        mergeAllSources(
+                            listOf(
+                                kidsFiltered(mergeById(localItems)),
+                                watchlistMerged,
+                                localListItems
+                            )
+                        )
+                    )
 
             _uiState.value = _uiState.value.copy(
                 loading = false,
@@ -2365,6 +2523,24 @@ class LibraryViewModel @Inject constructor(
         remoteId = WATCHLIST_REMOTE_ID
     )
 
+    private fun rebindLanguageIfChanged(): Boolean {
+        val tag = com.kennyb1201.kbstream.data.tmdb.TmdbLanguage.cacheTag()
+        val previous = lastEnrichmentLanguageTag
+        lastEnrichmentLanguageTag = tag
+        if (previous == null || previous == tag) return false
+        listItemsCache.clear()
+        val state = _uiState.value
+        _uiState.value = state.copy(
+            titles = emptyMap(),
+            posters = emptyMap()
+        )
+        return true
+    }
+
+    private fun listItemsCacheKey(list: LibraryList): String =
+        "${com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id.orEmpty()}|" +
+            "${list.source.name}|${list.id}|${list.remoteId.orEmpty()}"
+
     private fun loadListItems(list: LibraryList) {
         // Increment, do not just read: switching lists A -> B quickly left both
         // loads on ONE version, so if A's slower fetch landed last it overwrote
@@ -2375,6 +2551,10 @@ class LibraryViewModel @Inject constructor(
             // A superseded fetch returns here WITHOUT clearing the loading flag:
             // the request that superseded it owns the pane and will clear it.
             if (version != requestVersion) return@launch
+            listItemsCache[listItemsCacheKey(list)] = items
+            while (listItemsCache.size > MAX_LIST_ITEMS_CACHE) {
+                listItemsCache.keys.firstOrNull()?.let(listItemsCache::remove)
+            }
             canonicalListItems = items
             _uiState.value = _uiState.value.copy(listLoading = false)
             // Only the pane that just loaded - and only ALL as well when the
@@ -2578,8 +2758,16 @@ class LibraryViewModel @Inject constructor(
             // The rows the WATCHLIST filter already merged for this account:
             // same objects, so a watchlist opened as a list cannot show a title
             // the watchlist does not (tombstones and the kids ceiling are
-            // applied where that merge is built).
-            return canonicalWatchlist.filter { it.source == list.source }
+            // applied where that merge is built). BingeCat saved/favorites
+            // belong in its watchlist row (Kenny decision 3).
+            return if (list.source == LibrarySource.BINGECAT_WATCHLIST) {
+                canonicalWatchlist.filter {
+                    it.source == LibrarySource.BINGECAT_WATCHLIST ||
+                        it.source == LibrarySource.BINGECAT_SAVED
+                }
+            } else {
+                canonicalWatchlist.filter { it.source == list.source }
+            }
         }
 
         val entries = runCatchingCancellable {
@@ -2788,6 +2976,7 @@ class LibraryViewModel @Inject constructor(
                 val watched: String?,
                 val partiallyWatched: String?,
                 val poster: String?,
+                val title: String?,
                 val year: Int?,
                 /**
                  * Every badge key this row could carry, so publishing can drop
@@ -2933,9 +3122,20 @@ class LibraryViewModel @Inject constructor(
                 // payload did not carry artwork. Reuses the same
                 // cached TMDB detail this block already fetched
                 // for the rating, so it costs no extra request.
-                val poster = if (item.posterUrl.isNullOrBlank()) {
+                val localizedArt = runCatching {
+                    com.kennyb1201.kbstream.data.tmdb.TmdbLanguage.metadataLanguage() != null
+                }.getOrDefault(false)
+                val poster = if (localizedArt || item.posterUrl.isNullOrBlank()) {
                     detail?.posterPath?.takeIf { it.isNotBlank() }
                         ?.let { TmdbRepository.POSTER_BASE + it }
+                } else {
+                    null
+                }
+                val localizedTitle = if (localizedArt) {
+                    detail?.let { d ->
+                        (if (normalizedType == "series") d.name else d.title)
+                            ?.takeIf { it.isNotBlank() && it != item.title }
+                    }
                 } else {
                     null
                 }
@@ -2958,6 +3158,7 @@ class LibraryViewModel @Inject constructor(
                     watched = watched,
                     partiallyWatched = partiallyWatched,
                     poster = poster,
+                    title = localizedTitle,
                     year = year,
                     // The row's own candidate spellings, PLUS the IMDb id this
                     // pass resolved from its TMDB one: a badge can be filed
@@ -2971,84 +3172,57 @@ class LibraryViewModel @Inject constructor(
                 )
             }
 
-            // Every row is enriched, in bounded-concurrency windows. The old
-            // `.take(250)` left every title past the first 250 without a
-            // rating/poster/year, and the unbounded `.map { async }` launched
-            // one request per row at once - a thundering herd of TMDB calls on
-            // a box this small the moment a large library was opened.
-            val resolved = coroutineScope {
-                val resolvedRows = mutableListOf<Resolved>()
-                items.distinctBy { LocalLibraryStore.dedupeKey(it) }
-                    .chunked(ENRICH_CONCURRENCY)
-                    .forEach { chunk ->
-                        // One window at a time. `.map { async }` started every
-                        // chunk coroutine immediately, so only the INSIDE of a
-                        // window was serial - the effective concurrency was the
-                        // whole library again, which is the thundering herd the
-                        // kdoc above says this replaced. Awaiting each window
-                        // before opening the next is what actually bounds it.
-                        resolvedRows += async { chunk.map { resolve(it) } }.await()
-                    }
-                resolvedRows
-            }
-
-            if (version != requestVersion) return@launch
-
-            val ratings = _uiState.value.ratings.toMutableMap()
-            val posters = _uiState.value.posters.toMutableMap()
-            val years = _uiState.value.years.toMutableMap()
-            resolved.forEach { r ->
-                r.rating?.let { ratings[r.key] = it }
-                r.poster?.let { posters[r.key] = it }
-                r.year?.let { years[r.key] = it }
-            }
-
-            // Badges are REPLACED per row, never accumulated.
-            //
-            // Both sets were pure unions, so nothing ever removed a key: a
-            // profile switch carried the outgoing profile's checkmarks and eyes
-            // onto the incoming one (the state behind them is not per profile -
-            // WatchedStatusRepository keys watched state by type and id), and
-            // the UNWATCHED toggle then hid the incoming profile's rows under
-            // the outgoing profile's keys. Un-watching a title had the same
-            // shape: the key stayed, because no read ever took one away.
-            //
-            // So each row in this batch drops the keys it could carry and then
-            // files the ones this pass confirmed. A row outside the batch keeps
-            // its badge - a personal list being loaded on its own, say - which
-            // is why this is done per row rather than by clearing the sets for
-            // the pass: clearing would blank every checkmark on screen until the
-            // last row resolved.
-            val watchedKeys = _uiState.value.watchedKeys.toMutableSet()
-            val partiallyWatchedKeys = _uiState.value.partiallyWatchedKeys.toMutableSet()
-            resolved.forEach { row ->
-                watchedKeys -= row.badgeKeys
-                partiallyWatchedKeys -= row.badgeKeys
-                row.watched?.let { watchedKeys += it }
-                row.partiallyWatched?.let { partiallyWatchedKeys += it }
-            }
-
-            // A map that reads the same is the SAME map (spec 2026-11-18,
-            // Library F2). Every card reads `ratings` and `watchedKeys`
-            // (`LibraryScreen`'s own line, and the phone's), so handing the grid
-            // a fresh instance for an unchanged map recomposes the rows that
-            // read it for no new information - which is most of an enrichment
-            // landing mid-scroll.
-            val current = _uiState.value
-            _uiState.value = current.copy(
-                ratings = if (ratings == current.ratings) current.ratings else ratings,
-                posters = if (posters == current.posters) current.posters else posters,
-                years = if (years == current.years) current.years else years,
-                watchedKeys =
-                    if (watchedKeys == current.watchedKeys) current.watchedKeys else watchedKeys,
-                partiallyWatchedKeys = if (partiallyWatchedKeys == current.partiallyWatchedKeys) {
-                    current.partiallyWatchedKeys
-                } else {
-                    partiallyWatchedKeys
+            // Every row is enriched, in bounded-concurrency windows (Batch D1):
+            // up to 8 resolves in flight, and each completed window publishes
+            // progressively so the first rows do not wait for the last.
+            fun publishResolved(resolved: List<Resolved>) {
+                val ratings = _uiState.value.ratings.toMutableMap()
+                val posters = _uiState.value.posters.toMutableMap()
+                val years = _uiState.value.years.toMutableMap()
+                val titles = _uiState.value.titles.toMutableMap()
+                resolved.forEach { r ->
+                    r.rating?.let { ratings[r.key] = it }
+                    r.poster?.let { posters[r.key] = it }
+                    r.year?.let { years[r.key] = it }
+                    r.title?.let { titles[r.key] = it }
                 }
-            )
-            // Only the lists that hold a row from this batch (F2).
-            pushDisplay(sectionsTouching(items))
+
+                val watchedKeys = _uiState.value.watchedKeys.toMutableSet()
+                val partiallyWatchedKeys = _uiState.value.partiallyWatchedKeys.toMutableSet()
+                resolved.forEach { row ->
+                    watchedKeys -= row.badgeKeys
+                    partiallyWatchedKeys -= row.badgeKeys
+                    row.watched?.let { watchedKeys += it }
+                    row.partiallyWatched?.let { partiallyWatchedKeys += it }
+                }
+
+                val current = _uiState.value
+                _uiState.value = current.copy(
+                    ratings = if (ratings == current.ratings) current.ratings else ratings,
+                    posters = if (posters == current.posters) current.posters else posters,
+                    years = if (years == current.years) current.years else years,
+                    titles = if (titles == current.titles) current.titles else titles,
+                    watchedKeys =
+                        if (watchedKeys == current.watchedKeys) current.watchedKeys else watchedKeys,
+                    partiallyWatchedKeys =
+                        if (partiallyWatchedKeys == current.partiallyWatchedKeys) {
+                            current.partiallyWatchedKeys
+                        } else {
+                            partiallyWatchedKeys
+                        }
+                )
+                pushDisplay(sectionsTouching(items))
+            }
+
+            val chunks = items.distinctBy { LocalLibraryStore.dedupeKey(it) }
+                .chunked(ENRICH_CONCURRENCY)
+            for (chunk in chunks) {
+                val chunkResolved = coroutineScope {
+                    chunk.map { item -> async { resolve(item) } }.awaitAll()
+                }
+                if (version != requestVersion) return@launch
+                publishResolved(chunkResolved)
+            }
         }
     }
 
@@ -3160,6 +3334,7 @@ class LibraryViewModel @Inject constructor(
         val hide = state.hideWatched
         val posters = state.posters
         val years = state.years
+        val titles = state.titles
         // The viewer's own signals, read once per rebuild and in memory from
         // there on: the LIKED chip's three groups, the same snapshot for all
         // four views, and an empty one leaves every sort exactly as it was.
@@ -3174,11 +3349,18 @@ class LibraryViewModel @Inject constructor(
         fun rebuild(rows: List<LibraryItem>): List<LibraryItem> = applyTypeFilter(
             applyUnwatched(
                 applyPosters(
-                    sortItems(applyYears(rows, years), sort, ratings, ascending, taste),
+                    sortItems(
+                        applyYears(applyTitles(mergeById(rows), titles), years),
+                        sort,
+                        ratings,
+                        ascending,
+                        taste
+                    ),
                     posters
                 ),
                 watched,
-                hide
+                hide,
+                state.partiallyWatchedKeys
             ),
             state.typeFilter
         )
@@ -3201,11 +3383,26 @@ class LibraryViewModel @Inject constructor(
                 } else {
                     state.selectedListItems
                 }
-        )
+        ).withDisplayCounts()
         // ...and the one fact the filtered lists cannot carry (see
         // [LibraryUiState.typeFilterEmptied]), answered against the canonical
         // rows so a view that never had any keeps its usual empty sentence.
         _uiState.value = displayed.copy(typeFilterEmptied = typeEmptiedViews(displayed))
+    }
+
+    /**
+     * Batch B3: rail counts come from the same displayed rows that paint, so a
+     * count and the list it opens agree under the active filters.
+     */
+    private fun LibraryUiState.withDisplayCounts(): LibraryUiState {
+        val updated = libraryListsWithCounts(
+            lists = lists,
+            selectedList = selectedList,
+            selectedListItems = selectedListItems,
+            watchlistItems = watchlistItems,
+            allItems = allItems
+        )
+        return if (updated == lists) this else copy(lists = updated)
     }
 
     /**
@@ -3266,16 +3463,21 @@ class LibraryViewModel @Inject constructor(
         posters: Map<String, String>
     ): List<LibraryItem> {
         if (posters.isEmpty()) return items
+        // Batch G1: in a non-English profile the localized TMDB artwork wins
+        // over tracker artwork; English keeps the tracker-first rule.
+        val localizedArt = runCatching {
+            com.kennyb1201.kbstream.data.tmdb.TmdbLanguage.metadataLanguage() != null
+        }.getOrDefault(false)
         return items.map { item ->
-            if (!item.posterUrl.isNullOrBlank()) {
-                item
+            val resolved = posters[LocalLibraryStore.dedupeKey(item)]
+            if (resolved != null && (localizedArt || item.posterUrl.isNullOrBlank())) {
+                item.copy(posterUrl = resolved)
             } else {
-                posters[LocalLibraryStore.dedupeKey(item)]
-                    ?.let { item.copy(posterUrl = it) }
-                    ?: item
+                item
             }
         }
     }
+
 
     /**
      * Rebuilds just the ALL view (after local-list mutations) without a
@@ -3331,7 +3533,14 @@ class LibraryViewModel @Inject constructor(
         ratings: Map<String, Double>,
         ascending: Boolean,
         taste: TasteSignals.Snapshot
-    ): List<LibraryItem> = sortLibraryItems(items, sort, ratings, ascending, taste)
+    ): List<LibraryItem> = sortLibraryItems(
+        items,
+        sort,
+        ratings,
+        ascending,
+        taste,
+        com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale()
+    )
 
     companion object {
         /** Every section: the default, and what a mutation of all rows asks for. */
@@ -3345,6 +3554,10 @@ class LibraryViewModel @Inject constructor(
          * moment; the rest are processed in the next window.
          */
         private const val ENRICH_CONCURRENCY = 8
+
+        /** Entry refreshes inside this window reuse the in-flight/last pass. */
+        private const val REFRESH_COALESCE_TTL_MS = 2_000L
+        private const val MAX_LIST_ITEMS_CACHE = 8
     }
 }
 
@@ -3371,15 +3584,31 @@ internal fun sortLibraryItems(
     sort: LibrarySort,
     ratings: Map<String, Double>,
     ascending: Boolean = false,
-    taste: TasteSignals.Snapshot = TasteSignals.Snapshot()
+    taste: TasteSignals.Snapshot = TasteSignals.Snapshot(),
+    locale: java.util.Locale = java.util.Locale.US
 ): List<LibraryItem> = when (sort) {
     // The store's own order is newest-first (inserts go to index 0), so
     // ascending is the reverse of it.
-    LibrarySort.ADDED -> if (ascending) items.reversed() else items
-    LibrarySort.TITLE -> if (ascending) {
-        items.sortedBy { it.title.lowercase() }
-    } else {
-        items.sortedByDescending { it.title.lowercase() }
+    LibrarySort.ADDED -> {
+        // Batch A8: use the stored add time when rows carry one; older rows
+        // fall back to their store order (newest-first) behind stamped rows.
+        if (items.any { it.addedAt > 0L }) {
+            val ordered = items.sortedByDescending { it.addedAt }
+            if (ascending) ordered.reversed() else ordered
+        } else {
+            if (ascending) items.reversed() else items
+        }
+    }
+    LibrarySort.TITLE -> {
+        // Batch G3: locale collator with diacritic folding so accented titles
+        // sort with their base letters in es/de instead of sinking past Z.
+        val collator = java.text.Collator.getInstance(locale).apply {
+            strength = java.text.Collator.PRIMARY
+        }
+        val ordered = items.sortedWith(
+            Comparator { a, b -> collator.compare(a.title.trim(), b.title.trim()) }
+        )
+        if (ascending) ordered else ordered.reversed()
     }
     LibrarySort.RELEASE_DATE -> {
         val (dated, undated) = items.partition { it.year != null }
@@ -3413,7 +3642,8 @@ internal fun sortLibraryItems(
         val (disliked, unSignalled) = others.partition {
             libraryTastePlacement(it, taste) == TastePlacement.DISLIKED
         }
-        liked + unSignalled + disliked
+        val grouped = liked + unSignalled + disliked
+        if (ascending) grouped.reversed() else grouped
     }
 }
 
@@ -3448,6 +3678,34 @@ internal fun libraryTastePlacement(
  * A twin's extra id is folded onto the kept row, so a third flavor still
  * resolves to it. Extracted alongside [sortLibraryItems] for testability.
  */
+internal fun libraryListsWithCounts(
+    lists: List<LibraryList>,
+    selectedList: LibraryList?,
+    selectedListItems: List<LibraryItem>,
+    watchlistItems: List<LibraryItem>,
+    allItems: List<LibraryItem>
+): List<LibraryList> {
+    if (lists.isEmpty()) return lists
+    return lists.map { list ->
+        val count = when {
+            selectedList != null && list.sameListAs(selectedList) -> selectedListItems.size
+            list.source == LibrarySource.BINGECAT_WATCHLIST ->
+                watchlistItems.count {
+                    it.source == LibrarySource.BINGECAT_WATCHLIST ||
+                        it.source == LibrarySource.BINGECAT_SAVED
+                }
+            list.source.isWatchlistSource ->
+                watchlistItems.count { it.source == list.source }
+            list.source == LibrarySource.LOCAL_LIST ->
+                allItems.count {
+                    it.source == LibrarySource.LOCAL_LIST && it.listId == list.id
+                }
+            else -> list.itemCount
+        }
+        if (list.itemCount == count) list else list.copy(itemCount = count)
+    }
+}
+
 internal fun mergeLibraryItemsById(items: List<LibraryItem>): List<LibraryItem> {
     // The kept row by its own dedupe key, plus the two id indexes that point
     // back at it ("type:imdb" / "type:tmdb").
@@ -3487,6 +3745,18 @@ internal fun mergeLibraryItemsById(items: List<LibraryItem>): List<LibraryItem> 
  * backfill. Extracted alongside [sortLibraryItems] for the same testability
  * reasons, and applied before the sort so the DATE chip sees the real year.
  */
+internal fun applyTitles(
+    items: List<LibraryItem>,
+    titles: Map<String, String>
+): List<LibraryItem> {
+    if (titles.isEmpty()) return items
+    return items.map { item ->
+        titles[LocalLibraryStore.dedupeKey(item)]
+            ?.let { title -> item.copy(title = title) }
+            ?: item
+    }
+}
+
 internal fun applyYears(
     items: List<LibraryItem>,
     years: Map<String, Int>
@@ -3512,13 +3782,17 @@ internal fun applyYears(
 internal fun applyUnwatched(
     items: List<LibraryItem>,
     watchedKeys: Set<String>,
-    hide: Boolean
+    hide: Boolean,
+    partiallyWatchedKeys: Set<String> = emptySet()
 ): List<LibraryItem> {
     if (!hide || watchedKeys.isEmpty()) return items
     return items.filter { item ->
-        // A row with no key at all can never be hidden; one that matches
-        // under EITHER flavor is watched and drops.
-        item.watchedKeyCandidates().none { it in watchedKeys }
+        val candidates = item.watchedKeyCandidates()
+        // Partially watched shows wear the eye, not the checkmark, and stay
+        // visible under UNWATCHED (Kenny decision 2).
+        val partial = candidates.any { it in partiallyWatchedKeys }
+        val watched = candidates.any { it in watchedKeys }
+        partial || !watched
     }
 }
 

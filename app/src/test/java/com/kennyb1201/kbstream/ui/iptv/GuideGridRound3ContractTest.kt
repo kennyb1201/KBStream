@@ -170,7 +170,8 @@ class GuideGridRound3ContractTest {
         )
         assertTrue(
             "and TalkBack hears which one it is - an icon-only button is silent otherwise",
-            header.contains("\"Preview on\"") &&
+            (header.contains("\"Preview on\"") ||
+                header.contains("R.string.guide_preview_on")) &&
                 (header.contains("\"Preview off\"") ||
                     header.contains("R.string.guide_preview_off"))
         )
@@ -205,8 +206,10 @@ class GuideGridRound3ContractTest {
                 preview.contains("setDefaultRequestProperties(channel.headers)")
         )
         assertTrue(
-            "F13b: it plays with sound - that is the point of it",
-            preview.contains("player.volume = 1f") && preview.contains("player.playWhenReady = true")
+            "G5: it plays muted by default and can be unmuted by the viewer",
+            preview.contains("player.volume = 0f") &&
+                preview.contains("val targetVolume = if (muted) 0f else 1f") &&
+                preview.contains("player.playWhenReady = true")
         )
         assertTrue(
             "it is not a player: no controls, no seek",

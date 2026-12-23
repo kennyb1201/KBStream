@@ -72,8 +72,10 @@ import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.KBChoiceChip
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.components.hideTarget
@@ -115,8 +117,6 @@ import com.kennyb1201.kbstream.ui.search.filterBrowseEntries
 import com.kennyb1201.kbstream.ui.search.partialWatchedTile
 import com.kennyb1201.kbstream.ui.search.SearchAddonNotice
 import com.kennyb1201.kbstream.ui.search.searchRailTitle
-import com.kennyb1201.kbstream.ui.search.titleCountLabel
-import com.kennyb1201.kbstream.ui.search.titlesEmptyLabel
 import com.kennyb1201.kbstream.ui.search.watchedTile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -194,6 +194,7 @@ fun SearchScreenMobile(
         // television page opens, over the same query and chips. Back closes it
         // onto Search exactly as it was left.
         var pickerOpen by rememberSaveable { mutableStateOf(false) }
+        var initialFocusDone by rememberSaveable { mutableStateOf(false) }
         if (pickerOpen) {
             PickerScreen(
                 onClose = { pickerOpen = false },
@@ -217,12 +218,18 @@ fun SearchScreenMobile(
         val studioResults by viewModel.studioResults.collectAsStateWithLifecycle()
         val collectionResults by viewModel.collectionResults.collectAsStateWithLifecycle()
         val keywordResults by viewModel.keywordResults.collectAsStateWithLifecycle()
+        val actorHasMore by viewModel.actorHasMore.collectAsStateWithLifecycle()
+        val studioHasMore by viewModel.studioHasMore.collectAsStateWithLifecycle()
+        val collectionHasMore by viewModel.collectionHasMore.collectAsStateWithLifecycle()
+        val keywordHasMore by viewModel.keywordHasMore.collectAsStateWithLifecycle()
         val addonResultGroupsRaw by viewModel.addonResultGroups.collectAsStateWithLifecycle()
         // Add-ons that never answered (spec audit 2026-11-18, Browse L1).
         val addonNotice by viewModel.addonNotice.collectAsStateWithLifecycle()
         val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
         val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
         val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+        val addonsLoading by viewModel.addonsLoading.collectAsStateWithLifecycle()
+        val searching = isLoading || addonsLoading
         val searchError by viewModel.searchError.collectAsStateWithLifecycle()
         // Titles paging: the rail's real total, whether another page exists,
         // that page's in-flight state, and its failure. Only the Titles rail
@@ -237,6 +244,7 @@ fun SearchScreenMobile(
         val titlesAvailable by viewModel.titlesAvailable.collectAsStateWithLifecycle()
         val titleTypeFilter by viewModel.titleTypeFilter.collectAsStateWithLifecycle()
         val titleSort by viewModel.titleSort.collectAsStateWithLifecycle()
+        val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
         val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
         val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
         val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
@@ -244,6 +252,7 @@ fun SearchScreenMobile(
         val browseSubmenuLoading by
             viewModel.browseSubmenuLoading.collectAsStateWithLifecycle()
         val hiddenBrowseChips by viewModel.hiddenBrowseChips.collectAsStateWithLifecycle()
+        val recentBrowseChips by viewModel.recentBrowseChips.collectAsStateWithLifecycle()
         val browseHomeShortcuts by
             viewModel.browseHomeShortcuts.collectAsStateWithLifecycle()
         val selectedCategoryKey by
@@ -313,6 +322,17 @@ fun SearchScreenMobile(
         val shownCount = results.size + actorResults.size + studioResults.size +
             collectionResults.size + keywordResults.size +
             addonResultGroups.sumOf { it.results.size }
+        val hiddenMatchCount = if (hiddenTitleKeys.isEmpty()) 0 else {
+            resultsRaw.count(::resultIsHidden) +
+                addonResultGroupsRaw.sumOf { group -> group.results.count(::resultIsHidden) }
+        }
+        LaunchedEffect(results.size, titlesHaveMore, titlesLoadingMore, titlesPageError, isLoading, addonsLoading, query) {
+            if (query.isNotBlank() && !searching && results.isEmpty() && titlesHaveMore &&
+                !titlesLoadingMore && titlesPageError == null
+            ) {
+                viewModel.loadMoreTitles()
+            }
+        }
 
         var menuResult by remember { mutableStateOf<SearchTitleResult?>(null) }
         var chipMenu by remember { mutableStateOf<Pair<String, BrowseEntry>?>(null) }
@@ -365,10 +385,12 @@ fun SearchScreenMobile(
                 if (spoken.isNotBlank()) viewModel.onQueryChanged(spoken)
             }
 
-            // A fresh visit opens the keyboard; a visit that is back from a
-            // result keeps the results in view instead of throwing the IME
-            // back over them.
-            if (viewModel.searchQuery.value.isBlank()) fieldFocus.requestFocus()
+            // A fresh visit opens the keyboard once; closing the picker or
+            // coming back from a result does not reopen it uninvited.
+            if (!initialFocusDone) {
+                initialFocusDone = true
+                if (viewModel.searchQuery.value.isBlank()) fieldFocus.requestFocus()
+            }
         }
 
         // ---- browse browser state ----
@@ -402,8 +424,13 @@ fun SearchScreenMobile(
         // A failed search keeps the browser out of the way: the browser's
         // chips are the "nothing matched, try browsing" answer, and they are
         // the wrong answer when the query never reached the service.
-        val showBrowser =
-            query.isBlank() || (!isLoading && totalCount == 0 && searchError == null)
+        val showBrowser = query.isBlank()
+
+        // Phone filter/sort changes scroll the Titles rail back to its start.
+        val titlesRailState = rememberIdleLazyListState()
+        LaunchedEffect(titleTypeFilter, titleSort, hideWatched) {
+            titlesRailState.scrollToItem(0)
+        }
 
         var pullRefreshing by remember { mutableStateOf(false) }
         LaunchedEffect(isLoading) {
@@ -414,7 +441,7 @@ fun SearchScreenMobile(
             onRefresh = {
                 if (!pullRefreshing && !isLoading && query.isNotBlank()) {
                     pullRefreshing = true
-                    viewModel.search(query)
+                    viewModel.search(query, forceRefresh = true)
                 }
             },
             modifier = Modifier
@@ -495,7 +522,8 @@ fun SearchScreenMobile(
                                 onTranscript = { spoken ->
                                     viewModel.onQueryChanged(spoken)
                                     viewModel.commitSearch()
-                                    focusManager.clearFocus()
+                                    // Named landing: keep focus on the field.
+                                    runCatching { fieldFocus.requestFocus() }
                                 },
                                 onUnavailable = { focusManager.clearFocus() },
                                 modifier = Modifier.padding(start = 16.dp, top = 8.dp)
@@ -505,10 +533,10 @@ fun SearchScreenMobile(
                 }
 
                 val statusText = when {
-                    isLoading -> "Searching…"
+                    isLoading -> stringResource(R.string.search_searching)
                     query.isBlank() -> ""
-                    shownCount == 1 -> "1 match"
-                    shownCount > 1 -> "$shownCount matches"
+                    shownCount == 1 -> stringResource(R.string.search_one_match)
+                    shownCount > 1 -> stringResource(R.string.search_matches, shownCount)
                     else -> ""
                 }
                 if (statusText.isNotBlank()) {
@@ -528,29 +556,79 @@ fun SearchScreenMobile(
                                         val chips = buildList {
                                             if (results.isNotEmpty()) {
                                                 add(
-                                                    titleCountLabel(
-                                                        results.size,
-                                                        titleTypeFilter,
-                                                        titlesTotal
-                                                    )
+                                                    when (titleTypeFilter) {
+                                                        TitleTypeFilter.MOVIES -> pluralStringResource(
+                                                            R.plurals.search_movie_count,
+                                                            results.size,
+                                                            results.size
+                                                        )
+                                                        TitleTypeFilter.SERIES -> pluralStringResource(
+                                                            R.plurals.search_series_count,
+                                                            results.size,
+                                                            results.size
+                                                        )
+                                                        TitleTypeFilter.ALL -> if (titlesTotal > results.size) {
+                                                            stringResource(
+                                                                R.string.search_showing_title_count,
+                                                                results.size,
+                                                                titlesTotal
+                                                            )
+                                                        } else {
+                                                            pluralStringResource(
+                                                                R.plurals.search_title_count,
+                                                                results.size,
+                                                                results.size
+                                                            )
+                                                        }
+                                                    }
                                                 )
                                             }
                                             val addonCount = addonResultGroups
                                                 .sumOf { it.results.size }
                                             if (addonCount > 0) {
-                                                add("$addonCount from add-ons")
+                                                add(
+                                                    pluralStringResource(
+                                                        R.plurals.search_addon_count,
+                                                        addonCount,
+                                                        addonCount
+                                                    )
+                                                )
                                             }
                                             if (actorResults.isNotEmpty()) {
-                                                add("${actorResults.size} actors")
+                                                add(
+                                                    pluralStringResource(
+                                                        R.plurals.search_actor_count,
+                                                        actorResults.size,
+                                                        actorResults.size
+                                                    )
+                                                )
                                             }
                                             if (collectionResults.isNotEmpty()) {
-                                                add("${collectionResults.size} collections")
+                                                add(
+                                                    pluralStringResource(
+                                                        R.plurals.search_collection_count,
+                                                        collectionResults.size,
+                                                        collectionResults.size
+                                                    )
+                                                )
                                             }
                                             if (studioResults.isNotEmpty()) {
-                                                add("${studioResults.size} studios")
+                                                add(
+                                                    pluralStringResource(
+                                                        R.plurals.search_studio_count,
+                                                        studioResults.size,
+                                                        studioResults.size
+                                                    )
+                                                )
                                             }
                                             if (keywordResults.isNotEmpty()) {
-                                                add("${keywordResults.size} keywords")
+                                                add(
+                                                    pluralStringResource(
+                                                        R.plurals.search_keyword_count,
+                                                        keywordResults.size,
+                                                        keywordResults.size
+                                                    )
+                                                )
                                             }
                                         }
                                         append(chips.joinToString(" · "))
@@ -566,7 +644,7 @@ fun SearchScreenMobile(
                 if (suggestions.isNotEmpty()) {
                     item(key = "suggestions") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MobileSectionHeading("Suggestions")
+                            MobileSectionHeading(stringResource(R.string.search_suggestions))
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -592,7 +670,7 @@ fun SearchScreenMobile(
                 if (query.isBlank() && recentSearches.isNotEmpty()) {
                     item(key = "recent_section") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MobileSectionHeading("Recent searches")
+                            MobileSectionHeading(stringResource(R.string.search_recent_searches))
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -633,8 +711,11 @@ fun SearchScreenMobile(
                 if (showBrowser) {
                     item(key = "browse_header") {
                         MobileSectionHeading(
-                            "Browse",
-                            trailing = "${browseCategories.size} categories"
+                            stringResource(R.string.search_browse_title),
+                            trailing = stringResource(
+                                R.string.search_browse_categories_count,
+                                browseCategories.size
+                            )
                         )
                     }
 
@@ -708,6 +789,36 @@ fun SearchScreenMobile(
                                         emptyList()
                                     }
                                 )
+                            }
+                        }
+                    }
+
+                    if (recentBrowseChips.isNotEmpty()) {
+                        item(key = "browse_recent") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = stringResource(R.string.browse_recently_opened),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = KBTextLo,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(
+                                        recentBrowseChips,
+                                        key = { "${it.categoryKey}:${it.id}" }
+                                    ) { recent ->
+                                        TouchChoiceChip(
+                                            label = recent.name,
+                                            selected = false,
+                                            onClick = {
+                                                viewModel.onRecentBrowseChipClicked(recent)
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -809,12 +920,30 @@ fun SearchScreenMobile(
 
                             category.entries.isEmpty() -> {
                                 item(key = "browse_empty") {
-                                    Text(
-                                        text = stringResource(R.string.search_nothing_to_browse_here_yet),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = KBTextLo,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.search_nothing_to_browse_here_yet),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = KBTextLo
+                                        )
+                                        val hiddenCount = BrowseChipVisibility.countHidden(
+                                            category.key,
+                                            hiddenBrowseChips
+                                        )
+                                        if (hiddenCount > 0) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            KBChoiceChip(
+                                                label = stringResource(
+                                                    R.string.search_unhide_all_count,
+                                                    hiddenCount
+                                                ),
+                                                selected = false,
+                                                onClick = {
+                                                    viewModel.unhideAllBrowseChips(category.key)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -893,7 +1022,7 @@ fun SearchScreenMobile(
                                         }
                                         // Keep the last row's cells the same
                                         // width as a full row's.
-                                        repeat(3 - row.size) {
+                                        repeat((browseChipColumns - row.size).coerceAtLeast(0)) {
                                             Box(modifier = Modifier.weight(1f))
                                         }
                                     }
@@ -903,7 +1032,7 @@ fun SearchScreenMobile(
                     }
                 }
 
-                if (isLoading && totalCount == 0) {
+                if (searching && totalCount == 0) {
                     // A shaped skeleton, not a spinner (improvement F1): results
                     // arrive as poster rails, so the waiting state is a rail of
                     // poster placeholders at the viewer's Poster Size - the space
@@ -925,7 +1054,7 @@ fun SearchScreenMobile(
                 }
 
                 val error = searchError
-                if (!isLoading && error != null) {
+                if (!searching && error != null) {
                     item(key = "search_error") {
                         MobileStatus(
                             message = error,
@@ -936,10 +1065,23 @@ fun SearchScreenMobile(
                     }
                 }
 
-                if (!isLoading && searchError == null && query.isNotBlank() && totalCount == 0) {
+                if (!searching && searchError == null && query.isNotBlank() && totalCount == 0) {
                     item(key = "no_results") {
                         MobileStatus(
-                            message = stringResource(R.string.search_no_matches_found),
+                            message = if (hiddenMatchCount > 0) {
+                                stringResource(R.string.search_all_results_hidden, hiddenMatchCount)
+                            } else {
+                                stringResource(R.string.search_no_matches_found)
+                            },
+                            modifier = Modifier.then(kbAnimateItem())
+                        )
+                    }
+                } else if (!searching && searchError == null && query.isNotBlank() &&
+                    totalCount > 0 && shownCount == 0 && hiddenMatchCount > 0
+                ) {
+                    item(key = "all_results_hidden") {
+                        MobileStatus(
+                            message = stringResource(R.string.search_all_results_hidden, hiddenMatchCount),
                             modifier = Modifier.then(kbAnimateItem())
                         )
                     }
@@ -1006,6 +1148,24 @@ fun SearchScreenMobile(
                                     }
                                 )
                             }
+                            item(key = "titles_sort_oldest") {
+                                TouchChoiceChip(
+                                    label = stringResource(R.string.search_sort_oldest),
+                                    selected = titleSort == TitleSort.OLDEST,
+                                    onClick = {
+                                        viewModel.setTitleSort(TitleSort.OLDEST)
+                                    }
+                                )
+                            }
+                            item(key = "titles_sort_rating") {
+                                TouchChoiceChip(
+                                    label = stringResource(R.string.search_sort_rating),
+                                    selected = titleSort == TitleSort.RATING,
+                                    onClick = {
+                                        viewModel.setTitleSort(TitleSort.RATING)
+                                    }
+                                )
+                            }
                             item(key = "titles_sort_az") {
                                 TouchChoiceChip(
                                     label = stringResource(R.string.search_a_z),
@@ -1013,6 +1173,13 @@ fun SearchScreenMobile(
                                     onClick = {
                                         viewModel.setTitleSort(TitleSort.AZ)
                                     }
+                                )
+                            }
+                            item(key = "titles_hide_watched") {
+                                TouchChoiceChip(
+                                    label = stringResource(R.string.search_hide_watched),
+                                    selected = hideWatched,
+                                    onClick = { viewModel.setHideWatched(!hideWatched) }
                                 )
                             }
                         }
@@ -1025,7 +1192,6 @@ fun SearchScreenMobile(
                         // A page that failed is not retried by the sentinel -
                         // the tail's TRY AGAIN is the retry - so hasMore is
                         // false to it while the error stands.
-                        val titlesRailState = rememberIdleLazyListState()
                         InfiniteScrollEffect(
                             listState = titlesRailState,
                             itemCount = results.size,
@@ -1107,7 +1273,13 @@ fun SearchScreenMobile(
                                 // switch back to All.
                                 item(key = "titles_type_empty") {
                                     MobileStatus(
-                                        message = titlesEmptyLabel(titleTypeFilter),
+                                        message = stringResource(
+                                            when (titleTypeFilter) {
+                                                TitleTypeFilter.MOVIES -> R.string.search_titles_empty_movies
+                                                TitleTypeFilter.SERIES -> R.string.search_titles_empty_series
+                                                TitleTypeFilter.ALL -> R.string.search_titles_empty_all
+                                            }
+                                        ),
                                         // A row item: give it the row's viewport
                                         // width so it sits where the rail would.
                                         modifier = Modifier.fillParentMaxWidth()
@@ -1229,6 +1401,15 @@ fun SearchScreenMobile(
                         }
                     }
                 }
+                if (collectionHasMore) {
+                    item(key = "collections_more") {
+                        TouchChoiceChip(
+                            label = stringResource(R.string.app_load_more),
+                            selected = false,
+                            onClick = viewModel::loadMoreCollections
+                        )
+                    }
+                }
 
                 if (keywordResults.isNotEmpty()) {
                     item(key = "keywords_rail") {
@@ -1247,6 +1428,15 @@ fun SearchScreenMobile(
                                 )
                             }
                         }
+                    }
+                }
+                if (keywordHasMore) {
+                    item(key = "keywords_more") {
+                        TouchChoiceChip(
+                            label = stringResource(R.string.app_load_more),
+                            selected = false,
+                            onClick = viewModel::loadMoreKeywords
+                        )
                     }
                 }
 
@@ -1282,6 +1472,15 @@ fun SearchScreenMobile(
                         }
                     }
                 }
+                if (actorHasMore) {
+                    item(key = "actors_more") {
+                        TouchChoiceChip(
+                            label = stringResource(R.string.app_load_more),
+                            selected = false,
+                            onClick = viewModel::loadMoreActors
+                        )
+                    }
+                }
 
                 if (studioResults.isNotEmpty()) {
                     item(key = "studios_rail") {
@@ -1310,6 +1509,15 @@ fun SearchScreenMobile(
                                 )
                             }
                         }
+                    }
+                }
+                if (studioHasMore) {
+                    item(key = "studios_more") {
+                        TouchChoiceChip(
+                            label = stringResource(R.string.app_load_more),
+                            selected = false,
+                            onClick = viewModel::loadMoreStudios
+                        )
                     }
                 }
             }
@@ -1350,6 +1558,7 @@ fun SearchScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.GO_TO_DETAILS,
                             label = stringResource(R.string.action_go_to_details),
                             description = stringResource(R.string.action_open_detail_page)
                         ) {
@@ -1423,7 +1632,7 @@ fun SearchScreenMobile(
                 val railTitle =
                     com.kennyb1201.kbstream.data.kb.browseShortcutRail(categoryKey)
                         ?.title
-                        ?: "Browse"
+                        ?: stringResource(R.string.search_browse_title)
                 PosterContextMenu(
                     title = entry.name,
                     subtitle = stringResource(R.string.library_browse_chip),
@@ -1619,11 +1828,12 @@ private fun SearchTile(
     // used to pin 112dp, which is why the size switch did nothing here.
     val landscape = rememberGlobalLandscape()
     val posterSize = rememberTouchPosterSize()
+    val resultIds = LibraryIds.split(result.id)
     val menuActions = rememberPosterCardMenuActions(
         libraryTarget = LibraryAddTarget(
             mediaType = result.type,
-            imdbId = null,
-            tmdbId = result.id.toIntOrNull(),
+            imdbId = resultIds.imdbId,
+            tmdbId = resultIds.tmdbId,
             title = result.name,
             year = result.year,
             posterUrl = result.poster
@@ -1632,14 +1842,13 @@ private fun SearchTile(
             result.name,
             result.type,
             result.poster,
-            listOf(result.id),
+            listOfNotNull(result.id, resultIds.imdbId, resultIds.tmdbId?.toString()),
             year = result.year
         ),
         watched = watched,
         partiallyWatched = partiallyWatched,
         hasReminder = result.type == "series",
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     Column(
         modifier = modifier.width(

@@ -606,7 +606,8 @@ internal fun spotlightMetaLine(
         length = seasonEpisodeCount,
         runtime = meta.runtime,
         rating = meta.imdbRating,
-        genre = meta.genres?.firstOrNull()
+        genre = meta.genres?.firstOrNull(),
+        type = meta.type
     )
 }
 

@@ -135,9 +135,16 @@ class M3uParser {
                         streamUrl = line,
                         tvgId = tvgId,
                         name = displayName,
-                        providerChannelId = providerChannelId
+                        providerChannelId = providerChannelId,
+                        groupTitle = groupTitle
                     )
-                    val resolvedId = resolveUniqueId(assignedIds, baseId, streamUrl = line)
+                    val resolvedId = resolveUniqueId(
+                        assignedIds,
+                        baseId,
+                        streamUrl = line,
+                        stableToken = "${displayName.trim().lowercase(Locale.US)}|" +
+                            groupTitle.orEmpty().trim().lowercase(Locale.US)
+                    )
                     if (resolvedId == null) {
                         // Exact duplicate: same base id AND same stream URL as
                         // an entry we already emitted. Not a different channel,
@@ -304,24 +311,18 @@ class M3uParser {
             cleanedName.startsWith("---") ||
             cleanedName.startsWith("***")
 
+        // I3: only actual instructional banners are dropped. Words like
+        // trial/support/renew can be ordinary channels and must be kept.
         val instructionalLike = listOf(
             "play this to learn",
             "how to use",
             "how to install",
-            "contact us",
-            "trial",
-            "subscription",
-            "renew",
-            "support",
-            "telegram",
-            "whatsapp"
+            "contact us"
         ).any { normalizedName.contains(it) }
 
         val bannerGroupLike = listOf(
             "information",
-            "instructions",
-            "support",
-            "help"
+            "instructions"
         ).any { normalizedGroup.contains(it) }
 
         val missingPlayableUrl = !streamUrl.contains("://") &&
@@ -361,11 +362,20 @@ class M3uParser {
         streamUrl: String,
         tvgId: String?,
         name: String,
-        providerChannelId: String?
+        providerChannelId: String?,
+        groupTitle: String?
     ): String = when {
         !tvgId.isNullOrBlank() -> "tvg:$tvgId"
         !providerChannelId.isNullOrBlank() -> "provider:$providerChannelId"
-        else -> "url:${UUID.nameUUIDFromBytes("$name|$streamUrl".toByteArray())}"
+        // A6: derive identity from the channel's name and group, never from a
+        // signed stream URL, so URL rotation does not orphan favorites/hidden.
+        else -> "name:${UUID.nameUUIDFromBytes("${name.trim().lowercase(Locale.US)}|${groupTitle.orEmpty().trim().lowercase(Locale.US)}".toByteArray())}"
+    }
+
+    companion object {
+        /** A6: the legacy URL-derived id, used only to migrate stored keys. */
+        fun legacyUrlChannelId(name: String, streamUrl: String): String =
+            "url:${UUID.nameUUIDFromBytes("$name|$streamUrl".toByteArray())}"
     }
 
     /**
@@ -388,7 +398,8 @@ class M3uParser {
     private fun resolveUniqueId(
         assignedIds: MutableMap<String, String>,
         baseId: String,
-        streamUrl: String
+        streamUrl: String,
+        stableToken: String = streamUrl
     ): String? {
         val existingUrlForBaseId = assignedIds[baseId]
         if (existingUrlForBaseId == null) {
@@ -397,9 +408,13 @@ class M3uParser {
         }
         if (existingUrlForBaseId == streamUrl) return null
 
-        val disambiguatedId = "$baseId#${UUID.nameUUIDFromBytes(streamUrl.toByteArray())}"
+        // C4/A6: a reused tvg-id gets a stable suffix from name+group when
+        // possible, so signed URL rotation does not change SD/HD variant ids.
+        // A deeper collision falls back to the stream URL for uniqueness.
+        val token = if ('#' in baseId) streamUrl else stableToken
+        val disambiguatedId = "$baseId#${UUID.nameUUIDFromBytes(token.toByteArray())}"
         // Vanishingly unlikely, but keep this correct even if the
         // disambiguated id itself somehow collides with a different URL.
-        return resolveUniqueId(assignedIds, disambiguatedId, streamUrl)
+        return resolveUniqueId(assignedIds, disambiguatedId, streamUrl, streamUrl)
     }
 }

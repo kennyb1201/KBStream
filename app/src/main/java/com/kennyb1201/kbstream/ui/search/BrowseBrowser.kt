@@ -61,6 +61,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.KBChoiceChip
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.LocalContentColor
@@ -257,6 +258,8 @@ internal fun SearchBrowseBrowser(
     // out of a discover screen re-opens the same submenu instead of the
     // browser resetting to no selection.
     val selectedKey by viewModel.selectedBrowseCategoryKey.collectAsStateWithLifecycle()
+    val hiddenBrowseChips by viewModel.hiddenBrowseChips.collectAsStateWithLifecycle()
+    val recentBrowseChips by viewModel.recentBrowseChips.collectAsStateWithLifecycle()
     val activeCategory = categories.firstOrNull { it.key == selectedKey }
 
     // Re-focus the chip that launched the discover screen we just backed out
@@ -403,6 +406,36 @@ internal fun SearchBrowseBrowser(
             }
         }
 
+        if (recentBrowseChips.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.browse_recently_opened),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = KBTextLo,
+                    modifier = Modifier.padding(horizontal = SEARCH_RAIL_EDGE_PADDING)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = SEARCH_RAIL_EDGE_PADDING, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    recentBrowseChips.forEach { recent ->
+                        KBChoiceChip(
+                            label = recent.name,
+                            selected = false,
+                            onClick = { viewModel.onRecentBrowseChipClicked(recent) }
+                        )
+                    }
+                }
+            }
+        }
+
         val category = activeCategory
         if (category == null) return@Column
 
@@ -537,15 +570,33 @@ internal fun SearchBrowseBrowser(
                 }
 
                 category.entries.isEmpty() -> {
-                    Text(
-                        text = stringResource(R.string.search_nothing_to_browse_here_yet),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = KBTextLo,
+                    Column(
                         modifier = Modifier.padding(
                             top = 12.dp,
                             start = SEARCH_RAIL_EDGE_PADDING
                         )
-                    )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.search_nothing_to_browse_here_yet),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KBTextLo
+                        )
+                        val hiddenCount = BrowseChipVisibility.countHidden(
+                            category.key,
+                            hiddenBrowseChips
+                        )
+                        if (hiddenCount > 0) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            KBChoiceChip(
+                                label = stringResource(
+                                    R.string.search_unhide_all_count,
+                                    hiddenCount
+                                ),
+                                selected = false,
+                                onClick = { viewModel.unhideAllBrowseChips(category.key) }
+                            )
+                        }
+                    }
                 }
 
                 visibleEntries.isEmpty() -> {
@@ -1049,7 +1100,12 @@ private fun SubmenuChipGrid(
             // ("category\u0001name"): names are unique within a category, so
             // two cells can never share a key (which a lazy grid rejects)
             // and a chip keeps its identity across a re-resolve.
-            key = { _, entry -> BrowseChipVisibility.key(categoryKey, entry.name) }
+            key = { _, entry ->
+                BrowseChipVisibility.key(
+                    categoryKey,
+                    entry.canonicalName.ifBlank { entry.name }
+                )
+            }
         ) { entryIndex, entry ->
             // BoxWithConstraints, not a fixed inset: the room a focused chip's
             // scale + glow needs is a percentage of the chip, so it can only be
@@ -1079,7 +1135,10 @@ private fun SubmenuChipGrid(
                 // scope and cannot see inside this lazy grid - can hand focus
                 // to the chip that takes a hidden one's place before that chip
                 // leaves (see BrowseChipVisibility.successorKey).
-                val chipKey = BrowseChipVisibility.key(categoryKey, entry.name)
+                val chipKey = BrowseChipVisibility.key(
+                    categoryKey,
+                    entry.canonicalName.ifBlank { entry.name }
+                )
                 // The registry lookup itself is REMEMBERED, not just the
                 // requester inside it: creating a FocusRequester during
                 // composition without remember is what lint's

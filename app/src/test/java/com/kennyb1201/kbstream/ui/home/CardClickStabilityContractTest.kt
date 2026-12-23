@@ -89,9 +89,10 @@ class CardClickStabilityContractTest {
             )
         }
         assertEquals(
-            "and every site that has a long press passes the remembered one, " +
-                "including both card shapes of the pinned Library rail",
-            10,
+            "and every card that has a long press passes the remembered one, " +
+                "including both card shapes of the pinned Library rail; the menu " +
+                "helper now receives onWatched instead (Batch C)",
+            6,
             Regex("""onLongClick = cardLongClick""").findAll(home).count()
         )
     }

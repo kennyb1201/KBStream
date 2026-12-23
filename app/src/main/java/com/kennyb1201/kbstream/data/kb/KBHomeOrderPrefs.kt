@@ -7,6 +7,9 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * User-managed home rail ordering that spans BOTH addon catalog rails and
@@ -1064,13 +1067,22 @@ object KBHomeOrderPrefs {
      * they were not edited. A rename passes nothing - a name is not a
      * placement. An empty set stamps nothing new.
      */
+    private val _hiddenRevision = MutableStateFlow(0)
+
+    /** Batch D3: bumped when a save changes the hidden set, so Home loads an unhidden catalog. */
+    val hiddenRevision: StateFlow<Int> = _hiddenRevision.asStateFlow()
+
     fun save(
         context: Context,
         value: KBHomeOrder,
         touched: Set<String> = emptySet()
     ) {
+        val previousHidden = runCatching { get(context).hiddenSet }.getOrDefault(emptySet())
         val stamped = stampRailEdits(value, touched, System.currentTimeMillis())
         if (!writeBlob(context, stamped, stampAsEdit = true)) return
+        if (previousHidden != stamped.hiddenSet) {
+            _hiddenRevision.value += 1
+        }
         publish(context)
     }
 
@@ -1212,7 +1224,11 @@ object KBHomeOrderPrefs {
      * [KEY_BLOB_CORRUPT] is left alone - it is the evidence.
      */
     fun reset(context: Context) {
+        val previousHidden = runCatching { get(context).hiddenSet }.getOrDefault(emptySet())
         prefs(context).edit().remove(KEY_BLOB).apply()
+        if (previousHidden.isNotEmpty()) {
+            _hiddenRevision.value += 1
+        }
     }
 
     private fun prefs(context: Context) =

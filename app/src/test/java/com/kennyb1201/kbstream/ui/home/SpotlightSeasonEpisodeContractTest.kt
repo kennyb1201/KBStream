@@ -51,9 +51,10 @@ class SpotlightSeasonEpisodeContractTest {
         assertTrue(
             "the counts are words off the settled hero detail, not a new fetch",
             screen.contains(
-                "settledSeasonEpisodeCount =\n" +
-                    "                    heroTmdbDetailState.value?.displaySeasonEpisodeCount()"
-            )
+                "settledSeasonEpisodeCount = heroTmdbDetailState.value?.let { detail ->"
+            ) &&
+                screen.contains("detail.displaySeasonCount()") &&
+                screen.contains("detail.displayEpisodeCount()")
         )
         val host = source(HOST)
         assertFalse(
@@ -83,8 +84,11 @@ class SpotlightSeasonEpisodeContractTest {
     @Test
     fun `the counts sit in the length slot, after the year and before the runtime`() {
         val line = source(LINE)
-        // U1: one shared builder; the order lives in KBMetaLine.
-        assertTrue("the line delegates to the shared builder", line.contains("buildMetaLine("))
+        // Batch B: one shared Home builder; the order lives in KBMetaLine.
+        assertTrue(
+            "the line delegates to the shared builder",
+            line.contains("heroMetaLineParts(")
+        )
         val rating = line.indexOf("rating = rating")
         val year = line.indexOf("year = year")
         val status = line.indexOf("status = status")

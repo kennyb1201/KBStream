@@ -1,14 +1,9 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.ui.components.buildMetaLine
-
 /**
- * The expanded card's meta line through the shared builder (U1):
- * rating · year/range · status · length · runtime · genre. One separator, one
- * rating format; blank parts are skipped, never joined.
- *
- * Pure strings on purpose: the line's order and blank-part rule are pinned
- * without a Composable, a `Meta` or a device.
+ * The expanded card's meta line through the shared Home builder (Batch B):
+ * rating · year/range · status · length · runtime · genre · type. One order,
+ * one cap for every Home surface; blank parts are skipped, never joined.
  */
 internal fun spotlightMetaLineParts(
     year: String?,
@@ -17,11 +12,13 @@ internal fun spotlightMetaLineParts(
     runtime: String? = null,
     rating: String? = null,
     genre: String? = null,
-    maxChars: Int = 84
-): String = buildMetaLine(
+    type: String? = null,
+    maxChars: Int = HOME_META_MAX_CHARS
+): String = heroMetaLineParts(
     rating = rating,
     year = year,
     status = status,
+    type = type,
     length = length,
     runtime = runtime,
     genre = genre,

@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.notifications
 import com.kennyb1201.kbstream.data.sports.GameState
 import com.kennyb1201.kbstream.data.sports.SportsGame
 import com.kennyb1201.kbstream.data.sports.SportsTeam
+import com.kennyb1201.kbstream.data.sports.TournamentEvent
 import com.kennyb1201.kbstream.data.sports.involvesFavorite
 
 /**
@@ -77,6 +78,19 @@ internal object SportsGameReminderRules {
             .sortedBy { it.dateMs }
             .toList()
 
+    /** Batch F3: the tournament twin of [dueGames] for individually requested events. */
+    fun dueTournaments(
+        events: List<TournamentEvent>,
+        requestedIds: Set<String>,
+        nowMs: Long,
+    ): List<TournamentEvent> =
+        events.asSequence()
+            .filter { it.state == GameState.UPCOMING }
+            .filter { it.dateMs > nowMs - STARTED_GRACE_MS && it.dateMs <= nowMs + LEAD_WINDOW_MS }
+            .filter { it.id in requestedIds }
+            .sortedBy { it.dateMs }
+            .toList()
+
     /**
      * How long after kick-off a reminder may still fire (spec audit 2026-11-18,
      * Sports M3). Short enough to be useful - the body reads "starting now" - and
@@ -141,7 +155,7 @@ internal object SportsGameReminderRules {
      * feed carries no short name, and to the code where there is no name at
      * all. Never blank.
      */
-    private fun nickname(team: SportsTeam): String {
+    internal fun nickname(team: SportsTeam): String {
         team.shortName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val last = team.displayName.trim().split(' ').lastOrNull { it.isNotBlank() }
         return last?.takeIf { it.length >= 2 } ?: team.abbreviation.ifBlank { team.displayName }

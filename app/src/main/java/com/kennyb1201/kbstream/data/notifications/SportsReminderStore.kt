@@ -41,6 +41,10 @@ object SportsReminderStore {
     fun prefsFor(context: Context): SharedPreferences =
         Prefs.file(context, ProfileStorage.prefsName(context, FILE))
 
+    /** The store for one named profile, so the worker covers every profile. */
+    fun prefsForProfile(context: Context, profileId: String): SharedPreferences =
+        Prefs.file(context, ProfileStorage.prefsName(profileId, FILE))
+
     /** Every remembered game id and when it was announced, epoch millis. */
     fun load(prefs: SharedPreferences): Map<String, Long> = readMap(prefs, KEY_NOTIFIED)
 
@@ -92,8 +96,10 @@ object SportsReminderStore {
      */
     fun pruneRequested(prefs: SharedPreferences, nowMs: Long) {
         val current = loadRequested(prefs)
+        // An undated game (kickoff 0) can never be due, so its request expires
+        // here instead of arming the periodic worker forever.
         val kept = current.filterValues { startMs ->
-            startMs <= 0L || nowMs - startMs < SportsGameReminderRules.DEDUPE_TTL_MS
+            startMs > 0L && nowMs - startMs < SportsGameReminderRules.DEDUPE_TTL_MS
         }
         if (kept.size != current.size) {
             write(requestedPrefsKey = KEY_REQUESTED, prefs = prefs, values = kept)

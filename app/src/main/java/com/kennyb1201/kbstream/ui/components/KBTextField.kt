@@ -140,6 +140,7 @@ fun KBTextField(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
+    autoCorrectEnabled: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
     onDone: (() -> Unit)? = null,
@@ -570,7 +571,8 @@ fun KBTextField(
                 // newline. Done/Back still end the session through the key
                 // handler above.
                 imeAction = ImeAction.Default,
-                keyboardType = keyboardType
+                keyboardType = keyboardType,
+                autoCorrectEnabled = autoCorrectEnabled
             ),
             visualTransformation = visualTransformation,
             // Enter never reaches this: with a default IME action the keyboard
@@ -592,7 +594,8 @@ fun KBTextField(
             cursorBrush = SolidColor(KBAccent),
             keyboardOptions = KeyboardOptions(
                 imeAction = ImeAction.Done,
-                keyboardType = keyboardType
+                keyboardType = keyboardType,
+                autoCorrectEnabled = autoCorrectEnabled
             ),
             visualTransformation = visualTransformation,
             keyboardActions = KeyboardActions(onDone = { finishEditing() }),

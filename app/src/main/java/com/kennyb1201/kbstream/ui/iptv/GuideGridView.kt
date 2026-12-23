@@ -56,6 +56,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,6 +115,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
+import com.kennyb1201.kbstream.ui.components.KBSpinner
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
@@ -157,6 +164,9 @@ private val GRID_ROW_HEIGHT: Dp = GRID_ROW_HEIGHT_DP.dp
  * frames of layout slack - it is not a wait for an animation.
  */
 private const val PENDING_FOCUS_ATTEMPTS = 8
+
+/** F2: held-OK repeat count that opens the focused grid row's actions. */
+private const val LONG_PRESS_REPEAT_COUNT = 6
 
 // F13a/F14b: the top band's two heights. With the preview on it is exactly the
 // preview's own 16:9 box, so the band adds no padding around it; the text
@@ -351,6 +361,7 @@ internal fun GuideGridView(
      * it is never focusable and never a D-pad target.
      */
     previewChannel: IptvChannelWithEpg?,
+    previewMuted: Boolean = true,
     /** The header control Up out of the first row lands on. */
     headerFocusRequester: FocusRequester,
     /**
@@ -364,7 +375,9 @@ internal fun GuideGridView(
     onCatchup: ((IptvChannelWithEpg, GridCell) -> Unit)?,
     onToggleFavorite: ((IptvChannelWithEpg) -> Unit)? = null,
     onHideChannel: ((IptvChannelWithEpg) -> Unit)? = null,
+    onShowActions: ((IptvChannelWithEpg) -> Unit)? = null,
     onRequestWindow: (List<String>, Long, Long) -> Unit,
+    groupLabel: (String) -> String = { it },
     modifier: Modifier = Modifier,
 ) {
     // 2026-12-07: the one point between "the screen started composing" and "the
@@ -480,6 +493,7 @@ internal fun GuideGridView(
     }
 
     val rowListState = rememberLazyListState()
+    val gridRowHeight = guideGridRowHeightDp(LocalDensity.current.fontScale).dp
     val timeScroll = rememberScrollState()
     // F7.3 (smoothness round 2): rows read the clock through this state only
     // where they need it, so a 30s tick does not recompose every row.
@@ -1269,6 +1283,9 @@ internal fun GuideGridView(
      * way, so a deferred press can never fire twice.
      */
     var pendingGridEntry by remember { mutableStateOf(false) }
+    // B4: after an in-player category switch, land on the playing channel
+    // when the new category carries it; otherwise on its first row.
+    var pendingEntryChannelKey by remember { mutableStateOf<String?>(null) }
 
     // ENTRY-FOCUS F1b/F1c: the grab itself - the list's entry loop, for the
     // grid. Keyed on (armed, rows) because the rows do not exist when the grid
@@ -1659,8 +1676,12 @@ internal fun GuideGridView(
     LaunchedEffect(pendingGridEntry, rows) {
         if (!pendingGridEntry || rows.isEmpty()) return@LaunchedEffect
         pendingGridEntry = false
+        val targetIndex = pendingEntryChannelKey
+            ?.let { key -> rows.indexOfFirst { it.channelKey == key }.takeIf { it >= 0 } }
+            ?: focusedRow.coerceIn(0, rows.lastIndex)
+        pendingEntryChannelKey = null
         GuideTrace.note("grid sidebar-right deferred->entered rows=${rows.size}")
-        enterGrid(focusedRow.coerceIn(0, rows.lastIndex))
+        enterGrid(targetIndex)
     }
 
     // Amended F1 (2026-12-16): single OK previews immediately, double OK within
@@ -1859,7 +1880,11 @@ internal fun GuideGridView(
             // sidebar that overlay mode deliberately hides. Standalone entry
             // and the rest of the grid keep the sidebar-return rule below.
             if (overlayMode) {
-                GuideTrace.note("grid handoff channel-left overlay-noop row=$rowIndex")
+                // B4: inside the in-player guide LEFT opens the group door so
+                // the viewer can switch category without leaving playback.
+                onSidebarVisibleChange(true)
+                pendingSidebarFocus = true
+                GuideTrace.note("grid handoff channel-left overlay-sidebar row=$rowIndex")
                 return true
             }
             // F1b: the sidebar comes back and takes focus, on the current group.
@@ -2022,7 +2047,14 @@ internal fun GuideGridView(
         }
         Key.DirectionLeft -> true
         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-            groups.getOrNull(index)?.let(onSelectGroup)
+            val selected = groups.getOrNull(index) ?: return true
+            onSelectGroup(selected)
+            if (overlayMode) {
+                pendingSidebarFocus = false
+                pendingEntryChannelKey = overlayLandingChannelKey
+                collapseSidebarForGrid("overlay-group")
+                pendingGridEntry = true
+            }
             true
         }
         else -> false
@@ -2051,6 +2083,7 @@ internal fun GuideGridView(
         GridTopBand(
             previewEnabled = previewEnabled,
             previewChannel = previewChannel,
+            previewMuted = previewMuted,
             playerActive = playerActive,
             item = focusedItem,
             cell = detailCell,
@@ -2280,7 +2313,7 @@ internal fun GuideGridView(
                         val focusedCellIdProvider = remember(row.channelKey) {
                             { if (rowFocusedState.value) focusedCellIdState.value else null }
                         }
-                        Row(modifier = Modifier.fillMaxWidth().height(GRID_ROW_HEIGHT)) {
+                        Row(modifier = Modifier.fillMaxWidth().height(gridRowHeight)) {
                             ChannelCell(
                                 row = row,
                                 rowIndex = index,
@@ -2294,6 +2327,9 @@ internal fun GuideGridView(
                                 onKey = stableOnChannelKey,
                                 onFocus = stableOnRowFocus,
                                 onPlay = onPlayRow,
+                                onShowActions = onShowActions?.let { show ->
+                                    { show(row.item) }
+                                }
                             )
 
                             ProgramRow(
@@ -2319,6 +2355,9 @@ internal fun GuideGridView(
                                 onToggleFavorite = onToggleFavorite,
                                 onCatchup = onCatchup,
                                 onHideChannel = onHideChannel,
+                                onShowActions = onShowActions,
+                                onActivate = { item, cell -> activateCell(item, cell) },
+                                rowHeight = gridRowHeight,
                             )
                         }
                     }
@@ -2584,7 +2623,7 @@ private fun GroupsSidebar(
                             )
                         }
                         Text(
-                            text = label,
+                            text = groupLabel(label),
                             color = when {
                                 focused -> Color.White
                                 selected -> KBAccent
@@ -2621,9 +2660,20 @@ private fun ChannelCell(
     onKey: (Int, Key) -> Boolean,
     onFocus: (Int) -> Unit,
     onPlay: () -> Unit,
+    onShowActions: (() -> Unit)? = null,
 ) {
     val item = row.item
     var focused by remember(row.channelKey) { mutableStateOf(false) }
+    var longPressFired by remember(row.channelKey) { mutableStateOf(false) }
+    val channelTitle = item.channel.displayName.ifBlank {
+        stringResource(R.string.guide_grid_live_channel)
+    }
+    val number = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() }
+    val spoken = buildList {
+        add(channelTitle)
+        number?.let { add(it) }
+        if (guidePending) add(stringResource(R.string.guide_loading_guide))
+    }.joinToString(" · ")
     Box(
         modifier = Modifier
             .width(GuideGrid.CHANNEL_COLUMN_WIDTH_DP.dp)
@@ -2635,12 +2685,46 @@ private fun ChannelCell(
                 if (it.isFocused) onFocus(rowIndex)
             }
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (isGuideActivateKey(event.key) && event.nativeKeyEvent.repeatCount > 0) {
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Menu &&
+                    onShowActions != null
+                ) {
+                    onShowActions()
                     return@onPreviewKeyEvent true
+                }
+                if (event.type == KeyEventType.KeyUp &&
+                    isGuideActivateKey(event.key) && longPressFired
+                ) {
+                    longPressFired = false
+                    return@onPreviewKeyEvent true
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (isGuideActivateKey(event.key)) {
+                    val repeats = event.nativeKeyEvent.repeatCount
+                    if (repeats == 0) longPressFired = false
+                    if (repeats >= LONG_PRESS_REPEAT_COUNT) {
+                        if (!longPressFired && onShowActions != null) {
+                            longPressFired = true
+                            onShowActions()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (repeats > 0) return@onPreviewKeyEvent true
                 }
                 onKey(rowIndex, event.key)
             }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                selected = focused
+                contentDescription = spoken
+                onClick {
+                    onPlay()
+                    true
+                }
+            }
+            .kbCustomActions(
+                actions = emptyList(),
+                onMoreActions = onShowActions
+            )
             .focusable()
             .clip(KBShapeChip)
             .background(if (focused) KBAccent.copy(alpha = 0.20f) else KBSurface)
@@ -2701,7 +2785,7 @@ private fun ChannelCell(
             }
             Column(modifier = Modifier.padding(start = 8.dp)) {
                 Text(
-                    text = item.channel.displayName.ifBlank { "Live Channel" },
+                    text = channelTitle,
                     color = if (focused || isFocusedRow) KBTextHi else KBTextLo,
                     // F12b: labelMedium, so the name and its number still fit
                     // the row without the second line being clipped (F4).
@@ -2716,11 +2800,10 @@ private fun ChannelCell(
                 // cell's one real line needed. The group is not lost: it is the
                 // header's title while the sidebar is away (F1f) and a row of
                 // the sidebar itself. Nothing replaces it here.
-                val number = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() }
                 Text(
                     text = when {
                         number != null -> number
-                        guidePending -> "Loading guide…"
+                        guidePending -> stringResource(R.string.guide_loading_guide)
                         else -> " "
                     },
                     color = KBTextLo,
@@ -2763,6 +2846,9 @@ private fun ProgramRow(
     onToggleFavorite: ((IptvChannelWithEpg) -> Unit)? = null,
     onCatchup: ((IptvChannelWithEpg, GridCell) -> Unit)? = null,
     onHideChannel: ((IptvChannelWithEpg) -> Unit)? = null,
+    onShowActions: ((IptvChannelWithEpg) -> Unit)? = null,
+    onActivate: (IptvChannelWithEpg, GridCell) -> Unit,
+    rowHeight: Dp = GRID_ROW_HEIGHT,
 ) {
     val focusedCellId = if (isFocusedRow) focusedCellIdProvider() else null
     val currentFocusedCellId = rememberUpdatedState(focusedCellId)
@@ -2804,14 +2890,14 @@ private fun ProgramRow(
             )
         }
 
-        Row(modifier = Modifier.horizontalScroll(timeScroll).height(GRID_ROW_HEIGHT)) {
+        Row(modifier = Modifier.horizontalScroll(timeScroll).height(rowHeight)) {
             // The scrolled content is the WINDOW's width (F1b): 2160dp for the
             // six-hour span at 6dp a minute, and the cells are laid out at their
             // real widths inside it.
             Box(
                 modifier = Modifier
                     .width(gridContentWidthDp(window).dp)
-                    .height(GRID_ROW_HEIGHT)
+                    .height(rowHeight)
                     // F7.3: the now-line is drawn from the clock state in the
                     // draw phase, so a 30s tick does not recompose the row.
                     .drawBehind {
@@ -2869,7 +2955,9 @@ private fun ProgramRow(
                                 onToggleReminder = { onToggleReminder(row.item, cell) },
                                 onToggleFavorite = onToggleFavorite?.let { { it(row.item) } },
                                 onOpenCatchup = onCatchup?.let { { it(row.item, cell) } },
-                                onHideChannel = onHideChannel?.let { { it(row.item) } }
+                                onHideChannel = onHideChannel?.let { { it(row.item) } },
+                                onActivate = { onActivate(row.item, cell) },
+                                onLongPress = onShowActions?.let { { it(row.item) } }
                             )
                         }
                     }
@@ -2902,9 +2990,26 @@ internal fun ProgramCell(
     onToggleReminder: (() -> Unit)? = null,
     onToggleFavorite: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
-    onHideChannel: (() -> Unit)? = null
+    onHideChannel: (() -> Unit)? = null,
+    onActivate: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null
 ) {
     var focused by remember(cell.id) { mutableStateOf(false) }
+    var longPressFired by remember(cell.id) { mutableStateOf(false) }
+    val use24Hour = rememberUse24HourClock()
+    val readableTitle = gridCellTitle(
+        cell = cell,
+        channelName = channelName,
+        gapOnlyRow = gapOnlyRow,
+        gapText = stringResource(R.string.guide_grid_no_program)
+    )
+    val spoken = buildList {
+        if (channelName.isNotBlank()) add(channelName)
+        add(readableTitle)
+        add(formatTimeRange(cell.startUtcMillis, cell.endUtcMillis, use24Hour))
+        if (isLive) add(stringResource(R.string.guide_on_now))
+        if (reminderSet) add(stringResource(R.string.guide_grid_reminder_set))
+    }.joinToString(" · ")
     val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
     val width = widthDp.dp
     // F7.3: per-cell derived state - only a cell whose live/score status
@@ -2967,11 +3072,43 @@ internal fun ProgramCell(
                 if (it.isFocused) onFocus()
             }
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (isGuideActivateKey(event.key) && event.nativeKeyEvent.repeatCount > 0) {
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Menu &&
+                    onLongPress != null
+                ) {
+                    onLongPress()
                     return@onPreviewKeyEvent true
                 }
+                if (event.type == KeyEventType.KeyUp &&
+                    isGuideActivateKey(event.key) && longPressFired
+                ) {
+                    longPressFired = false
+                    return@onPreviewKeyEvent true
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (isGuideActivateKey(event.key)) {
+                    val repeats = event.nativeKeyEvent.repeatCount
+                    if (repeats == 0) longPressFired = false
+                    if (repeats >= LONG_PRESS_REPEAT_COUNT) {
+                        if (!longPressFired && onLongPress != null) {
+                            longPressFired = true
+                            onLongPress()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (repeats > 0) return@onPreviewKeyEvent true
+                }
                 onKey(event.key)
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                selected = focused || isFocused
+                contentDescription = spoken
+                if (!cell.isGap && onActivate != null) {
+                    onClick {
+                        onActivate()
+                        true
+                    }
+                }
             }
             .kbCustomActions(
                 actions = if (cell.isGap) {
@@ -3024,7 +3161,8 @@ internal fun ProgramCell(
                             )
                         }
                     }
-                }
+                },
+                onMoreActions = onLongPress
             )
             .focusable()
             .clip(KBShapeCard)
@@ -3120,6 +3258,7 @@ internal fun ProgramCell(
 private fun GridTopBand(
     previewEnabled: Boolean,
     previewChannel: IptvChannelWithEpg?,
+    previewMuted: Boolean = true,
     /** A fullscreen player is up: the preview pauses until it clears. */
     playerActive: Boolean,
     item: IptvChannelWithEpg?,
@@ -3145,6 +3284,7 @@ private fun GridTopBand(
             if (channel != null) {
                 GridPreview(
                     channel = channel.channel,
+                    muted = previewMuted,
                     playerActive = playerActive,
                     modifier = Modifier
                         .width(GRID_PREVIEW_WIDTH)
@@ -3179,6 +3319,7 @@ private fun GridTopBand(
 @Composable
 private fun GridPreview(
     channel: IptvChannel,
+    muted: Boolean = true,
     /** A fullscreen player is up: the preview is not the audio any more. */
     playerActive: Boolean,
     modifier: Modifier = Modifier,
@@ -3194,6 +3335,7 @@ private fun GridPreview(
     // Reset per channel source: an explicit tune to a new channel gets its own
     // one-attempt failure state (F13h bounds retries per tune).
     var failed by remember(previewSource) { mutableStateOf(channel.streamUrl.isBlank()) }
+    var buffering by remember(previewSource) { mutableStateOf(false) }
 
     // F13g: created when the grid opens, released when it closes, when the
     // toggle turns it off and when full-screen playback starts - the guide
@@ -3236,7 +3378,12 @@ private fun GridPreview(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
+                buffering = false
                 runCatching { player.stop() }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
             }
         }
         player.addListener(listener)
@@ -3253,7 +3400,8 @@ private fun GridPreview(
         player.setMediaItem(MediaItem.fromUri(channel.streamUrl))
         player.prepare()
         player.playWhenReady = true
-        player.volume = 1f
+        player.volume = 0f
+        buffering = true
         onDispose {
             runCatching {
                 player.removeListener(listener)
@@ -3298,9 +3446,11 @@ private fun GridPreview(
         playerActive = playerActive,
         failed = failed,
     )
-    LaunchedEffect(previewPlayer, canPlay) {
+    LaunchedEffect(previewPlayer, canPlay, muted) {
         val player = previewPlayer ?: return@LaunchedEffect
         if (player.playWhenReady != canPlay) player.playWhenReady = canPlay
+        val targetVolume = if (muted) 0f else 1f
+        if (player.volume != targetVolume) player.volume = targetVolume
     }
 
     Box(
@@ -3402,6 +3552,24 @@ private fun GridPreview(
                     .widthIn(max = 190.dp)
             )
         }
+        if (!failed && previewPlayer != null && buffering) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(KBShapePill)
+                    .background(KBVoid.copy(alpha = 0.72f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                KBSpinner(size = 20.dp, strokeWidth = 2.dp)
+                Text(
+                    text = stringResource(R.string.guide_loading),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -3452,7 +3620,7 @@ private fun GridDetailBlock(
             Text(
                 text = when {
                     cell == null -> "Move right into the grid to pick a program."
-                    else -> gridDetailMeta(channelName, cell, nowMs, use24Hour)
+                    else -> gridDetailMetaUi(channelName, cell, nowMs, use24Hour)
                 },
                 color = if (cell?.isGap == true || cell == null) KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelMedium,

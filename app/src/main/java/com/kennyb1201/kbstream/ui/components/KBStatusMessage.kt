@@ -126,8 +126,10 @@ fun KBStatusMessage(
      * new identity on every recomposition, which would re-run this effect
      * continuously and keep yanking focus back to this card.
      */
-    LaunchedEffect(onRetry != null) {
-        if (onRetry == null) return@LaunchedEffect
+    LaunchedEffect(onRetry != null, isError) {
+        // Error plates never pull focus to Retry: if the viewer was reading
+        // something, focus stays where it is when the failure appears.
+        if (onRetry == null || isError) return@LaunchedEffect
         var focused = false
         var attempts = 0
         while (!focused && attempts < 12) {

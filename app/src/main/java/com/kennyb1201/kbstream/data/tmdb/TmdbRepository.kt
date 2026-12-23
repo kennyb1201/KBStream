@@ -134,7 +134,11 @@ internal suspend fun awaitCanonicalDetailJoin(
 
 data class StudioItem(val item: TmdbDiscoverItem, val mediaType: String)
 @androidx.compose.runtime.Immutable
-data class StudioSection(val title: String, val items: List<StudioItem>)
+data class StudioSection(
+    val title: String,
+    val items: List<StudioItem>,
+    val nextPage: Int = 2
+)
 
 /**
  * One page of a TMDB title search, with the service's own totals beside it.
@@ -677,7 +681,17 @@ class TmdbRepository private constructor(context: Context) :
      * all at once instead; the orphaned `detail:` rows age out of the shared
      * cache through the same cleanup that trims every other stale entry.
      */
-    private fun detailDiskKey(key: String): String = "detail_${TmdbLanguage.cacheTag()}:$key"
+    /**
+     * Canonical detail cache key: type + id + metadata language + region +
+     * kids ceiling. Every lookup, store and invalidate path uses this shape.
+     */
+    private fun scopedDetailKey(base: String): String =
+        "$base:lang=${TmdbLanguage.cacheTag()}:region=${selectedRegion()}:ceiling=${kidsMaxAge() ?: 0}"
+
+    private fun canonicalDetailCacheKey(type: String, rawId: String): String =
+        scopedDetailKey("${normalizeType(type)}:${rawId.trim()}")
+
+    private fun detailDiskKey(key: String): String = "detail_v2:$key"
 
     /**
      * Parses a cached detail row OFF the caller's thread.
@@ -726,10 +740,10 @@ class TmdbRepository private constructor(context: Context) :
      * prefix would make a slim row indistinguishable from a full one that
      * simply never had a cast list.
      */
-    private fun railDetailKey(key: String): String = "railenrich_${TmdbLanguage.cacheTag()}:$key"
+    private fun railDetailKey(key: String): String = "railenrich_v2:$key"
 
     /** Disk key for a bounded hero-projection row (never the full detail key). */
-    private fun heroProjectionDiskKey(key: String): String = "heroproj_${TmdbLanguage.cacheTag()}:$key"
+    private fun heroProjectionDiskKey(key: String): String = "heroproj_v2:$key"
 
     /**
      * Drops one title's cached enriched detail - memory and disk, parked or not
@@ -748,7 +762,7 @@ class TmdbRepository private constructor(context: Context) :
      * working set.
      */
     suspend fun invalidateDetail(tmdbId: Int, type: String) {
-        val key = "${TmdbLanguage.cacheTag()}:${normalizeType(type)}:tmdb:$tmdbId"
+        val key = canonicalDetailCacheKey(type, "tmdb:$tmdbId")
         detailCache.remove(key)
         railDetailCache.remove(key)
         heroProjectionCache.remove(key)
@@ -827,7 +841,12 @@ class TmdbRepository private constructor(context: Context) :
     ): List<StudioItem>? {
         if (cacheKey == null) return load(page)
 
-        val key = "$cacheKey|$page"
+        val metadataLanguage = TmdbLanguage.railLanguageTag()
+        val key = if (metadataLanguage == null) {
+            "$cacheKey|$page"
+        } else {
+            "$cacheKey|lang=$metadataLanguage|$page"
+        }
         val now = System.currentTimeMillis()
         // F1.2 (spec 2026-11-30): while TMDB has told us to wait, the stored
         // page answers however old it is - the alternative is a browse rail that
@@ -875,7 +894,7 @@ class TmdbRepository private constructor(context: Context) :
      * [cachedCollectionRaw] and applies its own rules.
      */
     private val collectionCache =
-        ConcurrentHashMap<Int, Pair<Long, TmdbCollectionDetail>>()
+        ConcurrentHashMap<Int, ConcurrentHashMap<String, Pair<Long, TmdbCollectionDetail>>>()
 
     private val collectionCacheTtlMs = 10L * 60L * 1000L
 
@@ -1831,22 +1850,22 @@ class TmdbRepository private constructor(context: Context) :
             trimmed.all(Char::isDigit) -> trimmed.toIntOrNull()
             else -> null
         }
-        if (tmdbId != null && tmdbId > 0) return "$normalizedType:tmdb:$tmdbId"
+        if (tmdbId != null && tmdbId > 0) return scopedDetailKey("$normalizedType:tmdb:$tmdbId")
         if (lower.startsWith("tvdb:")) {
             val tvdb = trimmed.substringAfter(':').substringBefore(':').trim()
             tmdbFromTvdbMemoryCache["$normalizedType::tvdb:$tvdb"]?.second?.let { known ->
-                return "$normalizedType:tmdb:$known"
+                return scopedDetailKey("$normalizedType:tmdb:$known")
             }
-            return "$normalizedType:tvdb:$tvdb"
+            return scopedDetailKey("$normalizedType:tvdb:$tvdb")
         }
         val imdb = trimmed.substringBefore(':').trim()
         if (imdb.startsWith("tt", ignoreCase = true)) {
             cachedTmdbId(imdb, normalizedType)?.let { known ->
-                return "$normalizedType:tmdb:$known"
+                return scopedDetailKey("$normalizedType:tmdb:$known")
             }
-            return "$normalizedType:imdb:${imdb.lowercase()}"
+            return scopedDetailKey("$normalizedType:imdb:${imdb.lowercase()}")
         }
-        return "$normalizedType:raw:${lower}"
+        return scopedDetailKey("$normalizedType:raw:${lower}")
     }
 
     private suspend fun findAndFetch(
@@ -1965,7 +1984,7 @@ class TmdbRepository private constructor(context: Context) :
         /** Batch A (spec 2026-12-18): the completeness of the answer returned. */
         onCompleteness: ((DetailCompleteness) -> Unit)? = null
     ): TmdbDetail? {
-        val key = "${normalizeType(type)}:$imdbId"
+        val key = canonicalDetailCacheKey(type, imdbId)
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
         // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
@@ -2234,7 +2253,7 @@ class TmdbRepository private constructor(context: Context) :
                 // hit. The disk alias is written for the same reason - it survives
                 // the memory entry being evicted.
                 val tmdbAlias = if (full && result.id > 0) {
-                    "${normalizeType(type)}:tmdb:${result.id}"
+                    canonicalDetailCacheKey(type, "tmdb:${result.id}")
                 } else {
                     null
                 }
@@ -2257,7 +2276,7 @@ class TmdbRepository private constructor(context: Context) :
                         DetailCompleteness.RAIL
                     )
                     if (result.id > 0) {
-                        slimSeedCache["${normalizeType(type)}:tmdb:${result.id}"] =
+                        slimSeedCache[canonicalDetailCacheKey(type, "tmdb:${result.id}")] =
                             CachedDetail(now, projection, DetailCompleteness.RAIL)
                     }
                     cacheJson(
@@ -2840,19 +2859,31 @@ class TmdbRepository private constructor(context: Context) :
      * nothing, and per-call swallowing made them identical. Same split as
      * [searchMoviesOrNull].
      */
-    suspend fun searchPersonOrNull(query: String): List<TmdbSearchPersonResult>? {
+    suspend fun searchPersonPageOrNull(
+        query: String,
+        page: Int = 1
+    ): TmdbSearchPersonResponse? {
         if (apiKey.isBlank()) return null
-        return runCatchingCancellable { api.searchPerson(query, apiKey).results }.getOrNull()
+        return runCatchingCancellable { api.searchPerson(query, apiKey, page = page) }.getOrNull()
     }
+
+    suspend fun searchPersonOrNull(query: String): List<TmdbSearchPersonResult>? =
+        searchPersonPageOrNull(query)?.results
 
     suspend fun searchPerson(query: String): List<TmdbSearchPersonResult> =
         searchPersonOrNull(query).orEmpty()
 
     /** [searchPersonOrNull] for studios/companies. */
-    suspend fun searchCompanyOrNull(query: String): List<TmdbSearchStudioResult>? {
+    suspend fun searchCompanyPageOrNull(
+        query: String,
+        page: Int = 1
+    ): TmdbSearchCompanyResponse? {
         if (apiKey.isBlank()) return null
-        return runCatchingCancellable { api.searchCompany(query, apiKey).results }.getOrNull()
+        return runCatchingCancellable { api.searchCompany(query, apiKey, page = page) }.getOrNull()
     }
+
+    suspend fun searchCompanyOrNull(query: String): List<TmdbSearchStudioResult>? =
+        searchCompanyPageOrNull(query)?.results
 
     suspend fun searchCompany(query: String): List<TmdbSearchStudioResult> =
         searchCompanyOrNull(query).orEmpty()
@@ -2977,17 +3008,25 @@ class TmdbRepository private constructor(context: Context) :
         if (apiKey.isBlank()) return null
 
         val now = System.currentTimeMillis()
+        val language = TmdbLanguage.railLanguageTag()
+        val languageKey = language ?: "en"
 
         return collectionCache[collectionId]
+            ?.get(languageKey)
             ?.takeIf { (storedAt, _) -> now - storedAt < collectionCacheTtlMs }
             ?.second
-            ?: runCatchingCancellable { api.getCollection(collectionId, apiKey) }
+            ?: runCatchingCancellable {
+                api.getCollection(collectionId, apiKey, language = language)
+            }
                 .getOrNull()
                 ?.also { fetched ->
                     if (collectionCache.size > collectionCacheMaxEntries) {
                         collectionCache.clear()
                     }
-                    collectionCache[collectionId] = now to fetched
+                    collectionCache
+                        .getOrPut(collectionId) { ConcurrentHashMap() }
+                        .also { if (it.size > collectionCacheMaxEntries) it.clear() }[languageKey] =
+                        now to fetched
                 }
     }
 
@@ -3161,7 +3200,9 @@ class TmdbRepository private constructor(context: Context) :
         val filters: com.kennyb1201.kbstream.data.kb.KBFilters?,
         /** F4.3 (smoothness round 2): profile/kids-ceiling isolation. */
         val profileId: String? = null,
-        val kidsCeiling: Int? = null
+        val kidsCeiling: Int? = null,
+        /** Browse metadata language; null = Auto/English (legacy key). */
+        val languageTag: String? = null
     )
 
     private val discoverPageInFlight =
@@ -3175,7 +3216,8 @@ class TmdbRepository private constructor(context: Context) :
 
     private fun discoverPageDiskKey(key: DiscoverPageKey): String =
         "discover:${key.mediaType}:${key.page}:${key.sortBy}:${key.filters}:" +
-            "${key.profileId}:${key.kidsCeiling}"
+            "${key.profileId}:${key.kidsCeiling}" +
+            (key.languageTag?.let { ":$it" } ?: "")
 
     /**
      * One raw discover page, from [discoverPageCache] while it is fresh.
@@ -3292,7 +3334,8 @@ class TmdbRepository private constructor(context: Context) :
                 sortBy = sortBy,
                 filters = filters,
                 profileId = ProfileManager.activeProfile.value?.id,
-                kidsCeiling = kidsMaxAge()
+                kidsCeiling = kidsMaxAge(),
+                languageTag = TmdbLanguage.railLanguageTag()
             )
         ) {
             if (isTv) {
@@ -3469,7 +3512,8 @@ class TmdbRepository private constructor(context: Context) :
                 sortBy = sortBy,
                 filters = filters,
                 profileId = ProfileManager.activeProfile.value?.id,
-                kidsCeiling = kidsMaxAge()
+                kidsCeiling = kidsMaxAge(),
+                languageTag = TmdbLanguage.railLanguageTag()
             )
         ) {
             if (isTv) {
@@ -4308,7 +4352,7 @@ class TmdbRepository private constructor(context: Context) :
         if (apiKey.isBlank() || tmdbId <= 0) return null
         val normalized = normalizeType(type)
         val append = if (normalized == "series") TmdbAppend.TV_HERO else TmdbAppend.MOVIE_HERO
-        val key = "$normalized:tmdb:$tmdbId"
+        val key = canonicalDetailCacheKey(type, "tmdb:$tmdbId")
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
         val parked = tmdbReadParked(now)
@@ -4496,7 +4540,7 @@ class TmdbRepository private constructor(context: Context) :
     ): TmdbDetailLookup {
         if (apiKey.isBlank()) return TmdbDetailLookup.Transient
 
-        val key = "${TmdbLanguage.cacheTag()}:${normalizeType(type)}:tmdb:$tmdbId"
+        val key = canonicalDetailCacheKey(type, "tmdb:$tmdbId")
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
         // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
@@ -4752,7 +4796,7 @@ class TmdbRepository private constructor(context: Context) :
         val normalizedType = normalizeType(type)
         // The same key [fetchEnrichedMetaCached] files this id under, so a
         // detail this lookup resolves serves every later caller for free.
-        val key = "$normalizedType:$id"
+        val key = canonicalDetailCacheKey(type, id)
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
         // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
@@ -5075,7 +5119,7 @@ class TmdbRepository private constructor(context: Context) :
         tmdbId: Int,
         type: String
     ): TmdbDetail? {
-        val key = "${TmdbLanguage.cacheTag()}:${normalizeType(type)}:tmdb:$tmdbId"
+        val key = canonicalDetailCacheKey(type, "tmdb:$tmdbId")
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
 
@@ -6064,6 +6108,8 @@ class TmdbRepository private constructor(context: Context) :
     // ------------------------------------------------------------------
 
     /** Kids Mode ceiling of the ACTIVE profile (null = off). */
+    fun currentRegion(): String = selectedRegion()
+
     fun kidsMaxAge(): Int? =
         ProfileManager.activeProfile.value?.kidsMaxAge
 
@@ -6647,10 +6693,16 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     /** [searchPersonOrNull] for keywords: the search rail's sixth wave. */
-    suspend fun searchKeywordsOrNull(query: String): List<TmdbSearchKeywordResult>? {
+    suspend fun searchKeywordsPageOrNull(
+        query: String,
+        page: Int = 1
+    ): TmdbSearchKeywordResponse? {
         if (apiKey.isBlank()) return null
-        return runCatchingCancellable { api.searchKeyword(query, apiKey).results }.getOrNull()
+        return runCatchingCancellable { api.searchKeyword(query, apiKey, page = page) }.getOrNull()
     }
+
+    suspend fun searchKeywordsOrNull(query: String): List<TmdbSearchKeywordResult>? =
+        searchKeywordsPageOrNull(query)?.results
 
 
     /**
@@ -7060,10 +7112,30 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     /** [searchPersonOrNull] for collections. */
-    suspend fun searchCollectionOrNull(query: String): List<TmdbSearchCollectionResult>? {
+    suspend fun searchCollectionPageOrNull(
+        query: String,
+        page: Int = 1
+    ): TmdbSearchCollectionResponse? {
         if (apiKey.isBlank()) return null
-        return runCatchingCancellable { api.searchCollection(query, apiKey).results }.getOrNull()
+        val language = browseLanguage()
+        return runCatchingCancellable {
+            api.searchCollection(query, apiKey, page = page).let { response ->
+                if (language == null) {
+                    response
+                } else {
+                    response.copy(
+                        results = response.results.filter {
+                            it.originalLanguage.isNullOrBlank() ||
+                                it.originalLanguage.equals(language, ignoreCase = true)
+                        }
+                    )
+                }
+            }
+        }.getOrNull()
     }
+
+    suspend fun searchCollectionOrNull(query: String): List<TmdbSearchCollectionResult>? =
+        searchCollectionPageOrNull(query)?.results
 
     suspend fun searchCollection(query: String): List<TmdbSearchCollectionResult> =
         searchCollectionOrNull(query).orEmpty()

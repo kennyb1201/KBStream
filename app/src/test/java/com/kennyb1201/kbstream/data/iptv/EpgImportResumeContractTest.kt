@@ -173,7 +173,7 @@ class EpgImportResumeContractTest {
 
     @Test
     fun `a stop-retry re-attempts only the sources that did not land`() {
-        val loop = worker.substringAfter("epgUrls.forEachIndexed { index, url ->")
+        val loop = worker.substringAfter("epgUrls.mapIndexed { index, url ->")
             .substringBefore("// Bounded per source")
         assertTrue(
             "the skip is gated on the run being a stop-retry and on the source's own stamp",

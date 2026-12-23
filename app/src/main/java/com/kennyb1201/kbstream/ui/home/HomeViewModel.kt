@@ -3757,12 +3757,31 @@ Log.d(
             // all forty" were the same line in the paste.
             SpotlightDiagTrace.billboardWalkStart()
             var endReason: String? = null
+            // Batch E1: hidden titles are excluded DURING the trending walk, so
+            // hiding titles from the pool does not leave the billboard short and
+            // the walk keeps fetching eligible backfill pages.
+            val hiddenTitleKeys =
+                com.kennyb1201.kbstream.data.library.HiddenTitles.keys(getApplication())
+            fun hidden(item: MetaPreview): Boolean =
+                com.kennyb1201.kbstream.data.library.HiddenTitles.hides(
+                    hiddenTitleKeys,
+                    item.type,
+                    item.name,
+                    item.yearOrNull,
+                    item.id
+                )
             while (billboardShouldWalkNextPage(pagesWalked = walked, poolSize = pages.size)) {
                 walked += 1
                 val moviePage = safeSuspend { tmdbRepository.trendingDayPage("movie", walked) }
                 val showPage = safeSuspend { tmdbRepository.trendingDayPage("tv", walked) }
-                moviePage?.kept?.mapTo(movies) { it.toBillboardPreview("movie") }
-                showPage?.kept?.mapTo(shows) { it.toBillboardPreview("series") }
+                moviePage?.kept
+                    ?.map { it.toBillboardPreview("movie") }
+                    ?.filterNot { item -> hidden(item) }
+                    ?.mapTo(movies) { it }
+                showPage?.kept
+                    ?.map { it.toBillboardPreview("series") }
+                    ?.filterNot { item -> hidden(item) }
+                    ?.mapTo(shows) { it }
                 // ONE interleave over everything walked so far, so rank order
                 // holds ACROSS pages (page 1's movies still outrank page 2's)
                 // and the existing de-dupe and cap apply to the whole pool.
@@ -4046,8 +4065,8 @@ Log.d(
         val toWarm = items
             .filter { it.id.isNotBlank() }
             .distinctBy { "${it.type}:${it.id}" }
-            .filter { heroArtPrefetchInFlight.add("${it.type}:${it.id}") }
             .take(heroArtPrefetchLimit)
+            .filter { heroArtPrefetchInFlight.add("${it.type}:${it.id}") }
         if (toWarm.isEmpty()) return
 
         // OFF the main dispatcher (2026-12-04). `viewModelScope` is
@@ -5158,6 +5177,7 @@ Log.d(
                     // streaming from the profile we just left is now stale
                     // and must not republish its rows (loadRailsInternal).
                     railBuildEpoch += 1
+                    clearCatalogVerdictMemo()
                     // ...then cancel it, rather than letting it run its deepen
                     // loops to the end while holding the mutex and the shared
                     // TMDB permits (spec 2026-11-29, F1). Its publishes are
@@ -5318,6 +5338,7 @@ Log.d(
                     railInfo.clear()
                     loadingRails.clear()
                     exhaustedRails.clear()
+                    _railPageTails.value = emptyMap()
                     railSourceOffset.clear()
 
                     _heroMeta.value = null
@@ -5367,6 +5388,7 @@ Log.d(
 
     private fun onKidsCeilingChanged() {
         railBuildEpoch += 1
+        clearCatalogVerdictMemo()
         cancelStaleRailBuild()
         resetKidsSelfHeal()
         rebuildRailsForActiveProfile()
@@ -6572,21 +6594,26 @@ Log.d(
 
         // Every local card claims its title for the active profile, on every
         // pass: this is the only place that knows both the profile and the
-        // titles its history holds. The claim ADDS this profile to the title's
-        // owner set (multi-owner, spec C10/D4) - it no longer takes the title
-        // over from a sibling, so a show two profiles watch stays on both
-        // rails.
-        items
-            .filterNot { item -> isTrackerSourcedCard(item) }
-            .forEach { item ->
+        // titles its history holds. Batch D2: one batched write per publish,
+        // not one whole-map prefs write per card.
+        val owner = activeProfileId?.takeIf { it.isNotBlank() }
+        if (owner != null) {
+            val nowMs = System.currentTimeMillis()
+            val ownersByKey = HashMap<String, Map<String, Long>>()
+            items
+                .filterNot { item -> isTrackerSourcedCard(item) }
+                .forEach { item ->
+                    val key = com.kennyb1201.kbstream.data.history.titleProfileKey(
+                        item.parentType ?: item.showTitle,
+                        item.title
+                    ) ?: return@forEach
+                    ownersByKey[key] = mapOf(owner to nowMs)
+                }
+            if (ownersByKey.isNotEmpty()) {
                 com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-                    .record(
-                        context = getApplication(),
-                        type = item.parentType ?: item.showTitle,
-                        title = item.title,
-                        profileId = activeProfileId
-                    )
+                    .recordAll(getApplication(), ownersByKey)
             }
+        }
 
         return items
     }
@@ -9743,6 +9770,21 @@ Log.d(
     private val exhaustedRails = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val railInfo = java.util.concurrent.ConcurrentHashMap<String, RailInfo>()
 
+    // Batch E2: per-rail tail state for the catalog rails (loading / failed / end).
+    private val _railPageTails = MutableStateFlow<Map<String, RailPageTail>>(emptyMap())
+    val railPageTails: StateFlow<Map<String, RailPageTail>> =
+        _railPageTails.asStateFlow()
+
+    private fun setRailPageTail(railKey: String, tail: RailPageTail?) {
+        val current = _railPageTails.value
+        val next = current.toMutableMap()
+        if (tail == null) next.remove(railKey) else next[railKey] = tail
+        if (next != current) _railPageTails.value = next
+    }
+
+    /** Batch E3: how many consecutive filtered/duplicate pages one load may walk past. */
+    private val MAX_PAGE_CONTINUATION_STEPS = 8
+
     // Next raw source offset per rail: how many catalog items have already
     // been consumed, i.e. the `skip` for the following page.
     //
@@ -10214,6 +10256,7 @@ Log.d(
             return
         }
 
+        setRailPageTail(railKey, RailPageTail.LOADING)
         viewModelScope.launch {
 
             try {
@@ -10222,131 +10265,127 @@ Log.d(
                     _rails.value.firstOrNull { rail ->
                         railKeyOf(rail) == railKey
                     }
-                        ?: return@launch
+                        ?: run {
+                            setRailPageTail(railKey, null)
+                            return@launch
+                        }
 
                 if (
                     currentRail.items.isEmpty()
                 ) {
+                    setRailPageTail(railKey, null)
                     return@launch
                 }
 
                 // Resume from the exact source offset the addon last left
                 // off at, not a rounded-up multiple of 100.
-                val skip =
+                var skip =
                     railSourceOffset[railKey] ?: currentRail.items.size
-
-                val metas =
-                    fetchCatalogThrottled(
-                        baseUrl = info.baseUrl,
-                        type = info.catalogType,
-                        catalogId = info.catalogId,
-                        skip = skip
-                    )
-
-                if (
-                    metas.isEmpty()
-                ) {
-                    // Empty page = the addon has no more items.
-                    exhaustedRails.add(railKey)
-                    return@launch
-                }
-
-                // Advance by what the addon actually returned, so the next
-                // skip lands exactly where this page ended regardless of the
-                // addon's own page size.
-                railSourceOffset[railKey] = skip + metas.size
-
-                val filtered =
-                    if (
-                        info.hideUpcoming
-                    ) {
-                        tmdbRepository.kidsFilterMetas(
-                            applyDigitalAvailabilityFilter(
-                                filterUpcoming(metas)
-                            )
+                var appended = false
+                var exhausted = false
+                var steps = 0
+                // Batch E3: walk past all-filtered and duplicate pages (bounded)
+                // instead of ending the catalog on the first one.
+                while (steps < MAX_PAGE_CONTINUATION_STEPS) {
+                    steps += 1
+                    val metas =
+                        fetchCatalogThrottled(
+                            baseUrl = info.baseUrl,
+                            type = info.catalogType,
+                            catalogId = info.catalogId,
+                            skip = skip
                         )
-                    } else {
-                        tmdbRepository.kidsFilterMetas(metas)
+
+                    if (metas.isEmpty()) {
+                        exhausted = true
+                        break
                     }
 
-                if (
-                    filtered.isEmpty()
-                ) {
-                    return@launch
-                }
+                    // Advance by what the addon actually returned, so the next
+                    // skip lands exactly where this page ended regardless of the
+                    // addon's own page size.
+                    skip += metas.size
+                    railSourceOffset[railKey] = skip
 
-                val existingIds =
-                    _rails.value
-                        .firstOrNull { rail ->
-                            railKeyOf(rail) == railKey
-                        }
-                        ?.items
-                        ?.mapTo(mutableSetOf()) { it.id }
-                        ?: mutableSetOf()
-
-                val deduped =
-                    filtered.filter { it.id !in existingIds }
-
-                if (
-                    deduped.isEmpty()
-                ) {
-                    // Page brought nothing new (dupes / filtered out):
-                    // treat as exhausted so the scroll trigger stops
-                    // re-requesting the same skip offset.
-                    exhaustedRails.add(railKey)
-                    return@launch
-                }
-
-                // Stale-profile guard: the profile changed while this page
-                // was in flight — appending it would mix the old profile's
-                // rows into the new profile's rail of the same key.
-                if (buildEpochAtStart != railBuildEpoch) {
-                    return@launch
-                }
-
-                _rails.value =
-                    _rails.value.map { rail ->
-
+                    val filtered =
                         if (
-                            railKeyOf(rail) == railKey
+                            info.hideUpcoming
                         ) {
-                            rail.copy(
-                                items = rail.items + deduped
+                            tmdbRepository.kidsFilterMetas(
+                                applyDigitalAvailabilityFilter(
+                                    filterUpcoming(metas)
+                                )
                             )
                         } else {
-                            rail
+                            tmdbRepository.kidsFilterMetas(metas)
+                        }
+
+                    if (filtered.isEmpty()) continue
+
+                    val existingIds =
+                        _rails.value
+                            .firstOrNull { rail ->
+                                railKeyOf(rail) == railKey
+                            }
+                            ?.items
+                            ?.mapTo(mutableSetOf()) { it.id }
+                            ?: mutableSetOf()
+
+                    val deduped =
+                        filtered.filter { it.id !in existingIds }
+
+                    if (deduped.isEmpty()) continue
+
+                    // Stale-profile guard: the profile changed while this page
+                    // was in flight — appending it would mix the old profile's
+                    // rows into the new profile's rail of the same key.
+                    if (buildEpochAtStart != railBuildEpoch) {
+                        setRailPageTail(railKey, null)
+                        return@launch
+                    }
+
+                    _rails.value =
+                        _rails.value.map { rail ->
+
+                            if (
+                                railKeyOf(rail) == railKey
+                            ) {
+                                rail.copy(
+                                    items = rail.items + deduped
+                                )
+                            } else {
+                                rail
+                            }
+                        }
+
+                    appended = true
+
+                    if (
+                        info.landscapeCards
+                    ) {
+                        viewModelScope.launch {
+                            applyLandscapeArt(
+                                railKey = railKey,
+                                items = deduped,
+                                buildEpoch = buildEpochAtStart
+                            )
                         }
                     }
 
-                // The page's cards now paint straight away and their artwork
-                // lands behind them, exactly as a whole rail's does (see
-                // applyLandscapeArt). Resolving it first meant the viewer's
-                // scroll sat waiting on TMDB before the new items appeared at
-                // all - the wrong way round, because the items are what the
-                // scroll asked for. Launched, not awaited, so the page's
-                // bookkeeping below still happens on this pass.
-                if (
-                    info.landscapeCards
-                ) {
-                    viewModelScope.launch {
-                        applyLandscapeArt(
-                            railKey = railKey,
-                            items = deduped,
-                            buildEpoch = buildEpochAtStart
-                        )
+                    if (
+                        currentRail.items.size + deduped.size >= MAX_RAIL_ITEMS
+                    ) {
+                        exhausted = true
                     }
+
+                    break
                 }
 
-                // Runaway guard: an addon that ignores `skip` is already
-                // stopped by the identical-page check above (its repeat page
-                // dedupes to nothing). This is the second net - an addon that
-                // keeps emitting brand-new items forever must not grow a rail
-                // without bound either. Past the cap the rail stops paging;
-                // the catalog grid stays openable from what loaded.
-                if (
-                    currentRail.items.size + deduped.size >= MAX_RAIL_ITEMS
-                ) {
+                if (exhausted || !appended) {
                     exhaustedRails.add(railKey)
+                    setRailPageTail(railKey, RailPageTail.END)
+                } else {
+                    setRailPageTail(railKey, null)
                 }
 
                 requestWatchedRefreshAfterPage()
@@ -10361,6 +10400,7 @@ Log.d(
                     "page load failed rail=$railKey: ${e.message}",
                     e
                 )
+                setRailPageTail(railKey, RailPageTail.FAILED)
             } finally {
 
                 loadingRails.remove(railKey)
@@ -11066,7 +11106,10 @@ Log.d(
 
         // ONE row per show: a show has exactly one next unaired episode, so a
         // second row for it is the duplicate the rail was showing.
-        return selectUpcomingPerShow(rows).sortedBy { it.airDateEpochMs }
+        // Batch G2: the merged Upcoming rail is capped at 50 total, nearest airing first.
+        return selectUpcomingPerShow(rows)
+            .sortedBy { it.airDateEpochMs }
+            .take(MAX_UPCOMING_TOTAL_ITEMS)
     }
 
     /**
@@ -15264,14 +15307,9 @@ Log.d(
         val items =
             buildInRecencyBatches(
                 items = snapshot.shows
-                    .filter { show -> show.episodes.isNotEmpty() }
-                    // The newest shows first, and only so many of them: the
-                    // feed is newest-first, and the 19:55 TCL paste shows what
-                    // the whole history costs there - `cwFeed: feed=BINGECAT
-                    // launched=+724ms arrived=+113544ms cards=227`, 113 seconds
-                    // for one leg on a 1.7GB box, while the rail had already
-                    // painted its cards 110 seconds earlier.
-                    .take(MAX_BINGECAT_UP_NEXT_SHOWS),
+                    .filter { show -> show.episodes.isNotEmpty() },
+                // Batch G1: no BingeCat leg cap - a show ranked past 40 reaches
+                // Continue Watching. The build stays incremental via onPartial.
                 concurrency = BINGECAT_UP_NEXT_CONCURRENCY,
                 build = { show ->
                     buildTrackerNextEpisodeUpNextItem(
@@ -19017,6 +19055,7 @@ private suspend fun calculateEpisodesRemaining(
                 railInfo.clear()
                 loadingRails.clear()
                 exhaustedRails.clear()
+                _railPageTails.value = emptyMap()
                 railSourceOffset.clear()
                 closeCatalogGrid()
 
@@ -19041,6 +19080,13 @@ private suspend fun calculateEpisodesRemaining(
                         .value
                         .associateBy { it.id }
 
+                // Batch D3: hidden addon catalogs are skipped before any fetch,
+                // verdict or snapshot work. Unhiding bumps hiddenRevision and
+                // triggers a fresh build.
+                val hiddenArrangementKeys =
+                    com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                        .get(getApplication<Application>())
+                        .hiddenSet
                 val pendingCatalogs =
                     addonManager
                         .getHomeCatalogConfigurations()
@@ -19072,6 +19118,17 @@ private suspend fun calculateEpisodesRemaining(
                                 addon.manifestUrl
                                     .removeSuffix("manifest.json")
                                     .removeSuffix("/")
+
+                            val arrangementKey =
+                                com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                                    .addonKeyFromManifest(
+                                        addon.manifestUrl,
+                                        configuration.catalog.type,
+                                        configuration.catalog.id
+                                    )
+                            if (arrangementKey in hiddenArrangementKeys) {
+                                return@mapNotNull null
+                            }
 
                             PendingCatalogLoad(
                                 addonName = addon.displayName,
@@ -19120,7 +19177,9 @@ private suspend fun calculateEpisodesRemaining(
                 val catalogSnapshotScope =
                     HomeCatalogSnapshot.scopeOf(
                         profileId = profileIdAtStart.orEmpty(),
-                        kidsCeiling = tmdbRepository.kidsMaxAge() != null
+                        kidsCeiling = tmdbRepository.kidsMaxAge() != null,
+                        ceiling = tmdbRepository.kidsMaxAge(),
+                        languageTag = AppLanguage.preferredContentLanguage(getApplication())
                     )
                 // Timed, and OFF the main thread (spec 2026-11-24, F5). This is
                 // the one segment between the pinned paint and the catalog
@@ -19348,7 +19407,8 @@ private suspend fun calculateEpisodesRemaining(
                                     landscapeCards,
                                     verdictsBehind,
                                     hidden = hidden,
-                                    skipped = skippedPinnedKeys
+                                    skipped = skippedPinnedKeys,
+                                    forceRefresh = forceRefresh
                                 )
                                 loadPinnedGuestRails(
                                     rails,
@@ -19364,7 +19424,8 @@ private suspend fun calculateEpisodesRemaining(
                                     landscapeCards,
                                     verdictsBehind,
                                     hidden = hidden,
-                                    skipped = skippedPinnedKeys
+                                    skipped = skippedPinnedKeys,
+                                    forceRefresh = forceRefresh
                                 )
                             }
                             if (skippedPinnedKeys.isNotEmpty()) {
@@ -19534,7 +19595,8 @@ private suspend fun calculateEpisodesRemaining(
                                     landscapeCards,
                                     buildEpochAtStart,
                                     onFetchFailure = { catalogFetchFailures.incrementAndGet() },
-                                    verdictJobs = catalogVerdictJobs
+                                    verdictJobs = catalogVerdictJobs,
+                                    forceRefresh = forceRefresh
                                 )?.let { rail ->
 
                                     // No wait on the pinned batch any more: it
@@ -19978,7 +20040,8 @@ private suspend fun calculateEpisodesRemaining(
         onFetchFailure: (() -> Unit)? = null,
         /** The verdict pass this row launches behind its publish, collected by
          *  the build so the snapshot can be written from its answer. */
-        verdictJobs: MutableList<kotlinx.coroutines.Job>? = null
+        verdictJobs: MutableList<kotlinx.coroutines.Job>? = null,
+        forceRefresh: Boolean = false
     ): Rail? {
 
         // First page: whatever the addon returns for skip=0 (its own page
@@ -20002,7 +20065,8 @@ private suspend fun calculateEpisodesRemaining(
                     baseUrl = pending.baseUrl,
                     type = pending.catalogType,
                     catalogId = pending.catalogId,
-                    skip = 0
+                    skip = 0,
+                    forceNetwork = forceRefresh
                 )
             } catch (e: Exception) {
 
@@ -20077,6 +20141,19 @@ private suspend fun calculateEpisodesRemaining(
             (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { it.id }
 
         val railKey = railKeyOf(pending.addonName, pending.catalogId, pending.catalogType)
+        // Kids profiles block the first publish on the ceiling verdict; adult
+        // profiles keep the fast publish and let the verdict correct the row in
+        // place. This is the only case allowed to hold the first page.
+        val ceilingSet = tmdbRepository.kidsMaxAge() != null
+        if (ceilingSet) {
+            filterCatalogRowBehind(
+                railKey = railKey,
+                metas = metas,
+                hideUpcoming = hideUpcoming,
+                buildEpoch = buildEpoch
+            )
+            if (buildEpoch != railBuildEpoch) return null
+        }
         val visible = withCatalogVerdicts(railKey, distinct)
 
         if (
@@ -20127,15 +20204,17 @@ private suspend fun calculateEpisodesRemaining(
         // Launched here because the pass is suspending: the catalog rows never
         // read its answer, they only want the screen corrected - and the
         // snapshot, which must not remember a title this pass hid.
-        val verdictJob = viewModelScope.launch {
-            filterCatalogRowBehind(
-                railKey = railKey,
-                metas = metas,
-                hideUpcoming = hideUpcoming,
-                buildEpoch = buildEpoch
-            )
+        if (!ceilingSet) {
+            val verdictJob = viewModelScope.launch {
+                filterCatalogRowBehind(
+                    railKey = railKey,
+                    metas = metas,
+                    hideUpcoming = hideUpcoming,
+                    buildEpoch = buildEpoch
+                )
+            }
+            verdictJobs?.add(verdictJob)
         }
-        verdictJobs?.add(verdictJob)
 
         return rail
     }
@@ -20199,7 +20278,8 @@ private suspend fun calculateEpisodesRemaining(
         val askedNow =
             (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { it.id }
         val askedIds = askedNow.map { meta -> meta.id }.toSet()
-        val verdictKey = "$railKey|$hideUpcoming"
+        val verdictScope = ensureCatalogVerdictScope()
+        val verdictKey = "$verdictScope|$railKey|$hideUpcoming"
         catalogVerdictAsked[verdictKey]?.let { prior ->
             if (prior == askedIds) {
                 PerfTrace.recordCount("home.catalogVerdictReuse", 1L)
@@ -20300,17 +20380,50 @@ private suspend fun calculateEpisodesRemaining(
      *
      * A rail whose ids did not move cannot have a different verdict, so the pass
      * is skipped for it and `catalogHiddenIds` is handed back as the answer. The
-     * key carries the hide-upcoming switch, because that switch changes the
-     * question.
+     * key carries the hide-upcoming switch, the profile, ceiling, language filter
+     * and release-date day, because each changes the question.
      */
     private val catalogVerdictAsked =
         java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    /** The scope the verdict memos above were filled under. */
+    private val catalogVerdictScopeKey =
+        java.util.concurrent.atomic.AtomicReference("")
+
+    /**
+     * Profile, ceiling, language filter and local release-date day all change the
+     * verdict answer. A scope change drops both memos so neither an adult's
+     * hides nor a kids profile's ceiling can leak across the boundary.
+     */
+    @Synchronized
+    private fun ensureCatalogVerdictScope(): String {
+        val profileId =
+            com.kennyb1201.kbstream.data.sync.ProfileManager
+                .activeProfile.value?.id.orEmpty()
+        val ceiling = tmdbRepository.kidsMaxAge()?.toString().orEmpty()
+        val language = tmdbRepository.browseLanguage().orEmpty()
+        val day = LocalDate.now(ZoneId.systemDefault()).toEpochDay().toString()
+        val scope = "$profileId|ceil=$ceiling|lang=$language|day=$day"
+        if (catalogVerdictScopeKey.getAndSet(scope) != scope) {
+            catalogVerdictAsked.clear()
+            catalogHiddenIds.clear()
+        }
+        return scope
+    }
+
+    @Synchronized
+    private fun clearCatalogVerdictMemo() {
+        catalogVerdictScopeKey.set("")
+        catalogVerdictAsked.clear()
+        catalogHiddenIds.clear()
+    }
 
     /** [items] with the verdict pass's hides applied, when it has any for [railKey]. */
     private fun withCatalogVerdicts(
         railKey: String,
         items: List<MetaPreview>
     ): List<MetaPreview> {
+        ensureCatalogVerdictScope()
         val hidden = catalogHiddenIds[railKey] ?: return items
         if (hidden.isEmpty()) return items
         return items.filterNot { meta -> meta.id in hidden }
@@ -20324,7 +20437,8 @@ private suspend fun calculateEpisodesRemaining(
         maxItems: Int = Int.MAX_VALUE,
         // The pinned batch spends its own reserved permits (see
         // [pinnedCatalogSemaphore]); every other caller shares the fan-out's.
-        pinned: Boolean = false
+        pinned: Boolean = false,
+        forceNetwork: Boolean = false
     ): List<MetaPreview> {
 
         val permits = if (pinned) pinnedCatalogSemaphore else catalogRequestSemaphore
@@ -20336,7 +20450,8 @@ private suspend fun calculateEpisodesRemaining(
                     baseUrl = baseUrl,
                     type = type,
                     catalogId = catalogId,
-                    skip = skip
+                    skip = skip,
+                    forceRefresh = forceNetwork
                 ).take(maxItems)
             }
     }
@@ -21106,6 +21221,9 @@ private suspend fun calculateEpisodesRemaining(
         // trending rows (see [KidsTrendingRailRules]). Only the query differs
         // between them — the TMDB mapping, the digital-release/ceiling
         // pipeline and the Rail build below are one block for all six.
+        // Batch G3: kids rails follow the app language's browse/original-language
+        // leg, exactly like catalog rails. Auto/English keeps the old "en".
+        val kidsLanguage = tmdbRepository.browseLanguage()
         val queries = listOf(
             KidsRailQuery(
                 mediaType = "movie",
@@ -21122,11 +21240,9 @@ private suspend fun calculateEpisodesRemaining(
                     withGenres = "16|10751",
                     voteCountGte = 20,
                     releaseDateGte = "1970-01-01",
-                    // English-original only, server-side (with_original_language):
-                    // a French animated film with an English dub is still a
-                    // foreign title in this row, and filtering at the discover
-                    // level means it never enters the pipeline at all.
-                    withOriginalLanguage = "en"
+                    // App-language original-language filter, server-side
+                    // (with_original_language), same leg as catalog rails.
+                    withOriginalLanguage = kidsLanguage
                 )
             ),
             KidsRailQuery(
@@ -21140,12 +21256,12 @@ private suspend fun calculateEpisodesRemaining(
                     withGenres = "10762|16",
                     voteCountGte = 20,
                     releaseDateGte = "1970-01-01",
-                    // English-original only - see the movie query above.
-                    withOriginalLanguage = "en"
+                    // App-language original-language filter - see the movie query above.
+                    withOriginalLanguage = kidsLanguage
                 )
             )
-        ) + KidsNewRailRules.queries(LocalDate.now()) +
-            KidsTrendingRailRules.queries(LocalDate.now())
+        ) + KidsNewRailRules.queries(LocalDate.now(), kidsLanguage) +
+            KidsTrendingRailRules.queries(LocalDate.now(), kidsLanguage)
 
         // A hidden row is skipped before any request, so all six hidden means the
         // leg makes no TMDB discover call at all (spec 2026-11-29). A visible row
@@ -21663,11 +21779,17 @@ private suspend fun calculateEpisodesRemaining(
             catalogs.map { catalog ->
                 async {
                     try {
+                        val baseFilters = catalog.effectiveFilters()
+                        val filters = if (language != null) {
+                            baseFilters.copy(withOriginalLanguage = language)
+                        } else {
+                            baseFilters
+                        }
                         val items = tmdbRepository.discoverKB(
                             mediaType = catalog.mediaType,
                             page = 1,
                             sortBy = catalog.tmdbSortKey(),
-                            filters = catalog.effectiveFilters()
+                            filters = filters
                         ).orEmpty()
                             .let { list ->
                                 if (language == null) {
@@ -21790,7 +21912,8 @@ private suspend fun calculateEpisodesRemaining(
         /** The built-in keys the viewer hid (read once per batch, see the caller). */
         hidden: Set<String>,
         /** Diagnostic only: this leg's skipped keys, for the batch's log line. */
-        skipped: MutableList<String>
+        skipped: MutableList<String>,
+        forceRefresh: Boolean = false
     ) {
 
         // Language-partitioned feed base URL; Auto/English resolve to the
@@ -21840,7 +21963,8 @@ private suspend fun calculateEpisodesRemaining(
                                     type = type,
                                     catalogId = catalogId,
                                     skip = 0,
-                                    pinned = true
+                                    pinned = true,
+                                    forceNetwork = forceRefresh
                                 )
 
                             if (
@@ -21853,7 +21977,8 @@ private suspend fun calculateEpisodesRemaining(
                                     type = type,
                                     catalogId = catalogId,
                                     skip = 0,
-                                    pinned = true
+                                    pinned = true,
+                                    forceNetwork = forceRefresh
                                 )
                             }
 
@@ -22248,6 +22373,14 @@ private suspend fun calculateEpisodesRemaining(
         observeAddonChanges()
 
         observeCustomCatalogChanges()
+
+        viewModelScope.launch {
+            com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                .hiddenRevision
+                .collect { revision ->
+                    if (revision > 0) loadRails(forceRefresh = true)
+                }
+        }
 
         loadRails()
 
@@ -22984,8 +23117,8 @@ private suspend fun calculateEpisodesRemaining(
          * the forty most recently watched. A show past forty keeps its row in
          * the history; it simply does not buy a lookup this pass.
          */
-        private const val MAX_BINGECAT_UP_NEXT_SHOWS =
-            40
+        /** Batch G2: how many upcoming episodes the merged rail may hold. */
+        private const val MAX_UPCOMING_TOTAL_ITEMS = 50
 
         private const val PERIODIC_SIMKL_REFRESH_MS =
             15 * 60 * 1000L

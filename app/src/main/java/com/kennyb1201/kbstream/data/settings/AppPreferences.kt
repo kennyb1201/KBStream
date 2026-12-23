@@ -347,6 +347,10 @@ object AppPreferences {
     private const val KEY_SPORTS_LEAGUE_ORDER = "sports_league_order"
     private const val KEY_SPORTS_FAVORITE_TEAMS = "sports_favorite_teams"
     private const val KEY_SPORTS_GAME_REMINDERS = "sports_game_reminders"
+    private const val KEY_SPORTS_PLACE_LEAGUE = "sports_hub_place_league"
+    private const val KEY_SPORTS_PLACE_VIEW = "sports_hub_place_view"
+    private const val KEY_SPORTS_PLACE_DAY = "sports_hub_place_day"
+    private const val KEY_SPORTS_PLACE_DAY_STAMP = "sports_hub_place_day_stamp"
     // Which settings pane to reopen on, by SettingsPane name. Device-local on
     // purpose: the pane someone was last reading says nothing about the
     // account, and syncing it would drag a phone's "Data & Backup" onto the TV.
@@ -3334,6 +3338,49 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
+    // ── Pick something choices (per profile, synced TV/phone) ─────────
+    private const val KEY_PICKER_RUNTIME = "picker_runtime"
+    private const val KEY_PICKER_MOOD = "picker_mood"
+    private const val KEY_PICKER_SOURCES = "picker_sources"
+    private const val KEY_COLLECTION_SORT = "collection_sort"
+
+    fun getCollectionSort(context: Context): com.kennyb1201.kbstream.ui.collection.CollectionSort =
+        com.kennyb1201.kbstream.ui.collection.CollectionSort.fromName(
+            prefs(context).getString(KEY_COLLECTION_SORT, null)
+        )
+
+    fun setCollectionSort(
+        context: Context,
+        value: com.kennyb1201.kbstream.ui.collection.CollectionSort
+    ) {
+        prefs(context).edit().putString(KEY_COLLECTION_SORT, value.name).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getPickerRuntime(context: Context): String? =
+        prefs(context).getString(KEY_PICKER_RUNTIME, null)
+
+    fun setPickerRuntime(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_PICKER_RUNTIME, value).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getPickerMood(context: Context): String? =
+        prefs(context).getString(KEY_PICKER_MOOD, null)
+
+    fun setPickerMood(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_PICKER_MOOD, value).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getPickerSources(context: Context): String? =
+        prefs(context).getString(KEY_PICKER_SOURCES, null)
+
+    fun setPickerSources(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_PICKER_SOURCES, value).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
     // ── Whole-app language (per profile, synced, default Auto) ───────
     //
     // Auto returns "" and leaves every existing behaviour byte-identical.
@@ -3690,6 +3737,52 @@ object AppPreferences {
     fun getSportsGameReminders(context: Context): Boolean =
         prefs(context).getBoolean(KEY_SPORTS_GAME_REMINDERS, true)
 
+    /** Profile-scoped sports reads for the reminder worker (every profile is covered). */
+    fun getSportsEnabledLeaguesForProfile(context: Context, profileId: String): Set<String> =
+        readSportsSet(prefs(context, profileId), KEY_SPORTS_LEAGUES)
+            ?: com.kennyb1201.kbstream.data.sports.SportsLeagues.DEFAULT_ENABLED
+
+    fun getSportsFavoriteTeamsForProfile(context: Context, profileId: String): Set<String> =
+        readSportsSet(prefs(context, profileId), KEY_SPORTS_FAVORITE_TEAMS).orEmpty()
+
+    fun getSportsGameRemindersForProfile(context: Context, profileId: String): Boolean =
+        prefs(context, profileId).getBoolean(KEY_SPORTS_GAME_REMINDERS, true)
+
+    fun getSportsPlaceLeagueForProfile(context: Context, profileId: String): String =
+        prefs(context, profileId).getString(KEY_SPORTS_PLACE_LEAGUE, "").orEmpty()
+
+    fun getSportsPlaceViewForProfile(context: Context, profileId: String): String =
+        prefs(context, profileId).getString(KEY_SPORTS_PLACE_VIEW, "").orEmpty()
+
+    fun getSportsPlaceDayForProfile(context: Context, profileId: String): Int =
+        prefs(context, profileId).getInt(KEY_SPORTS_PLACE_DAY, 0)
+
+    fun getSportsPlaceDayStampForProfile(context: Context, profileId: String): String =
+        prefs(context, profileId).getString(KEY_SPORTS_PLACE_DAY_STAMP, "").orEmpty()
+
+    /** The last hub place left on this profile: league/tab, view and day. */
+    fun getSportsPlaceLeague(context: Context): String =
+        prefs(context).getString(KEY_SPORTS_PLACE_LEAGUE, "").orEmpty()
+
+    fun getSportsPlaceView(context: Context): String =
+        prefs(context).getString(KEY_SPORTS_PLACE_VIEW, "").orEmpty()
+
+    fun getSportsPlaceDay(context: Context): Int =
+        prefs(context).getInt(KEY_SPORTS_PLACE_DAY, 0)
+
+    fun getSportsPlaceDayStamp(context: Context): String =
+        prefs(context).getString(KEY_SPORTS_PLACE_DAY_STAMP, "").orEmpty()
+
+    fun setSportsPlace(context: Context, leaguePath: String, viewName: String, dayOffset: Int) {
+        prefs(context).edit()
+            .putString(KEY_SPORTS_PLACE_LEAGUE, leaguePath)
+            .putString(KEY_SPORTS_PLACE_VIEW, viewName)
+            .putInt(KEY_SPORTS_PLACE_DAY, dayOffset)
+            .putString(KEY_SPORTS_PLACE_DAY_STAMP, java.time.LocalDate.now().toString())
+            .apply()
+        syncDisplayPrefsBlob(context)
+    }
+
     fun setSportsGameReminders(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_SPORTS_GAME_REMINDERS, enabled).apply()
         // Publishes the answer for the account, exactly as the three siblings
@@ -3709,7 +3802,10 @@ object AppPreferences {
      * change is invisible to an upgrading install.
      */
     private fun readSportsSet(context: Context, key: String): Set<String>? =
-        when (val raw = prefs(context).all[key]) {
+        readSportsSet(prefs(context), key)
+
+    private fun readSportsSet(prefs: SharedPreferences, key: String): Set<String>? =
+        when (val raw = prefs.all[key]) {
             is String -> raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
             is Set<*> -> raw.filterIsInstance<String>().toSet()
             else -> null

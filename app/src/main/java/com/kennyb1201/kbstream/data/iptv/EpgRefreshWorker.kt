@@ -10,6 +10,9 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.work.WorkPolicies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
@@ -424,10 +427,11 @@ class EpgRefreshWorker(
         // the same key.
         prefs.edit().putLong(KEY_EPG_ATTEMPT_AT, now).apply()
 
-        var imported = 0
+        val importedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val stateLock = Any()
         // What each source did, for the pass's own verdict (spec 2026-11-14,
-        // F1c). Collected as the loop runs, so a pass WorkManager stops still
-        // reports how far it got (onStopped reads the copy below).
+        // F1c). Collected as the sources finish, so a pass WorkManager stops
+        // still reports how far it got (onStopped reads the copy below).
         val results = mutableListOf<EpgRefreshDiagnostics.SourceResult>()
         // What one source may spend. A single configured source gets the job's
         // own window rather than the eight minutes that exist to share it (see
@@ -438,123 +442,138 @@ class EpgRefreshWorker(
         // stamping writes the live map, and the skip decision is about the map
         // as the stopped pass left it.
         val stampsAtStart = GuideSourceStamps.read(prefs)
-        epgUrls.forEachIndexed { index, url ->
-            val sourceIndex = index + 1
-            // A stop-retry only re-attempts what did not land. The stopped pass
-            // stamped every source it stored, so a fresh stamp is proof this
-            // run has nothing to gain from downloading it again.
-            if (
-                stopRetry && WorkPolicies.epgSourceAlreadyLanded(
-                    stampMs = stampsAtStart[url] ?: 0L,
-                    nowMs = now
-                )
-            ) {
-                results += EpgRefreshDiagnostics.SourceResult(
-                    sourceIndex,
-                    EpgRefreshDiagnostics.SourceOutcome.SKIPPED
-                )
-                stoppedSources = results.toList()
-                Log.i(
-                    TAG,
-                    "GUIDE REFRESH SKIPPED source=${Redaction.url(url)} (landed in the stopped pass)"
-                )
-                return@forEachIndexed
-            }
-            inFlightIndex = sourceIndex
-            inFlightUrl = url
-            inFlightCheckpoint = checkpointFor(url)
-            // Bounded per source, so one wedged source cannot spend the pass's
-            // whole window on its own (see
-            // WorkPolicies.GUIDE_SOURCE_BUDGET_MS). A source that runs out of
-            // budget is not a success - it must not write the freshness marker
-            // for a guide it never stored - but it is not the run's failure
-            // either: the sources after it still import.
-            runCatchingCancellable { importWithinBudget(repository, url, perSourceBudgetMs) }
-                .onSuccess { outcome ->
-                    if (outcome is GuideImportOutcome.Imported && outcome.resumed) {
-                        resumedThisPass = true
-                    }
-                    // LANDED only: a `304`, a refused empty feed and a
-                    // zero-program promote all complete without throwing, and
-                    // treating them as an import is what stamped the guide
-                    // fresh on a pass that stored nothing - the suppression that
-                    // kept a blank guide blank until a manual reimport. See
-                    // GuideImportOutcome.landed.
-                    if (outcome != null && outcome.landed) {
-                        imported++
-                        // Recorded PER SOURCE, and the global marker is then
-                        // re-derived as the OLDEST source stamp (see
-                        // [stampImportedSource]). Per source, because a worker
-                        // killed mid-pass must keep the credit for a source it
-                        // really stored - each has its own 8-minute budget and
-                        // two slow ones exceed the job's window. Oldest, because
-                        // stamping the SHARED key per source made "source B
-                        // failed" invisible: A's stamp marked the whole set
-                        // fresh for the full 12 h window, so B's channels had no
-                        // programs until the day's next pass.
-                        stampImportedSource(prefs, url, epgUrls)
-                        results += EpgRefreshDiagnostics.SourceResult(
-                            sourceIndex,
-                            EpgRefreshDiagnostics.SourceOutcome.LANDED
+        // I4: sources run in parallel with a bounded budget each. One dead
+        // source cannot delay a healthy sibling; its own result records the
+        // timeout/failure, and the rest still land.
+        kotlinx.coroutines.coroutineScope {
+            epgUrls.mapIndexed { index, url ->
+                async {
+                    val sourceIndex = index + 1
+                    // A stop-retry only re-attempts what did not land. The stopped pass
+                    // stamped every source it stored, so a fresh stamp is proof this
+                    // run has nothing to gain from downloading it again.
+                    if (
+                        stopRetry && WorkPolicies.epgSourceAlreadyLanded(
+                            stampMs = stampsAtStart[url] ?: 0L,
+                            nowMs = now
                         )
-                    } else if (outcome != null) {
-                        results += EpgRefreshDiagnostics.SourceResult(
-                            sourceIndex,
-                            EpgRefreshDiagnostics.SourceOutcome.NOT_LANDED
-                        )
-                        // Not an error - the source answered and had nothing to
-                        // store (or honoured a 304 over an empty guide). Named
-                        // so an empty run is not a silent zero: the importer's
-                        // own refusal line explains the cause.
+                    ) {
+                        synchronized(stateLock) {
+                            results += EpgRefreshDiagnostics.SourceResult(
+                                sourceIndex,
+                                EpgRefreshDiagnostics.SourceOutcome.SKIPPED
+                            )
+                            stoppedSources = results.sortedBy { it.sourceIndex }
+                        }
                         Log.i(
                             TAG,
-                            "GUIDE REFRESH NOT LANDED source=${Redaction.url(url)} " +
-                                "outcome=${outcome.javaClass.simpleName}"
+                            "GUIDE REFRESH SKIPPED source=${Redaction.url(url)} (landed in the stopped pass)"
                         )
-                    } else {
-                        // null is the per-source budget expiring: the import was
-                        // abandoned mid-parse. It used to be a log line and
-                        // nothing else, which is the candidate this spec asks
-                        // the paste to expose.
-                        results += EpgRefreshDiagnostics.SourceResult(
-                            sourceIndex,
-                            EpgRefreshDiagnostics.SourceOutcome.TIMEOUT,
-                            // Where the cut landed. `saving` is the single
-                            // re-key transaction (a minute or more on a guide
-                            // this size) and `reading` is the download plus
-                            // parse - the difference between "one minute
-                            // short" and "needs a window no worker has".
-                            detail = guideCutDetail()
-                        )
+                        return@async
                     }
+                    inFlightIndex = sourceIndex
+                    inFlightUrl = url
+                    inFlightCheckpoint = checkpointFor(url)
+                    // Bounded per source, so one wedged source cannot spend the pass's
+                    // whole window on its own (see
+                    // WorkPolicies.GUIDE_SOURCE_BUDGET_MS). A source that runs out of
+                    // budget is not a success - it must not write the freshness marker
+                    // for a guide it never stored - but it is not the run's failure
+                    // either: the sources after it still import.
+                    runCatchingCancellable { importWithinBudget(repository, url, perSourceBudgetMs) }
+                        .onSuccess { outcome ->
+                            synchronized(stateLock) {
+                                if (outcome is GuideImportOutcome.Imported && outcome.resumed) {
+                                    resumedThisPass = true
+                                }
+                                // LANDED only: a `304`, a refused empty feed and a
+                                // zero-program promote all complete without throwing, and
+                                // treating them as an import is what stamped the guide
+                                // fresh on a pass that stored nothing - the suppression that
+                                // kept a blank guide blank until a manual reimport. See
+                                // GuideImportOutcome.landed.
+                                if (outcome != null && outcome.landed) {
+                                    importedCount.incrementAndGet()
+                                    // Recorded PER SOURCE, and the global marker is then
+                                    // re-derived as the OLDEST source stamp (see
+                                    // [stampImportedSource]). Per source, because a worker
+                                    // killed mid-pass must keep the credit for a source it
+                                    // really stored - each has its own 8-minute budget and
+                                    // two slow ones exceed the job's window. Oldest, because
+                                    // stamping the SHARED key per source made "source B
+                                    // failed" invisible: A's stamp marked the whole set
+                                    // fresh for the full 12 h window, so B's channels had no
+                                    // programs until the day's next pass.
+                                    stampImportedSource(prefs, url, epgUrls)
+                                    results += EpgRefreshDiagnostics.SourceResult(
+                                        sourceIndex,
+                                        EpgRefreshDiagnostics.SourceOutcome.LANDED
+                                    )
+                                } else if (outcome != null) {
+                                    results += EpgRefreshDiagnostics.SourceResult(
+                                        sourceIndex,
+                                        EpgRefreshDiagnostics.SourceOutcome.NOT_LANDED
+                                    )
+                                    // Not an error - the source answered and had nothing to
+                                    // store (or honoured a 304 over an empty guide). Named
+                                    // so an empty run is not a silent zero: the importer's
+                                    // own refusal line explains the cause.
+                                    Log.i(
+                                        TAG,
+                                        "GUIDE REFRESH NOT LANDED source=${Redaction.url(url)} " +
+                                            "outcome=${outcome.javaClass.simpleName}"
+                                    )
+                                } else {
+                                    // null is the per-source budget expiring: the import was
+                                    // abandoned mid-parse. It used to be a log line and
+                                    // nothing else, which is the candidate this spec asks
+                                    // the paste to expose.
+                                    results += EpgRefreshDiagnostics.SourceResult(
+                                        sourceIndex,
+                                        EpgRefreshDiagnostics.SourceOutcome.TIMEOUT,
+                                        // Where the cut landed. `saving` is the single
+                                        // re-key transaction (a minute or more on a guide
+                                        // this size) and `reading` is the download plus
+                                        // parse - the difference between "one minute
+                                        // short" and "needs a window no worker has".
+                                        detail = guideCutDetail()
+                                    )
+                                }
+                            }
+                        }
+                        .onFailure { error ->
+                            if (error is kotlinx.coroutines.CancellationException) throw error
+                            synchronized(stateLock) {
+                                results += EpgRefreshDiagnostics.SourceResult(
+                                    sourceIndex,
+                                    EpgRefreshDiagnostics.SourceOutcome.FAILED,
+                                    // The class only: a message can carry the source URL.
+                                    error::class.java.simpleName
+                                )
+                                stoppedSources = results.sortedBy { it.sourceIndex }
+                                stoppedImported = importedCount.get()
+                            }
+                            Log.w(
+                                TAG,
+                                "GUIDE REFRESH FAILED source=${Redaction.url(url)}",
+                                Redaction.throwable(error)
+                            )
+                        }
                 }
-                .onFailure { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    results += EpgRefreshDiagnostics.SourceResult(
-                        sourceIndex,
-                        EpgRefreshDiagnostics.SourceOutcome.FAILED,
-                        // The class only: a message can carry the source URL.
-                        error::class.java.simpleName
-                    )
-                    Log.w(
-                        TAG,
-                        "GUIDE REFRESH FAILED source=${Redaction.url(url)}",
-                        Redaction.throwable(error)
-                    )
-                }
-            // Updated as the pass advances, so a job stopped mid-import
-            // reports the sources it finished rather than nothing.
-            stoppedSources = results.toList()
-            stoppedImported = imported
-            inFlightIndex = 0
-            inFlightUrl = null
-            inFlightCheckpoint = null
+            }.awaitAll()
         }
+        val imported = importedCount.get()
+        val sortedResults = results.sortedBy { it.sourceIndex }
+        stoppedSources = sortedResults
+        stoppedImported = imported
+        inFlightIndex = 0
+        inFlightUrl = null
+        inFlightCheckpoint = null
 
         recordPass(
             EpgRefreshDiagnostics.PassVerdict(
                 decision = EpgRefreshDiagnostics.Decision.IMPORT,
-                sources = results.toList(),
+                sources = sortedResults,
                 imported = imported,
                 catchUp = catchUp,
                 stopRetry = stopRetry,
@@ -566,7 +585,7 @@ class EpgRefreshWorker(
         // did import are stored, and retrying would re-download every one of
         // them (a multi-minute import) to re-attempt the broken one, which the
         // next periodic run covers anyway.
-        if (imported == 0 && results.isNotEmpty() && results.all {
+        if (imported == 0 && sortedResults.isNotEmpty() && sortedResults.all {
                 it.outcome == EpgRefreshDiagnostics.SourceOutcome.SKIPPED
             }
         ) {

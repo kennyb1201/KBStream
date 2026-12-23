@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
+import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
@@ -22,6 +23,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.supervisorScope
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
@@ -30,6 +32,29 @@ import javax.inject.Inject
  * an IMDB id so watched badges and the long-press "Mark as Watched" action
  * can key off the same ids the rest of the app uses.
  */
+enum class CollectionSort {
+    RELEASE,
+    RATING,
+    TITLE;
+
+    companion object {
+        fun fromName(name: String?): CollectionSort =
+            entries.firstOrNull { it.name == name } ?: RELEASE
+    }
+}
+
+/** Pure ordering for a collection's parts, shared by TV and phone. */
+internal fun sortCollectionParts(
+    parts: List<TmdbCollectionPart>,
+    sort: CollectionSort
+): List<TmdbCollectionPart> = when (sort) {
+    CollectionSort.RELEASE -> parts.sortedBy { it.releaseDate ?: "9999-99-99" }
+    CollectionSort.RATING -> parts.sortedByDescending { it.voteAverage ?: -1.0 }
+    CollectionSort.TITLE -> parts.sortedBy {
+        (it.title ?: it.name ?: "").lowercase()
+    }
+}
+
 @HiltViewModel
 class CollectionViewModel @Inject constructor(
     application: Application,
@@ -40,15 +65,26 @@ class CollectionViewModel @Inject constructor(
     private val _collection = MutableStateFlow<TmdbCollectionDetail?>(null)
     val collection: StateFlow<TmdbCollectionDetail?> = _collection.asStateFlow()
 
-    // The UNWATCHED chip (spec 2026-11-29, F1). Session-scoped and NOT
-    // persisted - the Library toggle's semantics verbatim, not the Home
-    // `hideWatchedOnRails` synced pref (see TagViewModel for the full note).
-    private val _hideWatched = MutableStateFlow(false)
+    /** Collection order, persisted per profile and synced (batch I.3). */
+    private val _sort = MutableStateFlow(AppPreferences.getCollectionSort(getApplication()))
+    val sort: StateFlow<CollectionSort> = _sort.asStateFlow()
+
+    fun setSort(value: CollectionSort) {
+        if (_sort.value == value) return
+        _sort.value = value
+        AppPreferences.setCollectionSort(getApplication(), value)
+    }
+
+    // Persistent, synced with Home's rails and every Browse surface (batch I).
+    private val _hideWatched =
+        MutableStateFlow(AppPreferences.getHomeRailHideWatched(getApplication()))
     val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
 
     /** Toggles the UNWATCHED chip: hides parts already marked watched. */
     fun toggleHideWatched() {
-        _hideWatched.value = !_hideWatched.value
+        val next = !_hideWatched.value
+        _hideWatched.value = next
+        AppPreferences.setHomeRailHideWatched(getApplication(), next)
     }
 
     private val _isLoading = MutableStateFlow(true)

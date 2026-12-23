@@ -32,6 +32,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -122,6 +124,7 @@ internal fun HomeManagerDialogMobile(
     onLibraryRename: (LibraryHomeRailPin) -> Unit = {},
     /** A library row's remove: unpins it, whether or not its list still loads. */
     onLibraryRemove: (LibraryHomeRailPin) -> Unit = {},
+    onResetArrangement: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     // Same merge the TV dialog draws, from the same function - and on the same
@@ -149,8 +152,11 @@ internal fun HomeManagerDialogMobile(
     // away behind IMPORT (field 2026-10-28).
     var importExpanded by remember { mutableStateOf(false) }
     var pendingRemoveUrl by remember { mutableStateOf<String?>(null) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+    val managerView = androidx.compose.ui.platform.LocalView.current
 
     fun move(row: HomeRailManagerRow, delta: Int) {
+        val fromIndex = visibleRows.indexOfFirst { it.key == row.key }
         when {
             // A Library row's arrows move the PIN, not an arrangement slot: its
             // position on Home is the pin's order at the end of the column.
@@ -158,6 +164,22 @@ internal fun HomeManagerDialogMobile(
             row.isBuiltinRail -> onBuiltinMove(row.key, delta)
             row.isCollection -> onCollectionMove(row.key, delta)
             else -> row.config?.let { onCatalogMove(it, delta) }
+        }
+        if (fromIndex >= 0) {
+            val destinationIndex = when (delta) {
+                Int.MIN_VALUE -> 0
+                Int.MAX_VALUE -> (visibleRows.size - 1).coerceAtLeast(0)
+                else -> (fromIndex + delta).coerceIn(0, (visibleRows.size - 1).coerceAtLeast(0))
+            }
+            runCatching {
+                managerView.announceForAccessibility(
+                    managerContext.getString(
+                        R.string.home_manager_moved,
+                        row.title,
+                        destinationIndex + 1
+                    )
+                )
+            }
         }
     }
 
@@ -170,6 +192,29 @@ internal fun HomeManagerDialogMobile(
             row.isCollection -> onCollectionHide(row.collectionKey.orEmpty())
             else -> row.config?.let { onToggle(it, !it.catalog.showOnHome) }
         }
+    }
+
+    if (showResetConfirm) {
+        Dialog(onDismissRequest = { showResetConfirm = false }) {
+            KBDialogPanel(
+                title = stringResource(R.string.home_manager_reset_arrangement_confirm)
+            ) {
+                KBButton(
+                    label = stringResource(R.string.action_cancel),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showResetConfirm = false }
+                )
+                KBButton(
+                    label = stringResource(R.string.home_manager_reset_arrangement),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showResetConfirm = false
+                        onResetArrangement()
+                    }
+                )
+            }
+        }
+        return
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -198,6 +243,10 @@ internal fun HomeManagerDialogMobile(
                 KBButton(
                     label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.action_import),
                     onClick = { importExpanded = !importExpanded }
+                )
+                KBButton(
+                    label = stringResource(R.string.home_manager_reset_arrangement),
+                    onClick = { showResetConfirm = true }
                 )
                 KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
@@ -803,7 +852,9 @@ private fun ManagerActionMobile(
             if (enabled) onClick()
         },
         shape = KBShapePill,
-        modifier = Modifier.height(48.dp)
+        modifier = Modifier
+            .height(48.dp)
+            .semantics { if (!enabled) disabled() }
     ) {
         Box(
             contentAlignment = Alignment.Center,

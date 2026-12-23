@@ -153,7 +153,7 @@ class SportsHubHeaderIconsContractTest {
         assertTrue(
             "the switch still renders only where the selected league publishes a table",
             hub.contains(
-                "val standingsAvailable = !favoritesTab && selectedLeague?.hasStandings == true"
+                "val standingsAvailable = !favoritesTab && !liveTab && selectedLeague?.hasStandings == true"
             )
         )
         assertTrue(

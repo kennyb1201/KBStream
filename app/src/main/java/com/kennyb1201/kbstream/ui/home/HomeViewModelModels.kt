@@ -10,6 +10,13 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
  * reaches unqualified.
  */
 
+/** Batch E2: the visible tail state of a paginated catalog rail. */
+enum class RailPageTail {
+    LOADING,
+    FAILED,
+    END
+}
+
 /** Identity of one rail: where its catalog came from and how to render it. */
 internal data class RailInfo(
     val addonName: String,

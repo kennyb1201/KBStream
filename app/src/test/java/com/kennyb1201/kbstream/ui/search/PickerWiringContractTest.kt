@@ -150,7 +150,7 @@ class PickerWiringContractTest {
         )
         listOf(
             "the grid tile" to screen.indexOf("onClick = { onOpen(candidate) }"),
-            "the shuffle popup" to screen.indexOf("onClick = onPlay,")
+            "the shuffle popup" to screen.indexOf("onClick = onDetails,")
         ).none { (_, at) -> at < 0 }.let { found ->
             assertTrue("both poster cards are drawn", found)
         }
@@ -276,8 +276,8 @@ class PickerWiringContractTest {
     fun `the shuffle dialogue offers exactly the three answers`() {
         val screen = source("com/kennyb1201/kbstream/ui/search/PickerScreen.kt")
         assertTrue(
-            "Play, Respin and Not tonight",
-            screen.contains("R.string.picker_play") &&
+            "Details, Respin and Not tonight",
+            screen.contains("R.string.picker_details") &&
                 screen.contains("R.string.picker_respin") &&
                 screen.contains("R.string.picker_not_tonight")
         )

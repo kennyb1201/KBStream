@@ -680,6 +680,7 @@ fun AddonsScreen(
                     .setPinned(context, pin, false)
                 libraryPinsRevision += 1
             },
+            onResetArrangement = { viewModel.resetHomeArrangement() },
             onDismiss = { showCatalogManager = false }
         )
     }

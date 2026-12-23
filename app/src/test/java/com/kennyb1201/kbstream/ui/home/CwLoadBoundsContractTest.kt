@@ -594,10 +594,10 @@ class CwLoadBoundsContractTest {
         }
 
         val bingeCat = loader("private suspend fun loadBingeCatUpNextItems(")
-        assertTrue(
-            "BingeCat trims the newest shows, before any lookup is built",
-            bingeCat.indexOf(".take(MAX_BINGECAT_UP_NEXT_SHOWS)") in 0 until
-                bingeCat.indexOf("buildTrackerNextEpisodeUpNextItem(")
+        assertFalse(
+            "Batch G1: BingeCat no longer trims the newest shows at 40",
+            bingeCat.contains(".take(MAX_BINGECAT_UP_NEXT_SHOWS)") ||
+                bingeCat.contains("MAX_BINGECAT_UP_NEXT_SHOWS")
         )
         assertTrue(
             "and it still bounds PARALLELISM",

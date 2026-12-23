@@ -460,8 +460,8 @@ class MobileBottomNavContractTest {
      */
     private fun mobileHeader(): String {
         val mobile = mobileHome()
-        val start = mobile.indexOf("private fun MobileTopBar()")
-        assertTrue("the header must exist, with no parameters left to carry a door", start >= 0)
+        val start = mobile.indexOf("private fun MobileTopBar(")
+        assertTrue("the header must exist, with the Batch F1 manager-door parameter", start >= 0)
         val end = mobile.indexOf("One billboard page", start)
         assertTrue("the header body must be bounded by the next composable", end > start)
         return mobile.substring(start, end)
@@ -476,10 +476,14 @@ class MobileBottomNavContractTest {
     }
 
     @Test
-    fun `the Home header is the wordmark alone`() {
+    fun `the Home header is the wordmark plus the manager door`() {
         val header = mobileHeader()
         assertTrue("the wordmark is still drawn", header.contains("\"KBSTREAM\""))
-        listOf("onSwitchProfile", "activeProfile", "clickable(", "PROFILES").forEach { gone ->
+        assertTrue(
+            "Batch F1: the manager door is on the phone Home header",
+            header.contains("onManageRails") && header.contains("library_manage_rails")
+        )
+        listOf("onSwitchProfile", "activeProfile", "PROFILES").forEach { gone ->
             assertTrue(
                 "the header must no longer draw $gone: the switcher is the bar's " +
                     "avatar now, and that is reachable from all five top-level screens",

@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.ui.components.KBFeedbackState
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
@@ -1270,6 +1271,11 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
     } else {
         listOf(
             PosterContextAction(
+                menuId = if (reminderOn) {
+                    PosterMenuActionId.REMINDER_ON
+                } else {
+                    PosterMenuActionId.REMIND_ME
+                },
                 label = if (reminderOn) {
                     stringResource(R.string.app_reminder_on_2)
                 } else {

@@ -32,9 +32,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -259,7 +263,9 @@ internal fun SearchHero(
      * no press at all while a search is being typed - the screen holds its
      * screensaver on this flag.
      */
-    onEditingChanged: ((Boolean) -> Unit)? = null
+    onEditingChanged: ((Boolean) -> Unit)? = null,
+    /** Optional requester so the screen can return focus to the field. */
+    fieldFocusRequester: FocusRequester? = null
 ) {
     // FOCUSED *and* editable, because that pair is what puts the keyboard up -
     // and only one of them alone would be wrong in both directions. A field that
@@ -273,7 +279,6 @@ internal fun SearchHero(
     LaunchedEffect(fieldFocused, fieldEditing) {
         onEditingChanged?.invoke(fieldFocused && fieldEditing)
     }
-    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     // Whether this device can run an in-app voice search at all - false on Fire
     // OS, which ships no recognizer (see [voiceSearchAvailable]).
@@ -295,9 +300,17 @@ internal fun SearchHero(
             value = query,
             onValueChange = onQueryChanged,
             placeholder = stringResource(R.string.search_placeholder),
+            semanticsLabel = stringResource(R.string.search_field_label),
             modifier = Modifier
                 .padding(top = 12.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .then(
+                    if (fieldFocusRequester != null) {
+                        Modifier.focusRequester(fieldFocusRequester)
+                    } else {
+                        Modifier
+                    }
+                ),
             // Done hides the IME but leaves the field focused; without this the
             // very next DOWN toward the results re-focuses the hero and the
             // LaunchedEffect(editing, focused) re-opens the keyboard over them,
@@ -305,6 +318,8 @@ internal fun SearchHero(
             // overlay and the sports hub already pass this; search was the one
             // field that did not (see KBTextField.closeKeyboardOnBlur).
             closeKeyboardOnBlur = true,
+            // A TV remote does not want autocorrect rewriting titles.
+            autoCorrectEnabled = !com.kennyb1201.kbstream.FormFactor.isTv,
             // F5 (2026-12-13): on a television this field must not open the
             // leanback IME just because the D-pad landed on it. The hero is the
             // screen's FIRST focusable, so the arrival press focused it, the
@@ -333,6 +348,15 @@ internal fun SearchHero(
             }
         )
 
+        // TV clear affordance beside the query field (D3).
+        if (com.kennyb1201.kbstream.FormFactor.isTv && query.isNotEmpty()) {
+            SearchChip(
+                label = stringResource(R.string.addons_clear),
+                onClick = { onQueryChanged("") },
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
 
         // Voice search trigger — the shared chip (see VoiceSearchChip) so this
@@ -345,7 +369,9 @@ internal fun SearchHero(
                 onTranscript = { spoken ->
                     onQueryChanged(spoken)
                     onSubmit()
-                    focusManager.clearFocus()
+                    // Named landing after a voice transcript: the field keeps
+                    // focus instead of dropping into nowhere.
+                    runCatching { fieldFocusRequester?.requestFocus() }
                 },
                 onUnavailable = {
                     // No recognizer installed on this device.
@@ -375,6 +401,7 @@ internal fun SearchHero(
                     .background(KBSelectedFill)
                     .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 3.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -408,7 +435,33 @@ internal fun SearchHero(
                 text = buildString {
                     val chips = buildList {
                         if (catalogCount > 0) {
-                            add(titleCountLabel(catalogCount, titleTypeFilter, titlesTotal))
+                            add(
+                                when (titleTypeFilter) {
+                                    TitleTypeFilter.MOVIES -> pluralStringResource(
+                                        R.plurals.search_movie_count,
+                                        catalogCount,
+                                        catalogCount
+                                    )
+                                    TitleTypeFilter.SERIES -> pluralStringResource(
+                                        R.plurals.search_series_count,
+                                        catalogCount,
+                                        catalogCount
+                                    )
+                                    TitleTypeFilter.ALL -> if (titlesTotal > catalogCount) {
+                                        stringResource(
+                                            R.string.search_showing_title_count,
+                                            catalogCount,
+                                            titlesTotal
+                                        )
+                                    } else {
+                                        pluralStringResource(
+                                            R.plurals.search_title_count,
+                                            catalogCount,
+                                            catalogCount
+                                        )
+                                    }
+                                }
+                            )
                         }
                         addonChip?.let(::add)
                         actorChip?.let(::add)
@@ -709,6 +762,7 @@ internal fun SearchChip(
             )
         ),
         modifier = modifier
+            .semantics { selected = accent }
             .kbCustomActions(semanticsActions)
             .then(rememberLongPressModifier(onLongClick))
             .focusRequester(returnFocusRequester)
@@ -757,11 +811,12 @@ internal fun TitlePosterTile(
     isPartiallyWatched: Boolean = false
 ) {
     val posterSize = rememberPosterSize()
+    val resultIds = com.kennyb1201.kbstream.data.library.LibraryIds.split(result.meta.id)
     val menuActions = rememberPosterCardMenuActions(
         libraryTarget = LibraryAddTarget(
             mediaType = result.meta.type,
-            imdbId = null,
-            tmdbId = result.meta.id.toIntOrNull(),
+            imdbId = resultIds.imdbId,
+            tmdbId = resultIds.tmdbId,
             title = result.name,
             year = result.year,
             posterUrl = result.poster
@@ -770,14 +825,17 @@ internal fun TitlePosterTile(
             result.name,
             result.meta.type,
             result.poster,
-            listOf(result.meta.id),
+            listOfNotNull(
+                result.meta.id,
+                resultIds.imdbId,
+                resultIds.tmdbId?.toString()
+            ),
             year = result.year
         ),
         watched = watched,
         partiallyWatched = isPartiallyWatched,
         hasReminder = result.meta.type == "series",
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     // Landscape tiles are wider than the poster they replace, so the tile's own
     // container follows the shape the card is about to draw.

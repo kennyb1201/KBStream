@@ -151,7 +151,7 @@ class KidsNewRailsContractTest {
 
         assertTrue(
             "the two new rails must come from the shared rule",
-            home.contains("KidsNewRailRules.queries(LocalDate.now())")
+            home.contains("KidsNewRailRules.queries(LocalDate.now(), kidsLanguage)")
         )
         // The query has to actually reach the request, or the rail is the
         // standing one drawn twice.

@@ -57,6 +57,7 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
@@ -577,6 +578,7 @@ fun ActorScreenMobile(
                     ),
                     actions = listOf(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.GO_TO_DETAILS,
                             label = stringResource(R.string.action_go_to_details),
                             description = stringResource(R.string.action_open_detail_page)
                         ) {
@@ -808,8 +810,7 @@ private fun CreditTile(
             posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick,
-            onPlayManually = onLongClick
+            onClick = onClick
         )
         // Shape follows Settings' global landscape switch ("Landscape Posters
         // Everywhere"), like every other catalog surface on the phone.

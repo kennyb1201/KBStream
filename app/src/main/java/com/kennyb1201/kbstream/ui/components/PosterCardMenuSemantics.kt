@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
@@ -39,10 +40,11 @@ fun posterCardMenuActions(
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
     val derived = buildMap<PosterMenuActionId, () -> Unit> {
         put(PosterMenuActionId.GO_TO_DETAILS) { onClick() }
-        put(PosterMenuActionId.PLAY_MANUALLY) { (onPlayManually ?: onClick)() }
-        put(PosterMenuActionId.PLAY_FROM_BEGINNING) { (onPlayFromBeginning ?: onClick)() }
-        put(PosterMenuActionId.OPEN_IN_GRID) { (onOpenInGrid ?: onClick)() }
-        put(PosterMenuActionId.ADD_TO_HOME) { (onAddToHome ?: onClick)() }
+        // Batch C1: each action runs its own real handler; never borrowed.
+        onPlayManually?.let { put(PosterMenuActionId.PLAY_MANUALLY) { it() } }
+        onPlayFromBeginning?.let { put(PosterMenuActionId.PLAY_FROM_BEGINNING) { it() } }
+        onOpenInGrid?.let { put(PosterMenuActionId.OPEN_IN_GRID) { it() } }
+        onAddToHome?.let { put(PosterMenuActionId.ADD_TO_HOME) { it() } }
         if (libraryTarget != null) {
             put(PosterMenuActionId.ADD_TO_LIBRARY) {
                 val target = libraryTarget
@@ -142,14 +144,52 @@ fun posterCardMenuActions(
                     onReturnFocus = onReturnFocus
                 )
             }
-            put(PosterMenuActionId.HIDE_EVERYWHERE) { (onHide ?: {})() }
+            put(PosterMenuActionId.HIDE_EVERYWHERE) {
+                if (onHide != null) {
+                    onHide()
+                } else {
+                    val target = hideTarget
+                    val hiddenKeys = HiddenTitles.keysFor(target.mediaType, target.ids)
+                    val stored = HiddenTitles.hide(
+                        context = context,
+                        title = target.title,
+                        mediaType = target.mediaType,
+                        posterUrl = target.posterUrl,
+                        ids = target.ids,
+                        year = target.year
+                    )
+                    feedback.show(
+                        text = if (stored) {
+                            context.getString(R.string.poster_hidden_title, target.title)
+                        } else {
+                            context.getString(R.string.poster_couldnt_hide_title, target.title)
+                        },
+                        actionLabel = if (stored) context.getString(R.string.app_undo) else null,
+                        onAction = { HiddenTitles.unhide(context, hiddenKeys) },
+                        isError = !stored
+                    )
+                    host.noteStoreRevision()
+                }
+            }
         }
         if (onWatched != null) {
             put(PosterMenuActionId.MARK_WATCHED, onWatched)
             put(PosterMenuActionId.MARK_UNWATCHED, onWatched)
         }
     }
-    return posterMenuRows(labels, spec).toKBCustomActions(
+    // Batch C1: never advertise a row whose handler is absent. The caller's
+    // spec describes intent; this is the surface where it becomes actions.
+    val truthfulSpec = spec.copy(
+        hasLibrary = spec.hasLibrary && libraryTarget != null,
+        hasHide = spec.hasHide && hideTarget != null,
+        hasReminder = spec.hasReminder && libraryTarget != null && reminderShowId != null,
+        hasTaste = spec.hasTaste && hideTarget != null,
+        hasPlayManually = spec.hasPlayManually && onPlayManually != null,
+        hasPlayFromBeginning = spec.hasPlayFromBeginning && onPlayFromBeginning != null,
+        hasWatchedToggle = spec.hasWatchedToggle && onWatched != null,
+        callerRows = spec.callerRows.filter { it.handlerKey in callers }
+    )
+    return posterMenuRows(labels, truthfulSpec).toKBCustomActions(
         PosterMenuHandlers(derived = derived, callers = callers)
     )
 }
@@ -167,6 +207,7 @@ fun rememberPosterCardMenuActions(
     hasReminder: Boolean = false,
     onClick: () -> Unit,
     onPlayManually: (() -> Unit)? = null,
+    onPlayFromBeginning: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null
 ): List<KBCustomAction> {
@@ -179,7 +220,9 @@ fun rememberPosterCardMenuActions(
         hasReminder = hasReminder && libraryTarget != null,
         hasTaste = hideTarget != null,
         hasGoToDetails = true,
-        hasWatchedToggle = true,
+        hasPlayManually = onPlayManually != null,
+        hasPlayFromBeginning = onPlayFromBeginning != null,
+        hasWatchedToggle = onWatched != null,
         watched = when {
             partiallyWatched -> WatchedState.PARTLY
             watched -> WatchedState.FULLY
@@ -196,6 +239,7 @@ fun rememberPosterCardMenuActions(
         hideTarget = hideTarget,
         onClick = onClick,
         onPlayManually = onPlayManually,
+        onPlayFromBeginning = onPlayFromBeginning,
         onWatched = onWatched,
         onHide = onHide
     )
@@ -214,6 +258,7 @@ fun rememberPosterCardMenuActions(
     partiallyWatched: Boolean = false,
     onClick: () -> Unit,
     onPlayManually: (() -> Unit)? = null,
+    onWatched: (() -> Unit)? = null,
     callerRows: List<PosterMenuCallerRow> = emptyList(),
     callers: Map<String, () -> Unit> = emptyMap()
 ): List<KBCustomAction> {
@@ -241,7 +286,8 @@ fun rememberPosterCardMenuActions(
         hasReminder = mediaType == "series",
         hasTaste = hide != null,
         hasGoToDetails = true,
-        hasWatchedToggle = true,
+        hasPlayManually = onPlayManually != null,
+        hasWatchedToggle = onWatched != null,
         watched = when {
             partiallyWatched -> WatchedState.PARTLY
             watched -> WatchedState.FULLY
@@ -259,6 +305,7 @@ fun rememberPosterCardMenuActions(
         hideTarget = hide,
         callers = callers,
         onClick = onClick,
-        onPlayManually = onPlayManually
+        onPlayManually = onPlayManually,
+        onWatched = onWatched
     )
 }

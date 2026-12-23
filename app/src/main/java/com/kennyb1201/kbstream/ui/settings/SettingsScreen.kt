@@ -390,6 +390,8 @@ fun SettingsScreen(
      */
     onOpenPublicLists: (String) -> Unit = {},
     onOpenProfiles: () -> Unit = {},
+    /** H3: opens Guide's playlist/EPG/Free TV setup panel. */
+    onOpenGuideSetup: () -> Unit = {},
     /**
      * Opens the Home rail manager. The manager is the Add-ons screen's dialog
      * - it is wired to that screen's view model - so this navigates to the
@@ -437,6 +439,7 @@ fun SettingsScreen(
             onOpenBingeCatPublicLists = onOpenBingeCatPublicLists,
             onOpenPublicLists = onOpenPublicLists,
             onOpenProfiles = onOpenProfiles,
+            onOpenGuideSetup = onOpenGuideSetup,
             onOpenCatalogManager = onOpenCatalogManager,
             onOpenCatalogBuilder = onOpenCatalogBuilder,
             onOpenStats = onOpenStats,
@@ -1431,6 +1434,16 @@ fun SettingsScreen(
                     NavigationRow(
                         label = stringResource(R.string.settings_profiles),
                         description = stringResource(R.string.settings_create_rename_and_switch_viewing_profiles),
+                        onClick = onOpenProfiles
+                    )
+                    NavigationRow(
+                        label = stringResource(R.string.guide_playlist_setup_2),
+                        description = stringResource(R.string.guide_playlist_setup),
+                        onClick = onOpenGuideSetup
+                    )
+                    NavigationRow(
+                        label = stringResource(R.string.profile_edit_kid_safe_live_tv_title),
+                        description = stringResource(R.string.profile_edit_kid_safe_live_tv_hint),
                         onClick = onOpenProfiles
                     )
 
@@ -7682,7 +7695,7 @@ private fun billboardFeedOptions(context: Context): List<Pair<String, String>> {
  * rather than silently sticking). The phone's dialog still lists every rail.
  */
 @Composable
-private fun BillboardSettingsSection(syncedRevision: Long) {
+internal fun BillboardSettingsSection(syncedRevision: Long) {
     val context = LocalContext.current
     // The billboard's own on/off (spec 2026-11-12).
     //

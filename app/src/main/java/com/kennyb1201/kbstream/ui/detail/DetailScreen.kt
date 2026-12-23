@@ -25,6 +25,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,11 +40,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -75,6 +78,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.BackHandler
+import com.kennyb1201.kbstream.ui.components.isSeriesType
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -228,6 +232,7 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.toMenuSemanticsActions
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -988,7 +993,9 @@ private data class PosterMenuTarget(
      * menu dismissed on any other action leaves nothing behind. Null for a
      * menu raised from somewhere with no rail to return to.
      */
-    val returnTarget: DetailReturnTarget? = null
+    val returnTarget: DetailReturnTarget? = null,
+    /** The rail card's own poster, so the menu files the pick under its art. */
+    val posterUrl: String? = null
 )
 
 private data class SeasonMenuTarget(
@@ -1942,14 +1949,16 @@ fun DetailScreen(
         else -> type.lowercase()
     }
     val isSeriesTitle = normalizedType == "series"
+    // The active profile's kids ceiling, or null: kids profiles hide Reviews.
+    val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
     // THE STRIP IS STABLE FROM THE FIRST FRAME (spec 2026-11-21, rule 3).
     // Which pills exist is the title's answer, not the payload's: a series has
     // Episodes, everything else has the tabs a title can have. A tab whose
     // section is still loading paints its loading state INSIDE the tab (see
     // DetailTabChain.placeholder), so no pill pops in or out and the focused
     // pill's node is never recreated under the viewer's press.
-    val availableTabs = remember(isSeriesTitle) {
-        DetailTabChain.stableTabs(isSeriesTitle)
+    val availableTabs = remember(isSeriesTitle, kidsCeiling) {
+        DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)
     }
     // The overview's line caps. The block scrolls inside the Details tab, so
     // these are no longer a header-height guarantee; they keep the collapsed
@@ -1983,6 +1992,16 @@ fun DetailScreen(
     // (a mark made in the player, a tracker answering late) cannot move it
     // again.
     var historyDefaultDecided by remember(detailKey) { mutableStateOf(false) }
+    LaunchedEffect(availableTabs) {
+        if (activeTab !in availableTabs) {
+            activeTab = DetailTabChain.stableDefaultTab(isSeriesTitle)
+        }
+    }
+    LaunchedEffect(detailKey, activeTab) {
+        if (activeTab == DetailTab.REVIEWS) {
+            viewModel.loadDeferredReviews()
+        }
+    }
     // One requester per pill: the strip is the row the chain lands on, and the
     // page asks for the SELECTED pill when a press arrives there from below.
     val tabFocusRequesters = remember {
@@ -2010,6 +2029,17 @@ fun DetailScreen(
         DetailTab.MORE_LIKE_THIS -> moreLikeThisTabListState
         DetailTab.REVIEWS -> reviewsTabListState
         DetailTab.MEDIA -> mediaTabListState
+    }
+    // Back from depth inside a tab scrolls to the top and returns focus to the
+    // current tab pill (the strip); Back while the strip already has focus
+    // exits the screen. Overlays registered later keep their own
+    // Back-closes-first behavior.
+    var tabStripFocused by remember { mutableStateOf(false) }
+    BackHandler(enabled = !tabStripFocused) {
+        scope.launch {
+            runCatching { detailListState.scrollToItem(0) }
+            runCatching { tabFocusRequesters[activeTab]?.requestFocus() }
+        }
     }
 
     // The Detail page's frame lines (F5, 2026-12-04). Every surface the field
@@ -2406,9 +2436,6 @@ fun DetailScreen(
     val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()
     // TVDB artwork (F4/F16) is read before the clearlogo ladder below.
     val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
-    // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
-    // keywords row below is dropped while it is set.
-    val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
     LaunchedEffect(type, id, activeTab, kidsCeiling) {
         viewModel.noteDetailTab(activeTab.name.lowercase())
     }
@@ -2610,6 +2637,7 @@ fun DetailScreen(
     val vmLoadedSeason by viewModel.loadedSeason.collectAsStateWithLifecycle()
     val ratingsSeasonEpisodes by viewModel.ratingsSeasonEpisodes.collectAsStateWithLifecycle()
     val vmPlayButtonText by viewModel.playButtonText.collectAsStateWithLifecycle()
+    val vmPlayButtonResumes by viewModel.playButtonResumes.collectAsStateWithLifecycle()
     // The alternate episode order (spec 2026-11-13): empty until TVDB confirms
     // the show HAS one, and then one chip per order the series lists.
     val episodeOrders by viewModel.episodeOrders.collectAsStateWithLifecycle()
@@ -2861,21 +2889,50 @@ fun DetailScreen(
         DetailMediaArt.backdrops(
             tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
             fanart = fanartMediaArt,
-            tvdb = tvdbArt
+            tvdb = tvdbArt,
+            title = context.getString(R.string.detail_media_backdrop)
         )
     }
     val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
         DetailMediaArt.posters(
             tmdb = tmdbDetail?.images?.posters.orEmpty(),
             fanart = fanartMediaArt,
-            tvdb = tvdbArt
+            tvdb = tvdbArt,
+            title = context.getString(R.string.detail_media_poster)
         )
     }
-    val mediaBanners = remember(fanartMediaArt) { DetailMediaArt.banners(fanartMediaArt) }
-    val mediaThumbs = remember(fanartMediaArt) { DetailMediaArt.thumbs(fanartMediaArt) }
-    val mediaClearart = remember(fanartMediaArt) { DetailMediaArt.clearart(fanartMediaArt) }
-    val mediaCharacterArt = remember(fanartMediaArt) { DetailMediaArt.characterArt(fanartMediaArt) }
-    val mediaDiscArt = remember(fanartMediaArt) { DetailMediaArt.discArt(fanartMediaArt) }
+    val mediaBanners = remember(fanartMediaArt) {
+        DetailMediaArt.banners(
+            fanartMediaArt,
+            title = context.getString(R.string.detail_media_banner),
+            movieArtReason = context.getString(R.string.detail_media_movie_art_unused)
+        )
+    }
+    val mediaThumbs = remember(fanartMediaArt) {
+        DetailMediaArt.thumbs(
+            fanartMediaArt,
+            title = context.getString(R.string.detail_media_thumb)
+        )
+    }
+    val mediaClearart = remember(fanartMediaArt) {
+        DetailMediaArt.clearart(
+            fanartMediaArt,
+            title = context.getString(R.string.detail_media_clearart)
+        )
+    }
+    val mediaCharacterArt = remember(fanartMediaArt) {
+        DetailMediaArt.characterArt(
+            fanartMediaArt,
+            title = context.getString(R.string.detail_media_character_art)
+        )
+    }
+    val mediaDiscArt = remember(fanartMediaArt) {
+        DetailMediaArt.discArt(
+            fanartMediaArt,
+            title = context.getString(R.string.detail_media_disc_art),
+            discReason = context.getString(R.string.detail_media_disc_art_unused)
+        )
+    }
 
     /**
      * The row's pages, in the order its strip shows them, and the page the
@@ -6350,7 +6407,7 @@ fun DetailScreen(
             val wantsBeginning =
                 initialTarget?.startFromBeginning == true || startOver
 
-            if (type == "movie") {
+            if (!isSeriesType(type)) {
                 val hasResume = resumeInfo?.positionMs?.let { it > 0 } == true
 
                 playLabel =
@@ -6483,7 +6540,7 @@ fun DetailScreen(
                         // The ViewModel labels a paused episode "Resume S..E..",
                         // but a Play-from-Beginning request means this press
                         // will not resume, so the label follows the press.
-                        if (wantsBeginning && vmPlayButtonText.startsWith("Resume")) {
+                        if (wantsBeginning && vmPlayButtonResumes) {
                             "Play" + vmPlayButtonText.removePrefix("Resume")
                         } else {
                             vmPlayButtonText
@@ -7524,7 +7581,7 @@ fun DetailScreen(
                             // shift the neighboring circular secondaries.
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.width(136.dp)
+                                modifier = Modifier.widthIn(min = 136.dp)
                             ) {
                                 IconButtonBody(
                                     // The logo/icon's ringed brass play button
@@ -7544,7 +7601,7 @@ fun DetailScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 2.dp, end = 8.dp)
+                                    modifier = Modifier.padding(start = 2.dp, end = 12.dp)
                                 )
                             }
                         }
@@ -7895,7 +7952,7 @@ fun DetailScreen(
 
                             listOfNotNull(
                                 tmdbDetail?.certification(
-                                    type == "movie"
+                                    !isSeriesType(type)
                                 ),
                                 yearInfo,
                                 when {
@@ -8190,6 +8247,8 @@ fun DetailScreen(
                         tabs = availableTabs,
                         selected = activeTab,
                         requesters = tabFocusRequesters,
+                        stripFocused = tabStripFocused,
+                        onStripFocusChanged = { tabStripFocused = it },
                         onSelect = { tab ->
                             tabChosenByViewer = true
                             activeTab = tab
@@ -8700,7 +8759,7 @@ fun DetailScreen(
                                     )
                                 }
 
-                            if (type == "movie") {
+                            if (!isSeriesType(type)) {
                                 tmdbDetail?.budget
                                     ?.takeIf { it > 0L }
                                     ?.let {
@@ -9033,7 +9092,7 @@ fun DetailScreen(
                                         EpisodesStatusMessage(
                                             icon = KB_STATUS_ICON_WAITING,
                                             message =
-                                                "Loading episodes…"
+                                                stringResource(R.string.detail_loading_episodes)
                                         )
                                     }
                                 }
@@ -9045,7 +9104,8 @@ fun DetailScreen(
                                         EpisodesStatusMessage(
                                             icon = KB_STATUS_ICON_ERROR,
                                             message =
-                                                "Couldn't load episodes: $episodeError",
+                                                "${stringResource(R.string.detail_couldnt_load_episodes)}: " +
+                                                    episodeError,
                                             // The reload a season change makes: the page
                                             // re-asks for the season it is already on
                                             // (see the season effect above). The phone
@@ -9073,9 +9133,11 @@ fun DetailScreen(
                                         if (premiere != null) {
                                             EpisodesStatusMessage(
                                                 icon = KB_STATUS_ICON_CALENDAR,
-                                                message = "Season $effectiveSeason airs soon — premieres " +
-                                                    premiere.format(premiereDateFormatter) +
-                                                    ". Episodes will appear here once they're released."
+                                                message = stringResource(
+                                                    R.string.detail_season_premiere,
+                                                    effectiveSeason,
+                                                    premiere.format(premiereDateFormatter)
+                                                )
                                             )
                                         }
                                     }
@@ -9088,7 +9150,9 @@ fun DetailScreen(
                                         EpisodesStatusMessage(
                                             icon = KB_STATUS_ICON_INBOX,
                                             message =
-                                                "No episodes found for this season."
+                                                stringResource(
+                                                    R.string.detail_no_episodes_found_for_this_season
+                                                )
                                         )
                                     }
                                 }
@@ -10260,6 +10324,9 @@ fun DetailScreen(
                                                         tmdbId = part.id,
                                                         mediaType = "movie",
                                                         name = part.title ?: "",
+                                                        posterUrl = part.posterPath?.let {
+                                                            TmdbRepository.POSTER_BASE + it
+                                                        },
                                                         returnTarget =
                                                             returnTargetFor(
                                                                 COLLECTION_ROW_KEY,
@@ -10460,6 +10527,9 @@ fun DetailScreen(
                                                         name = rec.title
                                                             ?: rec.name
                                                             ?: "",
+                                                        posterUrl = rec.posterPath?.let {
+                                                            TmdbRepository.POSTER_BASE + it
+                                                        },
                                                         returnTarget =
                                                             returnTargetFor(
                                                                 RECS_ROW_KEY,
@@ -10845,7 +10915,9 @@ fun DetailScreen(
                                             // and its artist/range are drawn ON
                                             // the card - every card would
                                             // otherwise look the same.
-                                            caption = card.title.takeIf { card.isThemeCard },
+                                            caption = card.title.takeIf {
+                                                card.isThemeCard || card.video != null
+                                            },
                                             subtitle = card.subtitle.takeIf { card.isThemeCard },
                                             onClick = {
                                                 val video = card.video
@@ -11216,12 +11288,12 @@ fun DetailScreen(
                             ],
                             tmdbId = target.tmdbId,
                             title = target.name.ifBlank { "Untitled" },
-                            posterUrl = viewModel.currentPosterUrl()
+                            posterUrl = target.posterUrl ?: viewModel.currentPosterUrl()
                         ),
                         hideTarget = hideTarget(
                             target.name.ifBlank { "Untitled" },
                             target.mediaType,
-                            viewModel.currentPosterUrl(),
+                            target.posterUrl ?: viewModel.currentPosterUrl(),
                             listOf(
                                 "tmdb:${target.tmdbId}",
                                 resolvedPosterIds[
@@ -11234,6 +11306,7 @@ fun DetailScreen(
                         ),
                         actions = listOf(
                             PosterContextAction(
+                                menuId = PosterMenuActionId.GO_TO_DETAILS,
                                 label = stringResource(R.string.action_go_to_details),
                                 description = "Open this title's detail page"
                             ) {
@@ -11383,6 +11456,7 @@ fun DetailScreen(
                         ),
                         actions = listOf(
                             PosterContextAction(
+                                menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                                 label = stringResource(R.string.detail_play_from_beginning),
                                 description =
                                     "Start this title over, ignoring saved progress"
@@ -11393,6 +11467,7 @@ fun DetailScreen(
                                 playPress++
                             },
                             PosterContextAction(
+                                menuId = PosterMenuActionId.PLAY_MANUALLY,
                                 label = stringResource(R.string.detail_play_manually),
                                 description = "Pick a source instead of auto-selecting"
                             ) {
@@ -12246,7 +12321,7 @@ private fun EpisodeCard(
                             color = KBTextLo,
                             style =
                                 MaterialTheme.typography.bodySmall,
-                            maxLines = 4,
+                            maxLines = Int.MAX_VALUE,
                             overflow =
                                 TextOverflow.Ellipsis,
                             modifier = Modifier.padding(
@@ -12650,8 +12725,7 @@ private fun PosterGridCard(
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
         hasReminder = artType == "series",
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     // Landscape tiles are wider than the poster they replace, so the tile's own
     // container follows the shape the card is about to draw.
@@ -12814,6 +12888,16 @@ private fun ReviewCard(
                 }
             }
 
+            formatDisplayDate(review.createdAt?.substringBefore("T"))?.let { date ->
+                Text(
+                    text = date,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+
             // Spoiler-flagged reviews never leak text on the card: the
             // preview shows a fixed gate notice (no excerpt), and the full
             // text is only revealed inside the overlay after opt-in.
@@ -12945,11 +13029,9 @@ private fun ReviewOverlay(
                             )
                         }
 
-                        review.createdAt
-                            ?.substringBefore("T")
-                            ?.let {
-                                formatDisplayDate(it)
-                            }
+                        formatDisplayDate(
+                            review.createdAt?.substringBefore("T")
+                        )
                             ?.let { createdAt ->
                                 Text(
                                     text = createdAt,
@@ -13032,7 +13114,7 @@ private fun ReviewOverlay(
  * Parses an ISO-8601 date string (e.g. TMDB's "yyyy-MM-dd")
  * and formats it as "MM/dd/yyyy".
  */
-private fun formatDisplayDate(
+internal fun formatDisplayDate(
     raw: String?
 ): String? {
     val trimmed = raw?.trim()
@@ -13199,7 +13281,7 @@ private fun MediaTabStrip(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = tab.label.uppercase(Locale.US),
+                    text = stringResource(tab.labelRes).uppercase(Locale.US),
                     color = if (active) KBAccent else KBTextLo,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
@@ -13518,32 +13600,27 @@ private fun DetailTabStrip(
     tabs: List<DetailTab>,
     selected: DetailTab,
     requesters: Map<DetailTab, FocusRequester>,
+    stripFocused: Boolean,
+    onStripFocusChanged: (Boolean) -> Unit,
     onSelect: (DetailTab) -> Unit,
     onStep: (Int) -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // F2: whether any pill holds the focus - the strip's half of the same row
-    // fact the season posters hoist (`hasFocus` on the container, since the
-    // focused node is always one of the pills, never the strip). It stays true
-    // across a LEFT/RIGHT move, so stepping the strip never recomposes it for a
-    // border that did not change.
-    var stripFocused by
-        remember {
-            mutableStateOf(false)
-        }
-
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = KBScreenEdge, end = KBScreenEdge, top = 2.dp, bottom = 8.dp)
+            // Long localized tab labels scroll instead of clipping or shoving
+            // the strip past the screen edge.
+            .horizontalScroll(rememberScrollState())
             // THE strip is one focus group: LEFT/RIGHT are answered by the pills
             // themselves (see below), so the group only keeps the focus
             // traversal from leaving the strip sideways.
             .focusGroup()
             .onFocusChanged { focusState ->
-                stripFocused = focusState.hasFocus
+                onStripFocusChanged(focusState.hasFocus)
             },
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -13690,7 +13767,7 @@ private fun DetailTabPill(
             }
     ) {
         Text(
-            text = tab.label,
+            text = stringResource(tab.labelRes),
             color = if (selected) KBTextHi else KBTextLo,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

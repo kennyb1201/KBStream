@@ -7,6 +7,7 @@ import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * The pure half of the timeline guide: how a grid cell is sized, which cell an
@@ -38,6 +39,19 @@ internal const val GRID_GROUP_FAVORITES = "Favorites"
 
 /** The three labels a saved order may never move. */
 internal val GRID_PINNED_GROUPS = setOf(GRID_GROUP_ALL, GRID_GROUP_RECENT, GRID_GROUP_FAVORITES)
+
+/** E2: localize pinned group DISPLAY labels; identity keys stay canonical. */
+internal fun guideGroupDisplayLabel(
+    label: String,
+    allLabel: String,
+    recentLabel: String,
+    favoritesLabel: String
+): String = when (label) {
+    GRID_GROUP_ALL -> allLabel
+    GRID_GROUP_RECENT -> recentLabel
+    GRID_GROUP_FAVORITES -> favoritesLabel
+    else -> label
+}
 
 /**
  * The guide's group membership map, built in one pass over the lineup.
@@ -515,6 +529,12 @@ internal fun cellWidthDp(
  * cut at the first line.
  */
 internal const val GRID_ROW_HEIGHT_DP = 56
+
+/** F5: grow grid rows with the viewer's font scale so second lines never clip. */
+internal fun guideGridRowHeightDp(
+    fontScale: Float,
+    baseDp: Int = GRID_ROW_HEIGHT_DP
+): Int = maxOf(baseDp, (baseDp * fontScale.coerceAtLeast(1f)).roundToInt())
 
 /**
  * The narrowest cell that may draw TWO title lines: one half-hour cell.

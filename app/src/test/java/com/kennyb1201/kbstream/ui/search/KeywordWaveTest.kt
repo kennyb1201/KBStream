@@ -74,7 +74,7 @@ class KeywordWaveTest {
         assertTrue(
             "the keyword lookup must be one of the parallel waves",
             waves.contains(
-                "tmdbWave(\"Keyword search\") { tmdbRepository.searchKeywordsOrNull(normalized) }"
+                "tmdbRepository.searchKeywordsPageOrNull(searchTerm)?.let { listOf(it) }"
             )
         )
         assertEquals(
@@ -85,7 +85,8 @@ class KeywordWaveTest {
         assertTrue(
             "and its hits must be awaited with the rest, or a keyword-only " +
                 "query would publish after the fact",
-            vm.contains("val keywordResults = keywordDeferred.await()")
+            vm.contains("val response = keywordDeferred.await().firstOrNull()") &&
+                vm.contains("keywordAll = response?.results.orEmpty().distinctBy { it.id }")
         )
     }
 
@@ -98,12 +99,9 @@ class KeywordWaveTest {
             "the rail is published from the wave's own list - unvetted on an adult " +
                 "profile, and vetted by its titles on a kids one (spec 2026-11-18, F1); " +
                 "either way the cap runs AFTER the filter",
-            flat.contains(
-                "_keywordResults.value = if (tmdbRepository.kidsMaxAge() == null) { " +
-                    "keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS) } else { " +
-                    "tmdbRepository.kidsFilterKeywords(keywordResults) " +
-                    ".distinctBy { it.id } .take(MAX_KEYWORD_RESULTS) }"
-            )
+            flat.contains("private fun publishKeywords()") &&
+                flat.contains("val visible = keywordAll.take(keywordLimit)") &&
+                flat.contains("tmdbRepository.kidsFilterKeywords(visible)")
         )
         assertTrue(
             "the screen can only draw a rail it is handed",

@@ -132,13 +132,13 @@ class CwWidgetChipContractTest {
     @Test
     fun `both Home cards and the publisher call that one function`() {
         assertTrue(
-            "the TV card",
-            tvCard.contains("val displayBadge = upNextChipLabel(item)")
+            "the TV card uses the localized chip overload",
+            tvCard.contains("val displayBadge = upNextChipLabel(LocalContext.current, item)")
         )
         assertTrue(
-            "the phone card",
+            "the phone card uses the localized chip overload",
             phoneCard.contains("import com.kennyb1201.kbstream.ui.home.upNextChipLabel") &&
-                phoneCard.contains("val displayBadge = upNextChipLabel(item)")
+                phoneCard.contains("val displayBadge = upNextChipLabel(LocalContext.current, item)")
         )
         assertFalse(
             "and neither keeps its own copy of the strings, which is how the rail and " +
@@ -148,8 +148,8 @@ class CwWidgetChipContractTest {
                 phoneCard.contains("\"NEXT UP\"")
         )
         assertEquals(
-            "one definition in the codebase",
-            1,
+            "one pure JVM rule plus one localized Context overload, no more",
+            2,
             Regex("internal fun upNextChipLabel\\(").findAll(upNext).count()
         )
     }

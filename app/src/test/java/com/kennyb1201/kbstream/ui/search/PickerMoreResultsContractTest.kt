@@ -134,12 +134,12 @@ class PickerMoreResultsContractTest {
                 screen.contains("selected = false,")
         )
         assertTrue(
-            "and the popup's Play chip follows the same rule",
-            // The chip names its D-pad edges now (focus spec 2026-12-09), so the
-            // call carries more arguments than it did; the rule is the same.
-            screen.contains("label = stringResource(R.string.picker_play),") &&
+            "and the popup's Details chip follows the same rule",
+            // The chip names its D-pad edges now (focus spec 2026-12-09) and
+            // says Details because that is what it opens (batch I7).
+            screen.contains("label = stringResource(R.string.picker_details),") &&
                 screen.contains("selected = false,") &&
-                screen.contains("onClick = onPlay,")
+                screen.contains("onClick = onDetails,")
         )
         assertTrue(
             "focus is what draws the highlight",

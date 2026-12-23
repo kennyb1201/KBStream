@@ -10,8 +10,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +45,8 @@ import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import android.content.SharedPreferences
@@ -69,6 +74,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -232,16 +242,18 @@ fun GuideScreen(
     // D-pad guide below is untouched by the port. The player overlay is the
     // one exception: the phone player shares NativePlayerActivity's chrome, so
     // it hosts the same full grid overlay rather than the phone guide screen.
-    if (!FormFactor.isTv && !overlayMode) {
+    if (!FormFactor.isTv) {
         GuideScreenMobile(
             onBack = onBack,
             onPlayChannel = onPlayChannel,
             onPlayCatchup = onPlayCatchup,
-            onOpenSports = onOpenSports,
+            onOpenSports = if (overlayMode) null else onOpenSports,
             defaultPlaylistUrl = defaultPlaylistUrl,
             defaultEpgUrl = defaultEpgUrl,
             defaultPlaylistName = defaultPlaylistName,
-            viewModel = viewModel
+            viewModel = viewModel,
+            overlayMode = overlayMode,
+            overlayPlayingChannelKey = overlayPlayingChannelKey
         )
         return
     }
@@ -291,6 +303,7 @@ fun GuideScreen(
     val guideError by viewModel.guideError.collectAsStateWithLifecycle()
     val playlistUrl by viewModel.playlistUrl.collectAsStateWithLifecycle()
     val epgUrl by viewModel.epgUrl.collectAsStateWithLifecycle()
+    val suggestedEpgUrl by viewModel.suggestedEpgUrl.collectAsStateWithLifecycle()
     val playlistName by viewModel.playlistName.collectAsStateWithLifecycle()
     val extraPlaylistUrls by viewModel.extraPlaylistUrls.collectAsStateWithLifecycle()
     val extraEpgUrls by viewModel.extraEpgUrls.collectAsStateWithLifecycle()
@@ -307,6 +320,7 @@ fun GuideScreen(
     // grid are untouched - this measures the list, not a new metric.
     TrackScrollFrames(label = "guide", state = channelListState)
     val firstChannelFocusRequester = remember { FocusRequester() }
+    val gridEmptyFocusRequester = remember { FocusRequester() }
     // The channel LIST's own requester. Unlike a row's, this node outlives a
     // group change: a row is keyed by channel, so a new group destroys the row
     // that had focus and recreates its requester with it.
@@ -321,6 +335,20 @@ fun GuideScreen(
     // profile so a switch reloads the incoming profile's sets.
     val activeProfileId by com.kennyb1201.kbstream.data.sync.ProfileManager
         .activeProfile.collectAsStateWithLifecycle()
+    // A2: the whole playlist/EPG setup surface is locked on a kids profile.
+    val guideSetupLocked = activeProfileId?.kidsMaxAge != null
+    val allGroupLabel = stringResource(R.string.guide_group_all)
+    val recentGroupLabel = stringResource(R.string.guide_group_recent)
+    val favoritesGroupLabel = stringResource(R.string.guide_group_favorites)
+    if (!guideSetupLocked) {
+        suggestedEpgUrl?.let { url ->
+            HeaderEpgTrustDialog(
+                url = url,
+                onAdd = { viewModel.acceptSuggestedEpg() },
+                onNotNow = { viewModel.declineSuggestedEpg() }
+            )
+        }
+    }
     val guidePreferences = remember(appContext, activeProfileId) {
         Prefs.file(appContext, com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(appContext, "iptv_guide_preferences"))
     }
@@ -458,6 +486,11 @@ fun GuideScreen(
      */
     var gridPreviewEnabled by remember(activeProfileId) {
         mutableStateOf(guidePreferences.getBoolean("grid_preview", true))
+    }
+    // G5: the preview starts muted so entering or tapping the guide never
+    // blasts audio. The viewer opts in with the header mute control.
+    var gridPreviewMuted by remember(activeProfileId) {
+        mutableStateOf(guidePreferences.getBoolean("grid_preview_muted", true))
     }
     val viewToggleFocusRequester = remember { FocusRequester() }
 
@@ -723,7 +756,14 @@ fun GuideScreen(
         item.channel.id.ifBlank { item.channel.streamUrl }
     fun favoriteKey(item: IptvChannelWithEpg): String = channelKey(item)
     fun saveSet(key: String, values: Set<String>) {
+        val before = guidePreferences.getStringSet(key, emptySet()).orEmpty().toSet()
         guidePreferences.edit().putStringSet(key, values).apply()
+        com.kennyb1201.kbstream.data.sync.IptvSelectionSync.recordEdit(
+            guidePreferences,
+            key,
+            before,
+            values
+        )
         // Sync push: favorites and hidden groups must cross devices. Only
         // these two ride saveSet (recents write directly), so enqueue the
         // fresh IPTV payload — a no-op outbox entry when signed out.
@@ -762,6 +802,7 @@ fun GuideScreen(
     LaunchedEffect(recentChannelKeys) {
         guidePreferences.edit()
             .putString("recent_channels_ordered", recentChannelKeys.joinToString("\n"))
+            .remove("recent_channels")
             .apply()
     }
 
@@ -1123,7 +1164,30 @@ fun GuideScreen(
     // placement below IS the screen, and Back already treats it that way. The
     // flag now means only what its name says - the viewer asked for the panel.
     var showSetup by remember { mutableStateOf(false) }
+    LaunchedEffect(guideSetupLocked) {
+        if (guideSetupLocked) {
+            showSetup = false
+            showHiddenManager = false
+            GuideSetupRequest.clear()
+        }
+    }
     var showHiddenManager by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        guideView,
+        groupedChannels.isEmpty(),
+        showSearch,
+        showHiddenManager,
+        menuItem,
+        showSetup,
+        playlist
+    ) {
+        if (guideView == GuideViewMode.GRID && groupedChannels.isEmpty() &&
+            !showSearch && !showHiddenManager && menuItem == null && !showSetup &&
+            playlist != null
+        ) {
+            landFocusOn(gridEmptyFocusRequester)
+        }
+    }
     LaunchedEffect(overlayMode) {
         if (overlayMode) showSetup = false
     }
@@ -1278,6 +1342,7 @@ fun GuideScreen(
     // during composition - on every recomposition, exactly when the results
     // were about to be drawn. Same shape as the channel filter above.
     val programSearchRows by viewModel.programSearchResults.collectAsStateWithLifecycle()
+    val programSearchChannelIds by viewModel.programSearchChannelIds.collectAsStateWithLifecycle()
     LaunchedEffect(searchQuery, showSearch) {
         if (!showSearch) return@LaunchedEffect
         viewModel.searchPrograms(searchQuery)
@@ -1285,6 +1350,7 @@ fun GuideScreen(
     val programSearchHits by produceState(
         initialValue = emptyList<GuideProgramHit>(),
         programSearchRows,
+        programSearchChannelIds,
         unhiddenChannels
     ) {
         value = if (programSearchRows.isEmpty()) {
@@ -1302,8 +1368,17 @@ fun GuideScreen(
                         item.epgChannel?.id?.let { id -> epgProgramChannelKey(id) to item }
                     }
                     .toMap()
+                // D2: before the grid resolves a channel, fall back to the
+                // stored-key -> playlist-channel map so the hit can still tune.
+                val byChannelId = unhiddenChannels.associateBy { it.channel.id }
                 programSearchRows
-                    .mapNotNull { row -> byEpgId[row.channelId]?.let { item -> GuideProgramHit(item, row) } }
+                    .mapNotNull { row ->
+                        val item = byEpgId[row.channelId]
+                            ?: programSearchChannelIds[row.channelId]
+                                ?.let(byChannelId::get)
+                            ?: return@mapNotNull null
+                        GuideProgramHit(item, row)
+                    }
                     .take(30)
             }
         }
@@ -1326,6 +1401,16 @@ LaunchedEffect(defaultPlaylistUrl, defaultEpgUrl, defaultPlaylistName) {
 
 LaunchedEffect(playlist) {
     if (playlist != null) showSetup = false
+}
+
+// H3: a Settings search row can ask for the setup panel once the lineup is up.
+var guideSetupRequested by remember { mutableStateOf(GuideSetupRequest.consume()) }
+LaunchedEffect(playlist, guideSetupLocked, guideSetupRequested) {
+    if (playlist != null && guideSetupRequested) {
+        if (!guideSetupLocked) showSetup = true
+        GuideSetupRequest.clear()
+        guideSetupRequested = false
+    }
 }
 
 // The channel list as the guide last showed it, so a row that has gone can
@@ -1885,7 +1970,12 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             !gridSidebarVisible &&
                             selectedGroup.isNotBlank()
                         ) {
-                            selectedGroup
+                            guideGroupDisplayLabel(
+                                selectedGroup,
+                                allGroupLabel,
+                                recentGroupLabel,
+                                favoritesGroupLabel
+                            )
                         } else {
                             playlist?.name?.ifBlank { "IPTV" } ?: "IPTV"
                         },
@@ -1907,8 +1997,22 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                         } else {
                             null
                         },
-                        showSetupButton = !overlayMode,
-                        onSetupClick = { showSetup = !showSetup },
+                        previewMuted = gridPreviewMuted,
+                        onTogglePreviewMute = if (guideView == GuideViewMode.GRID) {
+                            {
+                                val next = !gridPreviewMuted
+                                gridPreviewMuted = next
+                                guidePreferences.edit()
+                                    .putBoolean("grid_preview_muted", next)
+                                    .apply()
+                            }
+                        } else {
+                            null
+                        },
+                        showSetupButton = !overlayMode && !guideSetupLocked,
+                        onSetupClick = {
+                            if (!guideSetupLocked) showSetup = !showSetup
+                        },
                         onSearchClick = { showSearch = true },
                         onSportsClick = if (overlayMode) null else onOpenSports,
                         showViewToggle = !overlayMode,
@@ -1976,16 +2080,86 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                         // ("half the screen disappears").
                         val inlinePanelMaxHeight =
                             LocalConfiguration.current.screenHeightDp.dp - 120.dp
-                        renderSetupPanel(
-                            Modifier
-                                .heightIn(max = inlinePanelMaxHeight)                                    .verticalScroll(rememberScrollState()),
-                            // Inline: no guide behind the panel to escape into,
-                            // and the header has to stay reachable.
-                            false
-                        )
+                        if (guideSetupLocked) {
+                            KBStatusMessage(
+                                title = stringResource(R.string.profile_edit_kids_mode),
+                                message = stringResource(R.string.detail_kids_blocked),
+                                icon = KB_STATUS_ICON_EMPTY,
+                                modifier = Modifier
+                                    .heightIn(max = inlinePanelMaxHeight)
+                                    .fillMaxWidth()
+                            )
+                        } else {
+                            renderSetupPanel(
+                                Modifier
+                                    .heightIn(max = inlinePanelMaxHeight)
+                                    .verticalScroll(rememberScrollState()),
+                                // Inline: no guide behind the panel to escape into,
+                                // and the header has to stay reachable.
+                                false
+                            )
+                        }
                     } else if (guideView == GuideViewMode.GRID) {
                         // The timeline grid: same ViewModel reads, same callbacks,
                         // same group state and zap lineup as the list below.
+                        if (groupedChannels.isEmpty()) {
+                            val emptyPlaylist = playlist?.channels.isNullOrEmpty()
+                            val allHidden = !emptyPlaylist && selectedGroup == GRID_GROUP_ALL
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                KBStatusMessage(
+                                    title = when {
+                                        emptyPlaylist ->
+                                            stringResource(R.string.guide_no_channels_in_this_playlist)
+                                        else -> stringResource(
+                                            R.string.guide_no_channels_in_group,
+                                            guideGroupDisplayLabel(
+                                                selectedGroup,
+                                                allGroupLabel,
+                                                recentGroupLabel,
+                                                favoritesGroupLabel
+                                            )
+                                        )
+                                    },
+                                    message = if (emptyPlaylist) {
+                                        stringResource(R.string.guide_empty_playlist_open_setup)
+                                    } else {
+                                        stringResource(R.string.guide_all_hidden_manage)
+                                    },
+                                    icon = KB_STATUS_ICON_EMPTY,
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
+                                )
+                                KBCard(
+                                    onClick = {
+                                        when {
+                                            emptyPlaylist -> if (!overlayMode) showSetup = true
+                                            allHidden -> if (!guideSetupLocked) {
+                                                showHiddenManager = true
+                                            }
+                                            else -> selectedGroup = GRID_GROUP_ALL
+                                        }
+                                    },
+                                    modifier = Modifier.focusRequester(gridEmptyFocusRequester)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            emptyPlaylist -> stringResource(R.string.guide_open_setup)
+                                            allHidden -> stringResource(R.string.guide_manage_hidden_channels)
+                                            else -> stringResource(R.string.guide_show_all_channels)
+                                        },
+                                        color = KBTextHi,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.padding(
+                                            horizontal = 16.dp,
+                                            vertical = 11.dp
+                                        )
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(24.dp))
+                            }
+                        } else {
                         GuideGridView(
                             items = groupedChannels,
                             programsByChannel = gridPrograms,
@@ -1993,6 +2167,14 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             resolvedGuideIds = resolvedGuideIds,
                             groups = groups,
                             groupCount = { label -> groupCounts[label] ?: 0 },
+                            groupLabel = { label ->
+                                guideGroupDisplayLabel(
+                                    label,
+                                    allGroupLabel,
+                                    recentGroupLabel,
+                                    favoritesGroupLabel
+                                )
+                            },
                             selectedGroup = selectedGroup,
                             onSelectGroup = { selectedGroup = it },
                             reminderKeys = reminderKeys,
@@ -2012,6 +2194,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             onSidebarVisibleChange = { gridSidebarVisible = it },
                             previewEnabled = gridPreviewEnabled && !overlayMode,
                             previewChannel = gridPreviewChannel,
+                            previewMuted = gridPreviewMuted,
                             onPreviewChannel = { item ->
                                 if (!overlayMode && gridPreviewEnabled) {
                                     val key = channelKey(item)
@@ -2039,7 +2222,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                                     channelId = item.channel.id,
                                     channelName = item.channel.displayName,
                                     logoUrl = item.channel.logoUrl,
-                                    programTitle = cell.title.orEmpty(),
+                                    programTitle =
+                                        KidsLiveTvFilter.safeTitle(cell.title) ?: "",
                                     startUtcMillis = cell.startUtcMillis,
                                     endUtcMillis = cell.endUtcMillis
                                 )
@@ -2064,6 +2248,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             onHideChannel = { item ->
                                 viewModel.hideChannel(channelKey(item))
                             },
+                            onShowActions = { item -> menuItem = item },
                             onRequestWindow = { ids, start, end ->
                                 // The cap is the READ window's, not the drawn
                                 // span's: it keeps the earliest programs of what
@@ -2079,6 +2264,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        }
                     } else {
                         if (groups.isNotEmpty()) {
                             LazyRow(
@@ -2118,7 +2304,12 @@ LaunchedEffect(channelListState, groupedChannelIds) {
             FocusRequester().also { groupChipFocusRequesters[group] = it }
         }
         GroupChip(
-            name = group,
+            name = guideGroupDisplayLabel(
+                group,
+                allGroupLabel,
+                recentGroupLabel,
+                favoritesGroupLabel
+            ),
             selected = group == selectedGroup,
             onClick = { selectedGroup = group },
             // Focus always wins. If the user steers back onto the chips while a
@@ -2344,18 +2535,20 @@ Spacer(modifier = Modifier.height(14.dp))
                                                     groupedChannels.isNotEmpty() ->
                                                         stringResource(R.string.guide_no_channel_selected)
                                                     emptyPlaylist -> stringResource(R.string.guide_no_channels_in_this_playlist)
-                                                    else -> "No channels in \"$selectedGroup\""
+                                                    else -> stringResource(
+                                                        R.string.guide_no_channels_in_group,
+                                                        selectedGroup
+                                                    )
                                                 },
                                                 message = when {
                                                     groupedChannels.isNotEmpty() ->
                                                         stringResource(R.string.guide_choose_a_channel_from_the_list_to)
-                                                    emptyPlaylist ->
-                                                        "This playlist has no channels. Open " +
-                                                            "SETUP to load one."
-                                                    else ->
-                                                        "Every channel in this view is hidden. " +
-                                                            "Manage hidden channels to bring " +
-                                                            "one back."
+                                                    emptyPlaylist -> stringResource(
+                                                        R.string.guide_empty_playlist_open_setup
+                                                    )
+                                                    else -> stringResource(
+                                                        R.string.guide_all_hidden_manage
+                                                    )
                                                 },
                                                 icon = KB_STATUS_ICON_EMPTY,
                                                 modifier = Modifier.weight(1f).fillMaxWidth()
@@ -2374,7 +2567,9 @@ Spacer(modifier = Modifier.height(14.dp))
                                                     onClick = {
                                                         when {
                                                             emptyPlaylist -> if (!overlayMode) showSetup = true
-                                                            allHidden -> showHiddenManager = true
+                                                            allHidden -> if (!guideSetupLocked) {
+                                                                showHiddenManager = true
+                                                            }
                                                             else -> selectedGroup = "All"
                                                         }
                                                     }
@@ -2419,7 +2614,10 @@ Spacer(modifier = Modifier.height(14.dp))
                                 channelId = hit.item.channel.id,
                                 channelName = hit.item.channel.displayName,
                                 logoUrl = hit.item.channel.logoUrl,
-                                programTitle = hit.program.title,
+                                programTitle = KidsLiveTvFilter.safeTitle(
+                                    hit.program.title,
+                                    hit.program.description
+                                ) ?: "",
                                 startUtcMillis = hit.program.startUtcMillis,
                                 endUtcMillis = hit.program.endUtcMillis
                             )
@@ -2453,7 +2651,7 @@ Spacer(modifier = Modifier.height(14.dp))
                     )
                 }
 
-                if (showSetup && playlist != null && !overlayMode) {
+                if (showSetup && playlist != null && !overlayMode && !guideSetupLocked) {
                     // Overlay placement: once the diagnostics block appears
                     // the panel is taller than the screen allows, so cap its
                     // height and let the content scroll — otherwise the
@@ -2499,7 +2697,10 @@ Spacer(modifier = Modifier.height(14.dp))
                                     channelId = item.channel.id,
                                     channelName = item.channel.displayName,
                                     logoUrl = item.channel.logoUrl,
-                                    programTitle = nxt.title,
+                                    programTitle = KidsLiveTvFilter.safeTitle(
+                                        nxt.title,
+                                        nxt.description
+                                    ) ?: "",
                                     startUtcMillis = nxt.startUtcMillis,
                                     endUtcMillis = nxt.endUtcMillis
                                 )
@@ -2724,8 +2925,9 @@ Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
-@Composable
 @OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SetupPanel(
     playlistUrl: String,
     epgUrl: String,
@@ -3115,7 +3317,10 @@ private fun SetupPanel(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             // Carries the recovery requester: this card is where focus lands
             // when the panel has lost it entirely (see the recovery block).
             KBCard(onClick = onLoad, modifier = Modifier.focusRequester(recoveryFocusRequester)) {
@@ -3229,7 +3434,9 @@ private fun FreeLineupSetupBlock(
                             // Says US-only, so a channel the viewer finds on
                             // the iptv-org site but not in the app is explained
                             // rather than mysterious (see FreeLineup.isUsChannel).
-                            "US channels only: news, local stations and free channels."
+                            stringResource(
+                                R.string.guide_us_channels_only_news_local_stations_and_2
+                            )
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall
@@ -3404,6 +3611,8 @@ private fun GuideHeader(
     previewEnabled: Boolean = true,
     showPreviewToggle: Boolean = true,
     onTogglePreview: (() -> Unit)? = null,
+    previewMuted: Boolean = true,
+    onTogglePreviewMute: (() -> Unit)? = null,
     showSetupButton: Boolean = true,
     onSetupClick: (() -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
@@ -3545,9 +3754,9 @@ private fun GuideHeader(
                                 Icons.AutoMirrored.Filled.List
                             },
                             contentDescription = if (guideView == GuideViewMode.GRID) {
-                                stringResource(R.string.guide_grid_view)
-                            } else {
                                 stringResource(R.string.guide_list_view)
+                            } else {
+                                stringResource(R.string.guide_grid_view)
                             },
                             tint = KBAccent,
                             modifier = Modifier.size(24.dp)
@@ -3571,11 +3780,30 @@ private fun GuideHeader(
                                 Icons.Filled.VisibilityOff
                             },
                             contentDescription = if (previewEnabled) {
-                                "Preview on"
-                            } else {
                                 stringResource(R.string.guide_preview_off)
+                            } else {
+                                stringResource(R.string.guide_preview_on)
                             },
                             tint = if (previewEnabled) KBAccent else KBTextHi,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+            if (onTogglePreviewMute != null && showPreviewToggle && previewEnabled) {
+                KBCard(onClick = onTogglePreviewMute, modifier = downReturn.then(buttonGain)) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (previewMuted) {
+                                Icons.Filled.VolumeOff
+                            } else {
+                                Icons.Filled.VolumeUp
+                            },
+                            contentDescription = stringResource(R.string.remote_desc_mute),
+                            tint = if (previewMuted) KBAccent else KBTextHi,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -3876,7 +4104,11 @@ private fun ChannelRowCard(
                 // absent rather than by name.
                 val nowTitle = item.now?.title
                     ?.takeIf { !KidsLiveTvFilter.programHidden(it, item.now?.description) }
-                    ?: if (guidePending) "Loading guide…" else "No guide data"
+                    ?: if (guidePending) {
+                        stringResource(R.string.guide_loading_guide)
+                    } else {
+                        stringResource(R.string.guide_grid_no_guide)
+                    }
                 Text(
                     text = nowTitle,
                     color = when {
@@ -4040,9 +4272,7 @@ private fun GuideDetailPanel(
                             stringResource(R.string.guide_program_information_for_this_channel_is_still)
                         item.epgMatchType == EpgMatchType.NO_MATCH ->
                             stringResource(R.string.guide_this_channel_did_not_match_the_xmltv)
-                        else ->
-                            "Program information is not available for this " +
-                                "channel."
+                        else -> stringResource(R.string.guide_no_program_info)
                     },
                     loading = guidePending,
                     icon = KB_STATUS_ICON_EMPTY,
@@ -4077,7 +4307,10 @@ private fun GuideDetailPanel(
 )
                             
                             Text(
-                                text = program.title,
+                                text = KidsLiveTvFilter.safeTitle(
+                                    program.title,
+                                    program.description
+                                ) ?: "",
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
@@ -4086,7 +4319,7 @@ private fun GuideDetailPanel(
                             )
 
                             Text(
-                                text = formatStartsInLabel(program.startUtcMillis - nowMillis),
+                                text = startsInLabelUi(program.startUtcMillis - nowMillis),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
@@ -4130,11 +4363,15 @@ private fun NowNextPanel(
         ProgramCard(
             label = stringResource(R.string.guide_now),
             title = nowProgram?.title
-                ?: if (guidePending) "Loading guide…" else "Nothing airing right now",
+                ?: if (guidePending) {
+                    stringResource(R.string.guide_loading_guide)
+                } else {
+                    stringResource(R.string.guide_nothing_airing_now)
+                },
             time = nowProgram?.let {
                 formatTimeRange(it.startUtcMillis, it.endUtcMillis, use24Hour)
             },
-            badge = nowProgram?.let { formatRemainingLabel(it.endUtcMillis - nowMillis) },
+            badge = nowProgram?.let { remainingLabelUi(it.endUtcMillis - nowMillis) },
             progress = nowProgress,
             description = nowProgram?.description,
             modifier = Modifier.weight(1f)
@@ -4143,11 +4380,15 @@ private fun NowNextPanel(
         ProgramCard(
             label = stringResource(R.string.guide_next),
             title = nextProgram?.title
-                ?: if (guidePending) "Loading guide…" else "No next program listed",
+                ?: if (guidePending) {
+                    stringResource(R.string.guide_loading_guide)
+                } else {
+                    stringResource(R.string.guide_no_next_program)
+                },
             time = nextProgram?.let {
                 formatTimeRange(it.startUtcMillis, it.endUtcMillis, use24Hour)
             },
-            badge = nextProgram?.let { formatStartsInLabel(it.startUtcMillis - nowMillis) },
+            badge = nextProgram?.let { startsInLabelUi(it.startUtcMillis - nowMillis) },
             description = nextProgram?.description,
             modifier = Modifier.weight(1f)
         )
@@ -4262,6 +4503,32 @@ private fun InlineErrorChip(
 }
 
 @Composable
+@Composable
+private fun HeaderEpgTrustDialog(
+    url: String,
+    onAdd: () -> Unit,
+    onNotNow: () -> Unit
+) {
+    val host = remember(url) {
+        runCatching { java.net.URI(url).host }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: url
+    }
+    Dialog(onDismissRequest = onNotNow) {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_epg_url),
+            subtitle = host
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                KBButton(label = stringResource(R.string.addons_add), onClick = onAdd)
+                KBButton(label = stringResource(R.string.action_not_now), onClick = onNotNow)
+            }
+        }
+    }
+}
+
 private fun rememberNowMillis(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -4341,7 +4608,10 @@ private fun ChannelActionsDialog(
                     } else {
                         stringResource(
                             R.string.guide_remind_me_next,
-                            item.next?.title ?: stringResource(R.string.guide_next_program)
+                            KidsLiveTvFilter.safeTitle(
+                                item.next?.title,
+                                item.next?.description
+                            ) ?: stringResource(R.string.guide_next_program)
                         )
                     },
                     onClick = toggle,
@@ -4436,11 +4706,7 @@ internal fun CatchupPanel(
                 // advice for a provider that never answered sent the viewer off
                 // to wait for an import that was not the problem.
                 Text(
-                    text = error ?: (
-                        "No recent programs available. The channel advertises catch-up, " +
-                            "but the guide has no aired program history for it yet \u2014 try " +
-                            "again after the EPG imports."
-                        ),
+                    text = error ?: stringResource(R.string.guide_no_recent_catchup),
                     color = if (error != null) KBDanger else KBTextLo,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp)
@@ -4463,7 +4729,10 @@ internal fun CatchupPanel(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = program.title,
+                                        text = KidsLiveTvFilter.safeTitle(
+                                            program.title,
+                                            program.description
+                                        ) ?: "",
                                         color = KBTextHi,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1,
@@ -4482,7 +4751,7 @@ internal fun CatchupPanel(
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = formatCatchupWindow(
+                                    text = catchupWindowUi(
                                         program.startUtcMillis,
                                         program.endUtcMillis,
                                         use24Hour = use24Hour
@@ -4805,7 +5074,12 @@ internal fun ChannelSearchDialogPanel(
                                                 onNow.startUtcMillis,
                                                 onNow.endUtcMillis,
                                                 use24Hour
-                                            ) + "  " + onNow.title,
+                                            ) + "  " + (
+                                                KidsLiveTvFilter.safeTitle(
+                                                    onNow.title,
+                                                    onNow.description
+                                                ) ?: ""
+                                                ),
                                             color = KBTextHi,
                                             style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
@@ -4820,7 +5094,10 @@ internal fun ChannelSearchDialogPanel(
                                                         following.endUtcMillis,
                                                         use24Hour
                                                     ),
-                                                    following.title
+                                                    KidsLiveTvFilter.safeTitle(
+                                                        following.title,
+                                                        following.description
+                                                    ) ?: ""
                                                 ),
                                                 color = KBTextLo,
                                                 style = MaterialTheme.typography.labelSmall,
@@ -4924,7 +5201,10 @@ internal fun ChannelSearchDialogPanel(
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = hit.program.title,
+                                    text = KidsLiveTvFilter.safeTitle(
+                                        hit.program.title,
+                                        hit.program.description
+                                    ) ?: "",
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
@@ -5035,7 +5315,7 @@ private fun HiddenItemsDialog(
             // one dialog with a fixed height and its own scrolling tab body.
             modifier = Modifier
                 .width(720.dp)
-                .height(650.dp)
+                .height(540.dp)
                 .kbDialogPlate()
                 .padding(22.dp)
                 .focusGroup()
@@ -5341,7 +5621,9 @@ private fun HiddenMoveButton(
 ) {
     val up = label == "▲"
     val icon = if (up) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown
-    val spoken = if (up) "Move up" else "Move down"
+    val spoken = stringResource(
+        if (up) R.string.guide_move_group_up else R.string.guide_move_group_down
+    )
     if (enabled) {
         KBCard(onClick = onClick, shape = KBShapePill) {
             androidx.tv.material3.Icon(
@@ -5352,10 +5634,28 @@ private fun HiddenMoveButton(
             )
         }
     } else {
-        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
+        var focused by remember { mutableStateOf(false) }
+        val unavailable = stringResource(R.string.episode_unavailable)
+        Box(
+            modifier = Modifier
+                .clip(KBShapePill)
+                .border(
+                    1.dp,
+                    if (focused) KBAccent else Color.Transparent,
+                    KBShapePill
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    disabled()
+                    contentDescription = "$spoken · $unavailable"
+                }
+                .padding(horizontal = 8.dp, vertical = 7.dp)
+        ) {
             androidx.tv.material3.Icon(
                 imageVector = icon,
-                contentDescription = spoken,
+                contentDescription = null,
                 tint = KBTextLo
             )
         }

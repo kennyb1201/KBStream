@@ -73,7 +73,7 @@ class SportsDetailSheetWatchFooterContractTest {
                 "is inside it",
             sheetCall.contains("verticalScroll")
         )
-        val footer = sheetCall.substring(sheetCall.indexOf("if (channel != null) {"))
+        val footer = sheetCall.substring(sheetCall.indexOf("if (channel != null && SportsDetailRules.watchOffered(game)) {"))
         assertFalse(
             "and the footer wraps its content: no weight, which would let it claim scrollable space",
             footer.contains("weight(")
@@ -91,7 +91,7 @@ class SportsDetailSheetWatchFooterContractTest {
         assertTrue(
             "enabled, the footer plays `channels` head-first, exactly as the body row did",
             sheetCall.contains("onClick = { onPlay(channels) }") &&
-                sheetCall.contains("SportsDetailRules.watchLabel(true)")
+                sheetCall.contains("SportsDetailRules.watchLabel(")
         )
         assertTrue(
             "and it is focused on open, so one press watches - confirmed rather than assumed, since " +
@@ -157,13 +157,17 @@ class SportsDetailSheetWatchFooterContractTest {
             body.contains("backups.forEachIndexed { index, backup ->") &&
                 body.contains(
                     ".focusRequester(backupButtons[index]) " +
-                        ".focusDownTo(backupButtons.getOrNull(index + 1))"
+                        ".focusDownTo(backupButtons.getOrNull(index + 1) ?: reminderFocus)"
                 )
         )
         assertTrue(
             "and the action below them names the LAST pill - or, with no pills, the LAST stat row - " +
                 "as the stop above it",
-            sheetCall.contains(".focusUpTo(backupButtons.lastOrNull() ?: statRows.lastOrNull())")
+            sheetCall.contains(
+                ".focusUpTo( if (reminderActionable && game.state == GameState.UPCOMING) " +
+                    "reminderFocus else backupButtons.lastOrNull() ?: statRows.lastOrNull() " +
+                    "?: seasonButtons.lastOrNull() )"
+            )
         )
         assertTrue(
             "the one requester per pill is still made from the same list the body draws",
@@ -177,7 +181,7 @@ class SportsDetailSheetWatchFooterContractTest {
     fun `with no matched channel the footer is still honest and never a D-pad stop`() {
         assertTrue(
             "the enabled branch exists only behind a matched channel",
-            sheetCall.contains("if (channel != null) {")
+            sheetCall.contains("if (channel != null && SportsDetailRules.watchOffered(game)) {")
         )
         assertTrue(
             "and the disabled one keeps the rules' own honest label",
@@ -188,7 +192,7 @@ class SportsDetailSheetWatchFooterContractTest {
             sheetCall.contains("Surface(") && sheetCall.contains("enabled = false")
         )
         val enabled = sheetCall.substring(
-            sheetCall.indexOf("if (channel != null) {"),
+            sheetCall.indexOf("if (channel != null && SportsDetailRules.watchOffered(game)) {"),
             sheetCall.indexOf("} else {")
         )
         val disabled = sheetCall.substring(sheetCall.indexOf("} else {"))
@@ -226,7 +230,7 @@ class SportsDetailSheetWatchFooterContractTest {
         val anchor =
             "Box( modifier = Modifier .size(1.dp) .focusRequester(topAnchor) " +
                 ".focusDownTo(statRows.firstOrNull() ?: backupButtons.firstOrNull()) " +
-                ".focusProperties { canFocus = true } .focusable() )"
+                ".focusProperties { canFocus = true } .focusable() .focusUpTo(headerFocus) )"
         assertTrue(
             "the anchor is a real focus TARGET - an invisible 1dp box with a requester, no press " +
                 "handling, and its own Down to the first stat row (the first pill when there are none)",

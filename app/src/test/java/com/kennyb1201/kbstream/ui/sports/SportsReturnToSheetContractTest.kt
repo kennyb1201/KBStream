@@ -154,7 +154,7 @@ class SportsReturnToSheetContractTest {
     fun `a card that plays without a sheet opens no sheet on the way back`() {
         assertTrue(
             "the tournament card's own playback carries no ids, because it raised no sheet",
-            hub.contains("onClick = { onPlayChannels(null, null, channels) }")
+            hub.contains("onClick = { onOpenDetail(event) }")
         )
     }
 

@@ -269,10 +269,9 @@ class GuideImportRecoveryTest {
     }
 
     @Test
-    fun `a smaller but non-empty import still promotes - the guard is zero-only`() = runBlocking {
-        // The boundary is pinned rather than widened: a provider that keeps fewer
-        // programs than last time is its own business, and refusing that would
-        // stop a thinning-but-real guide from ever updating.
+    fun `a one-programme feed never replaces a multi-programme guide`() = runBlocking {
+        // I2 shrink guard: one programme against a fuller live guide is refused
+        // and the last good guide stays in place.
         val importer = XmltvImporter(daoProvider = { dao })
         val now = System.currentTimeMillis()
 
@@ -287,11 +286,11 @@ class GuideImportRecoveryTest {
             guideXml(withProgramme = true, nowMs = now).byteInputStream()
         )
 
-        assertFalse("a nonzero import is never a refusal", smaller.emptyFeedKeptLive)
-        assertEquals(1, smaller.keptPrograms)
+        assertTrue("the shrink guard keeps the existing guide", smaller.shrinkGuardKeptLive)
+        assertEquals(0, smaller.keptPrograms)
         assertEquals(
             "and it is promoted: the live guide now holds the smaller schedule",
-            1,
+            2,
             dao.countProgramsForSourceInWindow(guideUrl, 0L, Long.MAX_VALUE)
         )
     }
@@ -419,13 +418,13 @@ class GuideImportRecoveryTest {
         )
         assertTrue(
             "a refusal has its own outcome, not an import",
-            repository.contains("if (stats.emptyFeedKeptLive)") &&
+            repository.contains("if (stats.keptLiveByGuard)") &&
                 repository.contains("return GuideImportOutcome.EmptyFeedKeptLive")
         )
         assertTrue(
             "nothing was promoted, so no live instance is told to re-read",
-            repository.contains("importedFresh = !fetch.value.emptyFeedKeptLive") &&
-                repository.contains("importedFresh = !fresh.value.emptyFeedKeptLive")
+            repository.contains("importedFresh = !fetch.value.keptLiveByGuard") &&
+                repository.contains("importedFresh = !fresh.value.keptLiveByGuard")
         )
     }
 

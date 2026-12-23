@@ -68,8 +68,10 @@ import com.kennyb1201.kbstream.data.tmdb.StudioItem
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
+import com.kennyb1201.kbstream.ui.components.localizedRailTitle
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
@@ -82,6 +84,7 @@ import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -91,6 +94,7 @@ import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnDecision
+import com.kennyb1201.kbstream.ui.browse.BrowseRailSeeAllGrid
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.browseReturnDecision
@@ -150,6 +154,9 @@ fun TagScreen(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     // The UNWATCHED chip's state (spec 2026-11-29, F2).
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
+    val mediaFilter by viewModel.mediaFilter.collectAsStateWithLifecycle()
+    val minRating by viewModel.minRating.collectAsStateWithLifecycle()
+    val yearFilter by viewModel.yearFilter.collectAsStateWithLifecycle()
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
@@ -165,8 +172,11 @@ fun TagScreen(
     // condition inside it, because F5 has to know WHICH filter emptied the
     // page: a page whose every title is watched is not a page whose every title
     // is hidden, and only one of the two has UNHIDE ALL as its way out.
-    val sectionsUnwatched = remember(sectionsRaw, resolvedIds, hiddenTitleKeys) {
-        sectionsRaw.mapNotNull { section ->
+    val sectionsCross = remember(sectionsRaw, mediaFilter, minRating, yearFilter) {
+        applyTagCrossFilters(sectionsRaw, mediaFilter, minRating, yearFilter)
+    }
+    val sectionsUnwatched = remember(sectionsCross, resolvedIds, hiddenTitleKeys) {
+        sectionsCross.mapNotNull { section ->
             val visible = section.items.filterNot { railItem ->
                 val mediaType = when (railItem.mediaType.lowercase()) {
                     "tv", "series" -> "series"
@@ -210,6 +220,9 @@ fun TagScreen(
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
 
     val firstItemFocusRequester = remember { FocusRequester() }
+    // Every card's requester for this page, so a hide/mark can arm a successor
+    // before the card leaves composition instead of stranding focus on it.
+    val railCardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     // Where this page's Detail page was opened from, read once when the rails
     // land: the card the viewer pressed, its rail and its position, so backing
@@ -237,6 +250,8 @@ fun TagScreen(
     // (see [BROWSE_RETURN_WAIT_MS]).
     var returnWaitStartMs by remember(id, isKeyword) { mutableStateOf(0L) }
     val returnFocusRequester = remember { FocusRequester() }
+    var seeAllSectionTitle by remember { mutableStateOf<String?>(null) }
+    var seeAllReturnRequester by remember { mutableStateOf<FocusRequester?>(null) }
 
     // Long-press context menu for rail posters.
     var menuItem by remember {
@@ -320,6 +335,21 @@ fun TagScreen(
         menuItem = null
         menuReturnTarget = null
         handFocusBack(lastRailFocusRequester)
+    }
+
+    /** Arms focus on the next card (or previous, then rail head) before removal. */
+    fun armMenuSuccessor() {
+        val target = menuReturnTarget ?: return
+        val rail = sections.firstOrNull { it.title == target.railKey }
+        val items = rail?.items.orEmpty()
+        val successor = items.getOrNull(target.position + 1) ?: items.getOrNull(target.position - 1)
+        val successorRequester = successor?.let {
+            railCardFocusRequesters["${it.mediaType}:${it.item.id}"]
+        }
+        val requester = successorRequester
+            ?: target.railKey?.let { railLandingRequesters[it] }
+            ?: sections.firstOrNull()?.let { railLandingRequesters[it.title] }
+        if (requester != null) lastRailFocusRequester = requester
     }
 
     /**
@@ -524,7 +554,13 @@ fun TagScreen(
                 isKeyword = isKeyword,
                 posterUrls = headerPosters,
                 hideWatched = hideWatched,
-                onToggleHideWatched = { viewModel.toggleHideWatched() }
+                onToggleHideWatched = { viewModel.toggleHideWatched() },
+                mediaFilter = mediaFilter,
+                onMediaFilter = viewModel::setMediaFilter,
+                minRating = minRating,
+                onMinRating = viewModel::setMinRating,
+                yearFilter = yearFilter,
+                onYearFilter = viewModel::setYearFilter
             )
 
             LazyColumn(
@@ -674,6 +710,10 @@ fun TagScreen(
                         resolvedIds = resolvedIds,
                         onNavigateDetail = onNavigateDetail,
                         onLoadMore = { viewModel.loadMoreSection(section.title) },
+                        onSeeAll = { requester ->
+                            seeAllSectionTitle = section.title
+                            seeAllReturnRequester = requester
+                        },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
                         isFirstSection = section == sections.firstOrNull(),
@@ -683,6 +723,7 @@ fun TagScreen(
                         landingFocusRequester = landingRequester,
                         returnTarget = returnTarget?.takeIf { it.railKey == section.title },
                         returnFocusRequester = returnFocusRequester,
+                        cardFocusRequesters = railCardFocusRequesters,
                         onBeforeOpenDetail = { cardKey, index ->
                             BrowseReturnFocus.record(
                                 BrowseReturnTarget(
@@ -801,6 +842,7 @@ fun TagScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -855,11 +897,51 @@ fun TagScreen(
                                 mediaType = studioItem.mediaType
                             )
                         }
+                        armMenuSuccessor()
                         handFocusBack(lastRailFocusRequester)
                     }
                 ),
+                onBeforeHide = { armMenuSuccessor() },
                 onDismiss = {
                     dismissRailMenu()
+                }
+            )
+        }
+
+        sections.firstOrNull { it.title == seeAllSectionTitle }?.let { section ->
+            val railIndex = sections.indexOf(section)
+            BrowseRailSeeAllGrid(
+                title = localizedRailTitle(section.title),
+                section = section,
+                resolvedIds = resolvedIds,
+                watchedKeys = watchedKeys,
+                partialWatchedKeys = partialWatchedKeys,
+                lookupKey = viewModel::lookupKey,
+                watchedKey = viewModel::watchedKey,
+                hasMore = pagingStates[section.title]?.hasMore ?: false,
+                isLoadingMore = pagingStates[section.title]?.isLoadingMore ?: false,
+                onLoadMore = { viewModel.loadMoreSection(section.title) },
+                onBack = {
+                    seeAllSectionTitle = null
+                    handFocusBack(seeAllReturnRequester)
+                },
+                onOpen = { studioItem, index ->
+                    val cardKey = "${studioItem.mediaType}:${studioItem.item.id}"
+                    BrowseReturnFocus.record(
+                        BrowseReturnTarget(
+                            screenKey = browseReturnKey,
+                            itemId = cardKey,
+                            position = index,
+                            railKey = section.title,
+                            railIndex = railIndex
+                        )
+                    )
+                    seeAllSectionTitle = null
+                    viewModel.resolveAndNavigate(
+                        tmdbId = studioItem.item.id,
+                        mediaType = studioItem.mediaType,
+                        onNavigateDetail = onNavigateDetail
+                    )
                 }
             )
         }
@@ -896,7 +978,13 @@ private fun TagHeader(
     isKeyword: Boolean,
     posterUrls: List<String>,
     hideWatched: Boolean,
-    onToggleHideWatched: () -> Unit
+    onToggleHideWatched: () -> Unit,
+    mediaFilter: TagMediaFilter,
+    onMediaFilter: (TagMediaFilter) -> Unit,
+    minRating: Int?,
+    onMinRating: (Int?) -> Unit,
+    yearFilter: TagYearFilter,
+    onYearFilter: (TagYearFilter) -> Unit
 ) {
     val accent = KBAccent
 
@@ -939,6 +1027,46 @@ private fun TagHeader(
                 onClick = onToggleHideWatched,
                 modifier = Modifier.padding(top = 14.dp)
             )
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    TagMediaFilter.ALL to stringResource(R.string.search_all),
+                    TagMediaFilter.MOVIES to stringResource(R.string.actor_movies),
+                    TagMediaFilter.SERIES to stringResource(R.string.public_lists_series)
+                ).forEach { (filter, label) ->
+                    LibraryFilterChip(
+                        label = label,
+                        selected = mediaFilter == filter,
+                        onClick = { onMediaFilter(filter) }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(null to stringResource(R.string.search_all), 7 to "7+", 8 to "8+").forEach { (rating, label) ->
+                    LibraryFilterChip(
+                        label = label,
+                        selected = minRating == rating,
+                        onClick = { onMinRating(rating) }
+                    )
+                }
+                listOf(
+                    TagYearFilter.ALL to stringResource(R.string.search_all),
+                    TagYearFilter.Y2020S to "2020s",
+                    TagYearFilter.Y2010S to "2010s",
+                    TagYearFilter.BEFORE_2010 to "≤ 2009"
+                ).forEach { (filter, label) ->
+                    LibraryFilterChip(
+                        label = label,
+                        selected = yearFilter == filter,
+                        onClick = { onYearFilter(filter) }
+                    )
+                }
+            }
         }
 
         if (posterUrls.isNotEmpty()) {
@@ -999,6 +1127,7 @@ private fun TagRailRow(
     resolvedIds: Map<String, String>,
     onNavigateDetail: (String, String) -> Unit,
     onLoadMore: () -> Unit,
+    onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
     isFirstSection: Boolean,
@@ -1012,6 +1141,7 @@ private fun TagRailRow(
     // [BrowseReturnFocus]).
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
+    cardFocusRequesters: MutableMap<String, FocusRequester>,
     onBeforeOpenDetail: (cardKey: String, index: Int) -> Unit,
     viewModel: TagViewModel,
     // The long-press menu's own action needs the same pair the card press would
@@ -1020,11 +1150,10 @@ private fun TagRailRow(
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
     val rowState = rememberLazyListState()
+    val seeAllRequester = remember { FocusRequester() }
 
-    // Every card's own requester, published under the key this rail lands by: a
-    // glide stops with no card focused at all, so the release has to be able to
-    // name the poster the row came to rest on.
-    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    // Every card's own requester is hoisted to the page (see
+    // railCardFocusRequesters) so a hide/mark can arm a successor.
     val railHandFocusBack = rememberFocusHandBack()
 
     // Where this rail's return lands, resolved by the card's OWN key rather
@@ -1059,15 +1188,26 @@ private fun TagRailRow(
     )
 
     Column(modifier = Modifier.padding(bottom = 20.dp)) {
-        Text(
-            text = section.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = KBTextLo,
-            // Aligned with the posters' rail inset - the app's screen edge -
-            // instead of sitting 4dp inside it, which is the drift that made
-            // this page's rails miss the line every other browse page keeps.
-            modifier = Modifier.padding(start = KBScreenEdge, bottom = 8.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = KBScreenEdge, end = KBScreenEdge, bottom = 8.dp)
+        ) {
+            Text(
+                text = localizedRailTitle(section.title),
+                style = MaterialTheme.typography.titleMedium,
+                color = KBTextLo,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            KBButton(
+                label = stringResource(R.string.home_see_all),
+                modifier = Modifier.focusRequester(seeAllRequester),
+                onClick = { onSeeAll(seeAllRequester) }
+            )
+        }
 
         RailRow(
             state = rowState,
@@ -1243,8 +1383,7 @@ private fun TagRailRow(
                         posterUrl = studioItem.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
                         watched = watched,
                         partiallyWatched = watchedPartially,
-                        onClick = cardClick,
-                        onPlayManually = cardLongClick
+                        onClick = cardClick
                     )
                     GlobalPosterCard(
                         posterUrl = studioItem.item.posterPath

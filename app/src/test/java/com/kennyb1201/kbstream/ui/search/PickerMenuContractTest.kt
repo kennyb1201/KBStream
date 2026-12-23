@@ -167,11 +167,12 @@ class PickerMenuContractTest {
             screen.contains("onLongPress = { requester -> openMenu(candidate, requester) }")
         )
         assertTrue(
-            "Play, Respin and Not tonight stay the popup's own answers. Each " +
-                "chip names its D-pad edges now (focus spec 2026-12-09), so the " +
-                "call carries more arguments than it did; the row is the same.",
-            overlay.contains("label = stringResource(R.string.picker_play),") &&
-                overlay.contains("onClick = onPlay,") &&
+            "Details, Respin and Not tonight stay the popup's own answers. Each " +
+                "chip names its D-pad edges now (focus spec 2026-12-09), and the " +
+                "first label says what it actually does (batch I7), so the row is " +
+                "the same.",
+            overlay.contains("label = stringResource(R.string.picker_details),") &&
+                overlay.contains("onClick = onDetails,") &&
                 overlay.contains("label = stringResource(R.string.picker_respin),") &&
                 overlay.contains("onClick = onRespin,") &&
                 overlay.contains("label = stringResource(R.string.picker_not_tonight),") &&

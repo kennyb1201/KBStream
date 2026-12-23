@@ -145,12 +145,12 @@ class SearchRailKeyContractTest {
         assertEquals(
             "two coalescing publishes: the snapshot, and the consolidated wave",
             2,
-            Regex("= coalesceAddonGroups\\(").findAll(viewModel).count()
+            Regex("dedupAcrossAddonGroups\\(\\s*coalesceAddonGroups\\(").findAll(viewModel).count()
         )
         assertTrue(
             "and the merged list is what both publish paths hand to the screen",
-            viewModel.contains("val snapshot = coalesceAddonGroups(") &&
-                viewModel.contains("val finished = coalesceAddonGroups(") &&
+            viewModel.contains("val snapshot = dedupAcrossAddonGroups(") &&
+                viewModel.contains("val finished = dedupAcrossAddonGroups(") &&
                 viewModel.contains("return@coroutineScope finished")
         )
     }

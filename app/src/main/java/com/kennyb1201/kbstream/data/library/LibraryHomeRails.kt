@@ -739,7 +739,14 @@ object LibraryHomeRailItems {
             // "the last launch's read", so the rail paints from disk and the
             // Library screen's own reconcile pass is what revalidates.
             val repository = BingeCatRepository.getInstance(context)
-            (repository.cachedSnapshot() ?: repository.snapshot())?.watchlist.orEmpty().map { row ->
+            val cached = repository.cachedSnapshot()
+            // Batch B5/B2: a partial cached snapshot is still painted, but it
+            // does not stand in for a complete read; ask the repository so its
+            // background revalidation runs.
+            val snapshot = cached?.takeIf { it.listsComplete }
+                ?: repository.snapshot()
+                ?: cached
+            snapshot?.watchlist.orEmpty().map { row ->
                 LibraryItem(
                     source = source,
                     mediaType = row.mediaType,

@@ -36,6 +36,8 @@ class BatchDMenuModelTest {
                 hasTaste = true,
                 hasReminder = true,
                 hasGoToDetails = true,
+                hasPlayManually = true,
+                hasPlayFromBeginning = true,
                 hasWatchedToggle = true,
                 watched = WatchedState.PARTLY,
                 librarySaved = true,
@@ -87,7 +89,14 @@ class BatchDMenuModelTest {
         )
         val rows = posterMenuRows(
             localized,
-            PosterMenuSpec(hasLibrary = true, hasTaste = true, hasGoToDetails = true, hasHide = true)
+            PosterMenuSpec(
+                hasLibrary = true,
+                hasTaste = true,
+                hasGoToDetails = true,
+                hasPlayManually = true,
+                hasPlayFromBeginning = true,
+                hasHide = true
+            )
         )
         assertEquals(
             listOf(
@@ -116,6 +125,8 @@ class BatchDMenuModelTest {
                 hasWatchedToggle = true,
                 watched = WatchedState.NONE,
                 hasGoToDetails = true,
+                hasPlayManually = true,
+                hasPlayFromBeginning = true,
                 callerRows = listOf(
                     PosterMenuCallerRow(
                         handlerKey = "remove_cw",
@@ -130,6 +141,8 @@ class BatchDMenuModelTest {
                 PosterMenuActionId.ADD_TO_LIBRARY to { calls += "library"; true },
                 PosterMenuActionId.ADD_TO_LIST to { calls += "list"; true },
                 PosterMenuActionId.GO_TO_DETAILS to { calls += "details"; true },
+                PosterMenuActionId.PLAY_MANUALLY to { calls += "manual"; true },
+                PosterMenuActionId.PLAY_FROM_BEGINNING to { calls += "beginning"; true },
                 PosterMenuActionId.HIDE_EVERYWHERE to { calls += "hide"; true },
                 PosterMenuActionId.MARK_WATCHED to { calls += "watched"; true }
             ),
@@ -139,7 +152,7 @@ class BatchDMenuModelTest {
         assertEquals(rows.map { it.label }, custom.map { it.label })
         custom.forEach { action -> action.onAction() }
         assertEquals(
-            listOf("watched", "details", "details", "details", "library", "list", "hide", "remove_cw")
+            listOf("watched", "details", "manual", "beginning", "library", "list", "hide", "remove_cw")
                 .sorted(),
             calls.sorted()
         )

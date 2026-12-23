@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -27,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +39,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
+import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
@@ -54,7 +62,6 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import java.time.LocalDate
-import kotlinx.coroutines.launch
 
 private val PHONE_RATINGS_CELL_WIDTH = 56.dp
 private val PHONE_RATINGS_CELL_HEIGHT = 48.dp
@@ -84,6 +91,11 @@ internal fun DetailRatingsPhone(
     startedStreamIds: Set<String>,
     onLongPress: (season: Int, episode: Int) -> Unit,
     onSelectionMoved: () -> Unit,
+    onPlayCell: (season: Int, episode: Int) -> Unit = { _, _ -> },
+    onPlayCellManually: (season: Int, episode: Int) -> Unit = { _, _ -> },
+    onToggleCellWatched: (season: Int, episode: Int, watched: Boolean) -> Unit =
+        { _, _, _ -> },
+    onGoToEpisode: (season: Int, episode: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val ratings = remember(source, imdbRatings, malRatings) {
@@ -91,7 +103,6 @@ internal fun DetailRatingsPhone(
     }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
     val hScroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
     val panelAnchor = remember { BringIntoViewRequester() }
     val watchedCells = remember(
         parentId,
@@ -173,8 +184,14 @@ internal fun DetailRatingsPhone(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (episodeNumber in 1..rowCount) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(rowCount, key = { it }) { index ->
+                val episodeNumber = index + 1
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -209,12 +226,34 @@ internal fun DetailRatingsPhone(
                                 val isSelected =
                                     columnIndex == selected.seasonIndex &&
                                         episodeNumber == selected.episode
+                                val cellWatched = watchedCells[
+                                    column.seasonNumber to episodeNumber
+                                ] == true
                                 RatingPhoneCell(
                                     score = score,
-                                    watched = watchedCells[
-                                        column.seasonNumber to episodeNumber
-                                    ] == true,
+                                    season = column.seasonNumber,
+                                    episode = episodeNumber,
+                                    watched = cellWatched,
                                     selected = isSelected,
+                                    onPlay = {
+                                        onPlayCell(column.seasonNumber, episodeNumber)
+                                    },
+                                    onPlayManually = {
+                                        onPlayCellManually(
+                                            column.seasonNumber,
+                                            episodeNumber
+                                        )
+                                    },
+                                    onToggleWatched = {
+                                        onToggleCellWatched(
+                                            column.seasonNumber,
+                                            episodeNumber,
+                                            cellWatched
+                                        )
+                                    },
+                                    onGoToDetails = {
+                                        onGoToEpisode(column.seasonNumber, episodeNumber)
+                                    },
                                     onClick = {
                                         val next = RatingsGridFocusState(
                                             seasonIndex = columnIndex,
@@ -223,9 +262,6 @@ internal fun DetailRatingsPhone(
                                         selected = next
                                         DetailRatingsMemory.record(detailKey, next)
                                         onSelectionMoved()
-                                        scope.launch {
-                                            runCatching { panelAnchor.bringIntoView() }
-                                        }
                                     },
                                     onLongClick = {
                                         val next = RatingsGridFocusState(
@@ -358,6 +394,23 @@ internal fun DetailRatingsPhone(
                             )
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.picker_play),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            onPlayCell(column.seasonNumber, episodeNumber)
+                        }
+                        KBButton(
+                            label = stringResource(R.string.action_go_to_details),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            onGoToEpisode(column.seasonNumber, episodeNumber)
+                        }
+                    }
                 }
             }
         }
@@ -371,6 +424,12 @@ internal fun RatingPhoneCell(
     score: Double?,
     watched: Boolean,
     selected: Boolean,
+    season: Int = 0,
+    episode: Int = 0,
+    onPlay: () -> Unit = {},
+    onPlayManually: () -> Unit = {},
+    onToggleWatched: () -> Unit = {},
+    onGoToDetails: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -378,6 +437,15 @@ internal fun RatingPhoneCell(
     val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
     val foreground = step?.let { Color(it.foregroundArgb) } ?: KBTextLo
     val shape = KBShapeSmall
+    val stateLabel = stringResource(
+        if (watched) R.string.detail_mark_as_unwatched
+        else R.string.detail_mark_as_watched
+    )
+    val episodeLabel = if (season > 0 && episode > 0) {
+        stringResource(R.string.ratings_phone_season_episode, season, episode)
+    } else {
+        ""
+    }
     Box(
         modifier = Modifier
             .width(PHONE_RATINGS_CELL_WIDTH)
@@ -395,25 +463,38 @@ internal fun RatingPhoneCell(
                 actions = listOf(
                     KBCustomAction(
                         label = stringResource(R.string.picker_play),
-                        onAction = onClick
+                        onAction = onPlay
                     ),
                     KBCustomAction(
                         label = stringResource(R.string.detail_play_manually),
-                        onAction = onLongClick
+                        onAction = onPlayManually
                     ),
                     KBCustomAction(
                         label = stringResource(
                             if (watched) R.string.detail_mark_as_unwatched
                             else R.string.detail_mark_as_watched
                         ),
-                        onAction = onLongClick
+                        onAction = onToggleWatched
                     ),
                     KBCustomAction(
                         label = stringResource(R.string.action_go_to_details),
-                        onAction = onClick
+                        onAction = onGoToDetails
                     )
                 )
             )
+            .semantics {
+                role = Role.Button
+                this.selected = selected
+                contentDescription = buildString {
+                    if (episodeLabel.isNotEmpty()) {
+                        append(episodeLabel)
+                    }
+                    if (watched) {
+                        append(" · ")
+                        append(stateLabel)
+                    }
+                }
+            }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(2.dp),
         contentAlignment = Alignment.Center

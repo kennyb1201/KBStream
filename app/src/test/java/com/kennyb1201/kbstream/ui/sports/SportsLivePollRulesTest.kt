@@ -175,8 +175,8 @@ class SportsLivePollRulesTest {
         )
 
         assertEquals(
-            "a league tab forces the selected league even when it has nothing live",
-            setOf("football/nfl"),
+            "force refresh covers every enabled league",
+            setOf("baseball/mlb", "basketball/nba", "football/nfl"),
             SportsLivePollRules.forceRefreshLeagues(
                 sections = listOf(mlb, nba, nflFinal),
                 selectedPath = "football/nfl",
@@ -184,24 +184,25 @@ class SportsLivePollRulesTest {
             )
         )
         assertEquals(
-            "Favorites forces the leagues liveLeagues picks for the followed games",
-            setOf("baseball/mlb"),
+            "Favorites force refresh still covers every enabled league",
+            setOf("baseball/mlb", "basketball/nba"),
             SportsLivePollRules.forceRefreshLeagues(
                 sections = listOf(mlb, nba),
                 selectedPath = SportsLeagues.FAVORITES_PATH,
                 favoriteKeys = setOf("10")
             )
         )
-        assertTrue(
-            "Favorites with nothing live and no sheet open has nothing on screen to force",
+        assertEquals(
+            "Favorites force refresh covers all enabled league sections",
+            setOf("baseball/mlb", "football/nfl"),
             SportsLivePollRules.forceRefreshLeagues(
                 sections = listOf(mlb, nflFinal),
                 selectedPath = SportsLeagues.FAVORITES_PATH,
                 favoriteKeys = setOf("99")
-            ).isEmpty()
+            )
         )
         assertEquals(
-            "an open sheet adds its league on Favorites",
+            "force refresh remains all enabled leagues with a sheet open",
             setOf("baseball/mlb", "basketball/nba"),
             SportsLivePollRules.forceRefreshLeagues(
                 sections = listOf(mlb, nba),
@@ -211,7 +212,7 @@ class SportsLivePollRulesTest {
             )
         )
         assertEquals(
-            "an open sheet adds its league on a league tab",
+            "force refresh with a sheet open covers every enabled league",
             setOf("football/nfl", "basketball/nba"),
             SportsLivePollRules.forceRefreshLeagues(
                 sections = listOf(nflFinal, nba),
@@ -220,13 +221,14 @@ class SportsLivePollRulesTest {
                 sheetLeaguePath = "basketball/nba"
             )
         )
-        assertTrue(
-            "no selection and no sheet forces nothing",
+        assertEquals(
+            "no selection still covers every enabled league",
+            setOf("baseball/mlb"),
             SportsLivePollRules.forceRefreshLeagues(
                 sections = listOf(mlb),
                 selectedPath = null,
                 favoriteKeys = emptySet()
-            ).isEmpty()
+            )
         )
     }
 

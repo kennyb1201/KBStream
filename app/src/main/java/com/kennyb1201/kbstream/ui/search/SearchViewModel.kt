@@ -13,6 +13,7 @@ import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.data.addon.ManifestCatalog
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TastePlacement
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.library.placementOf
@@ -35,6 +36,7 @@ import com.kennyb1201.kbstream.data.watched.applyWatchStateBatch
 import com.kennyb1201.kbstream.data.watched.launchWatchStateUpdates
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import com.kennyb1201.kbstream.ui.home.watchedMarkerPreload
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -88,7 +90,11 @@ data class SearchTitleResult(
     /** Precomputed band for TVDB alias matches; null keeps name scoring. */
     val matchBand: Int? = null,
     /** TVDB response order within one band; 0 everywhere else. */
-    val sourceOrder: Int = 0
+    val sourceOrder: Int = 0,
+    /** TMDB popularity and vote count, used to order same-band hits. */
+    val popularity: Double? = null,
+    val voteCount: Int? = null,
+    val originalTitle: String? = null
 ) {
     /** True for cards sourced from TVDB (local alias or merged search). */
     val fromTvdb: Boolean get() = source != SearchTitleSource.TMDB
@@ -254,29 +260,42 @@ internal fun addonSilenceNotice(silentAddons: Int, droppedCatalogs: Int = 0): St
  */
 internal fun mergeTvdbAliasHits(
     items: List<SearchTitleResult>,
-    hits: List<TvdbAliasHit>
+    hits: List<TvdbAliasHit>,
+    query: String = "",
+    localizedNames: Map<Int, String> = emptyMap()
 ): List<SearchTitleResult> {
     if (hits.isEmpty()) return items
     val seen = items.map { it.id }.toMutableSet()
-    val out = ArrayList<SearchTitleResult>(items.size + hits.size)
-    out.addAll(items)
+    val lowerQuery = query.trim().lowercase()
+    val added = ArrayList<SearchTitleResult>(hits.size)
     hits.forEach { hit ->
         val id = "tmdb:${hit.tmdbId}"
         if (!seen.add(id)) return@forEach
-        out += SearchTitleResult(
+        val display = localizedNames[hit.tmdbId]?.takeIf { it.isNotBlank() }
+            ?: hit.canonicalName
+        added += SearchTitleResult(
             id = id,
             type = hit.mediaType,
-            name = hit.canonicalName,
-            poster = null,
+            name = display,
+            poster = hit.poster,
+            year = hit.year,
             meta = MetaPreview(
                 id = id,
                 type = hit.mediaType,
-                name = hit.canonicalName
+                name = display,
+                poster = hit.poster
             ),
             source = SearchTitleSource.TVDB_ALIAS
         )
     }
-    return out
+    if (added.isEmpty()) return items
+    if (lowerQuery.isEmpty()) return items + added
+    // Existing cards keep their relative order; alias cards score by the
+    // alias that matched (not the canonical name), so a hit whose alias is an
+    // exact query match does not sink to the bottom.
+    val scored = items.map { it to searchMatchScore(lowerQuery, it.name) } +
+        added.map { it to searchMatchScore(lowerQuery, hits.firstOrNull { h -> "tmdb:${h.tmdbId}" == it.id }?.matchedAlias ?: it.name) }
+    return scored.sortedByDescending { it.second }.map { it.first }
 }
 
 internal fun searchMatchScore(lowerQuery: String, name: String?): Int {
@@ -335,6 +354,11 @@ internal fun searchTitleOrder(
     }
         .thenBy { it.source.rank }
         .thenBy { it.sourceOrder }
+        // Same-band hits follow TMDB relevance signals: popularity, then how
+        // many votes backed the rating, before year. An obscure newest title
+        // must not jump a famous older one just because its year is larger.
+        .thenByDescending { (it.popularity ?: 0.0) + (it.voteCount ?: 0) * 0.001 }
+        .thenByDescending { it.voteCount ?: 0 }
         .thenByDescending { it.year ?: 0 }
         .thenBy { placements.getOrPut(it) { searchTastePlacement(it, taste) } }
         .thenBy { lowerNames.getOrPut(it) { it.name.lowercase() } }
@@ -473,6 +497,13 @@ class SearchViewModel @Inject constructor(
     val titleSort: StateFlow<TitleSort> =
         _titleSort.asStateFlow()
 
+    /** Batch G: hide watched titles from the Titles rail. */
+    private val _hideWatched =
+        MutableStateFlow(false)
+
+    val hideWatched: StateFlow<Boolean> =
+        _hideWatched.asStateFlow()
+
     /**
      * How many titles the query loaded BEFORE the type filter, so a screen can
      * tell "nothing matched" from "nothing matched THIS type": the same count
@@ -525,6 +556,36 @@ class SearchViewModel @Inject constructor(
     val keywordResults: StateFlow<List<TmdbSearchKeywordResult>> =
         _keywordResults.asStateFlow()
 
+    // Side rails page instead of silently stopping at 12/8 results.
+    private val _actorHasMore = MutableStateFlow(false)
+    val actorHasMore: StateFlow<Boolean> = _actorHasMore.asStateFlow()
+    private val _studioHasMore = MutableStateFlow(false)
+    val studioHasMore: StateFlow<Boolean> = _studioHasMore.asStateFlow()
+    private val _collectionHasMore = MutableStateFlow(false)
+    val collectionHasMore: StateFlow<Boolean> = _collectionHasMore.asStateFlow()
+    private val _keywordHasMore = MutableStateFlow(false)
+    val keywordHasMore: StateFlow<Boolean> = _keywordHasMore.asStateFlow()
+
+    private var actorAll = emptyList<TmdbSearchPersonResult>()
+    private var actorPage = 1
+    private var actorTotalPages = 1
+    private var actorLimit = MAX_PERSON_RESULTS
+
+    private var studioCompanyAll = emptyList<com.kennyb1201.kbstream.data.tmdb.TmdbSearchStudioResult>()
+    private var studioPage = 1
+    private var studioTotalPages = 1
+    private var studioLimit = MAX_STUDIO_RESULTS
+
+    private var collectionAll = emptyList<TmdbSearchCollectionResult>()
+    private var collectionPage = 1
+    private var collectionTotalPages = 1
+    private var collectionLimit = MAX_COLLECTION_RESULTS
+
+    private var keywordAll = emptyList<TmdbSearchKeywordResult>()
+    private var keywordPage = 1
+    private var keywordTotalPages = 1
+    private var keywordLimit = MAX_KEYWORD_RESULTS
+
 
     private val _recentSearches =
         MutableStateFlow<List<String>>(
@@ -572,6 +633,11 @@ class SearchViewModel @Inject constructor(
 
     val isLoading: StateFlow<Boolean> =
         _isLoading.asStateFlow()
+
+    /** True while the parallel add-on wave still has probes in flight. */
+    private val _addonsLoading = MutableStateFlow(false)
+    val addonsLoading: StateFlow<Boolean> =
+        _addonsLoading.asStateFlow()
 
     /**
      * Set when the TMDB wave could not be reached at all.
@@ -790,8 +856,14 @@ class SearchViewModel @Inject constructor(
      * Reads the repository's shared memory/disk caches, so repeat calls
      * (every search wave) cost no extra network traffic.
      */
+    /** Bumped whenever profile or settings change, so an older preload drops. */
+    private var watchEpoch = 0
+
     private fun preloadWatchedKeysFor(items: List<Pair<String, String>>) {
         if (items.isEmpty()) return
+        val epoch = watchEpoch
+        val profileId = com.kennyb1201.kbstream.data.sync.ProfileManager
+            .activeProfile.value?.id
 
         viewModelScope.launch {
             try {
@@ -799,17 +871,17 @@ class SearchViewModel @Inject constructor(
                 val (watched, partialAll) =
                     watchedStatusRepository.preloadAndGetWatchedAndPartialKeys(items)
 
-                val partial = partialAll - watched
+                // A switch or settings change mid-preload: never merge the
+                // outgoing profile's badges into the incoming profile.
+                val nowProfile = com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.value?.id
+                if (epoch != watchEpoch || profileId != nowProfile) return@launch
 
-                // No ownership filter (spec 2026-12-01): the watched state
-                // behind these keys is profile-scoped, and every tracker leg
-                // that fills it resolves per ACTIVE profile, so a tile can only
-                // carry the account signed in here. (The checkmark still wins
-                // over the eye when a key is in both, which is why the partial
-                // half subtracts [watched].)
+                val partial = partialAll - watched
                 _watchedKeys.value = (_watchedKeys.value + watched).toSet()
                 _partialWatchedKeys.value =
                     ((_partialWatchedKeys.value + partial) - watched).toSet()
+                if (_hideWatched.value) publishTitles()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -928,13 +1000,33 @@ class SearchViewModel @Inject constructor(
     // query inside the TTL is answered from here instead of re-firing every
     // wave (F4). Cleared by resetSearchState, so a profile switch never serves
     // one profile's answers to another.
+    private val addonCache = SearchCache<List<AddonResultGroup>>(
+        maxEntries = 8,
+        ttlMillis = 5 * 60 * 1000L
+    )
+
     private val searchCache = SearchCache<SearchSnapshot>(
         maxEntries = MAX_CACHED_SEARCHES,
         ttlMillis = SEARCH_CACHE_TTL_MS
     )
 
-    fun search(query: String) {
+    /** Profile + ceiling + language + digital filter: the cache's scope. */
+    private fun searchScopeKey(): String {
+        val profileId = com.kennyb1201.kbstream.data.sync.ProfileManager
+            .activeProfile.value?.id ?: "guest"
+        val kids = tmdbRepository.kidsMaxAge()?.toString() ?: "adult"
+        val language = AppLanguage.uiLanguageTag(app)
+        return "$profileId|$kids|$language|${tmdbRepository.isDigitalFilterEnabled()}"
+    }
+
+    private fun searchCacheKey(query: String): String =
+        "${searchScopeKey()}|${query.trim().lowercase()}"
+
+    private var lastSearchScope: String = ""
+
+    fun search(query: String, forceRefresh: Boolean = false) {
         val normalized = query.trim()
+        SearchReturnFocus.clear()
         _searchQuery.value = query
 
         searchJob?.cancel()
@@ -957,26 +1049,40 @@ class SearchViewModel @Inject constructor(
         // the next one would silently hide half of it (F3).
         _titleTypeFilter.value = TitleTypeFilter.ALL
         _titleSort.value = TitleSort.BEST_MATCH
+        _hideWatched.value = false
         publishTitlesSummary()
         invalidateAddonSearch()
+        _addonNotice.value = null
         _searchError.value = null
+        // Pending from the keystroke through the debounce: the empty card must
+        // never flash before the 300ms wave has even started.
+        _isLoading.value = true
 
         if (normalized.isBlank()) {
+            queryYearFilter = null
             // An emptied field has no rails to wait for - clear them here, the
             // one place the debounced wave will never run.
             _addonResultGroups.value = emptyList()
             _results.value = emptyList()
+            resetSideRailPaging()
             _actorResults.value = emptyList()
             _studioResults.value = emptyList()
             _collectionResults.value = emptyList()
             _keywordResults.value = emptyList()
             _suggestions.value = emptyList()
             _isLoading.value = false
+            _addonsLoading.value = false
             resultsQuery = null
             return
         }
 
-        val cached = searchCache.get(normalized)
+        // Year/type suffixes become filters, never words sent as title text.
+        val parsedQuery = parseSearchQuery(normalized)
+        val searchTerm = parsedQuery.text.ifBlank { normalized }
+        queryYearFilter = parsedQuery.year
+        if (parsedQuery.type != null) _titleTypeFilter.value = parsedQuery.type
+
+        val cached = searchCache.get(searchCacheKey(normalized))
         // F1 (spec 2026-11-15, search speedup): the run starts here - the
         // keystroke that won the debounce (or the repeat this cache answers).
         SearchRunTrace.markSubmitted(
@@ -990,12 +1096,16 @@ class SearchViewModel @Inject constructor(
             // with its own generation guard - and it is handed the index the
             // cached titles were de-duped with.
             searchJob = viewModelScope.launch {
-                restoreCachedSearch(normalized, cached)
+                restoreCachedSearch(searchTerm, cached)
                 // The cached answer IS the titles leg this time, and it is
                 // recorded as such: a repeat inside the TTL is the one case
                 // where a fast search says nothing about the network.
                 SearchRunTrace.onTitlesPublished(cached.titles.size)
-                launchAddonSearch(normalized, CompletableDeferred(cached.tmdbDedup))
+                launchAddonSearch(
+                    searchTerm,
+                    CompletableDeferred(cached.tmdbDedup),
+                    forceRefresh = forceRefresh
+                )
             }
             return
         }
@@ -1013,6 +1123,7 @@ class SearchViewModel @Inject constructor(
             // one screen disagreed about what a keystroke means.
             _addonResultGroups.value = emptyList()
             _results.value = emptyList()
+            resetSideRailPaging()
             _actorResults.value = emptyList()
             _studioResults.value = emptyList()
             _collectionResults.value = emptyList()
@@ -1021,7 +1132,7 @@ class SearchViewModel @Inject constructor(
             val searchGeneration = titlesGeneration
             val tvdbStartedAt = SystemClock.elapsedRealtime()
             val tvdbDeadlineAt = tvdbStartedAt + TVDB_SEARCH_DEADLINE_MS
-            val tvdbQlen = normalized.length
+            val tvdbQlen = searchTerm.length
             val tvdbDeferred: Deferred<TvdbLegOutcome>? = when {
                 tvdbQlen < TVDB_SEARCH_MIN_QUERY -> {
                     TvdbSearchDiagnostics.record(tvdbQlen, "skipped")
@@ -1041,7 +1152,7 @@ class SearchViewModel @Inject constructor(
                         val legStarted = SystemClock.elapsedRealtime()
                         val timed = withTimeoutOrNull(TVDB_SEARCH_DEADLINE_MS) {
                             runCatchingCancellable {
-                                TvdbApiClient.searchTitles(app, normalized)
+                                TvdbApiClient.searchTitles(app, searchTerm)
                             }
                         }
                         val read: TvdbSearchRead? = timed?.getOrNull()
@@ -1105,7 +1216,7 @@ class SearchViewModel @Inject constructor(
                 // fetched) instead of folding it into an empty list: the rail
                 // has to tell "no more results" from "this page never
                 // arrived", or a page-2 outage would end the list silently.
-                suspend fun tmdbTitlePage(
+                suspend fun tmdbTitlePageOnce(
                     what: String,
                     call: suspend () -> TmdbTitlePage?
                 ): TmdbTitlePage? {
@@ -1116,15 +1227,24 @@ class SearchViewModel @Inject constructor(
                         runCatchingCancellable { call() }
                     }
                     if (outcome == null) {
-                        failedTmdbWaves.incrementAndGet()
                         Log.w("KBStream", "$what timed out after ${TMDB_WAVE_TIMEOUT_MS}ms")
                         return null
                     }
-                    outcome.onFailure { e ->
-                        failedTmdbWaves.incrementAndGet()
-                        Log.e("KBStream", "$what failed", e)
-                    }
+                    outcome.onFailure { e -> Log.e("KBStream", "$what failed", e) }
                     return outcome.getOrNull()
+                }
+
+                // One wave failing is retried once before it is called a
+                // partial failure; only a still-missing half counts against
+                // the all-failed verdict.
+                suspend fun tmdbTitlePage(
+                    what: String,
+                    call: suspend () -> TmdbTitlePage?
+                ): TmdbTitlePage? {
+                    val first = tmdbTitlePageOnce(what, call)
+                    val result = first ?: tmdbTitlePageOnce("$what retry", call)
+                    if (result == null) failedTmdbWaves.incrementAndGet()
+                    return result
                 }
 
                 // Each wave is timed on its own (spec 2026-11-15, search
@@ -1134,32 +1254,40 @@ class SearchViewModel @Inject constructor(
                 val tmdbMoviesDeferred = async {
                     SearchRunTrace.timedLeg("movies") {
                         tmdbTitlePage("Movie search") {
-                            tmdbRepository.searchMoviesPage(normalized, page = 1)
+                            tmdbRepository.searchMoviesPage(searchTerm, page = 1)
                         }
                     }
                 }
                 val tmdbTvDeferred = async {
                     SearchRunTrace.timedLeg("tv") {
                         tmdbTitlePage("TV search") {
-                            tmdbRepository.searchTvPage(normalized, page = 1)
+                            tmdbRepository.searchTvPage(searchTerm, page = 1)
                         }
                     }
                 }
                 val personDeferred = async {
                     SearchRunTrace.timedLeg("person") {
-                        tmdbWave("Person search") { tmdbRepository.searchPersonOrNull(normalized) }
+                        tmdbWave("Person search") {
+                            tmdbRepository.searchPersonPageOrNull(searchTerm)?.let { listOf(it) }
+                        }
                     }
                 }
                 val studioDeferred = async {
                     SearchRunTrace.timedLeg("studio") {
-                        tmdbWave("Studio search") { tmdbRepository.searchCompanyOrNull(normalized) }
+                        tmdbWave("Studio search") {
+                            tmdbRepository.searchCompanyPageOrNull(searchTerm)?.let { listOf(it) }
+                        }
                     }
                 }
                 val collectionDeferred = async {
                     SearchRunTrace.timedLeg("collection") {
-                        tmdbWave("Collection search") { tmdbRepository.searchCollectionOrNull(normalized) }
+                        tmdbWave("Collection search") {
+                            tmdbRepository.searchCollectionPageOrNull(searchTerm)?.let { listOf(it) }
+                        }
                     }
                 }
+                // Keyword chips stay English (TMDB's keyword index is English-only);
+                // only-show language filtering does not apply to free-text tags.
                 // Sixth wave: the keyword lookup. A keyword word is not a
                 // title, so no amount of movie/TV search will ever find
                 // "cyberpunk" - the tag itself is what the query matched, and
@@ -1167,7 +1295,9 @@ class SearchViewModel @Inject constructor(
                 // failure here leaves the other five untouched (F3).
                 val keywordDeferred = async {
                     SearchRunTrace.timedLeg("keyword") {
-                        tmdbWave("Keyword search") { tmdbRepository.searchKeywordsOrNull(normalized) }
+                        tmdbWave("Keyword search") {
+                            tmdbRepository.searchKeywordsPageOrNull(searchTerm)?.let { listOf(it) }
+                        }
                     }
                 }
 
@@ -1187,57 +1317,45 @@ class SearchViewModel @Inject constructor(
                 // publish their own grouped section when done, so neither
                 // wave delays the other.
                 launchAddonSearch(
-                    normalized,
-                    tmdbDedupDeferred
+                    searchTerm,
+                    tmdbDedupDeferred,
+                    forceRefresh = forceRefresh
                 )
 
                 // Side rails publish the moment their own wave lands; they
                 // never hold the Titles rail. Each job checks the same kids
                 // rules as the old consolidated tail did.
                 val personJob = async {
-                    val personResults = personDeferred.await()
-                    _actorResults.value =
-                        if (tmdbRepository.kidsMaxAge() == null) {
-                            personResults.distinctBy { it.id }.take(MAX_PERSON_RESULTS)
-                        } else {
-                            personResults.distinctBy { it.id }
-                                .take(MAX_PERSON_RESULTS)
-                                .map { it.copy(knownFor = emptyList()) }
-                        }
+                    val response = personDeferred.await().firstOrNull()
+                    actorAll = response?.results.orEmpty().distinctBy { it.id }
+                    actorPage = 1
+                    actorTotalPages = response?.totalPages ?: 1
+                    actorLimit = MAX_PERSON_RESULTS
+                    publishActors()
                 }
                 val studioJob = async {
-                    val studioResults = studioDeferred.await()
-                    _studioResults.value = mergeStudioHits(
-                        catalog = networkStudioHits(
-                            entries = studioCatalogEntries(),
-                            query = normalized,
-                            max = MAX_STUDIO_RESULTS
-                        ),
-                        companies = studioResults,
-                        max = MAX_STUDIO_RESULTS
-                    )
+                    val response = studioDeferred.await().firstOrNull()
+                    studioCompanyAll = response?.results.orEmpty().distinctBy { it.id }
+                    studioPage = 1
+                    studioTotalPages = response?.totalPages ?: 1
+                    studioLimit = MAX_STUDIO_RESULTS
+                    publishStudios()
                 }
                 val collectionJob = async {
-                    val collectionResults = collectionDeferred.await()
-                    _collectionResults.value =
-                        if (tmdbRepository.kidsMaxAge() == null) {
-                            collectionResults.distinctBy { it.id }.take(MAX_COLLECTION_RESULTS)
-                        } else {
-                            tmdbRepository.kidsFilterCollections(collectionResults)
-                                .distinctBy { it.id }
-                                .take(MAX_COLLECTION_RESULTS)
-                        }
+                    val response = collectionDeferred.await().firstOrNull()
+                    collectionAll = response?.results.orEmpty().distinctBy { it.id }
+                    collectionPage = 1
+                    collectionTotalPages = response?.totalPages ?: 1
+                    collectionLimit = MAX_COLLECTION_RESULTS
+                    publishCollections()
                 }
                 val keywordJob = async {
-                    val keywordResults = keywordDeferred.await()
-                    _keywordResults.value =
-                        if (tmdbRepository.kidsMaxAge() == null) {
-                            keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS)
-                        } else {
-                            tmdbRepository.kidsFilterKeywords(keywordResults)
-                                .distinctBy { it.id }
-                                .take(MAX_KEYWORD_RESULTS)
-                        }
+                    val response = keywordDeferred.await().firstOrNull()
+                    keywordAll = response?.results.orEmpty().distinctBy { it.id }
+                    keywordPage = 1
+                    keywordTotalPages = response?.totalPages ?: 1
+                    keywordLimit = MAX_KEYWORD_RESULTS
+                    publishKeywords()
                 }
                 val sideRails = listOf(personJob, studioJob, collectionJob, keywordJob)
 
@@ -1269,7 +1387,7 @@ class SearchViewModel @Inject constructor(
                     val landed = if (which == 0) moviePage else tvPage
                     if (landed != null) {
                         val partialMerged = mergeTitles(
-                            query = normalized,
+                            query = searchTerm,
                             movies = moviePage?.items.orEmpty(),
                             tv = tvPage?.items.orEmpty(),
                             taste = searchTaste
@@ -1295,7 +1413,7 @@ class SearchViewModel @Inject constructor(
                             )
                         )
                         learnDedupKeys(partialDedup)
-                        titlesQuery = normalized
+                        titlesQuery = searchTerm
                         publishTitles()
                         SearchRunTrace.onTitlesPublished(partialMerged.size)
                     }
@@ -1313,7 +1431,7 @@ class SearchViewModel @Inject constructor(
                 // hits with nothing on screen saying so. The rail now pages,
                 // and the hero line says how many of the total are showing.
                 val mergedTitlesBase = mergeTitles(
-                    query = normalized,
+                    query = searchTerm,
                     movies = moviePage?.items.orEmpty(),
                     tv = tvPage?.items.orEmpty(),
                     // The viewer's own signals, read once per search and in
@@ -1328,10 +1446,28 @@ class SearchViewModel @Inject constructor(
                 // indexed from shows the viewer opened locally find a renamed
                 // or foreign title too, showing its canonical name. No crawl:
                 // an empty index is a no-op.
-                val aliasHits = runCatching {
-                    TvdbExtrasRepository.aliasHits(app, normalized)
+                val aliasHitsRaw = runCatching {
+                    TvdbExtrasRepository.aliasHits(app, searchTerm)
                 }.getOrDefault(emptyList())
-                val mergedTitles = mergeTvdbAliasHits(mergedTitlesBase, aliasHits)
+                // Local alias hits obey the same digital-release gate as every
+                // other search leg.
+                val aliasHits = if (aliasHitsRaw.isEmpty()) {
+                    emptyList()
+                } else {
+                    runCatchingCancellable {
+                        tmdbRepository.filterByHomeAvailabilityById(
+                            items = aliasHitsRaw,
+                            id = { "tmdb:${it.tmdbId}" },
+                            type = { it.mediaType },
+                            releasedYear = { it.year }
+                        )
+                    }.getOrDefault(aliasHitsRaw)
+                }
+                val mergedTitles = mergeTvdbAliasHits(
+                    mergedTitlesBase,
+                    aliasHits,
+                    query = searchTerm
+                )
                 // TVDB leg (spec 2026-12-16, F2): if it answered before TMDB,
                 // merge before the profile filter and first absorb. It never
                 // gates the TMDB publish; when still running the rail publishes
@@ -1355,7 +1491,7 @@ class SearchViewModel @Inject constructor(
                                     withTimeoutOrNull(remaining) {
                                         prepareTvdbMerge(
                                             read = read,
-                                            query = normalized,
+                                            query = searchTerm,
                                             existing = mergedTitles,
                                             remainingCap = TVDB_SEARCH_MAX_ADDED - tvdbAddedForWave,
                                             late = false
@@ -1415,7 +1551,7 @@ class SearchViewModel @Inject constructor(
                 val mergedWithTvdb = if (tvdbEarlyCards.isEmpty()) {
                     mergedTitles
                 } else {
-                    mergeTvdbCardsRanked(mergedTitles, tvdbEarlyCards, normalized.lowercase())
+                    mergeTvdbCardsRanked(mergedTitles, tvdbEarlyCards, searchTerm.lowercase())
                 }
                 // Page 1 is simply the first absorb: the publish path every
                 // later page takes. Going through it here is what lets the
@@ -1456,11 +1592,11 @@ class SearchViewModel @Inject constructor(
                     emptyPageFill < EMPTY_PAGE_FILL_LIMIT
                 ) {
                     emptyPageFill++
-                    val filled = fetchTitlesPage(normalized, titlesPaging.nextPage) ?: break
+                    val filled = fetchTitlesPage(searchTerm, titlesPaging.nextPage) ?: break
                     titlesPaging = titlesPaging.absorb(filled)
                     learnDedupKeys(filled)
                 }
-                titlesQuery = normalized
+                titlesQuery = searchTerm
                 publishTitles()
                 // The titles leg closes at the publish, not at the last await:
                 // what the viewer waits for is the row, and the merge is part of
@@ -1472,12 +1608,13 @@ class SearchViewModel @Inject constructor(
                 // the cache snapshot, but never before the titles are up.
                 sideRails.joinAll()
 
-                if (failedTmdbWaves.get() == TMDB_WAVE_COUNT) {
+                if (failedTmdbWaves.get() >= TMDB_WAVE_COUNT) {
                     // The search did not run: say so instead of rendering an
                     // empty result set. The add-on wave is independent and
                     // keeps whatever it found; a viewer with no connection
                     // gets the error card, not "No matches found."
                     _results.value = emptyList()
+                    resetSideRailPaging()
                     _actorResults.value = emptyList()
                     _studioResults.value = emptyList()
                     _collectionResults.value = emptyList()
@@ -1493,28 +1630,32 @@ class SearchViewModel @Inject constructor(
                 // repeat restores exactly what this search put on screen.
                 // Written before the badge resolution below: badges are keyed
                 // off profile state and are rebuilt on the way back in.
-                searchCache.put(
-                    normalized,
-                    SearchSnapshot(
-                        titles = titlesPaging.results,
-                        // Same number the hero line draws, so a repeat of the
-                        // search does not restore the overstated one (Browse M1).
-                        titlesTotal = titlesPaging.shownTotal,
-                        titlesTotalPages = titlesPaging.totalPages,
-                        actors = _actorResults.value,
-                        studios = _studioResults.value,
-                        collections = _collectionResults.value,
-                        keywords = _keywordResults.value,
-                        // The accumulated index, not just page 1's: a repeat of
-                        // this search de-dupes against every page it has loaded
-                        // (Browse M2).
-                        tmdbDedup = addonDedupIndex
+                if (failedTmdbWaves.get() == 0) {
+                    searchCache.put(
+                        searchCacheKey(normalized),
+                        SearchSnapshot(
+                            titles = titlesPaging.results,
+                            titlesTotal = titlesPaging.shownTotal,
+                            titlesTotalPages = titlesPaging.totalPages,
+                            titlesLoadedPage = titlesPaging.loadedPage,
+                            actors = _actorResults.value,
+                            studios = _studioResults.value,
+                            collections = _collectionResults.value,
+                            keywords = _keywordResults.value,
+                            tmdbDedup = addonDedupIndex
+                        )
                     )
-                )
+                } else {
+                    // Partial failure: keep what landed, name the failure, never
+                    // cache the incomplete answer as if it were whole.
+                    _addonNotice.value = app.getString(
+                        com.kennyb1201.kbstream.R.string.search_partial_results
+                    )
+                }
 
                 // The suggestions row may only quote THIS query's results
                 // from here (see [updateSuggestions]).
-                resultsQuery = normalized.lowercase()
+                resultsQuery = _searchQuery.value.trim().lowercase()
 
                 // Resolve the visible TMDB ids -> IMDB in the background so
                 // badges/marks can key off the IMDB id.
@@ -1527,7 +1668,7 @@ class SearchViewModel @Inject constructor(
                         deferred = tvdbDeferred,
                         deadlineAt = tvdbDeadlineAt,
                         startedAt = tvdbStartedAt,
-                        query = normalized,
+                        query = searchTerm,
                         generation = searchGeneration,
                         queryLength = tvdbQlen
                     )
@@ -1547,6 +1688,7 @@ class SearchViewModel @Inject constructor(
                 addonDedupIndex = TmdbDedupIndex()
                 publishTitlesSummary()
                 _results.value = emptyList()
+                resetSideRailPaging()
                 _actorResults.value = emptyList()
                 _studioResults.value = emptyList()
                 _collectionResults.value = emptyList()
@@ -1838,11 +1980,12 @@ class SearchViewModel @Inject constructor(
             }
             if ((added.isNotEmpty() || learnedChanged) && ownsTvdbLeg(query, generation)) {
                 searchCache.put(
-                    query,
+                    searchCacheKey(query),
                     SearchSnapshot(
                         titles = titlesPaging.results,
                         titlesTotal = titlesPaging.shownTotal,
                         titlesTotalPages = titlesPaging.totalPages,
+                        titlesLoadedPage = titlesPaging.loadedPage,
                         actors = _actorResults.value,
                         studios = _studioResults.value,
                         collections = _collectionResults.value,
@@ -1892,24 +2035,21 @@ class SearchViewModel @Inject constructor(
      * slower one - up to a minute of tail spinner on two stalled reads.
      */
     private suspend fun fetchTitlesPage(query: String, page: Int): TitlesPage? {
+        suspend fun fetchOnce(tv: Boolean): TmdbTitlePage? =
+            withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                runCatchingCancellable {
+                    if (tv) tmdbRepository.searchTvPage(query, page)
+                    else tmdbRepository.searchMoviesPage(query, page)
+                }.getOrNull()
+            }
         val (moviesPage, showsPage) = coroutineScope {
-            val movies = async {
-                withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
-                    runCatchingCancellable {
-                        tmdbRepository.searchMoviesPage(query, page)
-                    }.getOrNull()
-                }
-            }
-            val shows = async {
-                withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
-                    runCatchingCancellable {
-                        tmdbRepository.searchTvPage(query, page)
-                    }.getOrNull()
-                }
-            }
+            val movies = async { fetchOnce(false) ?: fetchOnce(false) }
+            val shows = async { fetchOnce(true) ?: fetchOnce(true) }
             movies.await() to shows.await()
         }
-        if (moviesPage == null && showsPage == null) return null
+        // Both halves must answer before a page is absorbed: one missing half
+        // must not advance paging past it or look like a complete page.
+        if (moviesPage == null || showsPage == null) return null
         val merged = mergeTitles(
             query = query,
             movies = moviesPage?.items.orEmpty(),
@@ -1940,6 +2080,10 @@ class SearchViewModel @Inject constructor(
     private fun publishTitles() {
         _results.value = visibleTitles()
         publishTitlesSummary()
+        // Suggestions refresh when results land, not only on the next
+        // keystroke; only the query that produced these results is quoted.
+        if (titlesQuery != null) resultsQuery = titlesQuery?.lowercase()
+        updateSuggestions(_searchQuery.value)
     }
 
     /**
@@ -1968,11 +2112,44 @@ class SearchViewModel @Inject constructor(
 
     /** [titlesPaging]'s results as the rail draws them: filtered, then sorted. */
     private fun visibleTitles(): List<SearchTitleResult> = sortTitles(
-        filterTitlesByType(titlesPaging.results, _titleTypeFilter.value),
+        filterTitlesByType(titlesPaging.results, _titleTypeFilter.value)
+            .let { items ->
+                val byYear = queryYearFilter?.let { year ->
+                    items.filter { it.year == year }
+                } ?: items
+                if (_hideWatched.value) {
+                    byYear.filterNot { titleIsWatched(it) }
+                } else {
+                    byYear
+                }
+            },
         _titleSort.value,
         titlesQuery.orEmpty().lowercase(),
         TasteSignals.snapshot(app)
     )
+
+    private var queryYearFilter: Int? = null
+
+    private fun titleIsWatched(result: SearchTitleResult): Boolean {
+        val normalizedType = normalizedType(result.type) ?: return false
+        val watchedKeys = _watchedKeys.value
+        val tmdbId = result.id.removePrefix("tmdb:").toIntOrNull()
+        if (tmdbId != null) {
+            _resolvedIds.value[lookupKey(tmdbId, normalizedType)]?.let { imdbId ->
+                if (watchedKey(imdbId, normalizedType) in watchedKeys) return true
+            }
+            return "$normalizedType::${WatchedStatusKeys.tmdbKeyId(tmdbId)}" in watchedKeys
+        }
+        return watchedKey(result.id, normalizedType) in watchedKeys
+    }
+
+    /** Hide/show already-watched titles without re-fetching. */
+    fun setHideWatched(hide: Boolean) {
+        if (_hideWatched.value == hide) return
+        _hideWatched.value = hide
+        publishTitles()
+        if (visibleTitles().isEmpty() && titlesPaging.hasMore) loadMoreTitles()
+    }
 
     /**
      * Show only movies / only series / everything, without re-fetching.
@@ -1983,6 +2160,148 @@ class SearchViewModel @Inject constructor(
         if (_titleTypeFilter.value == filter) return
         _titleTypeFilter.value = filter
         publishTitles()
+        // A filter can empty the loaded pages while more exist: pull the
+        // next pages until the filter has a card or the rail is exhausted.
+        if (visibleTitles().isEmpty() && titlesPaging.hasMore) loadMoreTitles()
+    }
+
+    private fun resetSideRailPaging() {
+        actorAll = emptyList(); actorPage = 1; actorTotalPages = 1; actorLimit = MAX_PERSON_RESULTS
+        studioCompanyAll = emptyList(); studioPage = 1; studioTotalPages = 1
+        studioLimit = MAX_STUDIO_RESULTS
+        collectionAll = emptyList(); collectionPage = 1; collectionTotalPages = 1
+        collectionLimit = MAX_COLLECTION_RESULTS
+        keywordAll = emptyList(); keywordPage = 1; keywordTotalPages = 1
+        keywordLimit = MAX_KEYWORD_RESULTS
+        _actorHasMore.value = false
+        _studioHasMore.value = false
+        _collectionHasMore.value = false
+        _keywordHasMore.value = false
+    }
+
+    private fun publishActors() {
+        val visible = actorAll.take(actorLimit)
+        _actorResults.value = if (tmdbRepository.kidsMaxAge() == null) {
+            visible
+        } else {
+            visible.map { it.copy(knownFor = emptyList()) }
+        }
+        _actorHasMore.value = actorAll.size > actorLimit || actorPage < actorTotalPages
+    }
+
+    private fun publishStudios() {
+        _studioResults.value = mergeStudioHits(
+            catalog = networkStudioHits(
+                entries = studioCatalogEntries(),
+                query = titlesQuery.orEmpty(),
+                max = studioLimit
+            ),
+            companies = studioCompanyAll,
+            max = studioLimit
+        )
+        _studioHasMore.value = studioCompanyAll.size > studioLimit || studioPage < studioTotalPages
+    }
+
+    private fun publishCollections() {
+        val visible = collectionAll.take(collectionLimit)
+        _collectionResults.value = if (tmdbRepository.kidsMaxAge() == null) {
+            visible
+        } else {
+            tmdbRepository.kidsFilterCollections(visible)
+        }
+        _collectionHasMore.value =
+            collectionAll.size > collectionLimit || collectionPage < collectionTotalPages
+    }
+
+    private fun publishKeywords() {
+        val visible = keywordAll.take(keywordLimit)
+        _keywordResults.value = if (tmdbRepository.kidsMaxAge() == null) {
+            visible
+        } else {
+            tmdbRepository.kidsFilterKeywords(visible)
+        }
+        _keywordHasMore.value =
+            keywordAll.size > keywordLimit || keywordPage < keywordTotalPages
+    }
+
+    fun loadMoreActors() {
+        val query = titlesQuery ?: return
+        if (!_actorHasMore.value) return
+        val generation = titlesGeneration
+        viewModelScope.launch {
+            if (actorAll.size <= actorLimit && actorPage < actorTotalPages) {
+                val next = actorPage + 1
+                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                    tmdbRepository.searchPersonPageOrNull(query, next)
+                } ?: return@launch
+                if (generation != titlesGeneration) return@launch
+                actorAll = (actorAll + response.results).distinctBy { it.id }
+                actorPage = next
+                actorTotalPages = response.totalPages
+            }
+            actorLimit += MAX_PERSON_RESULTS
+            if (generation == titlesGeneration) publishActors()
+        }
+    }
+
+    fun loadMoreStudios() {
+        val query = titlesQuery ?: return
+        if (!_studioHasMore.value) return
+        val generation = titlesGeneration
+        viewModelScope.launch {
+            if (studioCompanyAll.size <= studioLimit && studioPage < studioTotalPages) {
+                val next = studioPage + 1
+                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                    tmdbRepository.searchCompanyPageOrNull(query, next)
+                } ?: return@launch
+                if (generation != titlesGeneration) return@launch
+                studioCompanyAll = (studioCompanyAll + response.results).distinctBy { it.id }
+                studioPage = next
+                studioTotalPages = response.totalPages
+            }
+            studioLimit += MAX_STUDIO_RESULTS
+            if (generation == titlesGeneration) publishStudios()
+        }
+    }
+
+    fun loadMoreCollections() {
+        val query = titlesQuery ?: return
+        if (!_collectionHasMore.value) return
+        val generation = titlesGeneration
+        viewModelScope.launch {
+            if (collectionAll.size <= collectionLimit && collectionPage < collectionTotalPages) {
+                val next = collectionPage + 1
+                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                    tmdbRepository.searchCollectionPageOrNull(query, next)
+                } ?: return@launch
+                if (generation != titlesGeneration) return@launch
+                collectionAll = (collectionAll + response.results).distinctBy { it.id }
+                collectionPage = next
+                collectionTotalPages = response.totalPages
+            }
+            collectionLimit += MAX_COLLECTION_RESULTS
+            if (generation == titlesGeneration) publishCollections()
+        }
+    }
+
+    fun loadMoreKeywords() {
+        val query = titlesQuery ?: return
+        if (!_keywordHasMore.value) return
+        val generation = titlesGeneration
+        viewModelScope.launch {
+            if (keywordAll.size <= keywordLimit && keywordPage < keywordTotalPages) {
+                val next = keywordPage + 1
+                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                    tmdbRepository.searchKeywordsPageOrNull(query, next)
+                } ?: return@launch
+                if (generation != titlesGeneration) return@launch
+                keywordAll = (keywordAll + response.results).distinctBy { it.id }
+                keywordPage = next
+                keywordTotalPages = response.totalPages
+            }
+            keywordLimit += MAX_KEYWORD_RESULTS
+            if (generation == titlesGeneration) publishKeywords()
+        }
     }
 
     /** Reorder the Titles rail without re-fetching. */
@@ -2034,24 +2353,37 @@ class SearchViewModel @Inject constructor(
         titlesPageJob = viewModelScope.launch {
             val alreadyShown = titlesPaging.results.size
             try {
-                // Both waves at once, each bounded (see [fetchTitlesPage]).
-                val pageResult = fetchTitlesPage(query, page)
+                var pulls = 0
+                var nextPage = page
+                while (true) {
+                    // Both waves at once, each bounded (see [fetchTitlesPage]).
+                    val pageResult = fetchTitlesPage(query, nextPage)
 
-                // A superseded query (or a new page already landed) owns the
-                // rail now: dropping this page is the whole point of the token.
-                if (generation != titlesGeneration) return@launch
+                    // A superseded query (or a new page already landed) owns the
+                    // rail now: dropping this page is the whole point of the token.
+                    if (generation != titlesGeneration) return@launch
 
-                if (pageResult == null) {
-                    titlesPaging = titlesPaging.failed(TITLES_PAGE_UNAVAILABLE)
-                    publishTitlesSummary()
-                    return@launch
+                    if (pageResult == null) {
+                        titlesPaging = titlesPaging.failed(TITLES_PAGE_UNAVAILABLE)
+                        publishTitlesSummary()
+                        return@launch
+                    }
+
+                    titlesPaging = titlesPaging.absorb(pageResult)
+                    learnDedupKeys(pageResult)
+                    publishTitles()
+                    pulls++
+
+                    // A type filter that emptied the loaded pages keeps
+                    // pulling, bounded per settle, instead of stopping on a
+                    // false "no matches" with more pages still available.
+                    if (visibleTitles().isNotEmpty() || !titlesPaging.hasMore ||
+                        pulls >= MAX_FILTER_FILL_PULLS
+                    ) break
+                    nextPage = titlesPaging.nextPage
                 }
 
-                titlesPaging = titlesPaging.absorb(pageResult)
-                learnDedupKeys(pageResult)
-                publishTitles()
-
-                // Only what this page added needs badges/marks resolved; the
+                // Only what these pages added needs badges/marks resolved; the
                 // cards already on screen were resolved when they arrived.
                 val added = titlesPaging.results.drop(alreadyShown)
                 if (added.isNotEmpty()) {
@@ -2127,7 +2459,7 @@ class SearchViewModel @Inject constructor(
     private suspend fun restoreCachedSearch(query: String, snapshot: SearchSnapshot) {
         titlesPaging = titlesPaging.absorb(
             TitlesPage(
-                number = 1,
+                number = snapshot.titlesLoadedPage.coerceAtLeast(1),
                 merged = snapshot.titles,
                 totalPages = snapshot.titlesTotalPages,
                 total = snapshot.titlesTotal
@@ -2142,6 +2474,14 @@ class SearchViewModel @Inject constructor(
         _studioResults.value = snapshot.studios
         _collectionResults.value = snapshot.collections
         _keywordResults.value = snapshot.keywords
+        actorAll = snapshot.actors; actorPage = 1; actorTotalPages = 1
+        studioCompanyAll = emptyList(); studioPage = 1; studioTotalPages = 1
+        collectionAll = snapshot.collections; collectionPage = 1; collectionTotalPages = 1
+        keywordAll = snapshot.keywords; keywordPage = 1; keywordTotalPages = 1
+        _actorHasMore.value = false
+        _studioHasMore.value = false
+        _collectionHasMore.value = false
+        _keywordHasMore.value = false
         resultsQuery = query.lowercase()
         _isLoading.value = false
         // Badges and marks are profile state, not search results: resolve them
@@ -2159,9 +2499,29 @@ class SearchViewModel @Inject constructor(
      */
     private fun launchAddonSearch(
         query: String,
-        tmdbDedupDeferred: Deferred<TmdbDedupIndex>
+        tmdbDedupDeferred: Deferred<TmdbDedupIndex>,
+        forceRefresh: Boolean = false
     ) {
         invalidateAddonSearch()
+        // Two-character floor before any add-on probe; the TMDB leg stays
+        // unchanged and still runs on one character.
+        if (query.trim().length < 2) {
+            _addonsLoading.value = false
+            return
+        }
+        // Cached repeats stop re-firing the full add-on wave; manual refresh
+        // bypasses the cache.
+        if (!forceRefresh) {
+            val cachedAddons = addonCache.get(searchCacheKey(query))
+            if (cachedAddons != null) {
+                _addonResultGroups.value = cachedAddons
+                preloadWatchedKeysFor(
+                    watchedMarkerPreload(cachedAddons.flatMap { it.results }.map { it.meta })
+                )
+                _addonsLoading.value = false
+                return
+            }
+        }
         // A new wave has not failed at anything yet (Browse L1).
         _addonNotice.value = null
         val generation = addonSearchGeneration
@@ -2172,6 +2532,7 @@ class SearchViewModel @Inject constructor(
         // certification, so the check resolves each result's id through the
         // shared detail cache; the known-unknown rule is the one
         // kidsFilterMetas owns (fail closed under G/PG, open under PG-13).
+        _addonsLoading.value = true
         addonSearchJob = viewModelScope.launch {
             // The add-on probes start immediately: they used to wait for BOTH
             // TMDB searches to finish before firing a single request, adding
@@ -2227,24 +2588,19 @@ class SearchViewModel @Inject constructor(
             // profile this is the same list it always was.
             val publishedGroups = withKidsCeiling(visibleGroups)
             _addonResultGroups.value = publishedGroups
+            addonCache.put(searchCacheKey(query), publishedGroups)
             // The add-on leg closes here (spec 2026-11-15, search speedup F1):
             // this is the publish the viewer sees, and the separate path is why
             // titles and add-ons have a leg each.
             SearchRunTrace.onAddonsPublished(
                 publishedGroups.size
             )
-            // Add-on results already carry IMDB ids: preload their watched /
-            // eye-badge state so those rails read like every other screen.
+            // Add-on results carry tmdb:/tvdb:/anime/IMDb ids: preload every
+            // flavor so badges paint like every other screen.
             preloadWatchedKeysFor(
-                publishedGroups
-                    .flatMap { it.results }
-                    .mapNotNull { r ->
-                        val type = normalizedType(r.type) ?: return@mapNotNull null
-                        val imdbId = r.meta.id.takeIf { it.startsWith("tt") }
-                            ?: return@mapNotNull null
-                        imdbId to type
-                    }
-                    .distinct()
+                watchedMarkerPreload(
+                    publishedGroups.flatMap { it.results }.map { it.meta }
+                )
             )
 
             try {
@@ -2279,6 +2635,13 @@ class SearchViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e("KBStream", "Add-on enrichment failed", e)
+            }
+        }.also { job ->
+            job.invokeOnCompletion {
+                if (generation == addonSearchGeneration) {
+                    _addonsLoading.value = false
+                    if (searchJob?.isActive != true) _isLoading.value = false
+                }
             }
         }
     }
@@ -2458,15 +2821,23 @@ class SearchViewModel @Inject constructor(
             }
         }.joinAll()
 
-        val finished = coalesceAddonGroups(
-            (0 until slots.length())
-                .mapNotNull { slots.get(it) }
-                .flatten()
+        val finished = dedupAcrossAddonGroups(
+            coalesceAddonGroups(
+                interleaveAddonGroups(
+                    (0 until slots.length()).map { slots.get(it).orEmpty() }
+                )
+            )
         ).take(MAX_ADDON_GROUPS)
         if (generation == addonSearchGeneration && (silent.get() > 0 || dropped.get() > 0)) {
             _addonNotice.value = addonSilenceNotice(silent.get(), dropped.get())
         }
         return@coroutineScope finished
+    }
+
+    /** BingeCat generic search is declined; its rails and Library stay intact. */
+    private fun isExcludedFromGenericSearch(addon: InstalledAddon): Boolean {
+        val identity = listOf(addon.id, addon.manifestUrl, addon.name, addon.displayName)
+        return identity.any { it.lowercase().contains("bingecat") }
     }
 
     /**
@@ -2495,17 +2866,28 @@ class SearchViewModel @Inject constructor(
         // republish the superseded query's hits (LS-P2-2).
         if (generation != addonSearchGeneration) return
 
-        val snapshot = coalesceAddonGroups(
-            (0 until slots.length())
-                .mapNotNull { slots.get(it) }
-                .flatten()
+        val snapshot = dedupAcrossAddonGroups(
+            coalesceAddonGroups(
+                interleaveAddonGroups(
+                    (0 until slots.length()).map { slots.get(it).orEmpty() }
+                )
+            )
         ).take(MAX_ADDON_GROUPS)
         if (snapshot.isEmpty()) return
 
         // Vetted too: this is a real publish, and on a kids profile an
         // unvetted intermediate snapshot would show adult hits until the
-        // consolidated wave replaced them.
-        _addonResultGroups.value = withKidsCeiling(snapshot)
+        // consolidated wave replaced them. Recheck generation after the
+        // suspend so an older wave can never overwrite a newer query.
+        val vetted = withKidsCeiling(snapshot)
+        if (generation == addonSearchGeneration) {
+            _addonResultGroups.value = vetted
+            // Snapshot rails paint badges on first paint, not only after the
+            // consolidated publish finishes.
+            preloadWatchedKeysFor(
+                watchedMarkerPreload(vetted.flatMap { it.results }.map { it.meta })
+            )
+        }
     }
 
     /**
@@ -2570,6 +2952,11 @@ class SearchViewModel @Inject constructor(
         onDropped: (Int) -> Unit = {},
         onGroup: suspend (AddonResultGroup) -> Unit
     ): List<AddonResultGroup> = coroutineScope {
+        // BingeCat search stays declined: never probe it generically, while
+        // its rails, Library and calendar keep working unchanged.
+        if (isExcludedFromGenericSearch(addon)) {
+            return@coroutineScope emptyList<AddonResultGroup>()
+        }
         val groups = mutableListOf<AddonResultGroup>()
         val baseUrl =
             addon.manifestUrl.removeSuffix("/manifest.json")
@@ -2587,24 +2974,27 @@ class SearchViewModel @Inject constructor(
 
         val collected = mutableListOf<MetaPreview>()
 
-        // Standard search resource (Cinemeta, ...): probe the /search
-        // endpoint first. If it returns nothing — addons sometimes declare
-        // the resource but don't actually serve type "*", and AIOMetadata
-        // ships both the resource and per-catalog search catalogs — fall
-        // through to the catalog probe instead of giving up on the addon,
-        // which is exactly what made the "AI Search" rail disappear.
+        // Standard search resource (Cinemeta, ...): probe /search for movie
+        // and series separately. Some add-ons declare the resource without a
+        // working type "*" endpoint; probing both types inside one shared cap
+        // keeps the standard rail alive when /search works, and still falls
+        // through to the catalog probe when neither answers.
         if (addon.resources.contains("search")) {
             try {
-                // F1/F3: the same 8s cap as the catalog probes. A timeout is
-                // a null answer, not a thrown cancellation: it fails THIS
-                // request only (F2), and the add-on still falls through to
-                // its catalogs below.
                 collected += withTimeoutOrNull(SEARCH_ADDON_REQUEST_TIMEOUT_MS) {
-                    repository.search(
-                        baseUrl,
-                        "*",
-                        query
-                    )
+                    coroutineScope {
+                        val movie = async {
+                            runCatchingCancellable {
+                                repository.search(baseUrl, "movie", query)
+                            }.getOrDefault(emptyList())
+                        }
+                        val series = async {
+                            runCatchingCancellable {
+                                repository.search(baseUrl, "series", query)
+                            }.getOrDefault(emptyList())
+                        }
+                        movie.await() + series.await()
+                    }
                 } ?: run {
                     onTimeout()
                     emptyList()
@@ -2631,9 +3021,8 @@ class SearchViewModel @Inject constructor(
             // AI Search, People, Collections), so probe each catalog
             // separately and keep one rail per catalog instead of
             // merging everything into a single undifferentiated rail.
-            // AI/search catalogs (AIOMetadata "AI Search", BingeCat's
-            // search lists, People/Collections searches) are probed
-            // FIRST so they can never be pushed out of the probe cap by
+            // AI/search catalogs (AIOMetadata "AI Search", People/Collections
+            // searches) are probed FIRST so they can never be pushed out of the probe cap by
             // the regular movie/series catalogs, and their results are
             // exempt from the cross-rail dedup below — overlapping
             // titles is expected there, and an emptied rail is exactly
@@ -2742,7 +3131,6 @@ class SearchViewModel @Inject constructor(
                 }
             }
 
-            return@coroutineScope groups
         }
 
         val candidates =
@@ -2804,10 +3192,11 @@ class SearchViewModel @Inject constructor(
         catalog: ManifestCatalog,
         hits: List<MetaPreview>
     ): Boolean {
-        // Only worth probing when the catalog declares a rank-style id/name
-        // (top10, trending, popular, ...) — the probe costs one extra HTTP
-        // call and normal catalogs must never pay it.
-        if (!catalog.isRankStyleCatalog()) return false
+        // Echo detection is widened past rank-style names: a non-rank catalog
+        // that ignores the query and returns its browse head is still noise.
+        // It only costs one capped probe, and only when hits are large enough
+        // to be an echo at all.
+        if (hits.size < CATALOG_ECHO_MIN_HITS) return false
         val key = "${baseUrl}|${catalog.type}:${catalog.id}"
         synchronized(ignoredQueryCache) {
             ignoredQueryCache[key]?.let { return it }
@@ -2900,6 +3289,9 @@ class SearchViewModel @Inject constructor(
                         ?: result.firstAirDate
                     )?.take(4)?.toIntOrNull(),
                 rating = result.voteAverage?.takeIf { it > 0.0 },
+                popularity = result.popularity,
+                voteCount = result.voteCount,
+                originalTitle = result.originalTitle ?: result.originalName,
                 meta = MetaPreview(
                     id = id,
                     type = type,
@@ -2952,31 +3344,61 @@ class SearchViewModel @Inject constructor(
             return
         }
         val lower = q.lowercase()
+        fun tokens(value: String): List<String> =
+            value.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val queryTokens = tokens(q)
+        fun tokenMatch(value: String): Boolean {
+            val valueTokens = tokens(value)
+            return valueTokens.any { vt ->
+                vt.startsWith(lower) || vt.contains(lower) ||
+                    queryTokens.any { qt -> vt.startsWith(qt) || vt.contains(qt) }
+            }
+        }
 
         val recents = _recentSearches.value.filter {
-            it.lowercase().startsWith(lower) && !it.equals(q, ignoreCase = true)
+            tokenMatch(it) && !it.equals(q, ignoreCase = true)
         }
         // Only the query that produced the current results may quote them:
         // during the debounce, `_results` still holds the PREVIOUS query's
         // names, and suggesting them for the new prefix is the flicker this
         // guard removes. Recents and keywords are independent and stay instant.
+        val hiddenKeys = HiddenTitles.keys(app)
         val titles = if (resultsQuery == lower) {
             _results.value
+                .filterNot { result ->
+                    HiddenTitles.hides(
+                        hiddenKeys,
+                        result.type,
+                        result.name,
+                        result.year,
+                        result.id
+                    )
+                }
                 .map { it.name }
                 .filter {
-                    it.isNotBlank() &&
-                        it.lowercase().startsWith(lower) &&
-                        !it.equals(q, ignoreCase = true)
+                    it.isNotBlank() && tokenMatch(it) && !it.equals(q, ignoreCase = true)
                 }
                 .distinctBy { it.lowercase() }
         } else {
             emptyList()
         }
+        val people = if (resultsQuery == lower) {
+            _actorResults.value.map { it.name }
+                .filter { it.isNotBlank() && tokenMatch(it) && !it.equals(q, ignoreCase = true) }
+        } else {
+            emptyList()
+        }
+        val studios = if (resultsQuery == lower) {
+            _studioResults.value.map { it.displayName }
+                .filter { it.isNotBlank() && tokenMatch(it) && !it.equals(q, ignoreCase = true) }
+        } else {
+            emptyList()
+        }
         val keywords = activeKeywordNames()
-            .filter { it.startsWith(lower) && !it.equals(q, ignoreCase = true) }
+            .filter { tokenMatch(it) && !it.equals(q, ignoreCase = true) }
             .map { it.replaceFirstChar { c -> c.uppercase() } }
 
-        _suggestions.value = (recents + titles + keywords)
+        _suggestions.value = (recents + titles + people + studios + keywords)
             .distinctBy { it.lowercase() }
             .take(MAX_SUGGESTIONS)
     }
@@ -3011,6 +3433,13 @@ class SearchViewModel @Inject constructor(
     val hiddenBrowseChips: StateFlow<Set<String>> =
         _hiddenBrowseChips.asStateFlow()
 
+    /** Browse chips this profile opened most recently, newest first. */
+    private val _recentBrowseChips =
+        MutableStateFlow<List<RecentBrowseChip>>(emptyList())
+
+    val recentBrowseChips: StateFlow<List<RecentBrowseChip>> =
+        _recentBrowseChips.asStateFlow()
+
     /**
      * Browse chips this profile mirrored to Home, in the order they were
      * added. Home groups them into one rail per kind (see BrowseShortcutRail).
@@ -3034,9 +3463,17 @@ class SearchViewModel @Inject constructor(
     private var localizedGenreNames: Map<Int, String> = emptyMap()
     private var localizedGenresFor: String = "en"
     private var localizedGenresLoading: String? = null
+    private var localizedGenresGeneration: Int = 0
 
     private fun loadHiddenBrowseChips() {
-        _hiddenBrowseChips.value = BrowseChipVisibility.hiddenKeys(app)
+        val stored = BrowseChipVisibility.hiddenKeys(app)
+        val categories = (rawBrowseCategories + _browseCategories.value).distinctBy { it.key }
+        val migrated = BrowseChipVisibility.migrate(stored, categories)
+        _hiddenBrowseChips.value = BrowseChipVisibility.replaceHiddenKeys(app, migrated)
+    }
+
+    private fun loadRecentBrowseChips() {
+        _recentBrowseChips.value = BrowseRecentChips.get(app)
     }
 
     /**
@@ -3063,13 +3500,13 @@ class SearchViewModel @Inject constructor(
      * so the action cannot reshuffle the row it is already in.
      */
     fun addBrowseChipToHome(categoryKey: String, entry: BrowseEntry) {
-        if (entry.name.isBlank()) return
+        if (entry.canonicalName.ifBlank { entry.name }.isBlank()) return
         _browseHomeShortcuts.value = BrowseHomeShortcuts.add(
             app,
             BrowseHomeShortcut(
                 categoryKey = categoryKey,
                 id = entry.id,
-                name = entry.name,
+                name = entry.canonicalName.ifBlank { entry.name },
                 providerId = entry.providerId,
                 networkOrCompanyId = entry.networkOrCompanyId,
                 networkIsCompany = entry.networkIsCompany,
@@ -3084,7 +3521,7 @@ class SearchViewModel @Inject constructor(
             app,
             categoryKey,
             entry.id,
-            entry.name
+            entry.canonicalName.ifBlank { entry.name }
         )
     }
 
@@ -3106,7 +3543,9 @@ class SearchViewModel @Inject constructor(
                 categories.map { category ->
                     category.copy(
                         entries = category.entries.filterNot { entry ->
-                            BrowseChipVisibility.key(category.key, entry.name) in hidden
+                            val canonical = entry.canonicalName.ifBlank { entry.name }
+                            BrowseChipVisibility.key(category.key, canonical) in hidden ||
+                                BrowseChipVisibility.key(category.key, entry.name) in hidden
                         }
                     )
                 }
@@ -3125,7 +3564,8 @@ class SearchViewModel @Inject constructor(
      * the hidden chip was the last - is where they were already looking.
      */
     fun hideBrowseChip(categoryKey: String, entry: BrowseEntry) {
-        if (entry.name.isBlank()) return
+        val canonical = entry.canonicalName.ifBlank { entry.name }
+        if (canonical.isBlank()) return
 
         // Index within the VISIBLE list, which is what the strip renders and
         // what the armed chip is looked up by. Captured before the entry goes.
@@ -3135,14 +3575,14 @@ class SearchViewModel @Inject constructor(
                 ?.entries
                 ?.indexOfFirst { candidate ->
                     // Same comparison the click path uses: ids can repeat
-                    // across categories, names are the chip's identity.
+                    // across categories, the canonical name is the identity.
                     candidate.id == entry.id &&
-                        candidate.name == entry.name
+                        candidate.canonicalName.ifBlank { candidate.name } == canonical
                 }
                 ?.takeIf { it >= 0 }
 
         _hiddenBrowseChips.value =
-            BrowseChipVisibility.hide(app, categoryKey, entry.name)
+            BrowseChipVisibility.hide(app, categoryKey, canonical)
         publishBrowseCategories(rawBrowseCategories)
 
         // The chip that opened a discover screen may no longer exist, so an
@@ -3177,7 +3617,8 @@ class SearchViewModel @Inject constructor(
      * certification filtering, and add-on rail suppression.
      */
     @Volatile
-    var isKidsMode: Boolean = false
+    var isKidsMode: Boolean =
+        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null
         private set
 
     /**
@@ -3250,25 +3691,55 @@ class SearchViewModel @Inject constructor(
      */
     fun refreshBrowseLanguage() {
         val language = AppLanguage.uiLanguageTag(app)
+        val changed = language != localizedGenresFor
+        if (changed) {
+            // A language change rebinds every Browse chip list: the old
+            // language's cached keyword/collection names and genre metadata
+            // must not survive into the new one. Publish the base strip
+            // immediately (English genre fallback) so no old-language chip
+            // stays painted while the new metadata resolves.
+            catalogResolveStarted = false
+            catalogResolveRearmed = false
+            browseCacheFresh = false
+            localizedGenreNames = emptyMap()
+            localizedGenresFor = language
+            publishBrowseCategories(localizeGenres(rawBrowseCategories))
+        }
         if (language == "en") {
-            if (localizedGenresFor != "en" || localizedGenreNames.isNotEmpty()) {
+            localizedGenresGeneration++
+            if (changed || localizedGenreNames.isNotEmpty()) {
                 localizedGenresFor = "en"
                 localizedGenreNames = emptyMap()
                 publishBrowseCategories(localizeGenres(rawBrowseCategories))
+            }
+            if (changed) {
+                loadBrowseCatalogCache()
+                if (!browseCacheFresh && !catalogResolveStarted) {
+                    viewModelScope.launch { resolveCatalogEntries() }
+                }
             }
             return
         }
         if (language == localizedGenresFor && localizedGenreNames.isNotEmpty()) return
         if (language == localizedGenresLoading) return
         localizedGenresLoading = language
+        val generation = ++localizedGenresGeneration
         viewModelScope.launch {
             try {
                 val genres = tmdbRepository.getLocalizedBrowseGenres(language)
                 val names = genres?.associate { it.id to it.name }.orEmpty()
+                if (generation != localizedGenresGeneration) return@launch
+                if (AppLanguage.uiLanguageTag(app) != language) return@launch
                 localizedGenresFor = language
                 // Empty map on failure: fall back to English categories.
                 localizedGenreNames = names
                 publishBrowseCategories(localizeGenres(rawBrowseCategories))
+                if (changed) {
+                    loadBrowseCatalogCache()
+                    if (!browseCacheFresh && !catalogResolveStarted) {
+                        viewModelScope.launch { resolveCatalogEntries() }
+                    }
+                }
             } finally {
                 if (localizedGenresLoading == language) localizedGenresLoading = null
             }
@@ -3323,6 +3794,7 @@ class SearchViewModel @Inject constructor(
 
         // Drop any in-flight results first: adult content from the previous
         // profile must not survive into the kids view (or vice versa).
+        watchEpoch += 1
         searchJob?.cancel()
         cancelTvdbLeg()
         tvdbAddedForWave = 0
@@ -3338,9 +3810,12 @@ class SearchViewModel @Inject constructor(
         _titlesLoadingMore.value = false
         _titleTypeFilter.value = TitleTypeFilter.ALL
         _titleSort.value = TitleSort.BEST_MATCH
+        _hideWatched.value = false
+        queryYearFilter = null
         publishTitlesSummary()
         _searchQuery.value = ""
         _results.value = emptyList()
+        resetSideRailPaging()
         _actorResults.value = emptyList()
         _studioResults.value = emptyList()
         _collectionResults.value = emptyList()
@@ -3348,11 +3823,11 @@ class SearchViewModel @Inject constructor(
         _suggestions.value = emptyList()
         _addonResultGroups.value = emptyList()
         _isLoading.value = false
+        _addonsLoading.value = false
         browseReturnChip = null
-        _selectedBrowseCategoryKey.value = null
-
         browseCacheFresh = false
         publishBrowseCategories(baseBrowseCategories())
+        _selectedBrowseCategoryKey.value = baseBrowseCategories().firstOrNull()?.key
         loadBrowseCatalogCache()
 
         // No in-flight term here, deliberately (audit 2026-11-30, B2): this
@@ -3379,7 +3854,8 @@ class SearchViewModel @Inject constructor(
      * backing out of a discover screen restores the same open category
      * instead of collapsing the browser back to nothing.
      */
-    private val _selectedBrowseCategoryKey = MutableStateFlow<String?>(null)
+    private val _selectedBrowseCategoryKey =
+        MutableStateFlow<String?>(BROWSE_CATEGORIES.firstOrNull()?.key)
 
     val selectedBrowseCategoryKey: StateFlow<String?> =
         _selectedBrowseCategoryKey.asStateFlow()
@@ -3451,10 +3927,12 @@ class SearchViewModel @Inject constructor(
     // properties (e.g. _suggestions), refreshKidsMode() dereferenced an
     // uninitialized StateFlow and crashed at startup (Sentry ANDROID-9).
     init {
+        lastSearchScope = searchScopeKey()
         loadRecentSearches()
         // Hidden chips load first: the sidebar publish below and the cache
         // merge that follows both filter against the hidden set.
         loadHiddenBrowseChips()
+        loadRecentBrowseChips()
         // Which chips are on Home, so the chip menu offers the right action.
         refreshBrowseHomeShortcuts()
         publishBrowseCategories(baseBrowseCategories())
@@ -3488,11 +3966,37 @@ class SearchViewModel @Inject constructor(
                     appliedProfileId = id
                     loadRecentSearches()
                     resetSearchState()
+                    lastSearchScope = searchScopeKey()
+                    // Browse chip states are profile-scoped too.
+                    loadHiddenBrowseChips()
+                    loadRecentBrowseChips()
+                    refreshBrowseHomeShortcuts()
+                    browseReturnChip = null
+                    publishBrowseCategories(baseBrowseCategories())
+                    _selectedBrowseCategoryKey.value = baseBrowseCategories().firstOrNull()?.key
                 }
                 refreshKidsMode()
                 refreshBrowseLanguage()
             }
             .launchIn(viewModelScope)
+
+        // Settings changes (ceiling, language, digital filter) invalidate the
+        // query cache and any in-flight answer immediately.
+        viewModelScope.launch {
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier.revision.collect {
+                val scope = searchScopeKey()
+                if (scope != lastSearchScope) {
+                    lastSearchScope = scope
+                    resetSearchState()
+                    refreshBrowseLanguage()
+                    loadHiddenBrowseChips()
+                    loadRecentBrowseChips()
+                    refreshBrowseHomeShortcuts()
+                    publishBrowseCategories(baseBrowseCategories())
+                    _selectedBrowseCategoryKey.value = baseBrowseCategories().firstOrNull()?.key
+                }
+            }
+        }
 
         viewModelScope.launch {
             launchWatchStateUpdates(
@@ -3514,6 +4018,7 @@ class SearchViewModel @Inject constructor(
                     // mark resolves to the checkmark (no eye), while unmarking
                     // part of a series resolves to the eye.
                     _partialWatchedKeys.value = partial
+                    if (_hideWatched.value) publishTitles()
                 }
             )
         }
@@ -3567,6 +4072,7 @@ class SearchViewModel @Inject constructor(
     fun onBrowseEntryClicked(categoryKey: String, entry: BrowseEntry) {
         // Remember where we came from so Back re-focuses this chip.
         _selectedBrowseCategoryKey.value = categoryKey
+        _recentBrowseChips.value = BrowseRecentChips.record(app, categoryKey, entry)
         _browseCategories.value.firstOrNull { it.key == categoryKey }
             ?.entries?.indexOfFirst { it.id == entry.id && it.name == entry.name }
             ?.takeIf { it >= 0 }
@@ -3593,6 +4099,20 @@ class SearchViewModel @Inject constructor(
             "collections" -> onOpenCollectionScreen?.invoke(entry.id, entry.name)
             "decades" -> onOpenDecadeScreen?.invoke(entry.id, entry.name)
         }
+    }
+
+    /** Opens a chip from the Recently opened strip. */
+    fun onRecentBrowseChipClicked(recent: RecentBrowseChip) {
+        val entry = _browseCategories.value
+            .firstOrNull { it.key == recent.categoryKey }
+            ?.entries
+            ?.firstOrNull { it.id == recent.id || it.name == recent.name }
+            ?: BrowseEntry(
+                id = recent.id,
+                name = recent.name,
+                canonicalName = recent.canonicalName
+            )
+        onBrowseEntryClicked(recent.categoryKey, entry)
     }
 
     /**
@@ -3640,6 +4160,7 @@ class SearchViewModel @Inject constructor(
         // semaphore-capped.
         // The names are held so the pass can tell "resolved" from "was never
         // asked successfully" at the end (Browse L6).
+        val languageAtStart = AppLanguage.uiLanguageTag(app)
         val keywordNames = browseUnionOrderFor("keywords")
         val collectionNames = browseUnionOrderFor("collections")
         val keywordEntries = coroutineScope {
@@ -3651,6 +4172,25 @@ class SearchViewModel @Inject constructor(
                 }
             }.awaitAll().filterNotNull()
         }
+        // Publish the keyword namespace as soon as it lands so a slow or
+        // partially failed collection pass cannot hold the chips back.
+        if (AppLanguage.uiLanguageTag(app) != languageAtStart) {
+            _browseSubmenuLoading.value = false
+            catalogResolveStarted = false
+            browseCacheFresh = false
+            viewModelScope.launch { resolveCatalogEntries() }
+            return
+        }
+        val (keywordsForModeEarly, _) =
+            ResolvedBrowseCatalog(keywordEntries, emptyList()).forMode(isKidsMode)
+        publishBrowseCategories(
+            baseBrowseCategories().map { category ->
+                when (category.key) {
+                    "keywords" -> category.copy(entries = keywordsForModeEarly)
+                    else -> category
+                }
+            }
+        )
         val collectionEntries = coroutineScope {
             collectionNames.map { name ->
                 async {
@@ -3659,6 +4199,17 @@ class SearchViewModel @Inject constructor(
                     }
                 }
             }.awaitAll().filterNotNull()
+        }
+
+        // A language switch while these lookups ran makes this pass stale:
+        // drop it instead of publishing the old language's names over the
+        // new-language strip.
+        if (AppLanguage.uiLanguageTag(app) != languageAtStart) {
+            _browseSubmenuLoading.value = false
+            catalogResolveStarted = false
+            browseCacheFresh = false
+            viewModelScope.launch { resolveCatalogEntries() }
+            return
         }
 
         // The union is wrapped the moment it exists: from here the only way
@@ -3732,12 +4283,27 @@ class SearchViewModel @Inject constructor(
      */
     private suspend fun resolveKeywordName(name: String): BrowseEntry? {
         pinnedKeywordId(name)?.let { id ->
+            // English/Auto already has the canonical display name: no request.
+            if (AppLanguage.uiLanguageTag(app) == "en") {
+                return BrowseEntry(id = id, name = name, canonicalName = name)
+            }
             val hit = tmdbRepository.getKeywordById(id)
-            return BrowseEntry(id, hit?.name?.takeIf { it.isNotBlank() } ?: name)
+            return BrowseEntry(
+                id = id,
+                name = hit?.name?.takeIf { it.isNotBlank() } ?: name,
+                canonicalName = name
+            )
         }
-        return tmdbRepository.searchKeywords(name)
-            .firstOrNull { it.name.equals(name, ignoreCase = true) }
-            ?.let { BrowseEntry(it.id, name) }
+        val results = tmdbRepository.searchKeywords(name)
+        return (results.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: results.firstOrNull())
+            ?.let { hit ->
+                BrowseEntry(
+                    id = hit.id,
+                    name = hit.name.takeIf { it.isNotBlank() } ?: name,
+                    canonicalName = name
+                )
+            }
     }
 
     /**
@@ -3750,16 +4316,30 @@ class SearchViewModel @Inject constructor(
      */
     private suspend fun resolveCollectionName(name: String): BrowseEntry? {
         pinnedCollectionId(name)?.let { id ->
+            // English/Auto already has the canonical display name: no request.
+            if (AppLanguage.uiLanguageTag(app) == "en") {
+                return BrowseEntry(id = id, name = name, canonicalName = name)
+            }
             val detail = tmdbRepository.getCollectionById(
                 id,
                 AppLanguage.uiLanguageTag(app)
             )
-            return BrowseEntry(id, detail?.name?.takeIf { it.isNotBlank() } ?: name)
+            return BrowseEntry(
+                id = id,
+                name = detail?.name?.takeIf { it.isNotBlank() } ?: name,
+                canonicalName = name
+            )
         }
         val results = tmdbRepository.searchCollection(name)
         return (results.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: results.firstOrNull())
-            ?.let { BrowseEntry(it.id, name) }
+            ?.let { hit ->
+                BrowseEntry(
+                    id = hit.id,
+                    name = hit.name.takeIf { it.isNotBlank() } ?: name,
+                    canonicalName = name
+                )
+            }
     }
 
     /**
@@ -3786,9 +4366,11 @@ class SearchViewModel @Inject constructor(
         keywordNames: List<String>,
         collectionNames: List<String>
     ) {
+        val languageAtStart = AppLanguage.uiLanguageTag(app)
         val keywords = resolveMissingNames(keywordNames) { resolveKeywordName(it) }
         val collections = resolveMissingNames(collectionNames) { resolveCollectionName(it) }
         if (keywords.isEmpty() && collections.isEmpty()) return
+        if (AppLanguage.uiLanguageTag(app) != languageAtStart) return
 
         // Read the published strip AFTER resolving: a full resolve may have
         // published its own, fuller lists while these lookups were in flight,
@@ -4079,6 +4661,8 @@ class SearchViewModel @Inject constructor(
     }
 
     fun resetSearchState() {
+        SearchReturnFocus.clear()
+        watchEpoch += 1
         searchJob?.cancel()
         searchJob = null
         cancelTvdbLeg()
@@ -4096,16 +4680,21 @@ class SearchViewModel @Inject constructor(
         _titlesLoadingMore.value = false
         _titleTypeFilter.value = TitleTypeFilter.ALL
         _titleSort.value = TitleSort.BEST_MATCH
+        _hideWatched.value = false
+        queryYearFilter = null
         publishTitlesSummary()
         _searchQuery.value = ""
         _results.value = emptyList()
         _addonResultGroups.value = emptyList()
+        resetSideRailPaging()
         _actorResults.value = emptyList()
         _studioResults.value = emptyList()
         _collectionResults.value = emptyList()
         _keywordResults.value = emptyList()
         _suggestions.value = emptyList()
         _isLoading.value = false
+        _addonsLoading.value = false
+        _addonNotice.value = null
         _searchError.value = null
         resultsQuery = null
         // The badge sets are keyed by title id, not by profile, and this
@@ -4323,6 +4912,7 @@ class SearchViewModel @Inject constructor(
         const val MAX_ADDON_CATALOG_RESULTS = 20
         const val MAX_SUGGESTIONS = 6
         const val SEARCH_DEBOUNCE_MS = 300L
+        const val MAX_FILTER_FILL_PULLS = 5
 
         /** TVDB merged search: hard leg deadline from wave start (F2). */
         const val TVDB_SEARCH_DEADLINE_MS = 4_000L

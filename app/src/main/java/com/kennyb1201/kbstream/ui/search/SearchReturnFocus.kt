@@ -42,6 +42,12 @@ internal object SearchReturnFocus {
 
     private var recorded: Recorded? = null
 
+    /** Drops any pending return record (new query / reset / profile change). */
+    @Synchronized
+    fun clear() {
+        recorded = null
+    }
+
     /** Records the tile a drill-down is being opened from. */
     @Synchronized
     fun record(target: SearchReturnTarget) {

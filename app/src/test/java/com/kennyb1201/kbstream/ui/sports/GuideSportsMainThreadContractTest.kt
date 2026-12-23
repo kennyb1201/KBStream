@@ -67,7 +67,7 @@ class GuideSportsMainThreadContractTest {
         assertTrue(
             "the beat is still 30 s",
             source(POLL_RULES).contains("const val POLL_INTERVAL_MS = 30_000L") &&
-                sports.contains("delay(SportsLivePollRules.POLL_INTERVAL_MS)")
+                sports.contains("sleepMs = if (immediateFirstBeat) 0L else SportsLivePollRules.POLL_INTERVAL_MS")
         )
         assertTrue(
             "the live TTL is still 60 s",

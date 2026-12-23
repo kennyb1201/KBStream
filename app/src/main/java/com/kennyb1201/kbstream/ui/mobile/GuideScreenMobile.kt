@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +58,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.format.DateFormats
@@ -83,9 +88,13 @@ import com.kennyb1201.kbstream.data.iptv.PendingChannelTune
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.IptvPlaylist
+import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
+import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
 import com.kennyb1201.kbstream.data.iptv.PlaylistSources
 import com.kennyb1201.kbstream.data.iptv.XmltvProgram
+import com.kennyb1201.kbstream.data.sync.IptvSelectionSync
+import com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -110,9 +119,6 @@ import com.kennyb1201.kbstream.ui.iptv.decodeGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.encodeGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.moveGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.reorderableGroupLabels
-import com.kennyb1201.kbstream.ui.iptv.formatCatchupWindow
-import com.kennyb1201.kbstream.ui.iptv.formatRemainingLabel
-import com.kennyb1201.kbstream.ui.iptv.formatStartsInLabel
 import com.kennyb1201.kbstream.ui.iptv.formatTimeRange
 import com.kennyb1201.kbstream.ui.iptv.programHitActionLabel
 import com.kennyb1201.kbstream.ui.iptv.programHitPress
@@ -193,7 +199,9 @@ fun GuideScreenMobile(
     defaultPlaylistUrl: String = "",
     defaultEpgUrl: String = "",
     defaultPlaylistName: String = "",
-    viewModel: IptvViewModel
+    viewModel: IptvViewModel,
+    overlayMode: Boolean = false,
+    overlayPlayingChannelKey: String? = null
 ) {
     MobileTheme {
         val playlist by viewModel.playlist.collectAsStateWithLifecycle()
@@ -212,6 +220,7 @@ fun GuideScreenMobile(
         val catchupError by viewModel.catchupError.collectAsStateWithLifecycle()
         val playlistUrl by viewModel.playlistUrl.collectAsStateWithLifecycle()
         val epgUrl by viewModel.epgUrl.collectAsStateWithLifecycle()
+        val suggestedEpgUrl by viewModel.suggestedEpgUrl.collectAsStateWithLifecycle()
         val playlistName by viewModel.playlistName.collectAsStateWithLifecycle()
         val extraPlaylistUrls by viewModel.extraPlaylistUrls.collectAsStateWithLifecycle()
         val extraEpgUrls by viewModel.extraEpgUrls.collectAsStateWithLifecycle()
@@ -220,6 +229,7 @@ fun GuideScreenMobile(
         val freeLineupInstalling by viewModel.freeLineupInstalling.collectAsStateWithLifecycle()
         val freeLineupFailed by viewModel.freeLineupFailed.collectAsStateWithLifecycle()
         val programSearchRows by viewModel.programSearchResults.collectAsStateWithLifecycle()
+        val programSearchChannelIds by viewModel.programSearchChannelIds.collectAsStateWithLifecycle()
 
         // Per-profile guide prefs: favorites, hidden groups and the recent-play
         // queue are the TV screen's own stores, keyed per profile because a
@@ -239,13 +249,20 @@ fun GuideScreenMobile(
                 guidePrefs.getStringSet("hidden_groups", emptySet())?.toSet().orEmpty()
             )
         }
-        // The TV stores this as an unordered Set, so a restored queue's order is
-        // best-effort - the same fidelity the TV guide has. Within a session the
-        // list is ordered and every play moves its channel to the front.
+        // G6: both surfaces share the same ordered store. The old unordered set
+        // is read once only to migrate an existing install.
         var recentKeys by remember(activeProfileId) {
             mutableStateOf(
-                guidePrefs.getStringSet("recent_channels", emptySet())
-                    ?.toList().orEmpty().take(GUIDE_RECENT_CAP)
+                guidePrefs.getString("recent_channels_ordered", null)
+                    ?.split('\n')
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
+                    .distinct()
+                    .ifEmpty {
+                        guidePrefs.getStringSet("recent_channels", emptySet())
+                            ?.toList().orEmpty()
+                    }
+                    .take(GUIDE_RECENT_CAP)
             )
         }
         var selectedGroup by remember(activeProfileId) {
@@ -328,7 +345,8 @@ fun GuideScreenMobile(
         }
         LaunchedEffect(recentKeys) {
             guidePrefs.edit()
-                .putStringSet("recent_channels", recentKeys.toSet())
+                .putString("recent_channels_ordered", recentKeys.joinToString("\n"))
+                .remove("recent_channels")
                 .apply()
         }
         // Favorites and hidden groups are also written by the sync applier, from
@@ -361,8 +379,10 @@ fun GuideScreenMobile(
         fun toggleFavorite(item: IptvChannelWithEpg) {
             val key = item.channelKey()
             val next = if (key in favorites) favorites - key else favorites + key
+            val before = guidePrefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
             favorites = next
             guidePrefs.edit().putStringSet("favorites", next).apply()
+            IptvSelectionSync.recordEdit(guidePrefs, "favorites", before, next)
             SupabaseSync.enqueuePrefs(
                 appContext,
                 PrefsPayloadBuilder.KEY_IPTV,
@@ -373,8 +393,10 @@ fun GuideScreenMobile(
         // Hidden groups are the TV guide's own set too: same store, same sync
         // payload, so a group hidden on the phone is hidden on the TV as well.
         fun setHiddenGroups(next: Set<String>) {
+            val before = guidePrefs.getStringSet("hidden_groups", emptySet()).orEmpty().toSet()
             hiddenGroups = next
             guidePrefs.edit().putStringSet("hidden_groups", next).apply()
+            IptvSelectionSync.recordEdit(guidePrefs, "hidden_groups", before, next)
             SupabaseSync.enqueuePrefs(
                 appContext,
                 PrefsPayloadBuilder.KEY_IPTV,
@@ -442,7 +464,7 @@ fun GuideScreenMobile(
                 channelId = item.channel.id,
                 channelName = item.channel.displayName,
                 logoUrl = item.channel.logoUrl,
-                programTitle = next.title,
+                programTitle = KidsLiveTvFilter.safeTitle(next.title, next.description) ?: "",
                 startUtcMillis = next.startUtcMillis,
                 endUtcMillis = next.endUtcMillis
             )
@@ -490,7 +512,26 @@ fun GuideScreenMobile(
             guideGroupChannels(unhiddenChannels, currentGroup, favorites, recentKeys)
         }
 
+        val guideSetupLocked = activeProfileId?.kidsMaxAge != null
+        val allGroupLabel = stringResource(R.string.guide_group_all)
+        val recentGroupLabel = stringResource(R.string.guide_group_recent)
+        val favoritesGroupLabel = stringResource(R.string.guide_group_favorites)
+        if (!guideSetupLocked) {
+            suggestedEpgUrl?.let { url ->
+                HeaderEpgTrustDialog(
+                    url = url,
+                    onAdd = { viewModel.acceptSuggestedEpg() },
+                    onNotNow = { viewModel.declineSuggestedEpg() }
+                )
+            }
+        }
         var showSetup by remember { mutableStateOf(false) }
+        LaunchedEffect(guideSetupLocked) {
+            if (guideSetupLocked) {
+                showSetup = false
+                GuideSetupRequest.clear()
+            }
+        }
         var query by remember { mutableStateOf("") }
         // The channel whose long-press sheet is open, and the one whose catch-up
         // program list is open (the sheet closes as it opens).
@@ -531,12 +572,25 @@ fun GuideScreenMobile(
         LaunchedEffect(playlist) {
             if (playlist != null) showSetup = false
         }
+        // H3: a Settings search row can ask for the setup panel once loaded.
+        var guideSetupRequested by remember { mutableStateOf(GuideSetupRequest.consume()) }
+        LaunchedEffect(playlist, guideSetupLocked, guideSetupRequested) {
+            if (playlist != null && guideSetupRequested) {
+                if (!guideSetupLocked) showSetup = true
+                GuideSetupRequest.clear()
+                guideSetupRequested = false
+            }
+        }
 
         // Back: the setup page opened OVER a loaded lineup closes, and otherwise
         // Back leaves Live TV. Before a lineup exists the setup page IS the
         // screen, so it has nothing to close and Back must leave.
         BackHandler {
-            if (showSetup && playlist != null) showSetup = false else onBack()
+            when {
+                showSetup && playlist != null -> showSetup = false
+                query.isNotBlank() -> query = ""
+                else -> onBack()
+            }
         }
 
         // The clock the guide's labels are relative to. Program titles are
@@ -593,8 +647,22 @@ fun GuideScreenMobile(
             onPlayChannel?.invoke(item)
         }
 
-        val setupVisible = playlist == null || showSetup
+        val setupVisible = !overlayMode && (playlist == null || showSetup)
         if (setupVisible) {
+            if (guideSetupLocked) {
+                BackHandler { onBack() }
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.detail_kids_blocked),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                return@MobileTheme
+            }
             MobileGuideSetup(
                 playlist = playlist,
                 playlistUrl = playlistUrl,
@@ -731,6 +799,7 @@ fun GuideScreenMobile(
         val programHits by produceState(
             initialValue = emptyList<MobileGuideProgramHit>(),
             programSearchRows,
+            programSearchChannelIds,
             unhiddenChannels
         ) {
             value = if (programSearchRows.isEmpty()) {
@@ -738,13 +807,22 @@ fun GuideScreenMobile(
             } else {
                 withContext(Dispatchers.Default) {
                     val byEpgId = unhiddenChannels
-                        .mapNotNull { item -> item.epgChannel?.id?.let { id -> id to item } }
+                        .mapNotNull { item ->
+                            item.epgChannel?.id?.let { id ->
+                                epgProgramChannelKey(id) to item
+                            }
+                        }
                         .toMap()
+                    // D2: unresolved channels still tune through the stored-key
+                    // to playlist-channel fallback map.
+                    val byChannelId = unhiddenChannels.associateBy { it.channel.id }
                     programSearchRows
                         .mapNotNull { row ->
-                            byEpgId[row.channelId]?.let { item ->
-                                MobileGuideProgramHit(item, row)
-                            }
+                            val item = byEpgId[row.channelId]
+                                ?: programSearchChannelIds[row.channelId]
+                                    ?.let(byChannelId::get)
+                                ?: return@mapNotNull null
+                            MobileGuideProgramHit(item, row)
                         }
                         .take(GUIDE_PROGRAM_HIT_LIMIT)
                 }
@@ -752,6 +830,19 @@ fun GuideScreenMobile(
         }
 
         val listState = rememberLazyListState()
+        // B4: inside the in-player guide, a category change lands on the
+        // playing channel when that category carries it.
+        LaunchedEffect(
+            overlayMode,
+            overlayPlayingChannelKey,
+            currentGroup,
+            filtered
+        ) {
+            if (!overlayMode) return@LaunchedEffect
+            val wanted = overlayPlayingChannelKey ?: return@LaunchedEffect
+            val index = filtered.indexOfFirst { it.channelKey() == wanted }
+            if (index >= 0) listState.scrollToItem(index)
+        }
         // The channel list's own frame cost per gesture (scrolling dig five).
         TrackScrollFrames(label = "guide", state = listState)
         // EPG windowing: ask the ViewModel for the rows the viewer can actually
@@ -793,13 +884,16 @@ fun GuideScreenMobile(
                 .background(KBVoid)
         ) {
             MobileGuideTopBar(
-                title = playlist?.name?.takeIf { it.isNotBlank() } ?: "Live TV",
+                title = playlist?.name?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.onboarding_live_tv_title),
                 channelCount = unhiddenChannels.size,
                 groupLabel = currentGroup,
                 nowMs = nowMs,
                 onBack = onBack,
-                onSetup = { showSetup = true },
-                onOpenSports = onOpenSports,
+                onSetup = if (overlayMode || guideSetupLocked) null else {
+                    { showSetup = true }
+                },
+                onOpenSports = if (overlayMode) null else onOpenSports,
                 guideView = guideView,
                 onToggleView = {
                     val next = GuideViewMode.toggled(guideView)
@@ -877,7 +971,12 @@ fun GuideScreenMobile(
                 ) {
                     items(groups, key = { "group:" + it }) { label ->
                         MobileFilterChip(
-                            label = label,
+                            label = guideGroupDisplayLabel(
+                                label,
+                                allGroupLabel,
+                                recentGroupLabel,
+                                favoritesGroupLabel
+                            ),
                             selected = label == currentGroup,
                             onClick = { selectedGroup = label }
                         )
@@ -912,20 +1011,34 @@ fun GuideScreenMobile(
             // label above, and an active error below (F1b). The freed rows go
             // to the guide - no placeholder takes their place (F1c).
             guideError?.takeIf { it.isNotBlank() }?.let { message ->
-                MobileGuideErrorLine(message)
+                MobileGuideErrorLine(message, onRetry = { viewModel.load() })
             }
 
             when {
-                isLoading && visibleChannels.isEmpty() -> MobileGuideStatus("Loading playlist…")
+                isLoading && visibleChannels.isEmpty() ->
+                    MobileGuideStatus(stringResource(R.string.guide_loading_playlist))
                 query.isNotBlank() && filtered.isEmpty() && programHits.isEmpty() -> {
                     MobileGuideStatus("No channel or program matches \"${query.trim()}\"")
                 }
                 query.isBlank() && filtered.isEmpty() &&
                     currentGroup != GUIDE_GROUP_ALL -> {
-                    MobileGuideStatus("No channels in $currentGroup")
+                    MobileGuideStatus(
+                        stringResource(R.string.guide_no_channels_in_group, currentGroup)
+                    )
                 }
                 query.isBlank() && filtered.isEmpty() -> {
-                    MobileGuideStatus("This playlist has no channels")
+                    MobileGuideStatus(
+                        message = if (guideSetupLocked) {
+                            stringResource(R.string.guide_empty_kids_kid_safe)
+                        } else {
+                            stringResource(R.string.guide_no_channels_in_this_playlist)
+                        },
+                        onRecover = if (!guideSetupLocked) {
+                            { showSetup = true }
+                        } else {
+                            null
+                        }
+                    )
                 }
                 // The grid (F5a). Searching keeps the LIST's results: a program
                 // hit is a row, and the search overlay's promise is the rows it
@@ -953,6 +1066,12 @@ fun GuideScreenMobile(
                                         // Same list, same counts as the TV sidebar
                                         // (F2k-e): the side panel turned sideways.
                                         items(groups, key = { "drawer:" + it }) { label ->
+                                            val displayLabel = guideGroupDisplayLabel(
+                                                label,
+                                                allGroupLabel,
+                                                recentGroupLabel,
+                                                favoritesGroupLabel
+                                            )
                                             val selected = label == currentGroup
                                             Row(
                                                 modifier = Modifier
@@ -971,7 +1090,7 @@ fun GuideScreenMobile(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = label,
+                                                    text = displayLabel,
                                                     color = if (selected) KBAccent else KBTextHi,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = if (selected) {
@@ -1014,12 +1133,17 @@ fun GuideScreenMobile(
                                 recentKeys = nextRecentKeys(recentKeys, item.channelKey())
                                 onPlayChannel?.invoke(item)
                             },
+                            landingChannelKey = if (overlayMode) {
+                                overlayPlayingChannelKey
+                            } else {
+                                null
+                            },
                             onToggleReminder = { item, cell ->
                                 toggleProgramReminder(
                                     channelId = item.channel.id,
                                     channelName = item.channel.displayName,
                                     logoUrl = item.channel.logoUrl,
-                                    programTitle = cell.title.orEmpty(),
+                                    programTitle = KidsLiveTvFilter.safeTitle(cell.title) ?: "",
                                     startUtcMillis = cell.startUtcMillis,
                                     endUtcMillis = cell.endUtcMillis
                                 )
@@ -1032,6 +1156,8 @@ fun GuideScreenMobile(
                             } else {
                                 null
                             },
+                            favorites = favorites,
+                            onShowActions = { item -> actionsChannel = item },
                             onRequestWindow = { ids, start, end ->
                                 // F3c: the cap follows the span (4 an hour), so
                                 // Same cap as the television: the READ window's,
@@ -1058,7 +1184,7 @@ fun GuideScreenMobile(
                     ) {
                         if (query.isNotBlank() && programHits.isNotEmpty()) {
                             item(key = "programsHeader") {
-                                MobileListHeading("PROGRAMS")
+                                MobileListHeading(stringResource(R.string.guide_programs))
                             }
                             itemsIndexed(
                                 items = programHits,
@@ -1094,7 +1220,10 @@ fun GuideScreenMobile(
                                                     channelId = hit.item.channel.id,
                                                     channelName = hit.item.channel.displayName,
                                                     logoUrl = hit.item.channel.logoUrl,
-                                                    programTitle = hit.program.title,
+                                                    programTitle = KidsLiveTvFilter.safeTitle(
+                                                        hit.program.title,
+                                                        hit.program.description
+                                                    ) ?: "",
                                                     startUtcMillis = hit.program.startUtcMillis,
                                                     endUtcMillis = hit.program.endUtcMillis
                                                 )
@@ -1113,7 +1242,7 @@ fun GuideScreenMobile(
                             }
                             if (filtered.isNotEmpty()) {
                                 item(key = "channelsHeader") {
-                                    MobileListHeading("CHANNELS")
+                                    MobileListHeading(stringResource(R.string.guide_channels))
                                 }
                             }
                         }
@@ -1134,6 +1263,7 @@ fun GuideScreenMobile(
                                 item = item,
                                 nowMs = nowMs,
                                 resolved = resolvedGuideIds.contains(item.channelKey()),
+                                isFavorite = item.channelKey() in favorites,
                                 onClick = onPlayChannel?.let { play ->
                                     {
                                         // Tuning feeds the Recent group, the way
@@ -1163,7 +1293,10 @@ fun GuideScreenMobile(
                 hasCatchup = onPlayCatchup != null &&
                     (item.channel.catchupSource != null || item.channel.catchup != null),
                 groupTitle = item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() },
-                reminderTitle = item.next?.title,
+                reminderTitle = KidsLiveTvFilter.safeTitle(
+                    item.next?.title,
+                    item.next?.description
+                ),
                 reminderActive = item.next?.let { next ->
                     IptvReminderStore.has(
                         guidePrefs,
@@ -1196,6 +1329,14 @@ fun GuideScreenMobile(
         if (showGroups) {
             MobileGroupsDialog(
                 groupTitles = allGroupTitles,
+                groupLabel = { label ->
+                    guideGroupDisplayLabel(
+                        label,
+                        allGroupLabel,
+                        recentGroupLabel,
+                        favoritesGroupLabel
+                    )
+                },
                 groupOrder = groupOrder,
                 hiddenGroups = hiddenGroups,
                 onMoveGroup = { group, direction -> moveGroup(group, direction) },
@@ -1269,6 +1410,32 @@ private data class MobileGuideProgramHit(
     val program: EpgProgramRow
 )
 
+@Composable
+private fun HeaderEpgTrustDialog(
+    url: String,
+    onAdd: () -> Unit,
+    onNotNow: () -> Unit
+) {
+    val host = remember(url) {
+        runCatching { java.net.URI(url).host }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: url
+    }
+    Dialog(onDismissRequest = onNotNow) {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_epg_url),
+            subtitle = host
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                KBButton(label = stringResource(R.string.addons_add), onClick = onAdd)
+                KBButton(label = stringResource(R.string.action_not_now), onClick = onNotNow)
+            }
+        }
+    }
+}
+
 /** The TV guide's own prefs store: favorites, hidden groups, Recent live here. */
 private const val GUIDE_PREFS_BASE = "iptv_guide_preferences"
 
@@ -1285,7 +1452,7 @@ private fun MobileGuideTopBar(
     groupLabel: String,
     nowMs: Long,
     onBack: () -> Unit,
-    onSetup: () -> Unit,
+    onSetup: (() -> Unit)?,
     onOpenSports: (() -> Unit)?,
     guideView: GuideViewMode = GuideViewMode.LIST,
     onToggleView: (() -> Unit)? = null,
@@ -1351,9 +1518,9 @@ private fun MobileGuideTopBar(
                         Icons.AutoMirrored.Filled.List
                     },
                     contentDescription = if (guideView == GuideViewMode.GRID) {
-                        stringResource(R.string.guide_grid_view)
-                    } else {
                         stringResource(R.string.guide_list_view)
+                    } else {
+                        stringResource(R.string.guide_grid_view)
                     },
                     tint = KBAccent
                 )
@@ -1368,12 +1535,14 @@ private fun MobileGuideTopBar(
                 )
             }
         }
-        GuideIconPlate(onClick = onSetup) {
-            Icon(
-                imageVector = Icons.Filled.Settings,
-                contentDescription = stringResource(R.string.guide_playlist_setup_2),
-                tint = KBTextHi
-            )
+        if (onSetup != null) {
+            GuideIconPlate(onClick = onSetup) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = stringResource(R.string.guide_playlist_setup_2),
+                    tint = KBTextHi
+                )
+            }
         }
     }
 }
@@ -1407,6 +1576,7 @@ private fun MobileGuideChannelRow(
     item: IptvChannelWithEpg,
     nowMs: Long,
     resolved: Boolean,
+    isFavorite: Boolean = false,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -1426,6 +1596,13 @@ private fun MobileGuideChannelRow(
                 onClick = { onClick?.invoke() },
                 onLongClick = onLongClick
             )
+            .kbCustomActions(
+                actions = emptyList(),
+                onMoreActions = onLongClick
+            )
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+            }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1455,12 +1632,22 @@ private fun MobileGuideChannelRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isFavorite) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = stringResource(R.string.guide_favorite_channel),
+                        tint = KBAccent,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(16.dp)
+                    )
+                }
             }
 
             when {
                 now != null -> {
                     Text(
-                        text = now.title,
+                        text = KidsLiveTvFilter.safeTitle(now.title, now.description) ?: "",
                         color = KBTextHi,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
@@ -1482,7 +1669,8 @@ private fun MobileGuideChannelRow(
                             maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
-                        formatRemainingLabel(now.endUtcMillis - nowMs)?.let { label ->
+                        com.kennyb1201.kbstream.ui.iptv.remainingLabelUi(now.endUtcMillis - nowMs)
+                            ?.let { label ->
                             Text(
                                 text = label,
                                 color = KBTextLo,
@@ -1513,8 +1701,8 @@ private fun MobileGuideChannelRow(
                 Text(
                     text = stringResource(
                         R.string.guide_next_title_starts,
-                        next.title,
-                        formatStartsInLabel(next.startUtcMillis - nowMs)
+                        KidsLiveTvFilter.safeTitle(next.title, next.description) ?: "",
+                        com.kennyb1201.kbstream.ui.iptv.startsInLabelUi(next.startUtcMillis - nowMs)
                     ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
@@ -1611,11 +1799,17 @@ private fun MobileProgramHitRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+            }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
-            text = hit.program.title,
+            text = KidsLiveTvFilter.safeTitle(
+                hit.program.title,
+                hit.program.description
+            ) ?: "",
             color = KBTextHi,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
@@ -1712,6 +1906,7 @@ private fun MobileReminderBanner(
 @Composable
 private fun MobileGroupsDialog(
     groupTitles: List<String>,
+    groupLabel: (String) -> String = { it },
     groupOrder: List<String>,
     hiddenGroups: Set<String>,
     onToggle: (String) -> Unit,
@@ -1745,7 +1940,7 @@ private fun MobileGroupsDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = group,
+                            text = groupLabel(group),
                             color = if (hidden) KBTextLo else KBTextHi,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
@@ -1788,7 +1983,10 @@ private fun MobileGroupsDialog(
 }
 
 @Composable
-private fun MobileGuideStatus(message: String) {
+private fun MobileGuideStatus(
+    message: String,
+    onRecover: (() -> Unit)? = null
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1799,20 +1997,38 @@ private fun MobileGuideStatus(message: String) {
         Text(
             text = message,
             color = KBTextLo,
-            style = MaterialTheme.typography.bodyMedium
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = if (onRecover != null) {
+                Modifier
+                    .clickable(onClick = onRecover)
+                    .padding(12.dp)
+            } else {
+                Modifier
+            }
         )
     }
 }
 
 @Composable
-private fun MobileGuideErrorLine(message: String) {
+private fun MobileGuideErrorLine(
+    message: String,
+    onRetry: (() -> Unit)? = null
+) {
     Text(
         text = message,
         color = KBDanger,
         style = MaterialTheme.typography.bodySmall,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+        modifier = Modifier
+            .then(
+                if (onRetry != null) {
+                    Modifier.clickable(onClick = onRetry)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
 
@@ -1868,6 +2084,7 @@ private fun MobileGuideSetup(
         modifier = Modifier
             .fillMaxSize()
             .background(KBVoid)
+            .padding(bottom = MobileNavClearanceDp)
             .verticalScroll(rememberScrollState())
     ) {
         Row(
@@ -1925,8 +2142,7 @@ private fun MobileGuideSetup(
                 ) { onRemoveFreeLineup() }
                 if (freeLineupFailed && playlist == null) {
                     MobileGuideErrorLine(
-                        "The free lineup didn't load. Check the connection and try " +
-                            "again, or add your own playlist below."
+                        stringResource(R.string.guide_the_free_lineup_didnt_load_check_the)
                     )
                 }
             } else if (com.kennyb1201.kbstream.data.iptv.FreeLineup.builtInOfferAllowed) {
@@ -1960,8 +2176,7 @@ private fun MobileGuideSetup(
                 }
                 if (freeLineupFailed) {
                     MobileGuideErrorLine(
-                        "The free lineup didn't load. Check the connection and try " +
-                            "again, or add your own playlist below."
+                        stringResource(R.string.guide_the_free_lineup_didnt_load_check_the)
                     )
                 }
             }
@@ -2130,7 +2345,8 @@ private fun MobileGuideSetup(
             playlist?.let { loaded ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = loaded.name?.takeIf { it.isNotBlank() } ?: "Playlist loaded",
+                        text = loaded.name?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.guide_playlist_loaded),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -2377,10 +2593,7 @@ private fun MobileCatchupDialog(
                 // A failed read says so instead of borrowing the "no history"
                 // sentence, which is the wrong advice for a dead provider.
                 programs.isEmpty() -> Text(
-                    text = error ?: (
-                        "This channel advertises catch-up, but the guide has no " +
-                            "aired programs for it in the window yet."
-                        ),
+                    text = error ?: stringResource(R.string.guide_no_recent_catchup),
                     color = if (error != null) KBDanger else KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -2401,7 +2614,10 @@ private fun MobileCatchupDialog(
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = program.title,
+                                text = KidsLiveTvFilter.safeTitle(
+                                    program.title,
+                                    program.description
+                                ) ?: "",
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -2409,7 +2625,7 @@ private fun MobileCatchupDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = formatCatchupWindow(
+                                text = com.kennyb1201.kbstream.ui.iptv.catchupWindowUi(
                                     program.startUtcMillis,
                                     program.endUtcMillis,
                                     use24Hour = use24Hour

@@ -197,7 +197,7 @@ class BatchTSemanticsTest {
             hideTarget = hide,
             callers = mapOf("remove_cw" to { calls += "remove_cw" }),
             onClick = { calls += "click" },
-            onPlayManually = { calls += "long" }
+            onWatched = { calls += "watched" }
         )
         composeRule.setContent {
             CompositionLocalProvider(LocalPosterMenuHost provides host) {
@@ -240,7 +240,8 @@ class BatchTSemanticsTest {
         actions.first { it.label == "Rate this title" }.onAction()
         assertNotNull(host.ratingTarget)
         actions.first { it.label == "Remove from Continue Watching" }.onAction()
-        assertEquals(listOf("remove_cw"), calls)
+        actions.first { it.label == labels.markUnwatched }.onAction()
+        assertEquals(listOf("remove_cw", "watched"), calls)
     }
 
     private fun findMainRoot(): File {

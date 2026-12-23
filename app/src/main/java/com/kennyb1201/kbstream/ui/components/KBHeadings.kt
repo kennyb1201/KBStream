@@ -63,6 +63,8 @@ fun KBSectionHeader(
         style = MaterialTheme.typography.titleMedium,
         color = color,
         fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.kbHeading().padding(bottom = 6.dp)
     )
 }

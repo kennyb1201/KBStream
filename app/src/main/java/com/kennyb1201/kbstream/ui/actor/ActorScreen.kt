@@ -100,6 +100,7 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -1481,6 +1482,7 @@ fun ActorScreen(
                             ),
                             actions = listOf(
                                 PosterContextAction(
+                                    menuId = PosterMenuActionId.GO_TO_DETAILS,
                                     label = stringResource(R.string.action_go_to_details),
                                     description = stringResource(
                                         R.string.action_open_detail_page
@@ -1872,8 +1874,7 @@ private fun ActorCreditCard(
             posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick,
-            onPlayManually = onLongClick
+            onClick = onClick
         )
         GlobalPosterCard(
             posterUrl = remember(credit.posterPath) { credit.posterPath?.let { TmdbRepository.POSTER_BASE + it } },

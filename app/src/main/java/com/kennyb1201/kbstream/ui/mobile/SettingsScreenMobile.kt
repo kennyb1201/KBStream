@@ -256,6 +256,8 @@ fun SettingsScreenMobile(
     /** Opens the public-lists browser for one vendor (`trakt` / `mdblist`). */
     onOpenPublicLists: (String) -> Unit = {},
     onOpenProfiles: () -> Unit = {},
+    /** H3: opens Guide's playlist/EPG/Free TV setup panel. */
+    onOpenGuideSetup: () -> Unit = {},
     onOpenCatalogManager: () -> Unit = {},
     onOpenCatalogBuilder: () -> Unit = {},
     onOpenStats: () -> Unit = {},
@@ -1169,6 +1171,16 @@ private fun IntegrationsPaneMobile(
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_profiles),
             description = stringResource(R.string.settings_create_rename_and_switch_viewing_profiles),
+            onClick = onOpenProfiles
+        )
+        SettingsNavRowMobile(
+            label = stringResource(R.string.guide_playlist_setup_2),
+            description = stringResource(R.string.guide_playlist_setup),
+            onClick = onOpenGuideSetup
+        )
+        SettingsNavRowMobile(
+            label = stringResource(R.string.profile_edit_kid_safe_live_tv_title),
+            description = stringResource(R.string.profile_edit_kid_safe_live_tv_hint),
             onClick = onOpenProfiles
         )
         // The TV row's twin: on keeps "every session starts under a chosen
@@ -3814,6 +3826,14 @@ private fun InterfacePaneMobile() {
                 hideWatchedOnRails = it
                 AppPreferences.setHomeRailHideWatched(context, it)
             }
+        )
+
+        // Batch F3: the phone billboard's controls are in Settings and in
+        // settings search too, writing the same backing prefs as the TV and the
+        // phone Home manager.
+        Spacer(modifier = Modifier.height(10.dp))
+        com.kennyb1201.kbstream.ui.settings.BillboardSettingsSection(
+            syncedRevision = syncedRevision
         )
 
         // Search has its own rails, so it has its own section (settings reorg

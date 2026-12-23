@@ -8,10 +8,10 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.kb.KBFilters
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.data.library.PickerNotTonight
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
-import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -80,17 +80,41 @@ class PickerViewModel @Inject constructor(
 
     /** Library + watchlist rows, handed in by the screen (see [setLibraryRows]). */
     private val _local = MutableStateFlow<List<PickerCandidate>>(emptyList())
+    private val _localRaw = MutableStateFlow<List<PickerCandidate>>(emptyList())
 
     /** Continue Watching parents, watched by definition. */
     private val _continue = MutableStateFlow<List<PickerCandidate>>(emptyList())
+    private val _continueRaw = MutableStateFlow<List<PickerCandidate>>(emptyList())
 
     /** The Everywhere batch, valid only for the filters its query carried. */
     private val _catalog = MutableStateFlow<List<PickerCandidate>>(emptyList())
 
     private val _hidden = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val _globalHidden = MutableStateFlow<Set<String>>(emptySet())
+    private val _shuffleEmpty = MutableStateFlow(false)
+    internal val shuffleEmpty: StateFlow<Boolean> = _shuffleEmpty.asStateFlow()
 
     private val _catalogLoading = MutableStateFlow(false)
     internal val catalogLoading: StateFlow<Boolean> = _catalogLoading.asStateFlow()
+
+    private val _catalogFailed = MutableStateFlow(false)
+    internal val catalogFailed: StateFlow<Boolean> = _catalogFailed.asStateFlow()
+
+    /** Re-reads the pool on picker entry without dropping the saved choices. */
+    internal fun refreshOnOpen() {
+        _hidden.value = PickerNotTonight.live(context)
+        HiddenTitles.ensureLoaded(context)
+        _globalHidden.value = HiddenTitles.keys(context)
+        _catalogFailed.value = false
+        if (PickerSource.EVERYWHERE in _filters.value.sources) loadCatalog()
+        decorateIfNeeded()
+        markWatched()
+    }
+
+    internal fun retryCatalog() {
+        _catalogFailed.value = false
+        loadCatalog()
+    }
 
     /** The running Everywhere read, so a chip change replaces it rather than races it. */
     private var catalogJob: kotlinx.coroutines.Job? = null
@@ -118,18 +142,28 @@ class PickerViewModel @Inject constructor(
         _local,
         _continue,
         _catalog,
-        combine(_filters, _hidden) { filters, hidden -> filters to hidden }
-    ) { local, cont, catalog, (filters, hidden) ->
+        combine(_filters, _hidden, _globalHidden) { filters, hidden, globallyHidden ->
+            Triple(filters, hidden, globallyHidden)
+        }
+    ) { local, cont, catalog, (filters, hidden, globallyHidden) ->
         pickerOffer(
             candidates = local + cont + catalog,
             filters = filters,
             hiddenUntil = hidden,
-            nowMs = System.currentTimeMillis()
+            nowMs = System.currentTimeMillis(),
+            globallyHidden = globallyHidden
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         _hidden.value = PickerNotTonight.live(context)
+        HiddenTitles.ensureLoaded(context)
+        _globalHidden.value = HiddenTitles.keys(context)
+        viewModelScope.launch {
+            HiddenTitles.version.collect {
+                _globalHidden.value = HiddenTitles.keys(context)
+            }
+        }
         watchContinueWatching()
         // The default source is Everywhere (spec 2026-12-08), so the first open
         // reads the catalog without a chip being pressed. A profile that saved a
@@ -147,11 +181,16 @@ class PickerViewModel @Inject constructor(
      * a title that is both in the library and in the watchlist is one card, not
      * two.
      */
-    internal fun setLibraryRows(library: List<LibraryItem>, watchlist: List<LibraryItem>) {
+    internal fun setLibraryRows(
+        library: List<LibraryItem>,
+        watchlist: List<LibraryItem>,
+        ratings: Map<String, Double> = emptyMap()
+    ) {
         val byName = LinkedHashMap<String, PickerCandidate>()
         fun add(item: LibraryItem, inLibrary: Boolean, inWatchlist: Boolean) {
             val type = item.mediaType.ifBlank { "movie" }
             val key = pickerKey(type, item.imdbId, item.tmdbId, item.title)
+            val rating = ratings[com.kennyb1201.kbstream.data.library.LocalLibraryStore.dedupeKey(item)]
             val existing = byName[key]
             val merged = if (existing == null) {
                 PickerCandidate(
@@ -161,6 +200,7 @@ class PickerViewModel @Inject constructor(
                     type = type,
                     year = item.year,
                     posterUrl = item.posterUrl,
+                    rating = rating,
                     inLibrary = inLibrary,
                     inWatchlist = inWatchlist
                 )
@@ -169,17 +209,20 @@ class PickerViewModel @Inject constructor(
                     inLibrary = existing.inLibrary || inLibrary,
                     inWatchlist = existing.inWatchlist || inWatchlist,
                     posterUrl = existing.posterUrl ?: item.posterUrl,
-                    year = existing.year ?: item.year
+                    year = existing.year ?: item.year,
+                    rating = existing.rating ?: rating
                 )
             }
             byName[key] = merged
         }
         library.forEach { add(it, inLibrary = true, inWatchlist = false) }
         watchlist.forEach { add(it, inLibrary = false, inWatchlist = true) }
-                _local.value = byName.values.toList()
+        _localRaw.value = byName.values.toList()
+        // Publish nothing until the profile's gates have answered. The old
+        // publish-first path let above-ceiling titles paint for a frame and
+        // made a thrown gate leave them in place forever.
+        _local.value = emptyList()
         gateSources()
-        decorateIfNeeded()
-        markWatched()
     }
 
     /** Bumped by every row change, so a pass that started on old rows runs again. */
@@ -220,21 +263,35 @@ class PickerViewModel @Inject constructor(
     private fun gateSources() {
         val kids = tmdb.kidsMaxAge() != null
         val digital = tmdb.isDigitalFilterEnabled()
-        if (!kids && !digital) return
         gateGeneration += 1
+        if (!kids && !digital) {
+            _local.value = _localRaw.value
+            _continue.value = _continueRaw.value
+            decorateIfNeeded()
+            markWatched()
+            return
+        }
         if (gating) return
         gating = true
         viewModelScope.launch {
             try {
                 while (true) {
                     val mark = gateGeneration
-                    val local = _local.value
-                    val cont = _continue.value
-                    if (local.isEmpty() && cont.isEmpty()) return@launch
-                    if (kids) gateKids(local, cont)
-                    if (digital) gateDigital()
-                    // A row change while this ran is not answered by it.
-                    if (gateGeneration == mark) return@launch
+                    val local = _localRaw.value
+                    val cont = _continueRaw.value
+                    val gated = gateRows(local, cont, kids, digital)
+                    if (mark != gateGeneration) continue
+                    if (gated == null) {
+                        // Fail closed: an unanswered gate withholds every row.
+                        _local.value = emptyList()
+                        _continue.value = emptyList()
+                    } else {
+                        _local.value = gated.first
+                        _continue.value = gated.second
+                        decorateIfNeeded()
+                        markWatched()
+                    }
+                    return@launch
                 }
             } finally {
                 gating = false
@@ -242,62 +299,63 @@ class PickerViewModel @Inject constructor(
         }
     }
 
-    /** The ceiling, on everything the device hands in - one list, one pass. */
-    private suspend fun gateKids(local: List<PickerCandidate>, cont: List<PickerCandidate>) {
-        val allowed = runCatching {
-            tmdb.kidsFilterMetas(
-                (local + cont).map { MetaPreview(id = it.id, type = it.type, name = it.name) }
-            )
-        }.getOrNull() ?: return
-        val keep = allowed.mapTo(HashSet()) { it.id }
-        _local.update { rows -> rows.filter { it.id in keep } }
-        _continue.update { rows -> rows.filter { it.id in keep } }
-    }
+    /** Keyed by media type AND id: movie 100 is not series 100. */
+    private fun gateKey(id: String, type: String): String =
+        "${HiddenTitles.normalizedType(type)}::${HiddenTitles.normalizeId(id) ?: id.trim()}"
 
-    /** Hide Unreleased Titles, on the same rows, through the id-keyed filter. */
-    private suspend fun gateDigital() {
-        val local = _local.value
-        if (local.isNotEmpty()) {
-            val kept = runCatching {
+    /** Both profile gates, applied before publish. Null = gate failed (closed). */
+    private suspend fun gateRows(
+        local: List<PickerCandidate>,
+        cont: List<PickerCandidate>,
+        kids: Boolean,
+        digital: Boolean
+    ): Pair<List<PickerCandidate>, List<PickerCandidate>>? {
+        var localOut = local
+        var contOut = cont
+        if (kids) {
+            val allowed = runCatching {
+                tmdb.kidsFilterMetas(
+                    (localOut + contOut).map { MetaPreview(id = it.id, type = it.type, name = it.name) }
+                )
+            }.getOrNull() ?: return null
+            val keep = allowed.mapTo(HashSet()) { gateKey(it.id, it.type) }
+            localOut = localOut.filter { gateKey(it.id, it.type) in keep }
+            contOut = contOut.filter { gateKey(it.id, it.type) in keep }
+        }
+        if (digital) {
+            val keptLocal = runCatching {
                 tmdb.filterByHomeAvailabilityById(
-                    items = local,
+                    items = localOut,
                     id = { it.id },
                     type = { it.type },
                     releasedYear = { it.year }
                 )
-            }.getOrNull()
-            if (kept != null) {
-                val keep = kept.mapTo(HashSet()) { it.key }
-                _local.update { rows -> rows.filter { it.key in keep } }
-            }
-        }
-        val cont = _continue.value
-        if (cont.isNotEmpty()) {
-            val kept = runCatching {
+            }.getOrNull() ?: return null
+            val keptCont = runCatching {
                 tmdb.filterByHomeAvailabilityById(
-                    items = cont,
+                    items = contOut,
                     id = { it.id },
                     type = { it.type },
                     releasedYear = { it.year }
                 )
-            }.getOrNull()
-            if (kept != null) {
-                val keep = kept.mapTo(HashSet()) { it.key }
-                _continue.update { rows -> rows.filter { it.key in keep } }
-            }
+            }.getOrNull() ?: return null
+            val localKeep = keptLocal.mapTo(HashSet()) { it.key }
+            val contKeep = keptCont.mapTo(HashSet()) { it.key }
+            localOut = localOut.filter { it.key in localKeep }
+            contOut = contOut.filter { it.key in contKeep }
         }
+        return localOut to contOut
     }
 
     private fun watchContinueWatching() {
         viewModelScope.launch {
             runCatching {
                 WatchHistoryRepository(context).continueWatchingParentsFlow().collect { rows ->
-                    _continue.value = rows.map(::continueCandidate)
+                    _continueRaw.value = rows.map(::continueCandidate)
+                    _continue.value = emptyList()
                     // A history row is a title the picker offers, so it takes
                     // both gates like any other (spec 2026-12-09).
                     gateSources()
-                    decorateIfNeeded()
-                    markWatched()
                 }
             }
         }
@@ -334,31 +392,39 @@ class PickerViewModel @Inject constructor(
      * allowed order; they always land, because the pass runs on every change to
      * the candidate rows.
      */
+    /** A pass that arrived while busy runs again instead of dropping pages. */
+    private var markDirty = false
+
     private fun markWatched() {
+        markDirty = true
         if (marking) return
-        val rows = _local.value + _continue.value + _catalog.value
-        if (rows.isEmpty()) return
-        val asked = rows
-            .mapNotNull { candidate ->
-                watchedMarkerPreload(
-                    listOf(MetaPreview(id = candidate.id, type = candidate.type, name = candidate.name))
-                ).firstOrNull()
-            }
-            .distinct()
-            .filter { (id, type) -> "$type::$id" !in marked }
-        if (asked.isEmpty()) return
         marking = true
         viewModelScope.launch {
             try {
-                val (complete, partial) = runCatching {
-                    watchedStatus.preloadAndGetWatchedAndPartialKeys(asked)
-                }.getOrNull() ?: return@launch
-                // Recorded only once the answer landed: a failed pass must be
-                // retried on the next change, not remembered as "asked".
-                asked.forEach { (id, type) -> marked += "$type::$id" }
-                applyWatch(complete, partial)
+                while (markDirty) {
+                    markDirty = false
+                    val rows = _local.value + _continue.value + _catalog.value
+                    if (rows.isEmpty()) continue
+                    val asked = rows
+                        .mapNotNull { candidate ->
+                            watchedMarkerPreload(
+                                listOf(MetaPreview(id = candidate.id, type = candidate.type, name = candidate.name))
+                            ).firstOrNull()
+                        }
+                        .distinct()
+                        .filter { (id, type) -> "$type::$id" !in marked }
+                    if (asked.isEmpty()) continue
+                    val (complete, partial) = runCatching {
+                        watchedStatus.preloadAndGetWatchedAndPartialKeys(asked)
+                    }.getOrNull() ?: continue
+                    // Recorded only once the answer landed: a failed pass must be
+                    // retried on the next change, not remembered as "asked".
+                    asked.forEach { (id, type) -> marked += "$type::$id" }
+                    applyWatch(complete, partial)
+                }
             } finally {
                 marking = false
+                if (markDirty) markWatched()
             }
         }
     }
@@ -428,6 +494,7 @@ class PickerViewModel @Inject constructor(
         // A catalog batch is only valid for the query that asked for it, so any
         // change drops it instead of re-verifying rows against new chips.
         _catalog.value = emptyList()
+        _shuffleEmpty.value = false
         _filters.value = filters
         saveFilters(filters)
         decorateIfNeeded()
@@ -455,12 +522,17 @@ class PickerViewModel @Inject constructor(
             nowMs = System.currentTimeMillis(),
             // The one case the read had to loosen the language filter to answer
             // at all; without this the pool such a read produced would be empty.
-            allowForeign = languageRelaxed
+            allowForeign = languageRelaxed,
+            language = tmdb.browseLanguage(),
+            filters = _filters.value,
+            globallyHidden = _globalHidden.value
         )
         if (matches.isEmpty()) {
             _picked.value = null
+            _shuffleEmpty.value = true
             return
         }
+        _shuffleEmpty.value = false
         val onScreen = _picked.value
         val exclude = if (respin && onScreen != null) matches.indexOfFirst { it.key == onScreen.key } else -1
         val index = shuffleIndex(matches.size, exclude) { kotlin.random.Random.nextInt(it) }
@@ -553,6 +625,8 @@ class PickerViewModel @Inject constructor(
         }
         val generation = ++catalogGeneration
         _catalogLoading.value = true
+        _catalogFailed.value = false
+        catalogPageFailed = false
         val cap = filters.runtime.capMinutes
         val loaded = mutableListOf<PickerCandidate>()
         // The English-only filter the browse rails already honour (Settings'
@@ -568,13 +642,16 @@ class PickerViewModel @Inject constructor(
             var fullPageSize = 0
             var pagesRead = 0
             var lastPageSize = 0
+            var anySuccess = false
 
             /** One page per namespace, published as it lands. False = stop. */
             suspend fun read(page: Int, withLanguage: String?): Boolean {
                 pagesRead = page
                 lastPageSize = 0
                 for (isTv in listOf(false, true)) {
+                    catalogPageFailed = false
                     val result = catalogPage(filters, isTv, cap, page, withLanguage)
+                    if (!catalogPageFailed) anySuccess = true
                     lastPageSize = maxOf(lastPageSize, result.raw)
                     // Judged on the RAW page size, not on what survived the
                     // language drop: a page that was full and whose rows were
@@ -619,11 +696,16 @@ class PickerViewModel @Inject constructor(
                     languageRelaxed = true
                     read(1, null)
                 }
+                if (generation == catalogGeneration) {
+                    _catalogFailed.value = !anySuccess
+                }
             } finally {
                 if (generation == catalogGeneration) _catalogLoading.value = false
             }
         }
     }
+
+    private var catalogPageFailed = false
 
     /** One /discover page, through the read that owns the gates. Never throws. */
     private suspend fun catalogPage(
@@ -637,12 +719,16 @@ class PickerViewModel @Inject constructor(
         val rows = tmdb.discoverKB(
             mediaType = if (isTv) "tv" else "movie",
             page = page,
-            sortBy = "vote_average.desc",
+            // Popularity-weighted ranking with a quality floor, so an obscure
+            // back-catalog title with a high average cannot lead the grid.
+            sortBy = "popularity.desc",
             filters = KBFilters(
                 withGenres = moodGenreIds(filters.mood, isTv),
                 withRuntimeLte = cap,
                 // Keeps a one-vote outlier from leading the grid.
                 voteCountGte = VOTE_FLOOR,
+                // Quality floor: popularity decides order, rating qualifies.
+                voteAverageGte = VOTE_AVERAGE_FLOOR,
                 // The English-only browse filter, at the wire. Null when the
                 // setting is off or this read is the relaxed one, and TMDB then
                 // answers with the worldwide catalog exactly as before.
@@ -660,6 +746,7 @@ class PickerViewModel @Inject constructor(
     } catch (cancel: kotlinx.coroutines.CancellationException) {
         throw cancel
     } catch (t: Throwable) {
+        catalogPageFailed = true
         CatalogPage(raw = 0, kept = emptyList())
     }
 
@@ -692,9 +779,13 @@ class PickerViewModel @Inject constructor(
             // The language TMDB reported for this row - what the shuffle pool
             // re-checks and what a paste can be read against (spec 2026-12-09).
             originalLanguage = originalLanguage,
+            // The catalog query only carries genre ids for a mood. A keyword-
+            // led mood (Mind-bending) is not verified by the catalog read; mark
+            // the genre leg it did query so those rows can still match honestly.
+            genres = if (filters.mood.keywords.isNotEmpty()) filters.mood.genres else emptySet(),
             // The query carried them, and these rows carry no field to re-check.
             runtimeVerified = filters.runtime.capMinutes != null,
-            moodVerified = filters.mood != PickerMood.ANY
+            moodVerified = filters.mood != PickerMood.ANY && filters.mood.keywords.isEmpty()
         )
     }
 
@@ -703,6 +794,7 @@ class PickerViewModel @Inject constructor(
     /** Keys already asked about, so a chip change never re-asks. */
     private val decorated = HashSet<String>()
     private var decorating = false
+    private var decorateDirty = false
 
     /**
      * Fills in runtime/genres/keywords for the local rows, when a chip needs them.
@@ -716,24 +808,34 @@ class PickerViewModel @Inject constructor(
     private fun decorateIfNeeded() {
         val filters = _filters.value
         if (filters.runtime == PickerRuntime.ANY && filters.mood == PickerMood.ANY) return
+        decorateDirty = true
         if (decorating) return
-        val pending = (_local.value + _continue.value)
-            .filter { it.key !in decorated && it.runtimeMinutes == null }
-            .take(DECORATE_LIMIT)
-        if (pending.isEmpty()) return
         decorating = true
         viewModelScope.launch {
-            pending.forEach { candidate ->
-                decorated += candidate.key
-                val detail = runCatching {
-                    tmdb.fetchEnrichedMetaCached(
-                        imdbId = candidate.id,
-                        type = candidate.type
-                    )
-                }.getOrNull() ?: return@forEach
-                applyMetadata(candidate.key, detail)
+            try {
+                while (decorateDirty) {
+                    decorateDirty = false
+                    val current = _filters.value
+                    if (current.runtime == PickerRuntime.ANY && current.mood == PickerMood.ANY) break
+                    val pending = (_local.value + _continue.value)
+                        .filter { it.key !in decorated && it.runtimeMinutes == null }
+                        .take(DECORATE_LIMIT)
+                    if (pending.isEmpty()) break
+                    pending.forEach { candidate ->
+                        decorated += candidate.key
+                        val detail = runCatching {
+                            tmdb.fetchEnrichedMetaCached(
+                                imdbId = candidate.id,
+                                type = candidate.type
+                            )
+                        }.getOrNull() ?: return@forEach
+                        applyMetadata(candidate.key, detail)
+                    }
+                }
+            } finally {
+                decorating = false
+                if (decorateDirty) decorateIfNeeded()
             }
-            decorating = false
         }
     }
 
@@ -754,17 +856,14 @@ class PickerViewModel @Inject constructor(
 
     // ── remembered chips ───────────────────────────────────────────────────
 
-    private fun prefs() = Prefs.file(context, ProfileStorage.prefsName(context, PREFS_BASE))
-
     private fun loadFilters(): PickerFilters {
-        val store = runCatching { prefs() }.getOrNull() ?: return PickerFilters()
-        val runtime = store.getString(KEY_RUNTIME, null)
+        val runtime = runCatching { AppPreferences.getPickerRuntime(context) }.getOrNull()
             ?.let { name -> PickerRuntime.entries.firstOrNull { it.name == name } }
             ?: PickerRuntime.ANY
-        val mood = store.getString(KEY_MOOD, null)
+        val mood = runCatching { AppPreferences.getPickerMood(context) }.getOrNull()
             ?.let { name -> PickerMood.entries.firstOrNull { it.name == name } }
             ?: PickerMood.ANY
-        val sources = store.getString(KEY_SOURCES, null)
+        val sources = runCatching { AppPreferences.getPickerSources(context) }.getOrNull()
             ?.split(',')
             ?.mapNotNull { name -> PickerSource.entries.firstOrNull { it.name == name } }
             ?.toSet()
@@ -775,11 +874,12 @@ class PickerViewModel @Inject constructor(
 
     private fun saveFilters(filters: PickerFilters) {
         runCatching {
-            prefs().edit()
-                .putString(KEY_RUNTIME, filters.runtime.name)
-                .putString(KEY_MOOD, filters.mood.name)
-                .putString(KEY_SOURCES, filters.sources.joinToString(",") { it.name })
-                .apply()
+            AppPreferences.setPickerRuntime(context, filters.runtime.name)
+            AppPreferences.setPickerMood(context, filters.mood.name)
+            AppPreferences.setPickerSources(
+                context,
+                filters.sources.joinToString(",") { it.name }
+            )
         }
     }
 
@@ -800,7 +900,10 @@ class PickerViewModel @Inject constructor(
         /** How many local rows the first mood/runtime open may ask TMDB about. */
         const val DECORATE_LIMIT = 40
 
-        /** The catalog's popularity floor, so a one-vote title cannot lead. */
+        /** The catalog's vote floor, so a one-vote title cannot lead. */
         const val VOTE_FLOOR = 50
+
+        /** Rating floor for the popularity-weighted catalog ranking. */
+        const val VOTE_AVERAGE_FLOOR = 55
     }
 }

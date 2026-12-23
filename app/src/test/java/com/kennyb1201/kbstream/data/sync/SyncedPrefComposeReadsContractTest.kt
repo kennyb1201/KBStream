@@ -133,7 +133,7 @@ class SyncedPrefComposeReadsContractTest {
             "the billboard section is a top-level function with no revision in scope, so " +
                 "Settings must hand it the one it already collects",
             settings.contains("BillboardSettingsSection(syncedRevision = syncedRevision)") &&
-                settings.contains("private fun BillboardSettingsSection(syncedRevision: Long)")
+                settings.contains("internal fun BillboardSettingsSection(syncedRevision: Long)")
         )
         assertTrue(
             "and the section's own four rows must key on that parameter",

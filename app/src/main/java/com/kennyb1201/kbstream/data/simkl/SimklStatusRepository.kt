@@ -327,6 +327,19 @@ suspend fun SimklRepository.getSimklStatusShelf(
     )
 }
 
+/** Strict shape gate for the verified GET /sync/all-items/anime/plantowatch. */
+internal fun parseSimklAnimePlanToWatchBody(raw: String): List<LibraryItem>? {
+    if (raw.isBlank()) return null
+    val root = runCatching {
+        org.json.JSONTokener(raw).nextValue() as? JSONObject
+    }.getOrNull() ?: return null
+    if (root.length() == 0) return emptyList()
+    val anime = root.optJSONArray("anime") ?: return null
+    if (anime.length() == 0) return emptyList()
+    val parsed = parseStatusShelfBody(raw, "anime") ?: return null
+    return parsed.map { it.copy(mediaType = "series") }
+}
+
 private fun parseStatusShelfBody(raw: String, leg: String): List<LibraryItem>? {
     if (raw.isBlank()) return null
     return runCatching {

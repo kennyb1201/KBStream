@@ -3,16 +3,15 @@ package com.kennyb1201.kbstream.data.sports
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
-import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.net.URLEncoder
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 /**
  * TheSportsDB's free V1 API, read into the hub's own models (spec 2026-11-13).
@@ -89,6 +88,9 @@ class TheSportsDbClient(
     /** Whether the last table attempt for [leagueId] failed. */
     fun lastStandingsFetchFailed(leagueId: String): Boolean = leagueId in tableFailed
 
+    /** True while a 429 cool-down holds requests back. */
+    fun isRateLimited(nowMs: Long = clock()): Boolean = nowMs < blockedUntilMs
+
     /**
      * The league's fixtures, earliest first: the thin slice `eventsnextleague`
      * answers, widened to the whole matchday through `eventsround` when the
@@ -109,8 +111,14 @@ class TheSportsDbClient(
         val cacheKey = "$key:$leagueId"
         val cached = fixtures[cacheKey]
         val now = clock()
-        if (!force && cached != null && now < cached.expiresAtMs) return cached.value
-        if (now < blockedUntilMs) return cached?.value.orEmpty()
+        val pastStart = cached?.value?.any { game ->
+            game.state == GameState.UPCOMING && game.dateMs > 0L && game.dateMs <= now
+        } == true
+        if (!force && cached != null && now < cached.expiresAtMs && !pastStart) return cached.value
+        if (now < blockedUntilMs) {
+            failed += leagueId
+            return cached?.value.orEmpty()
+        }
 
         val nextBody = httpGet(key, "eventsnextleague.php?id=$leagueId", "fixtures $leagueId")
         // The STRICT parse: a body that is not an events document takes the
@@ -122,17 +130,18 @@ class TheSportsDbClient(
         }
         val round = nextBody.let { body -> body?.let(::theSportsDbRound) }
         var roundEventCount = 0
-        val roundGames = if (round == null) {
-            emptyList()
+        val roundBody = if (round == null) {
+            null
         } else {
-            val roundBody = httpGet(
+            httpGet(
                 key,
                 "eventsround.php?id=$leagueId&r=${round.round}&s=${round.season}",
                 "round $leagueId ${round.round}"
             )
-            roundEventCount = roundBody?.let(::theSportsDbEventsCount) ?: 0
-            roundBody?.let { body -> strictEvents(body, "tsdb:$leagueId") }.orEmpty()
         }
+        val roundGames = roundBody?.let { body -> strictEvents(body, "tsdb:$leagueId") }.orEmpty()
+        roundEventCount = roundBody?.let(::theSportsDbEventsCount) ?: 0
+        val roundFailed = round != null && roundBody == null
         val merged = (next + roundGames).distinctBy { it.id }.sortedBy { it.dateMs }
         // An events array whose rows ALL fail to parse is a FAILURE, not an empty
         // matchday (2026-12-01, audit finding 3). Before this guard the body was
@@ -152,9 +161,14 @@ class TheSportsDbClient(
             failed += leagueId
             return cached?.value.orEmpty()
         }
-        failed -= leagueId
+        if (roundFailed) failed += leagueId else failed -= leagueId
+        val ttl = if (roundFailed) {
+            FIXTURES_KICKOFF_TTL_MS
+        } else {
+            fixturesTtlMs(merged, now, theSportsDbNextDayStartMs(now, zone()))
+        }
         fixtures[cacheKey] = Cached(
-            expiresAtMs = now + fixturesTtlMs(merged, now, theSportsDbNextDayStartMs(now, zone())),
+            expiresAtMs = now + ttl,
             value = merged
         )
         return merged
@@ -170,8 +184,8 @@ class TheSportsDbClient(
         games.any { it.state == GameState.LIVE } -> FIXTURES_LIVE_TTL_MS
         games.any {
             it.state == GameState.UPCOMING &&
-                it.dateMs > nowMs &&
-                it.dateMs <= nowMs + FIXTURES_KICKOFF_WINDOW_MS
+                it.dateMs > 0L &&
+                (it.dateMs <= nowMs || it.dateMs <= nowMs + FIXTURES_KICKOFF_WINDOW_MS)
         } -> FIXTURES_KICKOFF_TTL_MS
         else -> (dayEndMs - nowMs).coerceAtLeast(FIXTURES_LIVE_TTL_MS)
     }
@@ -186,14 +200,21 @@ class TheSportsDbClient(
      * table at its top five rows; the client returns what the endpoint sends
      * rather than inventing the rest.
      */
-    suspend fun standings(key: String, league: SportsLeague): List<StandingGroup> {
+    suspend fun standings(
+        key: String,
+        league: SportsLeague,
+        force: Boolean = false,
+    ): List<StandingGroup> {
         syncKey(key)
         val leagueId = league.theSportsDbId ?: return emptyList()
         val cacheKey = "$key:$leagueId"
         val cached = tables[cacheKey]
         val now = clock()
-        if (cached != null && now < cached.expiresAtMs) return cached.value
-        if (now < blockedUntilMs) return cached?.value.orEmpty()
+        if (!force && cached != null && now < cached.expiresAtMs) return cached.value
+        if (now < blockedUntilMs) {
+            tableFailed += leagueId
+            return cached?.value.orEmpty()
+        }
 
         val body = httpGet(key, "lookuptable.php?l=$leagueId", "table $leagueId")
         // The raw row count, read before the parse: a table whose rows all lack a
@@ -227,6 +248,39 @@ class TheSportsDbClient(
     }
 
     /**
+     * One TSDB team's next fixtures, on the team endpoint rather than an ESPN
+     * team path. Results may be cached with the fixtures cache.
+     */
+    suspend fun teamSchedule(key: String, teamId: String): List<SportsGame> {
+        syncKey(key)
+        val team = teamId.trim()
+        if (team.isEmpty()) return emptyList()
+        val cacheKey = "team:$key:$team"
+        val cached = fixtures[cacheKey]
+        val now = clock()
+        if (cached != null && now < cached.expiresAtMs) return cached.value
+        if (now < blockedUntilMs) {
+            failed += cacheKey
+            return cached?.value.orEmpty()
+        }
+        val body = httpGet(key, "eventsnext.php?id=" + URLEncoder.encode(team, "UTF-8"), "team $team")
+        val games = body?.let { payload -> strictEvents(payload, "tsdb:team:$team") }
+        if (games == null) {
+            failed += cacheKey
+            return cached?.value.orEmpty()
+        }
+        failed -= cacheKey
+        fixtures[cacheKey] = Cached(
+            expiresAtMs = now + fixturesTtlMs(games, now, theSportsDbNextDayStartMs(now, zone())),
+            value = games
+        )
+        return games
+    }
+
+    fun lastTeamScheduleFailed(teamId: String, key: String): Boolean =
+        "team:$key:${teamId.trim()}" in failed
+
+    /**
      * [games] with TheSportsDB's badge filled in where the feed carried none
      * (spec F3).
      *
@@ -251,7 +305,9 @@ class TheSportsDbClient(
         if (missing.isEmpty()) return games
 
         val found = HashMap<String, String>()
-        missing.distinct().forEach { badgeKey ->
+        // Batch E7: bounded per round so badge fill cannot burst the shared
+        // 30/min TSDB budget or stall sections; the rest fill on later calls.
+        missing.distinct().take(MAX_BADGE_LOOKUPS_PER_ROUND).forEach { badgeKey ->
             val cacheKey = badgeCacheKey(key, badgeKey)
             val cached = badges[cacheKey]
             if (cached != null && clock() < cached.expiresAtMs) {
@@ -315,30 +371,50 @@ class TheSportsDbClient(
         path: String,
         what: String,
         quiet: Boolean = false
-    ): String? = withContext(Dispatchers.IO) {
-        runCatchingCancellable {
-            if (clock() < blockedUntilMs) return@runCatchingCancellable null
-            val url = THESPORTSDB_BASE + key + "/" + path
-            val request = Request.Builder().url(url).get().build()
-            client.newCall(request).execute().use { response ->
-                if (response.code == 429) {
-                    val retryAfterMs = response.header("Retry-After")
-                        ?.trim()
-                        ?.toLongOrNull()
-                        ?.times(1_000L)
-                        ?: RETRY_AFTER_MS
-                    lastRateLimitedAtMs = clock()
-                    blockedUntilMs = clock() + retryAfterMs.coerceAtLeast(RETRY_AFTER_MS)
-                    if (!quiet) Log.w(TAG, "$what -> HTTP 429, backing off ${retryAfterMs}ms")
-                    return@runCatchingCancellable null
-                }
-                if (!response.isSuccessful) {
-                    if (!quiet) Log.w(TAG, "$what -> HTTP ${response.code}")
-                    return@runCatchingCancellable null
-                }
-                response.body.string()
+    ): String? {
+        if (clock() < blockedUntilMs) return null
+        val url = THESPORTSDB_BASE + key + "/" + path
+        return try {
+            suspendCancellableCoroutine { cont ->
+                val request = Request.Builder().url(url).get().build()
+                val call = client.newCall(request)
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        if (!quiet) Log.w(TAG, "$what failed: ${e.message}")
+                        if (cont.isActive) cont.resume(null)
+                    }
+
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        response.use {
+                            val result = when {
+                                response.code == 429 -> {
+                                    val retryAfterMs = response.header("Retry-After")
+                                        ?.trim()
+                                        ?.toLongOrNull()
+                                        ?.times(1_000L)
+                                        ?: RETRY_AFTER_MS
+                                    lastRateLimitedAtMs = clock()
+                                    blockedUntilMs = clock() +
+                                        retryAfterMs.coerceAtLeast(RETRY_AFTER_MS)
+                                    if (!quiet) {
+                                        Log.w(TAG, "$what -> HTTP 429, backing off ${retryAfterMs}ms")
+                                    }
+                                    null
+                                }
+                                !response.isSuccessful -> {
+                                    if (!quiet) Log.w(TAG, "$what -> HTTP ${response.code}")
+                                    null
+                                }
+                                else -> response.body.string()
+                            }
+                            if (cont.isActive) cont.resume(result)
+                        }
+                    }
+                })
             }
-        }.getOrElse { error ->
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             if (!quiet) Log.w(TAG, "$what failed: ${error.message}")
             null
         }
@@ -352,6 +428,9 @@ class TheSportsDbClient(
 
         /** The wait after a 429 when the endpoint sends no `Retry-After`. */
         internal const val RETRY_AFTER_MS = 60L * 1_000L
+
+        /** Batch E7: maximum badge lookups one fill call may spend. */
+        internal const val MAX_BADGE_LOOKUPS_PER_ROUND = 6
 
         /**
          * How long a fixture list holding a LIVE game is trusted: the hub's own

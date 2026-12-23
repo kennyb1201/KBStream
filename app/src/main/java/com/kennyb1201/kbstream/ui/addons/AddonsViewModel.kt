@@ -646,6 +646,14 @@ class AddonsViewModel @Inject constructor(
      * Writing it would stamp this device as the newest arrangement, and claim a
      * placement time for the rail, for a press the viewer saw do nothing.
      */
+    /** Batch F2: reset this profile's Home arrangement to defaults (called after confirm). */
+    fun resetHomeArrangement() {
+        val context = getApplication<Application>()
+        KBHomeOrderPrefs.reset(context)
+        _homeOrderVersion.value += 1
+        refresh()
+    }
+
     private fun persistHomeOrder(
         touched: Set<String> = emptySet(),
         transform: (KBHomeOrder) -> KBHomeOrder

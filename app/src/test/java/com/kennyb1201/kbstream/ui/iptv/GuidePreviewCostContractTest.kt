@@ -126,8 +126,9 @@ class GuidePreviewCostContractTest {
                 body.contains("playWhenReady = false")
         )
         assertTrue(
-            "it still starts playing on its own, with audio",
-            body.contains("playWhenReady = true") && body.contains("player.volume = 1f")
+            "it still starts playing on its own, muted by default until the viewer unmutes",
+            body.contains("playWhenReady = true") && body.contains("player.volume = 0f") &&
+                body.contains("val targetVolume = if (muted) 0f else 1f")
         )
 
         val band = between(
@@ -180,7 +181,7 @@ class GuidePreviewCostContractTest {
             assertTrue(
                 "the preview's one effect re-runs on the player and the gate only, " +
                     "not a clock: $keys",
-                keys == "previewPlayer, canPlay"
+                keys == "previewPlayer, canPlay, muted"
             )
         }
         assertTrue(

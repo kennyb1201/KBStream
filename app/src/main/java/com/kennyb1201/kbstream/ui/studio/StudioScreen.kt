@@ -55,9 +55,12 @@ import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbCompanyDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
+import com.kennyb1201.kbstream.ui.components.localizedRailTitle
 import com.kennyb1201.kbstream.ui.components.GenreChipRow
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.RailRow
+import androidx.compose.ui.text.style.TextOverflow
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
@@ -70,6 +73,7 @@ import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -79,6 +83,7 @@ import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnDecision
+import com.kennyb1201.kbstream.ui.browse.BrowseRailSeeAllGrid
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.browseReturnDecision
@@ -210,6 +215,7 @@ fun StudioScreen(
     val isService by viewModel.isService.collectAsStateWithLifecycle()
 
     val firstItemFocusRequester = remember { FocusRequester() }
+    val railCardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     // Where this page's Detail page was opened from, read once when the rails
     // land: the card the viewer pressed, its rail and its position, so backing
@@ -237,6 +243,8 @@ fun StudioScreen(
     // (see [BROWSE_RETURN_WAIT_MS]).
     var returnWaitStartMs by remember(id, isNetwork, providerId) { mutableStateOf(0L) }
     val returnFocusRequester = remember { FocusRequester() }
+    var seeAllSectionTitle by remember { mutableStateOf<String?>(null) }
+    var seeAllReturnRequester by remember { mutableStateOf<FocusRequester?>(null) }
 
     // Long-press context menu for rail posters.
     var menuItem by remember {
@@ -326,6 +334,20 @@ fun StudioScreen(
         menuItem = null
         menuReturnTarget = null
         handFocusBack(lastRailFocusRequester)
+    }
+
+    fun armMenuSuccessor() {
+        val target = menuReturnTarget ?: return
+        val rail = sections.firstOrNull { it.title == target.railKey }
+        val items = rail?.items.orEmpty()
+        val successor = items.getOrNull(target.position + 1) ?: items.getOrNull(target.position - 1)
+        val successorRequester = successor?.let {
+            railCardFocusRequesters["${it.mediaType}:${it.item.id}"]
+        }
+        val requester = successorRequester
+            ?: target.railKey?.let { railLandingRequesters[it] }
+            ?: sections.firstOrNull()?.let { railLandingRequesters[it.title] }
+        if (requester != null) lastRailFocusRequester = requester
     }
 
     /**
@@ -703,6 +725,10 @@ fun StudioScreen(
                         resolvedIds = resolvedIds,
                         onNavigateDetail = onNavigateDetail,
                         onLoadMore = { viewModel.loadMoreSection(section.title) },
+                        onSeeAll = { requester ->
+                            seeAllSectionTitle = section.title
+                            seeAllReturnRequester = requester
+                        },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
                         isFirstSection = section == sections.firstOrNull(),
@@ -712,6 +738,7 @@ fun StudioScreen(
                         landingFocusRequester = landingRequester,
                         returnTarget = returnTarget?.takeIf { it.railKey == section.title },
                         returnFocusRequester = returnFocusRequester,
+                        cardFocusRequesters = railCardFocusRequesters,
                         onBeforeOpenDetail = { cardKey, index ->
                             BrowseReturnFocus.record(
                                 BrowseReturnTarget(
@@ -830,6 +857,7 @@ fun StudioScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -884,11 +912,51 @@ fun StudioScreen(
                                 mediaType = studioItem.mediaType
                             )
                         }
+                        armMenuSuccessor()
                         handFocusBack(lastRailFocusRequester)
                     }
                 ),
+                onBeforeHide = { armMenuSuccessor() },
                 onDismiss = {
                     dismissRailMenu()
+                }
+            )
+        }
+
+        sections.firstOrNull { it.title == seeAllSectionTitle }?.let { section ->
+            val railIndex = sections.indexOf(section)
+            BrowseRailSeeAllGrid(
+                title = localizedRailTitle(section.title),
+                section = section,
+                resolvedIds = resolvedIds,
+                watchedKeys = watchedKeys,
+                partialWatchedKeys = partialWatchedKeys,
+                lookupKey = viewModel::lookupKey,
+                watchedKey = viewModel::watchedKey,
+                hasMore = pagingStates[section.title]?.hasMore ?: false,
+                isLoadingMore = pagingStates[section.title]?.isLoadingMore ?: false,
+                onLoadMore = { viewModel.loadMoreSection(section.title) },
+                onBack = {
+                    seeAllSectionTitle = null
+                    handFocusBack(seeAllReturnRequester)
+                },
+                onOpen = { studioItem, index ->
+                    val cardKey = "${studioItem.mediaType}:${studioItem.item.id}"
+                    BrowseReturnFocus.record(
+                        BrowseReturnTarget(
+                            screenKey = browseReturnKey,
+                            itemId = cardKey,
+                            position = index,
+                            railKey = section.title,
+                            railIndex = railIndex
+                        )
+                    )
+                    seeAllSectionTitle = null
+                    viewModel.resolveAndNavigate(
+                        tmdbId = studioItem.item.id,
+                        mediaType = studioItem.mediaType,
+                        onNavigateDetail = onNavigateDetail
+                    )
                 }
             )
         }
@@ -1045,6 +1113,7 @@ private fun StudioRailRow(
     resolvedIds: Map<String, String>,
     onNavigateDetail: (String, String) -> Unit,
     onLoadMore: () -> Unit,
+    onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
     isFirstSection: Boolean,
@@ -1060,6 +1129,7 @@ private fun StudioRailRow(
     // [BrowseReturnFocus]).
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
+    cardFocusRequesters: MutableMap<String, FocusRequester>,
     onBeforeOpenDetail: (cardKey: String, index: Int) -> Unit,
     viewModel: StudioViewModel,
     // The long-press menu's own action needs the same pair the card press would
@@ -1069,10 +1139,9 @@ private fun StudioRailRow(
 ) {
     val rowState = rememberLazyListState()
 
-    // Every card's own requester, published under the key this rail lands by. A
-    // glide stops with no card focused at all, so the release has to be able to
-    // name the poster the row came to rest on (see the rail's glide below).
-    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val seeAllRequester = remember { FocusRequester() }
+    // Every card's own requester is hoisted to the page so a hide/mark can arm
+    // a successor before removal.
     val railHandFocusBack = rememberFocusHandBack()
 
     // Where this rail's return lands, resolved by the card's OWN key rather
@@ -1107,15 +1176,26 @@ private fun StudioRailRow(
     )
 
     Column(modifier = Modifier.padding(bottom = 20.dp)) {
-        Text(
-            text = section.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = KBTextLo,
-            // Aligned with the posters' rail inset - the app's screen edge -
-            // instead of sitting 4dp inside it, which is the drift that made
-            // this page's rails miss the line every other browse page keeps.
-            modifier = Modifier.padding(start = KBScreenEdge, bottom = 8.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = KBScreenEdge, end = KBScreenEdge, bottom = 8.dp)
+        ) {
+            Text(
+                text = localizedRailTitle(section.title),
+                style = MaterialTheme.typography.titleMedium,
+                color = KBTextLo,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            KBButton(
+                label = stringResource(R.string.home_see_all),
+                modifier = Modifier.focusRequester(seeAllRequester),
+                onClick = { onSeeAll(seeAllRequester) }
+            )
+        }
 
         RailRow(
             state = rowState,
@@ -1258,8 +1338,7 @@ private fun StudioRailRow(
                         posterUrl = studioItem.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
                         watched = watched,
                         partiallyWatched = watchedPartially,
-                        onClick = cardClick,
-                        onPlayManually = cardLongClick
+                        onClick = cardClick
                     )
                     GlobalPosterCard(
                         posterUrl = studioItem.item.posterPath

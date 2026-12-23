@@ -210,7 +210,7 @@ class LibrarySortTest {
     }
 
     @Test
-    fun `LIKED ignores the direction flag, deliberately`() {
+    fun `LIKED reverses the three groups when direction flips`() {
         val a = item("A", tmdb = 1)
         val b = item("B", tmdb = 2)
         val c = item("C", tmdb = 3)
@@ -226,9 +226,9 @@ class LibrarySortTest {
         )
         assertEquals(listOf("C", "B", "A"), descending.map { it.title })
         assertEquals(
-            "tapping the LIKED chip twice must yield the identical list",
-            descending,
-            ascending
+            "the opposite direction reverses the groups",
+            listOf("A", "B", "C"),
+            ascending.map { it.title }
         )
     }
 

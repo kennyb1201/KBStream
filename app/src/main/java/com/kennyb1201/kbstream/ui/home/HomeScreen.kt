@@ -161,7 +161,8 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.size.Size
 import coil3.toBitmap
-import com.kennyb1201.kbstream.data.tmdb.displaySeasonEpisodeCount
+import com.kennyb1201.kbstream.data.tmdb.displaySeasonCount
+import com.kennyb1201.kbstream.data.tmdb.displayEpisodeCount
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
@@ -246,12 +247,15 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.PosterMenuModal
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
 import com.kennyb1201.kbstream.ui.components.PosterMenuSpec
 import com.kennyb1201.kbstream.ui.components.WatchedState
+import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
+import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.posterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberPosterMenuLabelBundle
@@ -717,7 +721,9 @@ internal fun TopActionBar(
     firstActionFocusRequester: FocusRequester,
     onBarFocusChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onOpenHome: () -> Unit
+    onOpenHome: () -> Unit,
+    /** Batch F1: Home's direct door into the Home manager (TV top bar). */
+    onManageRails: (() -> Unit)? = null
 ) {
     val activeProfile by
         ProfileManager.activeProfile
@@ -826,6 +832,33 @@ internal fun TopActionBar(
                             .background(KBTextLo.copy(alpha = 0.18f))
                     )
                     Spacer(modifier = Modifier.width(6.dp))
+                    if (onManageRails != null) {
+                        val openManage = onManageRails
+                        val manageLabel = stringResource(R.string.library_manage_rails)
+                        TopBarItem(
+                            itemKey = "manage",
+                            role = Role.Button,
+                            contentDescription = manageLabel,
+                            selected = null,
+                            onFocused = onFocused,
+                            onBounds = onBounds,
+                            onClick = {
+                                openManage()
+                                onDismiss()
+                            },
+                            onDismiss = onDismiss
+                        ) { focused ->
+                            Text(
+                                text = manageLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (focused) KBTextHi else KBTextLo,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+                        }
+                    }
                     TopBarDestination.entries.forEach { destination ->
                         TopActionItem(
                             destination = destination,
@@ -1931,6 +1964,8 @@ private fun HomeHero(
     // single top-ranked plate used to do here. Empty for a catalog title, a KB
     // folder and the non-browse cases, which keep HeroClearLogo below.
     heroLogoUrls: List<String> = emptyList(),
+    isWatched: Boolean = false,
+    isPartiallyWatched: Boolean = false,
     // Whether this item's art AND words have been published together (see
     // HomeViewModel.heroSettledKey). The copy fade/rise runs on that moment
     // rather than on the focus change alone: a hop that outruns the resolve
@@ -2566,33 +2601,31 @@ private fun HomeHero(
 
     val seasonEpisodeCount =
         if (preview.type != "movie") {
-            activeTmdbDetail?.displaySeasonEpisodeCount()
+            val detail = activeTmdbDetail
+            val seasons = detail?.displaySeasonCount()?.let { count ->
+                pluralStringResource(R.plurals.hero_seasons_count, count, count)
+            }
+            val episodes = detail?.displayEpisodeCount()?.let { count ->
+                pluralStringResource(R.plurals.hero_episodes_count, count, count)
+            }
+            listOfNotNull(seasons, episodes)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(stringResource(R.string.home_copy))
         } else {
             null
         }
 
-    // One ellipsized line. IMDb is the meta line's own rating - no MDBList
-    // tokens are folded in, so the line stays short enough that its tail is
-    // never ellipsized away on a TV. The detail page keeps the full rating
-    // chip strip. Runtime sits here beside the year and rating.
-    val heroInfoParts =
-        listOfNotNull(
-            imdbRatingRaw,
-            year,
-            rating,
-            runtime,
-            genre
-        )
-
-    val heroInfo =
-        com.kennyb1201.kbstream.ui.components.buildMetaLine(
-            rating = imdbRatingRaw,
-            year = year,
-            status = rating,
-            runtime = runtime,
-            genre = genre,
-            maxChars = 64
-        )
+    // One line through the shared Home formatter (Batch B): every Home surface
+    // prints the same facts in the same order.
+    val heroInfo = heroMetaLineParts(
+        year = year,
+        status = localizedHomeStatus(statusTag),
+        rating = imdbRatingRaw,
+        type = preview.type,
+        length = seasonEpisodeCount,
+        runtime = runtime ?: activeMeta?.runtime,
+        genre = genre ?: activeMeta?.genres?.firstOrNull()
+    )
 
     // Regular hero description.
     // Prefer TMDB's overview, then addon metadata, then preview metadata.
@@ -2612,43 +2645,24 @@ private fun HomeHero(
         
     val continueEpisodeLabel =
         continueWatchingItem?.let { item ->
-            val prefix =
+            val prefix = stringResource(
                 when {
-                    item.isSeriesFinale ->
-                        "Series Finale"
-
-                    item.isSeasonFinale ->
-                        "Season Finale"
-
-                    // Upcoming-rail items carry their relative air-date
-                    // label — the hero says "Airs Today" / "Airs In 5 days"
-                    // instead of the generic "Next Up".
-                    item.airDateLabel != null ->
-                        "Airs ${item.airDateLabel}"
-
-                    else ->
-                        when (item.badge) {
-                            UpNextBadge.CONTINUE_WATCHING ->
-                                "Resume"
-
-                            UpNextBadge.NEXT_UP ->
-                                "Next Up"
-
-                            UpNextBadge.NEW_EPISODE ->
-                                "New Episode"
-
-                            UpNextBadge.NEW_SEASON ->
-                                "New Season"
-                        }
-                }
+                    item.isSeriesFinale -> R.string.hero_series_finale
+                    item.isSeasonFinale -> R.string.hero_season_finale
+                    item.airDateLabel != null -> R.string.hero_airs
+                    else -> when (item.badge) {
+                        UpNextBadge.CONTINUE_WATCHING -> R.string.hero_resume
+                        UpNextBadge.NEXT_UP -> R.string.hero_next_up
+                        UpNextBadge.NEW_EPISODE -> R.string.hero_new_episode
+                        UpNextBadge.NEW_SEASON -> R.string.hero_new_season
+                    }
+                },
+                item.airDateLabel.orEmpty()
+            )
 
             // The pair is spelled by the same rule the card uses, so the
             // hero cannot print the E00 the card beside it already refuses.
-            upNextHeroEpisodeLabel(
-                prefix,
-                item.season,
-                item.episode
-            )
+            upNextHeroEpisodeLabel(prefix, item.season, item.episode)
         }
 
     val continueProgress =
@@ -2672,7 +2686,12 @@ private fun HomeHero(
             total != null &&
             total > 0
         ) {
-            "$watched of $total aired episodes watched"
+            pluralStringResource(
+                R.plurals.hero_episodes_watched,
+                total,
+                watched,
+                total
+            )
         } else {
             null
         }
@@ -3107,6 +3126,18 @@ private fun HomeHero(
             verticalArrangement =
                 if (centerLogo) Arrangement.Center else Arrangement.Bottom
         ) {
+            if (isWatched || isPartiallyWatched) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    if (isWatched) {
+                        WatchedCheckBadge()
+                    } else {
+                        WatchedEyeBadge()
+                    }
+                }
+            }
             // The logo/text slot is ONE fixed box: a clearlogo arriving late -
             // or never arriving - changes nothing about the column's height or
             // the position of everything under it, so the art landing can no
@@ -3185,12 +3216,10 @@ private fun HomeHero(
             // TMDB status (Ongoing / Ended / Canceled / etc.), so they carry
             // no second line at all - their runtime rides the metadata line
             // above.
-            val heroSecondaryParts =
-                if (continueWatchingItem == null) {
-                    listOfNotNull(statusTag, seasonEpisodeCount)
-                } else {
-                    emptyList<String>()
-                }
+            // Batch B: status and season/episode counts now ride the shared
+            // meta line above, so the secondary line stays empty on every
+            // surface and cannot drift from the billboard or phone line.
+            val heroSecondaryParts = emptyList<String>()
 
             if (heroSecondaryParts.isNotEmpty()) {
                 Row(
@@ -3494,8 +3523,7 @@ private fun UpcomingEpisodeCard(
             listOf(upcoming.parentId),
             year = null
         ),
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     PosterCard(
         posterUrl = upcoming.backdrop ?: upcoming.poster,
@@ -3716,6 +3744,8 @@ private fun HomeHeroHost(
     heroLogoUrl: State<String?>,
     heroTrailerKey: State<String?>,
     heroSettledKey: State<String?>,
+    isWatched: (MetaPreview) -> Boolean = { false },
+    isPartiallyWatched: (MetaPreview) -> Boolean = { false },
     onResolveHeroMeta: (MetaPreview) -> Unit,
     // True while something covers the hero (the TV screensaver): the trailer
     // stops through the same autoPlayTrailer switch its own settings toggle
@@ -3912,6 +3942,8 @@ private fun HomeHeroHost(
 
         HomeHero(
             preview = it,
+            isWatched = !heroOverridden && isWatched(it),
+            isPartiallyWatched = !heroOverridden && isPartiallyWatched(it),
             heroHeight = heroComputedHeight,
             meta = if (heroOverridden) null else heroMeta.value,
             tmdbDetail = if (heroOverridden) null else heroTmdbDetail.value,
@@ -4030,6 +4062,8 @@ private fun LibraryListHomeRail(
     /** The same watched badges every other rail card carries. */
     isWatched: (MetaPreview) -> Boolean,
     isPartiallyWatched: (MetaPreview) -> Boolean,
+    /** Batch C: the real watched toggle for the card's TalkBack actions. */
+    onWatched: (MetaPreview) -> Unit,
     /**
      * Up from a card of the rail drawn FIRST on Home opens the top bar (see
      * `homeTopRailUpHook`), exactly as it does from any other first rail. A
@@ -4292,7 +4326,7 @@ private fun LibraryListHomeRail(
                                     watched = isWatched(meta),
                                     partiallyWatched = isPartiallyWatched(meta),
                                     onClick = cardClick,
-                                    onLongClick = cardLongClick
+                                    onWatched = { onWatched(meta) }
                                 ),
                                 modifier = cardModifier
                             )
@@ -4320,7 +4354,7 @@ private fun LibraryListHomeRail(
                                     watched = isWatched(meta),
                                     partiallyWatched = isPartiallyWatched(meta),
                                     onClick = cardClick,
-                                    onLongClick = cardLongClick
+                                    onWatched = { onWatched(meta) }
                                 ),
                                 modifier = cardModifier
                             )
@@ -4338,7 +4372,7 @@ private fun homeCardMenuActions(
     watched: Boolean,
     partiallyWatched: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onWatched: () -> Unit
 ): List<KBCustomAction> {
     val host = LocalPosterMenuHost.current
     val labels = rememberPosterMenuLabelBundle()
@@ -4380,7 +4414,7 @@ private fun homeCardMenuActions(
         libraryTarget = libraryTarget,
         hideTarget = hide,
         onClick = onClick,
-        onPlayManually = onLongClick
+        onWatched = onWatched
     )
 }
 
@@ -4423,6 +4457,7 @@ private fun BuiltinTopPicksRail(
     onFocusedCard: (key: String, requester: FocusRequester) -> Unit,
     isWatched: (MetaPreview) -> Boolean,
     isPartiallyWatched: (MetaPreview) -> Boolean,
+    onWatched: (MetaPreview) -> Unit,
     onSelectHero: (MetaPreview) -> Unit,
     onOpen: (MetaPreview) -> Unit,
     onLongPress: (MetaPreview, FocusRequester) -> Unit,
@@ -4616,7 +4651,7 @@ private fun BuiltinTopPicksRail(
                                     watched = isWatched(meta),
                                     partiallyWatched = isPartiallyWatched(meta),
                                     onClick = cardClick,
-                                    onLongClick = cardLongClick
+                                    onWatched = { onWatched(meta) }
                                 ),
                                 modifier = cardModifier
                             )
@@ -4638,7 +4673,7 @@ private fun BuiltinTopPicksRail(
                                     watched = isWatched(meta),
                                     partiallyWatched = isPartiallyWatched(meta),
                                     onClick = cardClick,
-                                    onLongClick = cardLongClick
+                                    onWatched = { onWatched(meta) }
                                 ),
                                 modifier = cardModifier
                             )
@@ -5573,7 +5608,7 @@ private fun CompactUpNextCard(
 
     // The chip's text, from the ONE rule every surface uses (spec 2026-11-16):
     // the home-screen widget draws the same string for the same card.
-    val displayBadge = upNextChipLabel(item)
+    val displayBadge = upNextChipLabel(LocalContext.current, item)
 
     val progress = item.progressPercent
         ?.coerceIn(0f, 1f)
@@ -5621,8 +5656,7 @@ private fun CompactUpNextCard(
             listOf(item.parentId ?: item.id),
             year = null
         ),
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     PosterCard(
         posterUrl = if (hidesEpisodeIdentity) {
@@ -6155,6 +6189,7 @@ fun HomeScreen(
     // the rail, not be painted and then dropped.
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    val railPageTails by viewModel.railPageTails.collectAsStateWithLifecycle()
     // The add-ons whose catalogs did not answer in the last build (see the
     // notice above the rails).
     val failedAddons by viewModel.failedAddons.collectAsStateWithLifecycle()
@@ -7861,6 +7896,13 @@ fun HomeScreen(
                     isPartiallyWatched = { meta ->
                         viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
                     },
+                    onWatched = { meta ->
+                        if (viewModel.watchedKey(meta.id, meta.type) in watchedKeys) {
+                            viewModel.markUnwatched(meta)
+                        } else {
+                            viewModel.markAsWatched(meta)
+                        }
+                    },
                     onSelectHero = { meta -> selectHero(meta) },
                     onOpen = { meta -> onItemClick(meta) },
                     onLongPress = { meta, requester ->
@@ -7968,6 +8010,13 @@ fun HomeScreen(
             },
             isPartiallyWatched = { meta ->
                 viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
+            },
+            onWatched = { meta ->
+                if (viewModel.watchedKey(meta.id, meta.type) in watchedKeys) {
+                    viewModel.markUnwatched(meta)
+                } else {
+                    viewModel.markAsWatched(meta)
+                }
             },
             onUpPressed = onUpPressed,
             onHeadLeftPressed = onHeadLeftPressed
@@ -8118,6 +8167,10 @@ fun HomeScreen(
                 heroLogoUrl = heroLogoUrlState,
                 heroTrailerKey = heroTrailerKeyState,
                 heroSettledKey = heroSettledKeyState,
+                isWatched = { meta -> viewModel.watchedKey(meta.id, meta.type) in watchedKeys },
+                isPartiallyWatched = { meta ->
+                    viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
+                },
                 onResolveHeroMeta = { viewModel.resolveHeroMeta(it) },
                 // A trailer heard under the overlay would be audio from a
                 // screen the viewer is not looking at: the hero's own stop
@@ -8536,8 +8589,21 @@ fun HomeScreen(
                             if (pinnedLibraryRailsState.unreadable.isNotEmpty()) {
                                 item(key = "library_rail_unreadable", contentType = "status") {
                                     KBStatusMessage(
-                                        message = libraryRailUnreadableLine(
+                                        message = libraryRailUnreadableLineLocalized(
                                             pinnedLibraryRailsState.unreadable
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 24.dp)
+                                    )
+                                }
+                            }
+
+                            // Batch B5: a held rail is a real rail, but it is not
+                            // a fresh answer; say so rather than passing it off as one.
+                            if (pinnedLibraryRailsState.rails.any { it.held }) {
+                                item(key = "library_rail_held", contentType = "status") {
+                                    KBStatusMessage(
+                                        message = stringResource(
+                                            R.string.library_rail_held_note
                                         ),
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )
@@ -9091,7 +9157,10 @@ fun HomeScreen(
                                                         watched = watched,
                                                         partiallyWatched = watchedPartially,
                                                         onClick = onCardClick,
-                                                        onLongClick = onCardLongClick
+                                                        onWatched = {
+                                                            if (watched) viewModel.markUnwatched(meta)
+                                                            else viewModel.markAsWatched(meta)
+                                                        }
                                                     )
                                                     if (landscapeCards) {
                                                         LandscapeCard(
@@ -9191,6 +9260,27 @@ fun HomeScreen(
                                                     }
                                                 }
                                             }
+                                            val tailKey = catalogRailKey(
+                                                rail.addonName,
+                                                rail.catalogId,
+                                                rail.type
+                                            )
+                                            val tail = railPageTails[tailKey]
+                                            if (tail != null) {
+                                                item(
+                                                    key = "tail:" + tailKey,
+                                                    contentType = "rail-tail"
+                                                ) {
+                                                    RailTailIndicator(
+                                                        tail = tail,
+                                                        onRetry = {
+                                                            viewModel.loadMoreForRail(
+                                                                tailKey
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
@@ -9259,7 +9349,8 @@ fun HomeScreen(
                     },
                     onOpenHome = {
                         dismissTopBar()
-                    }
+                    },
+                    onManageRails = onManageRails
                 )
             }
         }
@@ -9323,6 +9414,7 @@ fun HomeScreen(
                 }.ifBlank { null },
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -9334,6 +9426,7 @@ fun HomeScreen(
                         )
                     },
                     PosterContextAction(
+                        menuId = PosterMenuActionId.PLAY_MANUALLY,
                         label = stringResource(R.string.detail_play_manually),
                         description = if (menuItem.startPositionMs > 0L) {
                             stringResource(R.string.library_open_the_streams_picker_still_resumes_at)
@@ -9350,6 +9443,7 @@ fun HomeScreen(
                         )
                     },
                     PosterContextAction(
+                        menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                         label = stringResource(R.string.detail_play_from_beginning),
                         description = stringResource(R.string.library_start_over_from_the_beginning)
                     ) {
@@ -9480,6 +9574,7 @@ fun HomeScreen(
                 ),
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -9568,6 +9663,7 @@ fun HomeScreen(
                 actions = listOfNotNull(
                     openInGridAction,
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -9653,14 +9749,24 @@ fun HomeScreen(
                 // panel's line gains them for a series and is untouched for a
                 // movie. The host gates them on the settle key; nothing is
                 // fetched here and nothing waits.
-                settledSeasonEpisodeCount =
-                    heroTmdbDetailState.value?.displaySeasonEpisodeCount(),
+                settledSeasonEpisodeCount = heroTmdbDetailState.value?.let { detail ->
+                    val seasons = detail.displaySeasonCount()?.let { count ->
+                        pluralStringResource(R.plurals.hero_seasons_count, count, count)
+                    }
+                    val episodes = detail.displayEpisodeCount()?.let { count ->
+                        pluralStringResource(R.plurals.hero_episodes_count, count, count)
+                    }
+                    listOfNotNull(seasons, episodes)
+                        .takeIf { it.isNotEmpty() }
+                        ?.joinToString(stringResource(R.string.home_copy))
+                },
                 // Same resolved hero detail as the counts: no new fetch, and
                 // the host gates these on the settle key like the backdrop.
                 settledYearRange = heroTmdbDetailState.value
                     ?.yearRangeFor(heroMetaState.value?.type),
-                settledStatusLabel = heroTmdbDetailState.value
-                    ?.statusLabelFor(heroMetaState.value?.type),
+                settledStatusLabel = localizedHomeStatus(
+                    heroTmdbDetailState.value?.statusLabelFor(heroMetaState.value?.type)
+                ),
                 // The settled title's TMDB English wordmark (spec 2026-11-15): the
                 // same null the hero draws its plain title on, so the panel's
                 // fallback and the hero's agree by construction. The hero's own

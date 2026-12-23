@@ -128,8 +128,18 @@ class SearchSuggestionsProvider : ContentProvider() {
                         // its own rows and nothing else - the awaited failure is
                         // what keeps the pair from cancelling each other.
                         val (movies, shows) = supervisorScope {
-                            val moviesDeferred = async { tmdb.searchMovies(query) }
-                            val showsDeferred = async { tmdb.searchTv(query) }
+                            // Per-leg timeout: one slow leg cannot consume the
+                            // whole provider budget and lose both rows.
+                            val moviesDeferred = async {
+                                withTimeoutOrNull(LOOKUP_TIMEOUT_MS) {
+                                    tmdb.searchMovies(query)
+                                }.orEmpty()
+                            }
+                            val showsDeferred = async {
+                                withTimeoutOrNull(LOOKUP_TIMEOUT_MS) {
+                                    tmdb.searchTv(query)
+                                }.orEmpty()
+                            }
                             runCatchingCancellable { moviesDeferred.await() }
                                 .getOrDefault(emptyList()) to
                                 runCatchingCancellable { showsDeferred.await() }

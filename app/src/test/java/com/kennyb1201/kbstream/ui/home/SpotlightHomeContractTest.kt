@@ -498,7 +498,7 @@ class SpotlightHomeContractTest {
         // synced rows stale); the slice is the same body either way.
         val section = between(
             settings,
-            "private fun BillboardSettingsSection(syncedRevision: Long)",
+            "internal fun BillboardSettingsSection(syncedRevision: Long)",
             "private fun LanguageChipGrid"
         )
         assertTrue("the section exists", section.isNotEmpty())
@@ -540,6 +540,10 @@ class SpotlightHomeContractTest {
                 "doors, never a second copy",
             phone.contains("setHomeBillboardTrailerMode") &&
                 phone.contains("setHomeBillboardCycleMs")
+        )
+        assertTrue(
+            "Batch F3: phone Settings surfaces the same billboard section and its search keys",
+            source(PHONE_SETTINGS).contains("BillboardSettingsSection(")
         )
     }
 

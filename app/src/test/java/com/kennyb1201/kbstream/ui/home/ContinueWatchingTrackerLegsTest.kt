@@ -419,13 +419,12 @@ class ContinueWatchingTrackerLegsTest {
             loader.contains("buildInRecencyBatches(") &&
                 loader.contains("concurrency = BINGECAT_UP_NEXT_CONCURRENCY")
         )
-        // The count cap came back (2026-12-13): `no count cap` was right for a
-        // history of thirty shows and cost 113 seconds on this account's 227
-        // (`cwFeed: feed=BINGECAT arrived=+113544ms cards=227`, TCL, 1.7GB).
-        assertTrue(
-            "the newest forty shows, trimmed BEFORE any lookup is built",
-            loader.indexOf(".take(MAX_BINGECAT_UP_NEXT_SHOWS)") in 0 until
-                loader.indexOf("buildTrackerNextEpisodeUpNextItem(")
+        // Batch G1 (2026-12-23): the BingeCat leg cap is removed so a show
+        // ranked past 40 reaches Continue Watching; the build stays incremental.
+        assertFalse(
+            "the BingeCat leg must not cap at 40 shows",
+            loader.contains(".take(MAX_BINGECAT_UP_NEXT_SHOWS)") ||
+                loader.contains("MAX_BINGECAT_UP_NEXT_SHOWS")
         )
         assertTrue(
             "and the same log shape",

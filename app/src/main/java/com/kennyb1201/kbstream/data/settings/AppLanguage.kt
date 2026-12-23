@@ -32,6 +32,9 @@ object AppLanguage {
         appContext = context.applicationContext
     }
 
+    /** The application context configured at startup, for resource-backed helpers. */
+    fun configuredContext(): Context? = appContext
+
     enum class UiCoverage { FULL, PARTIAL, ENGLISH_FALLBACK }
 
     data class Option(

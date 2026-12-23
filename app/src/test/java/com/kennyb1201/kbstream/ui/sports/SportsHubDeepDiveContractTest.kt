@@ -169,7 +169,10 @@ class SportsHubDeepDiveContractTest {
             "and the claim is re-keyed on that, so its frame window can run " +
                 "again for a selection the first pass could not see",
             screen.contains("var entryFocusPlacements by remember { mutableStateOf(0) }") &&
-                screen.contains("LaunchedEffect(leagues, selectedPath, entryFocusPlacements) {")
+                screen.contains(
+                    "LaunchedEffect( leagues, selectedPath, entryFocusPlacements, sections, " +
+                        "favoritesSection, selectedDay, searchQuery ) {"
+                )
         )
         assertTrue(
             "the claim itself is unchanged: one-shot, retried across frames, and " +
@@ -235,21 +238,22 @@ class SportsHubDeepDiveContractTest {
                 viewModel.contains("gamesBudget = gamesBudget,") &&
                 viewModel.contains("tournamentsBudget = tournamentsBudget,")
         )
-        val candidates = slice(
+        val planner = slice(
             viewModel,
-            "private suspend fun epgCandidates(",
-            "private suspend fun epgTournamentCandidates("
+            "private fun planEpgQuestions(",
+            "private fun buildQuestionPrograms("
         )
         assertTrue(
             "and the games are walked round-robin across leagues, so a reached " +
                 "ceiling costs each league its depth instead of costing the last " +
                 "leagues every question",
-            candidates.contains("epgMatchupOrder(games.filter { it.state != GameState.FINAL })")
+            planner.contains("epgMatchupOrder(restGames.filter { it.state != GameState.FINAL })")
         )
         assertFalse(
             "the shared counter that starved the last leagues is gone",
             viewModel.contains("val budget = EpgLookups(MAX_EPG_LOOKUPS)") ||
-                viewModel.contains("epgCandidates(games, guideIndex, budget)")
+                viewModel.contains("epgCandidates(") ||
+                viewModel.contains("epgTournamentCandidates(")
         )
     }
 

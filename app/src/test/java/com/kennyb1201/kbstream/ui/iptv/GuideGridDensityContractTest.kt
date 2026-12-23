@@ -100,7 +100,7 @@ class GuideGridDensityContractTest {
             "F3a: the row is one constant - 56dp since the two-line pass " +
                 "(2026-12-11)",
             grid.contains("private val GRID_ROW_HEIGHT: Dp = GRID_ROW_HEIGHT_DP.dp") &&
-                rows.contains("height(GRID_ROW_HEIGHT)")
+                rows.contains("height(gridRowHeight)")
         )
         assertTrue(
             "F4a: 4dp under the grid, not the strip era's 12",
@@ -177,8 +177,9 @@ class GuideGridDensityContractTest {
             )
         )
         assertTrue(
-            "T3: still with audio",
-            preview.contains("player.volume = 1f")
+            "G5: muted by default, with an explicit unmute path",
+            preview.contains("player.volume = 0f") &&
+                preview.contains("val targetVolume = if (muted) 0f else 1f")
         )
         assertTrue(
             "T3: still on by default and still the header's toggle",

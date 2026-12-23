@@ -145,8 +145,10 @@ class UpcomingTvmazeFallbackContractTest {
                 builder.count("rows.add(") == 1
         )
         assertTrue(
-            "no new dedup rule or row type: the same one-per-show selection sorts the rail",
-            builder.contains("return selectUpcomingPerShow(rows).sortedBy { it.airDateEpochMs }")
+            "no new dedup rule or row type: the same one-per-show selection sorts and caps the rail",
+            builder.contains("return selectUpcomingPerShow(rows)") &&
+                builder.contains(".sortedBy { it.airDateEpochMs }") &&
+                builder.contains(".take(MAX_UPCOMING_TOTAL_ITEMS)")
         )
     }
 

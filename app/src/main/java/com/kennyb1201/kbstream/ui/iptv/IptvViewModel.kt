@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -87,6 +88,11 @@ class IptvViewModel @Inject constructor(
 
     private val _epgUrl = MutableStateFlow(prefs.getString(KEY_EPG_URL, "").orEmpty())
     val epgUrl: StateFlow<String> = _epgUrl.asStateFlow()
+
+    // C7: a playlist header's suggested EPG URL waits for the viewer's Add.
+    private val _suggestedEpgUrl = MutableStateFlow<String?>(null)
+    val suggestedEpgUrl: StateFlow<String?> = _suggestedEpgUrl.asStateFlow()
+    private var suggestedEpgSourceUrl: String? = null
 
     /**
      * Secondary EPG sources (newline-separated URLs) merged with the
@@ -147,19 +153,66 @@ class IptvViewModel @Inject constructor(
     private val _programSearchResults = MutableStateFlow<List<EpgProgramRow>>(emptyList())
     val programSearchResults: StateFlow<List<EpgProgramRow>> =
         _programSearchResults.asStateFlow()
+    private val _programSearchTruncated = MutableStateFlow(false)
+    val programSearchTruncated: StateFlow<Boolean> =
+        _programSearchTruncated.asStateFlow()
+    // D2: stored programme channel key -> live playlist channel id, so a
+    // search hit tunes even before the grid resolved that channel.
+    private val _programSearchChannelIds = MutableStateFlow<Map<String, String>>(emptyMap())
+    val programSearchChannelIds: StateFlow<Map<String, String>> =
+        _programSearchChannelIds.asStateFlow()
     private var programSearchJob: Job? = null
 
     fun searchPrograms(query: String) {
         programSearchJob?.cancel()
         if (query.trim().length < 2) {
             _programSearchResults.value = emptyList()
+            _programSearchTruncated.value = false
+            _programSearchChannelIds.value = emptyMap()
             return
         }
         programSearchJob = viewModelScope.launch {
             delay(250)
-            val hits = runCatchingCancellable { repository.searchPrograms(query) }.getOrDefault(emptyList())
-            _programSearchResults.value = hits
+            val result = runCatchingCancellable {
+                repository.searchProgramsResult(query)
+            }.getOrDefault(IptvRepository.ProgramSearchResult(emptyList()))
+            _programSearchResults.value = result.rows
+            _programSearchTruncated.value = result.truncated
+            _programSearchChannelIds.value = programSearchChannelMap(result.rows)
         }
+    }
+
+    /** D2/D5: map stored EPG channel keys to visible, tunable playlist ids. */
+    private fun programSearchChannelMap(rows: List<EpgProgramRow>): Map<String, String> {
+        if (rows.isEmpty()) return emptyMap()
+        val wanted = rows.mapTo(HashSet()) {
+            com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey(it.channelId)
+        }
+        val profile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+        val hidden = _hiddenChannelIds.value
+        val out = HashMap<String, String>()
+        _playlist.value?.channels.orEmpty().forEach { channel ->
+            if (channel.id in hidden) return@forEach
+            if (!com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter.keep(
+                    profile,
+                    channel.displayName,
+                    null
+                )
+            ) {
+                return@forEach
+            }
+            val candidates = buildList {
+                addAll(channel.epgIdCandidates().filterNotNull())
+                addAll(channel.epgNameCandidates().filterNotNull())
+                channel.tvgId?.let(::add)
+                channel.providerChannelId?.let(::add)
+            }
+            candidates.forEach { candidate ->
+                val key = com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey(candidate)
+                if (key in wanted) out.putIfAbsent(key, channel.id)
+            }
+        }
+        return out
     }
 
     fun onExtraPlaylistUrlsChanged(value: String) {
@@ -1411,7 +1464,7 @@ class IptvViewModel @Inject constructor(
             // F3: every chunk files its verdicts under the FULL lineup's identity,
             // not the eight-channel slice it was handed - see
             // [IptvRepository.loadGuideGridWindow]'s playlistIdentity.
-            val playlistIdentity = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id })
+            val playlistIdentity = GuideMatchKey.playlistMatchFingerprint(playlist.channels)
 
             /**
              * One chunk's read and publish. Returns the ids it ANSWERED, or null
@@ -2107,45 +2160,11 @@ class IptvViewModel @Inject constructor(
      * (the entry pays the read, exactly as today).
      */
     private fun warmGuideSnapshots() {
+        // I5: no full per-source snapshot/index is built at startup or after an
+        // import. Only the persisted alias index and head matches warm off the
+        // entry path; list/catch-up reads go through the alias index too.
         viewModelScope.launch {
-            delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)
-            // A pass in flight invalidates every snapshot when it lands, and a
-            // build that overlapped one could cache a half-imported table under
-            // the new revision. WAITING for the pass is the fix for the 11:34
-            // paste's `warm=miss` beside `snapshot=2982ms` (spec 2026-12-09, F1):
-            // this coroutine runs once per process, so an auto-import that was
-            // still open 12 s in used to make the process's ONLY warm a no-op -
-            // and the pass's own invalidation then left every entry to pay the
-            // 18k-channel snapshot, which is where 3 s of the 30 s entry went.
-            while (_isImportingGuide.value) delay(GUIDE_SNAPSHOT_IMPORT_WAIT_MS)
-            warmAllEpgSnapshots()
-            // A pass that starts LATER still replaces the channel table when it
-            // lands, so the warm runs once more when that pass ends. A warm over
-            // an unchanged revision is one map lookup, so the ordinary case adds
-            // no read; a pass that really imported is exactly when the entry
-            // would otherwise rebuild the snapshot at its own expense.
-            var wasImporting = _isImportingGuide.value
-            _isImportingGuide.collect { importing ->
-                if (wasImporting && !importing) {
-                    delay(GUIDE_SNAPSHOT_REWARM_DELAY_MS)
-                    warmAllEpgSnapshots()
-                }
-                wasImporting = importing
-            }
-        }
-    }
-
-    /**
-     * Builds every configured source's snapshot (see [warmGuideSnapshots]).
-     *
-     * A failure is dropped on purpose: the entry pays that read itself and the
-     * `iptv:` dump reports it as `(lost)`. This must never cancel the caller.
-     */
-    private suspend fun warmAllEpgSnapshots() {
-        allEpgUrls().forEach { url ->
-            // [runCatchingCancellable], not `runCatching`: a ViewModel clear must
-            // still cancel this, or the next instance's warm queues behind it.
-            runCatchingCancellable { repository.warmGuideSnapshot(url) }
+            runCatchingCancellable { repository.warmConfiguredGuideSnapshots() }
         }
     }
 
@@ -2190,10 +2209,31 @@ class IptvViewModel @Inject constructor(
                     guideImportJob?.cancel()
                     refreshJob?.cancel()
                     restoreJob?.cancel()
+                    catchupJob?.cancel()
+                    PendingChannelTune.set(null)
+                    // A5: drop the outgoing profile's search, catch-up, status and
+                    // error state before the incoming profile paints anything.
+                    _programSearchResults.value = emptyList()
+                    _programSearchTruncated.value = false
+                    _programSearchChannelIds.value = emptyMap()
+                    _catchupPrograms.value = emptyList()
+                    _catchupLoading.value = false
+                    _catchupError.value = null
+                    _error.value = null
+                    _guideError.value = null
+                    _guideStatus.value = GuideRefreshStatus()
+                    _freeLineupFailed.value = false
+                    _freeLineupInstalling.value = false
+                    // A3: the zap lineup belongs to the outgoing profile. Publish
+                    // an empty one so CH+/-, number entry and recall cannot reach
+                    // the previous profile's channels while the new one loads.
+                    com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry.clear()
 
                     // Re-read the incoming profile's scoped config.
                     _playlistUrl.value = prefs.getString(KEY_PLAYLIST_URL, "").orEmpty()
                     _epgUrl.value = prefs.getString(KEY_EPG_URL, "").orEmpty()
+                    _suggestedEpgUrl.value = null
+                    suggestedEpgSourceUrl = null
                     _playlistName.value = prefs.getString(KEY_PLAYLIST_NAME, "").orEmpty()
                     _extraPlaylistUrls.value = prefs.getString(KEY_EXTRA_PLAYLIST_URLS, "").orEmpty()
                     _extraEpgUrls.value = prefs.getString(KEY_EXTRA_EPG_URLS, "").orEmpty()
@@ -2205,6 +2245,7 @@ class IptvViewModel @Inject constructor(
                     observeHiddenChannelIdsPref()
 
                     // Drop the previous profile's in-memory content.
+                    repository.clearProfileMemoryCaches()
                     _playlist.value = null
                     _guideItemsByChannelId.value = emptyMap()
                     clearGuideGrid()
@@ -2318,6 +2359,47 @@ class IptvViewModel @Inject constructor(
     fun onPlaylistUrlChanged(value: String) {
         _playlistUrl.value = value
         saveInputs()
+    }
+
+    /** C7: offer a playlist header's EPG source; never fetch before Add. */
+    private fun maybeSuggestHeaderEpg(playlist: IptvPlaylist) {
+        if (com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+                ?.kidsMaxAge != null
+        ) {
+            return
+        }
+        val suggested = playlist.epgUrl?.trim().orEmpty()
+        if (suggested.isBlank()) return
+        if (allEpgUrls().any { it.trim().equals(suggested, ignoreCase = true) }) return
+        val sourceKey = playlist.sourceUrl.orEmpty().trim()
+            .ifBlank { playlist.name.orEmpty().trim() }
+        val declined = prefs.getStringSet(KEY_DECLINED_HEADER_EPG, emptySet()).orEmpty()
+        if (sourceKey.isNotBlank() && sourceKey in declined) return
+        suggestedEpgSourceUrl = sourceKey.takeIf { it.isNotBlank() }
+        _suggestedEpgUrl.value = suggested
+    }
+
+    fun acceptSuggestedEpg() {
+        val url = _suggestedEpgUrl.value?.trim().orEmpty()
+        _suggestedEpgUrl.value = null
+        suggestedEpgSourceUrl = null
+        if (url.isBlank()) return
+        if (allEpgUrls().any { it.trim().equals(url, ignoreCase = true) }) return
+        if (_epgUrl.value.isBlank()) {
+            onEpgUrlChanged(url)
+        } else {
+            val joined = (_extraEpgUrls.value.trim() + "\n" + url).trim()
+            onExtraEpgUrlsChanged(joined)
+        }
+    }
+
+    fun declineSuggestedEpg() {
+        val source = suggestedEpgSourceUrl
+        _suggestedEpgUrl.value = null
+        suggestedEpgSourceUrl = null
+        if (source.isNullOrBlank()) return
+        val declined = prefs.getStringSet(KEY_DECLINED_HEADER_EPG, emptySet()).orEmpty()
+        prefs.edit().putStringSet(KEY_DECLINED_HEADER_EPG, declined + source).apply()
     }
 
     fun onEpgUrlChanged(value: String) {
@@ -2539,7 +2621,9 @@ class IptvViewModel @Inject constructor(
                     // Extras must survive app restarts too — otherwise the
                     // cached restore shows only the primary playlist until
                     // the user manually reloads (applyPlaylist merges them).
-                    applyPlaylist(cachedPlaylist)
+                    // C2: cold restore must not hit the network for extras;
+                    // use their cached rows and let refresh run behind paint.
+                    applyPlaylist(cachedPlaylist, cachedExtrasOnly = true)
                     Log.w(TAG, "CACHE RESTORE HIT channels=${cachedPlaylist.channels.size} source=${Redaction.url(url)}")
                     refreshIfNeeded(forceGuide = guideSourceAdded)
                     // Batch B: resolve missing verdicts behind restore, entry
@@ -2636,6 +2720,7 @@ class IptvViewModel @Inject constructor(
                 loadPlaylistResilient(url, name)
             }
             applyPlaylist(loadedPlaylist)
+            maybeSuggestHeaderEpg(loadedPlaylist)
             markUpdated(KEY_PLAYLIST_UPDATED_AT)
             scheduleEntryHeadPrewarm()
             Log.d(TAG, "PLAYLIST LOAD SUCCESS channels=${loadedPlaylist.channels.size} source=${Redaction.url(url)}")
@@ -2732,7 +2817,10 @@ class IptvViewModel @Inject constructor(
      * still comes up. Channel ids are namespaced by source URL to keep
      * dedupe/EPG-match keys stable across providers.
      */
-    private suspend fun mergeWithExtraPlaylists(primary: IptvPlaylist): IptvPlaylist {
+    private suspend fun mergeWithExtraPlaylists(
+        primary: IptvPlaylist,
+        cachedOnly: Boolean = false
+    ): IptvPlaylist {
         val entries = extraPlaylistEntries()
         if (entries.isEmpty()) return primary
 
@@ -2743,7 +2831,14 @@ class IptvViewModel @Inject constructor(
                 continue
             }
             try {
-                val extra = repository.loadPlaylist(extraUrl, extraName)
+                val extra = if (cachedOnly) {
+                    runCatchingCancellable {
+                        repository.loadCachedPlaylist(extraUrl, extraName)
+                    }.getOrNull() ?: continue
+                } else {
+                    repository.loadPlaylist(extraUrl, extraName)
+                }
+                if (extra.channels.isEmpty()) continue
                 extraChannelLists += namespacedExtraChannels(extraUrl, extra.channels)
                 added += extra.channels.size
             } catch (t: Throwable) {
@@ -2760,7 +2855,8 @@ class IptvViewModel @Inject constructor(
 
         Log.d(TAG, "EXTRA PLAYLIST MERGE added=$added sources=${extraChannelLists.size}")
         return primary.copy(
-            channels = (extraChannelLists + listOf(primary.channels))
+            // C2: primary provider always paints before extras.
+            channels = (listOf(primary.channels) + extraChannelLists)
                 .flatten()
                 .distinctBy { it.id },
             name = primary.name
@@ -3133,51 +3229,57 @@ class IptvViewModel @Inject constructor(
             // Indexed, not counted off `imported`: that now counts LANDED
             // sources only, so deriving the progress index from it would show a
             // refused source's number twice (and never reach the last one).
-            urls.forEachIndexed { index, url ->
-                GuideImportProgress.startSource(index + 1)
-                try {
-                    // Watched: a source that stops sending data is aborted and
-                    // re-opened once on a fresh connection, and a second stall
-                    // is thrown as EpgStalledException - a banner the viewer
-                    // can act on instead of a silent twenty minutes at zero.
-                    // The URL is handed over so the watchdog can tell "queued
-                    // behind someone else's import" from "reading": a queued
-                    // source publishes nothing, and its clock must not run
-                    // while it waits.
-                    val sourceOutcome = epgImportWatchdog.runWithStallRetry(url) { attempt ->
-                        importGuideSource(
-                            url = url,
-                            freshConnection = attempt > 0,
-                            // The button's whole point survives the watchdog's
-                            // retry: a retried recovery press is still a press.
-                            forceFresh = forceFresh
-                        )
+            // I4: sources import in parallel, each with its own watchdog and
+            // error isolation. One dead source cannot delay a healthy sibling.
+            kotlinx.coroutines.coroutineScope {
+                urls.mapIndexed { index, url ->
+                    kotlinx.coroutines.async {
+                        GuideImportProgress.startSource(index + 1)
+                        try {
+                            // Watched: a source that stops sending data is aborted and
+                            // re-opened once on a fresh connection, and a second stall
+                            // is thrown as EpgStalledException - a banner the viewer
+                            // can act on instead of a silent twenty minutes at zero.
+                            // The URL is handed over so the watchdog can tell "queued
+                            // behind someone else's import" from "reading": a queued
+                            // source publishes nothing, and its clock must not run
+                            // while it waits.
+                            val sourceOutcome = epgImportWatchdog.runWithStallRetry(url) { attempt ->
+                                importGuideSource(
+                                    url = url,
+                                    freshConnection = attempt > 0,
+                                    // The button's whole point survives the watchdog's
+                                    // retry: a retried recovery press is still a press.
+                                    forceFresh = forceFresh
+                                )
+                            }
+                            outcomes += sourceOutcome
+                            // LANDED only, never merely "did not throw": a `304`, a
+                            // refused empty feed and a zero-program promote all
+                            // complete without an exception, and counting them as an
+                            // import marked the whole guide fresh for 12h on a pass
+                            // that stored nothing - the suppression that kept a blank
+                            // guide blank. See GuideImportOutcome.landed.
+                            if (sourceOutcome.landed) {
+                                imported++
+                                // Per SOURCE, at once: Playlist Setup's "last imported
+                                // from" line reads these, and a source that really
+                                // landed must be credited even when a later one in the
+                                // same pass fails (§3.6).
+                                GuideSourceStamps.recordSuccess(prefs, url)
+                            }
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            if (t is EpgStalledException) {
+                                // Read by refreshIfNeeded(): the entry stops
+                                // re-attempting this provider for the cooldown window.
+                                markUpdated(KEY_EPG_LAST_STALL_AT)
+                            }
+                            lastError = t
+                            Log.e(TAG, "GUIDE IMPORT FAILED source=${Redaction.url(url)}", Redaction.throwable(t))
+                        }
                     }
-                    outcomes += sourceOutcome
-                    // LANDED only, never merely "did not throw": a `304`, a
-                    // refused empty feed and a zero-program promote all
-                    // complete without an exception, and counting them as an
-                    // import marked the whole guide fresh for 12h on a pass
-                    // that stored nothing - the suppression that kept a blank
-                    // guide blank. See GuideImportOutcome.landed.
-                    if (sourceOutcome.landed) {
-                        imported++
-                        // Per SOURCE, at once: Playlist Setup's "last imported
-                        // from" line reads these, and a source that really
-                        // landed must be credited even when a later one in the
-                        // same pass fails (§3.6).
-                        GuideSourceStamps.recordSuccess(prefs, url)
-                    }
-                } catch (t: Throwable) {
-                    if (t is CancellationException) throw t
-                    if (t is EpgStalledException) {
-                        // Read by refreshIfNeeded(): the entry stops
-                        // re-attempting this provider for the cooldown window.
-                        markUpdated(KEY_EPG_LAST_STALL_AT)
-                    }
-                    lastError = t
-                    Log.e(TAG, "GUIDE IMPORT FAILED source=${Redaction.url(url)}", Redaction.throwable(t))
-                }
+                }.awaitAll()
             }
             if (imported == 0) {
                 // Nothing landed: the window is unchanged, and the status line
@@ -3338,7 +3440,10 @@ class IptvViewModel @Inject constructor(
      * through viewModelScope means the MAIN thread, so a cached restore during
      * app startup blocked frames for the duration of both passes.
      */
-    private suspend fun applyPlaylist(newPlaylist: IptvPlaylist) =
+    private suspend fun applyPlaylist(
+        newPlaylist: IptvPlaylist,
+        cachedExtrasOnly: Boolean = false
+    ) =
         withContext(Dispatchers.Default) {
             // Merged here rather than at the call sites so the concat (and the
             // extra playlists' own loads) happen off the main thread too. With
@@ -3349,7 +3454,7 @@ class IptvViewModel @Inject constructor(
             val merged = if (_playlistUrl.value.isBlank()) {
                 newPlaylist
             } else {
-                mergeWithExtraPlaylists(newPlaylist)
+                mergeWithExtraPlaylists(newPlaylist, cachedOnly = cachedExtrasOnly)
             }
             val guideUrls = allEpgUrls()
             // A background playlist refresh usually returns the same channels, and
@@ -3376,6 +3481,7 @@ class IptvViewModel @Inject constructor(
             )
             val guideStillValid = fingerprint != null && fingerprint == loadedGuideFingerprint
 
+            migrateLegacyChannelKeys(merged)
             _playlist.value = merged
             removeMissingHiddenChannelIds(merged)
 
@@ -3463,6 +3569,59 @@ class IptvViewModel @Inject constructor(
         loadedGuideFingerprint = null
     }
 
+    /** A6: move stored URL-derived keys onto stable name+group channel ids. */
+    private fun migrateLegacyChannelKeys(playlist: IptvPlaylist) {
+        val remap = playlist.channels.mapNotNull { channel ->
+            if (!channel.id.startsWith("name:")) return@mapNotNull null
+            val legacy = M3uParser.legacyUrlChannelId(channel.displayName, channel.streamUrl)
+            legacy.takeIf { it != channel.id }?.let { it to channel.id }
+        }.toMap()
+        if (remap.isEmpty()) return
+
+        val hidden = _hiddenChannelIds.value
+        val migratedHidden = hidden.map { remap[it] ?: it }.toSet()
+        if (migratedHidden != hidden) {
+            _hiddenChannelIds.value = migratedHidden
+            saveHiddenChannelIds()
+        }
+
+        val guidePrefs = Prefs.file(
+            app,
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(
+                app,
+                "iptv_guide_preferences"
+            )
+        )
+        val edit = guidePrefs.edit()
+        var changed = false
+        guidePrefs.getStringSet("favorites", emptySet())?.toSet().orEmpty()
+            .map { remap[it] ?: it }.toSet().let { next ->
+                if (next != guidePrefs.getStringSet("favorites", emptySet())?.toSet().orEmpty()) {
+                    edit.putStringSet("favorites", next)
+                    changed = true
+                }
+            }
+        guidePrefs.getString("recent_channels_ordered", null)
+            ?.split('\n')
+            ?.filter { it.isNotBlank() }
+            ?.map { remap[it] ?: it }
+            ?.let { next ->
+                val joined = next.joinToString("\n")
+                if (joined != guidePrefs.getString("recent_channels_ordered", null).orEmpty()) {
+                    edit.putString("recent_channels_ordered", joined)
+                    changed = true
+                }
+            }
+        guidePrefs.getStringSet("recent_channels", emptySet())?.toSet().orEmpty()
+            .map { remap[it] ?: it }.toSet().let { next ->
+                if (next != guidePrefs.getStringSet("recent_channels", emptySet())?.toSet().orEmpty()) {
+                    edit.putStringSet("recent_channels", next)
+                    changed = true
+                }
+            }
+        if (changed) edit.apply()
+    }
+
     private fun removeMissingHiddenChannelIds(playlist: IptvPlaylist) {
         val validChannelIds = playlist.channels.asSequence().map { it.id }.toSet()
         // Never prune against a playlist that carries no channels: an empty or
@@ -3477,7 +3636,14 @@ class IptvViewModel @Inject constructor(
     }
 
     private fun saveHiddenChannelIds() {
+        val before = prefs.getStringSet(KEY_HIDDEN_CHANNEL_IDS, emptySet()).orEmpty().toSet()
         prefs.edit().putStringSet(KEY_HIDDEN_CHANNEL_IDS, _hiddenChannelIds.value).apply()
+        com.kennyb1201.kbstream.data.sync.IptvSelectionSync.recordEdit(
+            prefs,
+            "hidden_channel_ids",
+            before,
+            _hiddenChannelIds.value
+        )
         // Sync push: hiding channels must cross devices immediately instead
         // of riding the next unrelated iptv_config flush.
         val appCtx = app.applicationContext
@@ -3622,6 +3788,7 @@ class IptvViewModel @Inject constructor(
         const val PREFS_NAME = "iptv_prefs"
         const val KEY_PLAYLIST_URL = "playlist_url"
         const val KEY_EPG_URL = "epg_url"
+        const val KEY_DECLINED_HEADER_EPG = "declined_header_epg_sources"
         const val KEY_EXTRA_EPG_URLS = "extra_epg_urls"
         const val KEY_PLAYLIST_NAME = "playlist_name"
         const val KEY_EXTRA_PLAYLIST_URLS = "extra_playlist_urls"

@@ -28,10 +28,10 @@ class SportsGameReminderContractTest {
     private val activity: String by lazy { flat(MAIN_ACTIVITY) }
 
     @Test
-    fun `the round runs every half hour and is cancelled when it should not run`() {
+    fun `the round runs every fifteen minutes and is cancelled when it should not run`() {
         assertTrue(
-            "the interval is half an hour",
-            worker.contains("private const val INTERVAL_MINUTES = 30L")
+            "the interval is finer than the thirty-minute reminder lead",
+            worker.contains("private const val INTERVAL_MINUTES = 15L")
         )
         assertTrue(
             "armed as periodic work with UPDATE, so the interval can change on an older request",
@@ -47,11 +47,12 @@ class SportsGameReminderContractTest {
     @Test
     fun `it is never scheduled with nothing to remind about`() {
         assertTrue(
-            "the schedule gate is the toggle AND something to remind about - a followed team, " +
-                "or a game asked for individually (sports F3)",
-            worker.contains(
-                "enabled = AppPreferences.getSportsGameReminders(context) && SportsGameReminderRules.shouldSchedule( AppPreferences.getSportsFavoriteTeams(context), requested.keys )"
-            )
+            "the schedule gate is ANY profile with reminders on AND something to remind about - " +
+                "a followed team, or a game asked for individually",
+            worker.contains("val enabled = profiles.any { profileId ->") &&
+                worker.contains("AppPreferences.getSportsGameRemindersForProfile(context, profileId)") &&
+                worker.contains("SportsGameReminderRules.shouldSchedule(") &&
+                worker.contains("AppPreferences.getSportsFavoriteTeamsForProfile(context, profileId)")
         )
         assertTrue(
             "and the round itself refuses to run with nothing requested, in case a stale request " +

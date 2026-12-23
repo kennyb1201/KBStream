@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,11 +88,6 @@ import com.kennyb1201.kbstream.data.library.libraryHomeRailIdSpellings
 import com.kennyb1201.kbstream.data.library.libraryHomeRailPinFor
 import com.kennyb1201.kbstream.data.library.libraryListRowKey
 import com.kennyb1201.kbstream.data.library.pinsNamingList
-import com.kennyb1201.kbstream.data.library.removeActionLabel
-import com.kennyb1201.kbstream.data.library.removeConfirmAction
-import com.kennyb1201.kbstream.data.library.removeConfirmBody
-import com.kennyb1201.kbstream.data.library.removeConfirmTitle
-import com.kennyb1201.kbstream.data.library.renameUnavailableNote
 import com.kennyb1201.kbstream.data.library.sameListAs
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.focusRestorer
@@ -137,6 +133,7 @@ import com.kennyb1201.kbstream.ui.browse.landFocusOnDetailed
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
@@ -289,7 +286,7 @@ internal fun LibraryFocusStrip(
                             event.key == Key.DirectionDown
                         ) {
                             if (state.filter == LibraryFilter.CALENDAR) {
-                                scope.launch { focus.landOnSortChip(state.sort) }
+                                onSortDown()
                             } else {
                                 scope.launch { focus.landOnTypeChip(state.typeFilter) }
                             }
@@ -316,19 +313,21 @@ internal fun LibraryFocusStrip(
                     )
                 }
 
-                // UNWATCHED toggle: hides rows already marked watched. Never a
+                // UNWATCHED toggle applies to grids, not CALENDAR. Never a
                 // landing chip.
-                item(key = "unwatched") {
-                    LibraryFilterChip(
-                        label = if (state.hideWatched) {
-                            stringResource(R.string.library_watched_hidden)
-                        } else {
-                            stringResource(R.string.library_unwatched)
-                        },
-                        selected = state.hideWatched,
-                        onClick = onToggleHideWatched,
-                        modifier = Modifier.testTag("library-filter-UNWATCHED")
-                    )
+                if (state.filter != LibraryFilter.CALENDAR) {
+                    item(key = "unwatched") {
+                        LibraryFilterChip(
+                            label = if (state.hideWatched) {
+                                stringResource(R.string.library_watched_hidden)
+                            } else {
+                                stringResource(R.string.library_unwatched)
+                            },
+                            selected = state.hideWatched,
+                            onClick = onToggleHideWatched,
+                            modifier = Modifier.testTag("library-filter-UNWATCHED")
+                        )
+                    }
                 }
             }
         }
@@ -375,7 +374,7 @@ internal fun LibraryFocusStrip(
                         key = { _, type -> "type_${type.name.lowercase()}" }
                     ) { index, type ->
                         LibraryFilterChip(
-                            label = libraryTypeFilterLabel(type),
+                            label = libraryTypeFilterLabelLocalized(type),
                             selected = state.typeFilter == type,
                             onClick = { onSetTypeFilter(type) },
                             modifier = Modifier
@@ -394,7 +393,9 @@ internal fun LibraryFocusStrip(
         }
 
         // Sort segment: each sort chip is a TWO-state control whose selected
-        // chip carries the direction glyph.
+        // chip carries the direction glyph. CALENDAR has its own order and
+        // paints no sort control (Batch A5).
+        if (state.filter != LibraryFilter.CALENDAR) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -468,6 +469,7 @@ internal fun LibraryFocusStrip(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -612,13 +614,22 @@ internal fun LibraryScreenContent(
         if (hiddenTitleKeys.isEmpty()) {
             stateRaw
         } else {
-            stateRaw.copy(
+            val filtered = stateRaw.copy(
                 localItems = stateRaw.localItems.filterNot(::hiddenItem),
                 allItems = stateRaw.allItems.filterNot(::hiddenItem),
                 watchlistItems =
                     stateRaw.watchlistItems.filterNot(::hiddenItem),
                 selectedListItems =
                     stateRaw.selectedListItems.filterNot(::hiddenItem)
+            )
+            filtered.copy(
+                lists = libraryListsWithCounts(
+                    lists = filtered.lists,
+                    selectedList = filtered.selectedList,
+                    selectedListItems = filtered.selectedListItems,
+                    watchlistItems = filtered.watchlistItems,
+                    allItems = filtered.allItems
+                )
             )
         }
     }
@@ -1095,7 +1106,7 @@ internal fun LibraryScreenContent(
         // read outrank both below.
         val typeEmptyText =
             if (state.filter in state.typeFilterEmptied) {
-                libraryTypeEmptyText(state.typeFilter)
+                libraryTypeEmptyTextLocalized(state.typeFilter)
             } else {
                 null
             }
@@ -1186,7 +1197,7 @@ internal fun LibraryScreenContent(
                     // watchlist that really is empty. The old two collapsed
                     // all four into one finished-looking empty answer, so a
                     // failed fetch read as though the list were empty.
-                    emptyText = libraryWatchlistEmptyText(
+                    emptyText = libraryWatchlistEmptyTextLocalized(
                         loading = state.loading,
                         remoteLoading = state.remoteLoading,
                         simklConnected = state.simklConnected,
@@ -1392,7 +1403,10 @@ internal fun LibraryScreenContent(
         LibraryListActionsDialog(
             list = list,
             onHome = pinsForRow.isNotEmpty(),
-            onDismiss = { listMenu = null },
+            onDismiss = {
+                listMenu = null
+                scope.launch { landFocusOn(topFocusRequester) }
+            },
             onToggleHome = {
                 if (pin != null) {
                     if (pinsForRow.isEmpty()) {
@@ -1404,6 +1418,7 @@ internal fun LibraryScreenContent(
                     homeRailRevision++
                 }
                 listMenu = null
+                scope.launch { landFocusOn(topFocusRequester) }
             },
             onRename = if (list.source.canManageList && !list.liked) {
                 {
@@ -1427,10 +1442,14 @@ internal fun LibraryScreenContent(
     listPendingRename?.let { list ->
         LibraryRenameListDialog(
             list = list,
-            onDismiss = { listPendingRename = null },
+            onDismiss = {
+                listPendingRename = null
+                scope.launch { landFocusOn(topFocusRequester) }
+            },
             onConfirm = { name ->
                 listPendingRename = null
                 actions.renameList(list, name)
+                scope.launch { landFocusOn(topFocusRequester) }
             }
         )
     }
@@ -1438,7 +1457,10 @@ internal fun LibraryScreenContent(
     listPendingDelete?.let { list ->
         LibraryDeleteListDialog(
             list = list,
-            onDismiss = { listPendingDelete = null },
+            onDismiss = {
+                listPendingDelete = null
+                scope.launch { landFocusOn(topFocusRequester) }
+            },
             onConfirm = {
                 listPendingDelete = null
                 if (list.source.isLocalList) {
@@ -1446,6 +1468,9 @@ internal fun LibraryScreenContent(
                 } else {
                     actions.deleteRemoteList(list)
                 }
+                // Batch H1: the deleted row may be gone by the time focus lands,
+                // so return the D-pad to the selected filter chip.
+                scope.launch { landFocusOn(topFocusRequester) }
             }
         )
     }
@@ -1490,6 +1515,154 @@ private fun libraryGridRows(state: LibraryUiState): List<LibraryItem> =
         // The calendar is a pane, not a grid of library rows.
         LibraryFilter.CALENDAR -> emptyList()
     }
+
+/** Batch E: localized note explaining why a saved community list cannot be renamed. */
+@Composable
+fun libraryRenameUnavailableNoteLocalized(list: LibraryList): String? {
+    if (!list.liked) return null
+    val source = list.source.deleteDestinationLabel
+    val owner = list.owner?.trim()?.takeIf { it.isNotBlank() }
+    return if (owner == null) {
+        stringResource(R.string.library_rename_unavailable_note, source)
+    } else {
+        stringResource(R.string.library_rename_unavailable_note_owner, source, owner)
+    }
+}
+
+/** Batch E: localized remove menu action label. */
+@Composable
+fun libraryRemoveActionLabelLocalized(list: LibraryList): String = when {
+    list.source.isLocalList -> stringResource(R.string.library_remove_action_local)
+    list.liked -> stringResource(
+        R.string.library_remove_action_liked,
+        list.source.deleteDestinationLabel.uppercase()
+    )
+    else -> stringResource(
+        R.string.library_remove_action_remote,
+        list.source.deleteDestinationLabel.uppercase()
+    )
+}
+
+/** Batch E: localized delete/remove list confirmation copy, shared with phone. */
+@Composable
+fun libraryRemoveConfirmTitleLocalized(list: LibraryList): String = when {
+    list.source.isLocalList -> stringResource(R.string.library_delete_list_title_local)
+    list.liked -> stringResource(
+        R.string.library_delete_list_title_liked,
+        list.source.deleteDestinationLabel
+    )
+    else -> stringResource(
+        R.string.library_delete_list_title_remote,
+        list.source.deleteDestinationLabel
+    )
+}
+
+@Composable
+fun libraryRemoveConfirmBodyLocalized(list: LibraryList): String = when {
+    list.source.isLocalList -> stringResource(
+        R.string.library_delete_list_body_local,
+        list.itemCount
+    )
+    list.liked -> stringResource(
+        R.string.library_delete_list_body_liked,
+        list.source.deleteDestinationLabel
+    )
+    else -> stringResource(
+        R.string.library_delete_list_body_remote,
+        list.source.deleteDestinationLabel,
+        list.itemCount
+    )
+}
+
+@Composable
+fun libraryRemoveConfirmActionLocalized(list: LibraryList): String =
+    stringResource(if (list.liked) R.string.action_remove else R.string.action_delete)
+
+/** Batch E: localized create-list destination label, shared with phone. */
+@Composable
+fun libraryCreateSourceLabelLocalized(source: LibrarySource): String =
+    if (source == LibrarySource.LOCAL_LIST) {
+        stringResource(R.string.library_this_device_upper)
+    } else {
+        ListControlWording.createSourceLabel(source)
+    }
+
+/** Batch E: localized place name for a list, shared with phone. */
+@Composable
+fun libraryListLocationLocalized(list: LibraryList): String =
+    if (list.source == LibrarySource.LOCAL_LIST) {
+        stringResource(R.string.library_this_device)
+    } else {
+        list.locationLabel
+    }
+
+/** Batch E: localized type filter labels and empty copy, shared with phone. */
+@Composable
+fun libraryTypeFilterLabelLocalized(filter: TitleTypeFilter): String = when (filter) {
+    TitleTypeFilter.ALL -> stringResource(R.string.library_type_all)
+    TitleTypeFilter.MOVIES -> stringResource(R.string.library_type_movies)
+    TitleTypeFilter.SERIES -> stringResource(R.string.library_type_series)
+}
+
+@Composable
+fun libraryTypeEmptyTextLocalized(filter: TitleTypeFilter): String? = when (filter) {
+    TitleTypeFilter.ALL -> null
+    TitleTypeFilter.MOVIES -> stringResource(R.string.library_type_empty_movies)
+    TitleTypeFilter.SERIES -> stringResource(R.string.library_type_empty_series)
+}
+
+/** Batch E: localized watchlist empty/failure copy, shared with phone. */
+@Composable
+fun libraryWatchlistEmptyTextLocalized(
+    loading: Boolean,
+    remoteLoading: Boolean,
+    simklConnected: Boolean,
+    mdbListConfigured: Boolean,
+    traktConnected: Boolean,
+    failed: Set<LibraryRemote>,
+    typeEmptyText: String? = null
+): String {
+    if (loading || remoteLoading) {
+        return stringResource(R.string.library_watchlist_loading)
+    }
+    if (failed.isEmpty() && typeEmptyText != null) return typeEmptyText
+    val reasons = buildList {
+        LibraryRemote.entries.filter { it in failed }.forEach {
+            add(
+                androidx.compose.ui.res.stringResource(
+                    R.string.library_watchlist_unreachable,
+                    it.label
+                )
+            )
+        }
+        if (!simklConnected) add(stringResource(R.string.library_watchlist_simkl_not_connected))
+        if (!mdbListConfigured) add(stringResource(R.string.library_watchlist_mdblist_not_set))
+        if (!traktConnected) add(stringResource(R.string.library_watchlist_trakt_not_connected))
+    }
+    val headline = if (failed.isEmpty()) {
+        stringResource(R.string.library_watchlist_empty)
+    } else {
+        stringResource(R.string.library_watchlist_failed)
+    }
+    return if (reasons.isEmpty()) headline else "$headline — ${reasons.joinToString(", ")}."
+}
+
+/** Batch E: localized empty copy for an opened list, shared with phone. */
+@Composable
+fun libraryListEmptyTextLocalized(list: LibraryList?): String = when {
+    list?.source == LibrarySource.TRAKT_COLLECTION ->
+        stringResource(R.string.library_empty_trakt_collection)
+    list?.source == LibrarySource.TRAKT_FAVORITES ->
+        stringResource(R.string.library_empty_trakt_favorites)
+    list?.source == LibrarySource.SIMKL_ON_HOLD ->
+        stringResource(R.string.library_empty_simkl_on_hold)
+    list?.source == LibrarySource.SIMKL_DROPPED ->
+        stringResource(R.string.library_empty_simkl_dropped)
+    list?.source == LibrarySource.SIMKL_LIST &&
+        list.remoteId == com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID ->
+        stringResource(R.string.library_empty_simkl_premium)
+    else -> stringResource(R.string.library_empty_generic)
+}
 
 /**
  * Lands the Library's explicit sort->grid leg on the first card of the grid's
@@ -1580,6 +1753,7 @@ private fun LibraryItemMenu(
             item.navigationId?.let { id ->
                 add(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
@@ -1590,14 +1764,35 @@ private fun LibraryItemMenu(
 
             when (item.source) {
                 LibrarySource.LOCAL,
-                LibrarySource.MDBLIST_WATCHLIST,
-                LibrarySource.TRAKT_WATCHLIST,
-                // Step 3: a BingeCat watchlist row is a watchlist row, so the
-                // same action drops it there too (see removeItem).
-                LibrarySource.BINGECAT_WATCHLIST -> add(
+                LibrarySource.MDBLIST_WATCHLIST -> add(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.LIBRARY_REMOVE,
                         label = stringResource(R.string.library_remove_from_library),
                         description = stringResource(R.string.library_remove_it_here_and_on_every_connected),
+                        isDestructive = true
+                    ) {
+                        onRemove()
+                    }
+                )
+
+                // Batch C3: a tracker removal only drops that tracker's copy;
+                // name the scope so a local twin that stays is not a surprise.
+                LibrarySource.TRAKT_WATCHLIST -> add(
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.LIBRARY_REMOVE,
+                        label = stringResource(R.string.library_remove_from_trakt_watchlist),
+                        description = stringResource(R.string.library_take_it_off_your_trakt_watchlist),
+                        isDestructive = true
+                    ) {
+                        onRemove()
+                    }
+                )
+
+                LibrarySource.BINGECAT_WATCHLIST -> add(
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.LIBRARY_REMOVE,
+                        label = stringResource(R.string.library_remove_from_bingecat_watchlist),
+                        description = stringResource(R.string.library_take_it_off_your_bingecat_watchlist),
                         isDestructive = true
                     ) {
                         onRemove()
@@ -1614,8 +1809,11 @@ private fun LibraryItemMenu(
                 // And a BingeCat user-list row leaves that list by its own ref.
                 LibrarySource.BINGECAT_LIST -> add(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.LIBRARY_REMOVE,
                         label = stringResource(R.string.library_remove_from_this_list),
-                        description = item.listName?.let { "Take it out of \"$it\"" },
+                        description = item.listName?.let {
+                            stringResource(R.string.library_take_it_out_of, it)
+                        },
                         isDestructive = true
                     ) {
                         onRemove()
@@ -1634,6 +1832,7 @@ private fun LibraryItemMenu(
                 // keeps the explanatory copy.
                 LibrarySource.SIMKL_WATCHLIST -> add(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.LIBRARY_REMOVE,
                         label = stringResource(R.string.library_remove_from_simkl),
                         description = stringResource(R.string.library_take_it_off_your_simkl_watchlist),
                         isDestructive = true
@@ -1647,6 +1846,7 @@ private fun LibraryItemMenu(
                 LibrarySource.SIMKL_ON_HOLD,
                 LibrarySource.SIMKL_DROPPED -> add(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.LIBRARY_REMOVE,
                         label = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
                             stringResource(R.string.library_move_to_watchlist)
                         } else {
@@ -1683,6 +1883,7 @@ private fun LibraryItemMenu(
                 simklItemUrl(item.mediaType, item.simklId, item.simklSlug)?.let { url ->
                     add(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.OPEN_ON_SIMKL,
                             label = stringResource(R.string.detail_view_on_simkl),
                             description = stringResource(R.string.detail_open_this_titles_page_on_simkl_com)
                         ) {
@@ -1703,16 +1904,6 @@ private fun LibraryItemMenu(
         onDismiss = onDismiss
     )
 }
-
-/**
- * The rail's chip name for one create destination.
- *
- * The wording itself lives in [ListControlWording], which the phone's create
- * field reads too - the two surfaces must not name a destination differently.
- * The name stays here so the dialog below reads as it always has.
- */
-private fun createSourceLabel(source: LibrarySource): String =
-    ListControlWording.createSourceLabel(source)
 
 /**
  * What can be done to one list, asked before anything happens.
@@ -1797,7 +1988,7 @@ private fun LibraryListActionsDialog(
                 }
                 // A saved community list has no rename row, and the dialog says
                 // why instead of leaving a gap the viewer has to guess at.
-                list.renameUnavailableNote?.let { note ->
+                libraryRenameUnavailableNoteLocalized(list)?.let { note ->
                     Text(
                         text = note,
                         color = KBTextLo,
@@ -1810,7 +2001,7 @@ private fun LibraryListActionsDialog(
                         Text(
                             // REMOVE for a saved community list: the press drops
                             // the like, not the list (spec F4).
-                            text = list.removeActionLabel,
+                            text = libraryRemoveActionLabelLocalized(list),
                             color = KBAccentText,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
@@ -1838,8 +2029,23 @@ private fun LibraryRenameListDialog(
     onConfirm: (String) -> Unit
 ) {
     var name by remember(list.id) { mutableStateOf(list.name) }
+    // Batch H2: start on CANCEL, the safe action, the same rule as delete.
+    val cancelFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+            delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            landed = runCatching { cancelFocusRequester.requestFocus() }
+                .getOrDefault(false)
+            attempts++
+        }
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = stringResource(R.string.library_rename_list), subtitle = list.locationLabel) {
+        KBDialogPanel(
+            title = stringResource(R.string.library_rename_list),
+            subtitle = libraryListLocationLocalized(list)
+        ) {
             KBTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -1851,11 +2057,15 @@ private fun LibraryRenameListDialog(
                     }
                 }
             )
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                KBCard(onClick = onDismiss) {
+                KBCard(
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(cancelFocusRequester)
+                ) {
                     Text(
                         text = stringResource(R.string.action_cancel),
                         color = KBTextLo,
@@ -1920,18 +2130,19 @@ private fun LibraryDeleteListDialog(
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
-            title = list.removeConfirmTitle,
+            title = libraryRemoveConfirmTitleLocalized(list),
             // The question names the action; the line under it still names the
             // list, which is what the viewer is confirming about.
             subtitle = list.name
         ) {
             Text(
-                text = list.removeConfirmBody,
+                text = libraryRemoveConfirmBodyLocalized(list),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 KBCard(
@@ -1948,7 +2159,7 @@ private fun LibraryDeleteListDialog(
                 }
                 KBCard(onClick = onConfirm) {
                     Text(
-                        text = list.removeConfirmAction,
+                        text = libraryRemoveConfirmActionLocalized(list),
                         color = KBAccentText,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -2216,8 +2427,17 @@ internal fun ItemGrid(
     // composes (the screen's refresh is in flight), so the record is held until
     // they do; and a card that is not composed yet has no focus node, so a
     // request against it fails silently and is retried (see [BrowseReturnFocus]).
-    LaunchedEffect(returnTarget, items) {
+    LaunchedEffect(returnTarget, items, loading) {
         val target = returnTarget ?: return@LaunchedEffect
+        // A return target is recorded against the previous list. While the
+        // refresh is still in flight the rows may not have arrived yet, so
+        // wait instead of spending the record on an empty or partial grid.
+        val targetStillPresent = items.any {
+            LocalLibraryStore.dedupeKey(it) == target.itemId
+        }
+        if (loading && (!targetStillPresent || items.isEmpty())) {
+            return@LaunchedEffect
+        }
         val token = landingGeneration()
         val context = LibraryFocusPressContext(
             event = "return-detail",
@@ -2420,7 +2640,11 @@ internal fun ItemGrid(
             // rememberUpdatedState because the screen passes fresh closures.
             val currentOnItemClick = rememberUpdatedState(onItemClick)
             val currentOnItemLongClick = rememberUpdatedState(onItemLongClick)
-            val cardClick = remember(item, cardKey, index) {
+            val noDetailsText = stringResource(
+                R.string.library_no_details_page,
+                item.title
+            )
+            val cardClick = remember(item, cardKey, index, noDetailsText) {
                 {
                     val navigationId = item.navigationId
                     if (navigationId != null) {
@@ -2441,7 +2665,7 @@ internal fun ItemGrid(
                         // reads as a frozen grid; say so instead of dropping
                         // it. The row is kept (rather than filtered) so its
                         // long-press menu can still remove it.
-                        feedback.show("No details page for \"${item.title}\"")
+                        feedback.show(noDetailsText)
                     }
                 }
             }
@@ -2974,7 +3198,7 @@ internal fun ListsPane(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 createSources.forEach { source ->
                                     LibraryFilterChip(
-                                        label = createSourceLabel(source),
+                                        label = libraryCreateSourceLabelLocalized(source),
                                         selected = createSource == source,
                                         onClick = { createSource = source }
                                     )
@@ -2990,9 +3214,9 @@ internal fun ListsPane(
                             onDone = {
                                 if (newListName.isNotBlank()) {
                                     onCreateList(createSource, newListName)
+                                    newListName = ""
+                                    onShowCreateFieldChange(false)
                                 }
-                                newListName = ""
-                                onShowCreateFieldChange(false)
                             }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -3005,9 +3229,9 @@ internal fun ListsPane(
                             onClick = {
                                 if (newListName.isNotBlank()) {
                                     onCreateList(createSource, newListName)
+                                    newListName = ""
+                                    onShowCreateFieldChange(false)
                                 }
-                                newListName = ""
-                                onShowCreateFieldChange(false)
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -3031,9 +3255,12 @@ internal fun ListsPane(
                         placeholder = stringResource(R.string.library_tvdb_list_id),
                         modifier = Modifier.fillMaxWidth(),
                         onDone = {
-                            tvdbListId.toIntOrNull()?.let(onImportTvdbList)
-                            tvdbListId = ""
-                            onShowTvdbFieldChange(false)
+                            val id = tvdbListId.toIntOrNull()
+                            if (id != null) {
+                                onImportTvdbList(id)
+                                tvdbListId = ""
+                                onShowTvdbFieldChange(false)
+                            }
                         }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -3041,9 +3268,12 @@ internal fun ListsPane(
                         label = stringResource(R.string.action_import),
                         selected = false,
                         onClick = {
-                            tvdbListId.toIntOrNull()?.let(onImportTvdbList)
-                            tvdbListId = ""
-                            onShowTvdbFieldChange(false)
+                            val id = tvdbListId.toIntOrNull()
+                            if (id != null) {
+                                onImportTvdbList(id)
+                                tvdbListId = ""
+                                onShowTvdbFieldChange(false)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -3068,17 +3298,16 @@ internal fun ListsPane(
                 // a list on the left" pointed at an empty rail and named no way
                 // out. The only path forward is the + NEW LIST chip above it.
                 selectedList == null && lists.isEmpty() ->
-                    "No lists yet. Create one with + NEW LIST on the left."
-                selectedList == null -> "Select a list on the left."
+                    stringResource(R.string.library_no_lists_left)
+                selectedList == null ->
+                    stringResource(R.string.library_select_list_left)
                 // F2: BEFORE the empty sentence, or a switch reads as "this
                 // list is empty" while its rows are still arriving.
-                listLoading -> "Loading list…"
+                listLoading -> stringResource(R.string.library_loading_list)
                 // Library L1: a read that did not answer is not an empty list
                 // (BingeCat's >1,000-row walk and any failed page both answer
                 // nothing, and used to draw the sentence below).
-                listReadFailed -> "This list couldn't be loaded — it did " +
-                    "not answer, or it is too large to read in one pass. " +
-                    "Reopen it to try again."
+                listReadFailed -> stringResource(R.string.library_list_load_failed)
                 // F4: the list HAS rows, the type chips hid them all - the
                 // narrower reason, so it names it rather than claiming an
                 // empty list.
@@ -3088,11 +3317,8 @@ internal fun ListsPane(
                         it.isTraktShelf || it.isSimklShelf ||
                             it == com.kennyb1201.kbstream.data.library.LibrarySource.SIMKL_LIST
                     } == true ->
-                        com.kennyb1201.kbstream.data.library.libraryListEmptyText(
-                            selectedList
-                        )
-                    else -> "This list is empty. Long-press any poster app-wide " +
-                        "and choose \"Add to list…\" to fill it."
+                        libraryListEmptyTextLocalized(selectedList)
+                    else -> stringResource(R.string.library_empty_generic)
                 }
             },
             // The wait the copy names is the list's own, so the status plate
@@ -3237,8 +3463,7 @@ private fun LibraryPosterCard(
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
         hasReminder = isSeriesType(item.mediaType),
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     // The tile's own focus drives the caption marquee below.
     var focused by remember { mutableStateOf(false) }

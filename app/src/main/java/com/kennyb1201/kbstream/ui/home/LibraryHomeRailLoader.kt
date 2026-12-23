@@ -9,6 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.library.LibraryHomeRailItems
@@ -19,8 +21,10 @@ import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.data.library.PinnedRailFeed
 import com.kennyb1201.kbstream.data.library.PinnedRailHoldCard
+import com.kennyb1201.kbstream.data.library.PinnedHoldScope
 import com.kennyb1201.kbstream.data.library.PinnedRailHoldStore
 import com.kennyb1201.kbstream.data.reporting.PinnedRailTrace
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -118,13 +122,19 @@ internal fun rememberLibraryHomeRailsState(
     // on (spec F4), and `StateFlow.value` in composition would neither observe
     // it nor pass lint.
     val activeProfile by ProfileManager.activeProfile.collectAsState()
+    val languageTag = AppLanguage.preferredContentLanguage(context)
     val filtersOn = activeProfile?.kidsMaxAge != null ||
         AppPreferences.getHomeRailHideUpcoming(context)
-    val quick = remember(pins, hidden, arranged, mappedId, filtersOn, activeProfile?.id) {
+    val quickScope = PinnedHoldScope(
+        profileId = ProfileStorage.activeProfileId(context) ?: activeProfile?.id,
+        ceiling = activeProfile?.kidsMaxAge,
+        languageTag = languageTag
+    )
+    val quick = remember(pins, hidden, arranged, mappedId, filtersOn, activeProfile?.id, languageTag) {
         if (filtersOn) {
             skeleton(pins, hidden, arranged)
         } else {
-            heldOnly(context, pins, hidden, arranged, mappedId)
+            heldOnly(context, pins, hidden, arranged, mappedId, quickScope)
         }
     }
     return produceState(
@@ -183,14 +193,15 @@ private fun heldOnly(
     pins: List<LibraryHomeRailPin>,
     hidden: Set<String>,
     arranged: Set<String>,
-    mappedId: Long?
+    mappedId: Long?,
+    scope: PinnedHoldScope
 ): LibraryHomeRailsState {
     val now = System.currentTimeMillis()
-    val held = PinnedRailHoldStore.holds(context)
+    val held = PinnedRailHoldStore.holdsIfCached(context)
     val rails = mutableListOf<LibraryHomeRailUi>()
     pins.forEach { pin ->
         if (pin.key in hidden) return@forEach
-        val hold = held.firstOrNull { PinnedRailHoldStore.matches(pin, it, mappedId) }
+        val hold = held.firstOrNull { PinnedRailHoldStore.matches(pin, it, mappedId, scope) }
             ?: return@forEach
         val cards = hold.cards.mapNotNull { it.toMeta() }
         if (cards.isEmpty()) return@forEach
@@ -224,6 +235,11 @@ private suspend fun loadPinnedRails(
 ): LibraryHomeRailsState = withContext(Dispatchers.IO) {
     val tmdb = TmdbRepository.getInstance(context)
     val nowMs = System.currentTimeMillis()
+    val holdScope = PinnedHoldScope(
+        profileId = ProfileStorage.activeProfileId(context) ?: ProfileManager.activeProfile.value?.id,
+        ceiling = tmdb.kidsMaxAge(),
+        languageTag = AppLanguage.preferredContentLanguage(context)
+    )
     val rails = LinkedHashMap<String, LibraryHomeRailUi>()
     val unreadable = LinkedHashSet<String>()
 
@@ -260,7 +276,7 @@ private suspend fun loadPinnedRails(
 
     // The held rows first, with the current filters applied: a held rail may
     // draw nothing under a kids profile, but it is not deleted.
-    val heldState = heldFiltered(context, pins, hidden, arranged, mappedId, tmdb, nowMs)
+    val heldState = heldFiltered(context, pins, hidden, arranged, mappedId, tmdb, nowMs, holdScope)
     heldState.rails.forEach { rails[it.pin.key] = it }
     heldState.unreadable.forEach { unreadable += it }
     onProgress(snapshot())
@@ -273,7 +289,7 @@ private suspend fun loadPinnedRails(
             visible.forEach { pin ->
                 launch {
                     gate.withPermit {
-                        results.send(pin to loadOne(context, pin, mappedId, nowMs, tmdb))
+                        results.send(pin to loadOne(context, pin, mappedId, nowMs, tmdb, holdScope))
                     }
                 }
             }
@@ -319,13 +335,14 @@ private suspend fun heldFiltered(
     arranged: Set<String>,
     mappedId: Long?,
     tmdb: TmdbRepository,
-    nowMs: Long
+    nowMs: Long,
+    scope: PinnedHoldScope
 ): LibraryHomeRailsState {
-    val holds = PinnedRailHoldStore.holds(context)
+    val holds = PinnedRailHoldStore.holdsOffMain(context)
     val rails = mutableListOf<LibraryHomeRailUi>()
     pins.forEach { pin ->
         if (pin.key in hidden) return@forEach
-        val hold = holds.firstOrNull { PinnedRailHoldStore.matches(pin, it, mappedId) }
+        val hold = holds.firstOrNull { PinnedRailHoldStore.matches(pin, it, mappedId, scope) }
             ?: return@forEach
         val metas = hold.cards.mapNotNull { it.toMeta() }
         val items = filtered(metas, tmdb).items
@@ -347,18 +364,19 @@ private suspend fun loadOne(
     pin: LibraryHomeRailPin,
     mappedId: Long?,
     nowMs: Long,
-    tmdb: TmdbRepository
+    tmdb: TmdbRepository,
+    scope: PinnedHoldScope
 ): PinLoad {
     val rows = LibraryHomeRailItems.loadOrNull(context, pin)
     if (rows == null) {
-        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_NULL_ROWS)
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_NULL_ROWS, scope)
     }
     if (rows.isEmpty()) {
-        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_EMPTY)
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_EMPTY, scope)
     }
     val metas = rows.mapNotNull { it.homeRailMeta() }
     if (metas.isEmpty()) {
-        return heldOrNothing(context, pin, mappedId, nowMs, "noIds")
+        return heldOrNothing(context, pin, mappedId, nowMs, "noIds", scope)
     }
     // The same two passes the held paint runs (see [filtered]): one ceiling, one
     // digital verdict, so rows drawn fresh and rows drawn from a hold can never
@@ -371,7 +389,8 @@ private suspend fun loadOne(
             pin,
             mappedId,
             nowMs,
-            pass.reason ?: PinnedRailTrace.REASON_DIGITAL
+            pass.reason ?: PinnedRailTrace.REASON_DIGITAL,
+            scope
         )
     }
     PinnedRailHoldStore.put(
@@ -379,7 +398,8 @@ private suspend fun loadOne(
         pin = pin,
         cards = items.map { it.toHoldCard() },
         mappedId = mappedId,
-        nowMs = nowMs
+        nowMs = nowMs,
+        scope = scope
     )
     return PinLoad.Drawn(
         LibraryHomeRailUi(
@@ -403,9 +423,15 @@ private suspend fun heldOrNothing(
     pin: LibraryHomeRailPin,
     mappedId: Long?,
     nowMs: Long,
-    reason: String
+    reason: String,
+    scope: PinnedHoldScope
 ): PinLoad {
-    val hold = PinnedRailHoldStore.held(context, pin, mappedId) ?: return PinLoad.Nothing
+    // A fresh read emptied by the ceiling or digital gate must not resurrect a
+    // hold: the filter's answer wins and no above-ceiling card may paint.
+    if (reason == PinnedRailTrace.REASON_KIDS || reason == PinnedRailTrace.REASON_DIGITAL) {
+        return PinLoad.Nothing
+    }
+    val hold = PinnedRailHoldStore.heldOffMain(context, pin, mappedId, scope) ?: return PinLoad.Nothing
     val metas = hold.cards.mapNotNull { it.toMeta() }
     if (metas.isEmpty()) return PinLoad.Nothing
     return PinLoad.Drawn(
@@ -513,6 +539,18 @@ internal fun libraryRailUnreadableLine(names: List<String>): String {
     } else {
         "$list couldn't be loaded: those lists did not answer, or are too large " +
             "to read in one pass. They are still pinned and return on their own."
+    }
+}
+
+/** Localized version of [libraryRailUnreadableLine] for Home. */
+@Composable
+internal fun libraryRailUnreadableLineLocalized(names: List<String>): String {
+    if (names.isEmpty()) return ""
+    val list = names.joinToString(", ")
+    return if (names.size == 1) {
+        stringResource(R.string.library_rail_unreadable_one, list)
+    } else {
+        stringResource(R.string.library_rail_unreadable_many, list)
     }
 }
 

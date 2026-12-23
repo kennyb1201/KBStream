@@ -104,7 +104,9 @@ internal fun formatCatchupWindow(
      * call sites pass the setting explicitly, and a test that does not care
      * should not have to state it.
      */
-    use24Hour: Boolean = false
+    use24Hour: Boolean = false,
+    todayLabel: String = "Today",
+    yesterdayLabel: String = "Yesterday"
 ): String {
     fun fmt(millis: Long): String {
         val cal = Calendar.getInstance()
@@ -154,8 +156,8 @@ internal fun formatCatchupWindow(
     // for anything in the future, which is what this branch did before the
     // past was handled properly.
     val dayLabel: String = when (startDay) {
-        today -> "Today"
-        yesterday -> "Yesterday"
+        today -> todayLabel
+        yesterday -> yesterdayLabel
         else -> DateFormats.time(startUtcMillis, DateFormats.WEEKDAY)
     }
     return "$dayLabel \u00b7 ${fmt(startUtcMillis)}\u2013${fmt(endUtcMillis)}"

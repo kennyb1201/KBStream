@@ -186,11 +186,16 @@ class PickerFocusContractTest {
     }
 
     @Test
-    fun `Up from the grid returns to Shuffle, then the rows in reverse`() {
+    fun `Up from the grid walks rows, and only the top row exits to Shuffle`() {
         assertTrue(
-            "every card names Shuffle as its Up, so the grid can never hand " +
-                "Up to a random chip or the header",
-            screen.contains(".focusProperties { up = shuffleFocus }")
+            "top row cards name Shuffle as their Up, so only the top row " +
+                "exits the grid (batch D1)",
+            screen.contains("if (isTopRow) up = shuffleFocus")
+        )
+        assertTrue(
+            "the row index feeds isTopRow from the painted grid",
+            screen.contains("isTopRow = index < columns") ||
+                screen.contains("isTopRow = row == 0")
         )
         assertTrue(
             "Shuffle names the source row above it",

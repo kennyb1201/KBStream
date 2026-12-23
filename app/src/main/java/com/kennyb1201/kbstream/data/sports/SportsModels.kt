@@ -706,8 +706,15 @@ object SportsLeagues {
     val FAVORITES: SportsLeague =
         SportsLeague(FAVORITES_PATH, "Favorites", SportsKind.HEAD_TO_HEAD)
 
+    /** The LIVE tab: live games across every enabled league. */
+    val LIVE: SportsLeague =
+        SportsLeague(LIVE_PATH, "LIVE", SportsKind.HEAD_TO_HEAD)
+
     /** The favourites tab's id, which is also the hub's selected-tab value. */
     const val FAVORITES_PATH = "sports:favorites"
+
+    /** The LIVE tab's id, and also the hub's selected-tab value. */
+    const val LIVE_PATH = "sports:live"
 
     /**
      * The prefix a TheSportsDB league's path carries: `tsdb:<their league id>`.

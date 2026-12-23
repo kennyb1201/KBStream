@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,9 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.download.DownloadRecord
 import com.kennyb1201.kbstream.data.download.DownloadState
@@ -34,7 +40,9 @@ import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.download.DownloadsStore
 import com.kennyb1201.kbstream.data.download.formatDownloadBytes
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
+import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
+import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -88,6 +96,7 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                 onBack = onBack
             )
 
+            var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
                 state = listState,
@@ -106,7 +115,7 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                             onPlay = { playDownloaded(context, record) },
                             onPause = { DownloadsManager.pause(context, record.id) },
                             onResume = { DownloadsManager.resume(context, record.id) },
-                            onDelete = { DownloadsManager.delete(context, record.id) },
+                            onDelete = { pendingDelete = record },
                             onRetry = {
                                 // Retry re-resolves the row rather than replaying
                                 // a dead URL (spec §7), so it is a suspend call -
@@ -131,6 +140,38 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                             stringResource(R.string.download_settings_title)
                         )
                         DownloadSwitchesMobile()
+                    }
+                }
+            }
+        }
+        pendingDelete?.let { record ->
+            Dialog(onDismissRequest = { pendingDelete = null }) {
+                KBDialogPanel(
+                    title = stringResource(R.string.downloads_delete_confirm_title),
+                    subtitle = record.title
+                ) {
+                    Text(
+                        text = stringResource(R.string.downloads_delete_confirm_body),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            pendingDelete = null
+                        }
+                        KBButton(
+                            label = stringResource(R.string.action_delete),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            DownloadsManager.delete(context, record.id)
+                            pendingDelete = null
+                        }
                     }
                 }
             }
@@ -311,7 +352,10 @@ private fun DownloadRow(
                 text = downloadStatusLine(record),
                 dotColor = downloadStateColor(record)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 when (record.state) {
                     DownloadState.DOWNLOADED -> {
                         MobileFilterChip(
@@ -392,16 +436,29 @@ private fun DownloadRow(
  */
 @Composable
 private fun DownloadProgressBar(fraction: Float?) {
+    val clamped = fraction?.coerceIn(0f, 1f)
+    val percent = clamped?.let { kotlin.math.round(it * 100f).toInt() }
+    val description = if (percent == null) {
+        stringResource(R.string.downloads_progress_unknown)
+    } else {
+        stringResource(R.string.downloads_progress_percent, percent)
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(3.dp)
             .background(KBSurface, KBShapeSmall)
+            .semantics {
+                contentDescription = description
+                if (clamped != null) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+                }
+            }
     ) {
-        if (fraction != null && fraction > 0f) {
+        if (clamped != null && clamped > 0f) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .fillMaxWidth(clamped)
                     .height(3.dp)
                     .background(KBAccent, KBShapePanel)
             )

@@ -73,7 +73,7 @@ class BillboardHeroMetaContractTest {
             runtime = "45min"
         )
         val unresolved = spotlightMetaLine(meta = meta)
-        assertEquals("2024 \u00b7 45min", unresolved)
+        assertEquals("2024 \u00b7 45min \u00b7 Series", unresolved)
         assertFalse(unresolved.contains("2024-03-15"))
     }
 
@@ -89,7 +89,7 @@ class BillboardHeroMetaContractTest {
             genres = listOf("Drama")
         )
         assertEquals(
-            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing \u00b7 45min \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing \u00b7 45min \u00b7 Drama \u00b7 Series",
             spotlightMetaLine(
                 meta = meta,
                 seasonEpisodeCount = null,
@@ -98,7 +98,7 @@ class BillboardHeroMetaContractTest {
             )
         )
         assertEquals(
-            "\u2605 8.3 \u00b7 2024 \u00b7 45min \u00b7 Drama",
+            "\u2605 8.3 \u00b7 2024 \u00b7 45min \u00b7 Drama \u00b7 Series",
             spotlightMetaLine(
                 meta = meta,
                 seasonEpisodeCount = null,
@@ -125,7 +125,7 @@ class BillboardHeroMetaContractTest {
             readSource("com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt")
                 .contains("yearRange = page.yearRange") &&
                 readSource("com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt")
-                    .contains("statusLabel = page.statusLabel")
+                    .contains("statusLabel = localizedHomeStatus(page.statusLabel)")
         )
     }
     @Test

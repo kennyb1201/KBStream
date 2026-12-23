@@ -138,7 +138,7 @@ class KidsTrendingRailsContractTest {
 
         assertTrue(
             "the two trending rails must come from the shared rule",
-            home.contains("KidsTrendingRailRules.queries(LocalDate.now())")
+            home.contains("KidsTrendingRailRules.queries(LocalDate.now(), kidsLanguage)")
         )
         // The query has to actually reach the request.
         assertTrue(home.contains("mediaType = query.mediaType"))

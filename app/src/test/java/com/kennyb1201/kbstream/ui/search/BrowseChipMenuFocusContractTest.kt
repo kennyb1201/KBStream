@@ -199,9 +199,9 @@ class BrowseChipMenuFocusContractTest {
             "the entry's own identity keys the cell, so a list that is " +
                 "re-derived around the same entries cannot make Compose treat " +
                 "them as new cells",
-            grid.contains(
-                "key = { _, entry -> BrowseChipVisibility.key(categoryKey, entry.name) }"
-            )
+            grid.contains("key = { _, entry ->") &&
+                grid.contains("BrowseChipVisibility.key(") &&
+                grid.contains("entry.canonicalName.ifBlank { entry.name }")
         )
         assertFalse(
             "a positional key would re-key every cell after an insertion or a " +
@@ -219,7 +219,8 @@ class BrowseChipMenuFocusContractTest {
                 "remember: the Hide action runs in the screen's scope, outside " +
                 "this grid, and it is the action that has to hand focus to the " +
                 "chip taking a hidden one's place before that chip leaves",
-            grid.contains("val chipKey = BrowseChipVisibility.key(categoryKey, entry.name)") &&
+            grid.contains("val chipKey = BrowseChipVisibility.key(") &&
+                grid.contains("entry.canonicalName.ifBlank { entry.name }") &&
                 // The registry lookup is wrapped in a remember, because lint's
                 // RememberInComposition rejects a FocusRequester built during
                 // composition outside one - and a memoising map is not

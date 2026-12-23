@@ -776,7 +776,9 @@ data class TmdbSearchPersonResult(
 
 @JsonClass(generateAdapter = true)
 data class TmdbSearchPersonResponse(
-    val results: List<TmdbSearchPersonResult> = emptyList()
+    val page: Int = 1,
+    val results: List<TmdbSearchPersonResult> = emptyList(),
+    @Json(name = "total_pages") val totalPages: Int = 1
 )
 
 @JsonClass(generateAdapter = true)
@@ -789,7 +791,9 @@ data class TmdbSearchStudioResult(
 
 @JsonClass(generateAdapter = true)
 data class TmdbSearchCompanyResponse(
-    val results: List<TmdbSearchStudioResult> = emptyList()
+    val page: Int = 1,
+    val results: List<TmdbSearchStudioResult> = emptyList(),
+    @Json(name = "total_pages") val totalPages: Int = 1
 )
 
 @JsonClass(generateAdapter = true)
@@ -797,7 +801,8 @@ data class TmdbSearchCollectionResult(
     val id: Int,
     val name: String,
     @Json(name = "poster_path") val posterPath: String? = null,
-    @Json(name = "backdrop_path") val backdropPath: String? = null
+    @Json(name = "backdrop_path") val backdropPath: String? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -810,12 +815,15 @@ data class TmdbSearchKeywordResult(
 data class TmdbSearchKeywordResponse(
     val page: Int = 1,
     val results: List<TmdbSearchKeywordResult> = emptyList(),
-    @Json(name = "total_results") val totalResults: Int = 0
+    @Json(name = "total_results") val totalResults: Int = 0,
+    @Json(name = "total_pages") val totalPages: Int = 1
 )
 
 @JsonClass(generateAdapter = true)
 data class TmdbSearchCollectionResponse(
-    val results: List<TmdbSearchCollectionResult> = emptyList()
+    val page: Int = 1,
+    val results: List<TmdbSearchCollectionResult> = emptyList(),
+    @Json(name = "total_pages") val totalPages: Int = 1
 )
 
 @JsonClass(generateAdapter = true)
@@ -828,6 +836,10 @@ data class TmdbSearchTitleResult(
     @Json(name = "release_date") val releaseDate: String? = null,
     @Json(name = "first_air_date") val firstAirDate: String? = null,
     @Json(name = "vote_average") val voteAverage: Double? = null,
+    @Json(name = "popularity") val popularity: Double? = null,
+    @Json(name = "vote_count") val voteCount: Int? = null,
+    @Json(name = "original_title") val originalTitle: String? = null,
+    @Json(name = "original_name") val originalName: String? = null,
     @Json(name = "media_type") val mediaType: String? = null
 )
 

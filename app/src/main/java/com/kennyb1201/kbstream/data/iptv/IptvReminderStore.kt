@@ -50,6 +50,13 @@ object IptvReminderStore {
     fun prefsFor(context: Context): SharedPreferences =
         Prefs.file(context, ProfileStorage.prefsName(context, "iptv_guide_preferences"))
 
+    /** H1: the owning profile's store, even when another profile is active. */
+    fun prefsFor(context: Context, profileId: String?): SharedPreferences =
+        if (profileId.isNullOrBlank()) prefsFor(context) else Prefs.file(
+            context,
+            ProfileStorage.prefsName(profileId, "iptv_guide_preferences")
+        )
+
     fun notifiedKeys(prefs: SharedPreferences): Set<String> =
         prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()
 

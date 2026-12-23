@@ -1,5 +1,10 @@
 package com.kennyb1201.kbstream.data.tmdb
 
+import com.kennyb1201.kbstream.data.addon.AppContextHolder
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+import com.kennyb1201.kbstream.data.sync.ProfileManager
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Browse pages a session remembers, for the Return trip.
  *
@@ -36,24 +41,89 @@ internal object BrowseRailCache {
     internal const val MAX_CACHED_PAGES = 8
 
     private val session = BrowseRailSessionCache()
+    private val retryKeys = ConcurrentHashMap.newKeySet<String>()
 
     /**
-     * A page's rails by declared index, or null when it was never loaded.
-     *
-     * A MUTABLE copy: the caller fills these same slots as the refresh streams
-     * in, and doing that to the stored map would leave the cache holding a
-     * half-refreshed page.
+     * A page's rails by declared index, or null when it was never loaded in
+     * this scope. Scope = profile + kids ceiling + UI/metadata/browse language
+     * + browse filter state, so a ceiling or language change never paints the
+     * previous scope's cached rails.
      */
-    fun rails(key: String): MutableMap<Int, StudioSection>? = session.rails(key)
+    fun rails(key: String): MutableMap<Int, StudioSection>? {
+        val scoped = scopeKey(
+            key,
+            ProfileManager.activeProfile.value?.id,
+            ProfileManager.activeProfile.value?.kidsMaxAge,
+            AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+            AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+            TmdbLanguage.railLanguageTag()
+        )
+        return session.rails(scoped)
+    }
 
     /** Records what a page's load finished with. An empty page is never stored. */
-    fun store(key: String, slots: Map<Int, StudioSection>) = session.store(key, slots)
+    fun store(key: String, slots: Map<Int, StudioSection>) {
+        val scoped = scopeKey(
+            key,
+            ProfileManager.activeProfile.value?.id,
+            ProfileManager.activeProfile.value?.kidsMaxAge,
+            AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+            AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+            TmdbLanguage.railLanguageTag()
+        )
+        session.store(scoped, slots)
+        if (slots.isNotEmpty()) retryKeys.remove(scoped)
+    }
+
+    /** Failed refresh: keep serving in-scope stale rows, but remember to retry. */
+    fun markRetry(key: String) {
+        retryKeys.add(
+            scopeKey(
+                key,
+                ProfileManager.activeProfile.value?.id,
+                ProfileManager.activeProfile.value?.kidsMaxAge,
+                AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+                AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+                TmdbLanguage.railLanguageTag()
+            )
+        )
+    }
+
+    fun needsRetry(key: String): Boolean =
+        retryKeys.contains(
+            scopeKey(
+                key,
+                ProfileManager.activeProfile.value?.id,
+                ProfileManager.activeProfile.value?.kidsMaxAge,
+                AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+                AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+                TmdbLanguage.railLanguageTag()
+            )
+        )
 
     /** Drops every page, for a profile switch. */
-    fun clear() = session.clear()
+    fun clear() {
+        session.clear()
+        retryKeys.clear()
+    }
 
     /** Pages remembered right now, for the diagnostics dump. */
     fun pageCount(): Int = session.pageCount()
+
+    /**
+     * Pure scoped-key builder (also used by unit tests): the page route plus
+     * every dimension that changes what rails the page may paint.
+     */
+    internal fun scopeKey(
+        pageKey: String,
+        profileId: String?,
+        kidsCeiling: Int?,
+        uiLanguage: String,
+        browseFilter: String?,
+        metadataLanguage: String?
+    ): String =
+        "$pageKey|p=${profileId ?: "-"}|k=${kidsCeiling ?: "-"}|ui=$uiLanguage" +
+            "|bf=${browseFilter ?: "-"}|ml=${metadataLanguage ?: "-"}"
 
     /**
      * A page's identity: the page type plus whatever ids the route carries.

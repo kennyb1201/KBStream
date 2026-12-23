@@ -108,17 +108,14 @@ class SportsHubReturnRefreshContractTest {
             "the sync path takes the immediate-first-beat flag",
             sync.contains("private fun syncLivePoll(immediateFirstBeat: Boolean = false)")
         )
-        val skipDelay = sync.indexOf("if (!firstBeatImmediate) {")
         assertTrue(
             "the first beat skips the interval delay and every later beat delays first",
-            skipDelay >= 0 &&
-                sync.contains("var firstBeatImmediate = immediateFirstBeat") &&
-                sync.indexOf("delay(SportsLivePollRules.POLL_INTERVAL_MS)") > skipDelay &&
-                sync.indexOf("firstBeatImmediate = false") > skipDelay
+            sync.contains("var sleepMs = if (immediateFirstBeat) 0L else SportsLivePollRules.POLL_INTERVAL_MS") &&
+                sync.contains("if (sleepMs > 0L) delay(sleepMs)")
         )
         assertTrue(
             "the presence guard still runs before the immediate beat fetches",
-            sync.indexOf("firstBeatImmediate = false") <
+            sync.indexOf("if (sleepMs > 0L) delay(sleepMs)") <
                 sync.indexOf("AppPresence.isForeground") &&
                 sync.contains("PlaybackPresence.isActive")
         )

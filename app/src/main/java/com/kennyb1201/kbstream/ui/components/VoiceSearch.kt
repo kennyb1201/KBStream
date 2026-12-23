@@ -65,8 +65,12 @@ internal fun voiceSearchIntent(
         )
         // The hint the recognizer shows while listening.
         putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
-        // Batch Q: recognize in the device/profile language and stream partials.
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+        // Recognize in the active profile's app language and stream partials.
+        putExtra(
+            RecognizerIntent.EXTRA_LANGUAGE,
+            com.kennyb1201.kbstream.data.settings.AppLanguage.uiLanguageTag(context)
+                .ifBlank { java.util.Locale.getDefault().toLanguageTag() }
+        )
         putExtra("android.speech.extra.PARTIAL_RESULTS", true)
     }
 

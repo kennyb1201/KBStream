@@ -5,8 +5,9 @@ import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -59,6 +60,19 @@ class EspnSportsRepository(
     private val summaries =
         java.util.concurrent.ConcurrentHashMap<String, Cached<EspnGameSummary>>()
     private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Batch E7: in-flight requests coalesce per URL, so a cold entry never duplicates a league fetch. */
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<String?>>()
+
+    /** Batch E7: caches stay bounded; oldest entries are evicted beyond this size. */
+    private val maxCachedLeagues = 96
+
+    private fun <T> trimCache(cache: java.util.concurrent.ConcurrentHashMap<String, Cached<T>>) {
+        if (cache.size <= maxCachedLeagues) return
+        cache.entries.sortedBy { it.value.atMs }
+            .take(cache.size - maxCachedLeagues)
+            .forEach { cache.remove(it.key, it.value) }
+    }
 
     /**
      * SECONDARY scoreboard windows that failed, keyed by the read that owns the
@@ -206,6 +220,7 @@ class EspnSportsRepository(
         val merged = if (carried.isEmpty()) fresh else fresh + carried
         if (windowFailedNow) windowFailed += leaguePath else windowFailed -= leaguePath
         scoreboards[leaguePath] = Cached(now, merged)
+        trimCache(scoreboards)
         return merged
     }
 
@@ -234,11 +249,15 @@ class EspnSportsRepository(
      * matters to THIS tab, and the TODAY tab - which reads the league key - must
      * not inherit a failed Tomorrow chip's error.
      */
-    suspend fun scoreboardForDay(leaguePath: String, day: String): List<SportsGame> {
+    suspend fun scoreboardForDay(
+        leaguePath: String,
+        day: String,
+        force: Boolean = false,
+    ): List<SportsGame> {
         val key = "$leaguePath@$day"
         val cached = scoreboards[key]
         val now = clock()
-        if (cached != null && now - cached.atMs < DAY_WINDOW_TTL_MS) {
+        if (!force && cached != null && now - cached.atMs < DAY_WINDOW_TTL_MS) {
             failed -= key
             return cached.value
         }
@@ -273,6 +292,7 @@ class EspnSportsRepository(
         }
         if (windowFailedNow) windowFailed += key else windowFailed -= key
         scoreboards[key] = Cached(now, games)
+        trimCache(scoreboards)
         return games
     }
 
@@ -299,6 +319,12 @@ class EspnSportsRepository(
         val cached = scoreboards[key]
         val now = clock()
         if (cached != null && now - cached.atMs < TEAM_SCHEDULE_TTL_MS) return cached.value
+        // A TSDB league has no ESPN team path. Never send a `tsdb:` path to
+        // ESPN; the hub routes TSDB teams through TheSportsDB's fixture leg.
+        if (leaguePath.startsWith(SportsLeagues.THESPORTSDB_PATH_PREFIX)) {
+            teamFailed += key
+            return cached?.value.orEmpty()
+        }
         val body = httpGet(
             SCOREBOARD_BASE + leaguePath + "/teams/" + team + "/schedule",
             "team schedule $leaguePath $team"
@@ -310,6 +336,7 @@ class EspnSportsRepository(
         }
         teamFailed -= key
         scoreboards[key] = Cached(now, games)
+        trimCache(scoreboards)
         return games
     }
 
@@ -340,6 +367,7 @@ class EspnSportsRepository(
         }
         failed -= leaguePath
         tournaments[leaguePath] = Cached(now, fetched)
+        trimCache(tournaments)
         return fetched
     }
 
@@ -359,7 +387,8 @@ class EspnSportsRepository(
          * Only the four leagues that publish both ask for it - see
          * [SportsLeague.hasDivisions].
          */
-        divisions: Boolean = false
+        divisions: Boolean = false,
+        force: Boolean = false,
     ): List<StandingGroup> {
         // A division table is a different document from the conference one, so
         // it gets its own cache slot, and its failure is remembered under the
@@ -368,7 +397,7 @@ class EspnSportsRepository(
         val key = tableKey(leaguePath, divisions)
         val cached = tableCache[key]
         val now = clock()
-        if (cached != null && now - cached.atMs < STANDINGS_TTL_MS) return cached.value
+        if (!force && cached != null && now - cached.atMs < STANDINGS_TTL_MS) return cached.value
         // The STRICT parse: an unreadable body must not be cached as an empty
         // table for six hours (see [parseStandingsOrNull]).
         val fetched = fetchStandings(leaguePath, level = if (divisions) DIVISION_LEVEL else null)
@@ -401,6 +430,7 @@ class EspnSportsRepository(
         // views publish is not drawn twice.
         val table = (fetched + fcsTables).distinctBy { group -> group.name }
         tableCache[key] = Cached(now, table)
+        trimCache(tableCache)
         return table
     }
 
@@ -442,6 +472,7 @@ class EspnSportsRepository(
         }
         summaryFailed -= eventId
         summaries[eventId] = Cached(now, fetched)
+        trimCache(summaries)
         return fetched
     }
 
@@ -557,12 +588,35 @@ class EspnSportsRepository(
      * named ESPN day - `dates=20261023`, the form the endpoint accepts - and for
      * one subdivision `groups`.
      */
+    /** The explicit profile app language, or English for Auto/English. */
+    private fun espnLanguage(): String {
+        val context = com.kennyb1201.kbstream.data.settings.AppLanguage.configuredContext()
+            ?: return "en"
+        val tag = com.kennyb1201.kbstream.data.settings.AppLanguage.uiLanguageTag(context)
+        return tag.trim().substringBefore('-').ifBlank { "en" }
+    }
+
+    /** The profile region where ESPN already takes one; defaults to US. */
+    private fun espnRegion(): String {
+        val context = com.kennyb1201.kbstream.data.settings.AppLanguage.configuredContext()
+            ?: return "us"
+        return com.kennyb1201.kbstream.data.settings.AppPreferences.getAppRegion(context)
+            .trim().lowercase(java.util.Locale.US).ifBlank { "us" }
+    }
+
     private suspend fun fetch(
         leaguePath: String,
         day: String? = null,
         groups: String? = null,
     ): String? {
-        val query = listOfNotNull(day?.let { "dates=$it" }, groups?.let { "groups=$it" })
+        val lang = espnLanguage()
+        val query = listOfNotNull(
+            day?.let { "dates=$it" },
+            groups?.let { "groups=$it" },
+            // English/Auto stays byte-identical: today's scoreboard carries no
+            // query parameters at all.
+            lang.takeIf { it != "en" }?.let { "lang=$it" }
+        )
         val url = SCOREBOARD_BASE + leaguePath + "/scoreboard" +
             if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val what = "scoreboard $leaguePath" +
@@ -664,7 +718,8 @@ class EspnSportsRepository(
         level: String? = null
     ): String? =
         httpGet(
-            STANDINGS_BASE + leaguePath + "/standings?region=us&lang=en&type=0" +
+            STANDINGS_BASE + leaguePath +
+                "/standings?region=${espnRegion()}&lang=${espnLanguage()}&type=0" +
                 (groups?.let { "&groups=$it" } ?: "") +
                 (level?.let { "&level=$it" } ?: ""),
             "standings $leaguePath"
@@ -687,22 +742,46 @@ class EspnSportsRepository(
             "summary $leaguePath $eventId"
         )
 
-    private suspend fun httpGet(url: String, what: String): String? =
-        withContext(Dispatchers.IO) {
-            runCatching {
+    private suspend fun httpGet(url: String, what: String): String? {
+        val existing = inFlight[url]
+        if (existing != null) return existing.await()
+        val deferred = CompletableDeferred<String?>()
+        val prior = inFlight.putIfAbsent(url, deferred)
+        if (prior != null) return prior.await()
+        return try {
+            val value = suspendCancellableCoroutine<String?> { cont ->
                 val request = Request.Builder().url(url).get().build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "$what -> HTTP ${response.code}")
-                        return@runCatching null
+                val call = client.newCall(request)
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        Log.w(TAG, "$what failed: ${e.message}")
+                        if (cont.isActive) cont.resume(null)
                     }
-                    response.body.string()
-                }
-            }.getOrElse { error ->
-                Log.w(TAG, "$what failed: ${error.message}")
-                null
+
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        response.use {
+                            val result = if (it.isSuccessful) {
+                                it.body.string()
+                            } else {
+                                Log.w(TAG, "$what -> HTTP ${it.code}")
+                                null
+                            }
+                            if (cont.isActive) cont.resume(result)
+                        }
+                    }
+                })
             }
+            deferred.complete(value)
+            value
+        } catch (error: Throwable) {
+            deferred.complete(null)
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            null
+        } finally {
+            inFlight.remove(url, deferred)
         }
+    }
 
     companion object {
         private const val TAG = "ESPN_SPORTS"

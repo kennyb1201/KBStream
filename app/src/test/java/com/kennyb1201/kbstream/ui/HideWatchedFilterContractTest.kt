@@ -185,22 +185,17 @@ class HideWatchedFilterContractTest {
         VIEW_MODELS.forEach { path ->
             val vm = code(path)
             assertTrue(
-                "$path: the toggle has to default to false, like Library's",
-                vm.contains("private val _hideWatched = MutableStateFlow(false)")
+                "$path: the toggle is seeded from the shared persisted per-profile pref " +
+                    "(batch I2)",
+                vm.contains("MutableStateFlow(AppPreferences.getHomeRailHideWatched(getApplication()))")
             )
             assertTrue(
                 "$path: and be published for the screen",
                 vm.contains("val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()")
             )
             assertTrue(
-                "$path: and flipped by the same tiny toggle",
-                vm.contains("_hideWatched.value = !_hideWatched.value")
-            )
-            assertFalse(
-                "$path: session-scoped, NOT persisted - the Home rails pref is a " +
-                    "different switch and these four must not share a stored value with it",
-                Regex("fun toggleHideWatched\\(\\)[\\s\\S]{0,300}(AppPreferences|DataStore|editor)")
-                    .containsMatchIn(vm)
+                "$path: and written back through the shared pref so all surfaces agree",
+                vm.contains("AppPreferences.setHomeRailHideWatched(getApplication(), next)")
             )
         }
     }

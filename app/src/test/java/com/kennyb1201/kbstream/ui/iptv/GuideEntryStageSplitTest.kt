@@ -151,11 +151,14 @@ class GuideEntryStageSplitTest {
     }
 
     @Test
-    fun `the snapshot the entry used to build is built ahead of it`() {
+    fun `snapshot warming is retired and aliases warm instead`() {
         assertTrue(
-            "the repository can build a snapshot without reading programs",
-            repository.contains("suspend fun warmGuideSnapshot(epgUrl: String)") &&
-                repository.contains("getOrCreateGuideSnapshot(normalizedGuideUrl)")
+            "I5: startup warming resolves through the alias index and prewarms head matches",
+            repository.contains("suspend fun warmConfiguredGuideSnapshots()") &&
+                repository.contains("lastWarmNote = \"alias-index\"") &&
+                !repository.substringAfter("suspend fun warmConfiguredGuideSnapshots()")
+                    .substringBefore("/**")
+                    .contains("warmGuideSnapshot(url)")
         )
         assertTrue(
             "an EMPTY snapshot is never memoized: a warm that loses the race with " +
@@ -168,22 +171,10 @@ class GuideEntryStageSplitTest {
                 )
         )
         assertTrue(
-            "D3: the warm begins at app start (Home/startup constructs the VM), not first entry",
-            viewModel.contains("delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)") &&
-                viewModel.contains("const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 0L")
-        )
-        assertTrue(
-            "a pass in flight is WAITED OUT, not skipped: the warm runs once per " +
-                "process, so an import open at 12 s used to make it a no-op and " +
-                "every entry paid the snapshot (2026-12-09, F1)",
-            viewModel.contains(
-                "while (_isImportingGuide.value) delay(GUIDE_SNAPSHOT_IMPORT_WAIT_MS)"
-            )
-        )
-        assertTrue(
-            "and a pass that lands later re-warms, so the next entry finds a hit",
-            viewModel.contains("if (wasImporting && !importing) {") &&
-                viewModel.contains("warmAllEpgSnapshots()")
+            "I5: no per-source snapshot loops run at startup or after an import",
+            !viewModel.contains("warmAllEpgSnapshots()") &&
+                !viewModel.contains("delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)") &&
+                viewModel.contains("repository.warmConfiguredGuideSnapshots()")
         )
         assertTrue(
             "a miss still says WHY for the warm diagnostics, and entry resolves via the alias index",

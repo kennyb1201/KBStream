@@ -95,6 +95,8 @@ internal data class SearchSnapshot(
     val titles: List<SearchTitleResult>,
     val titlesTotal: Int,
     val titlesTotalPages: Int,
+    /** Highest page already merged into [titles], so load-more continues. */
+    val titlesLoadedPage: Int = 1,
     val actors: List<TmdbSearchPersonResult>,
     val studios: List<StudioSearchHit>,
     val collections: List<TmdbSearchCollectionResult>,

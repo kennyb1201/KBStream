@@ -64,7 +64,7 @@ class EntryFocusBatchContractTest {
     // ── Sports hub: initial focus, the live poll, and the grid's place ────
 
     @Test
-    fun `the hub claims focus on entry, from the selected tab, without stealing a reopened sheet`() {
+    fun `the hub claims focus on entry, on the first card, without stealing a reopened sheet`() {
         assertTrue(
             "the selected tab carries a requester the screen can name (the " +
                 "row is built by LeagueTabRow, so it is passed down)",
@@ -76,8 +76,9 @@ class EntryFocusBatchContractTest {
             "and the landing is retried across frames, read from the request's " +
                 "return value - runCatching's isSuccess only ever means \"no " +
                 "exception was thrown\", which is always true",
-            sports.contains("landed = runCatching { selectedTabFocus.requestFocus() } " +
-                ".getOrDefault(false)")
+            sports.contains("landed = runCatching { entryCardFocus.requestFocus() } " +
+                ".getOrDefault(false)") &&
+                sports.contains("entryFocusRequester = entryCardFocus.takeIf { !entryFocusPlaced }")
         )
         assertTrue(
             "the claim is one-shot: a league switched on later must not pull the " +

@@ -3,7 +3,7 @@ package com.kennyb1201.kbstream.ui.mobile
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -45,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
+import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.ui.iptv.GridCell
 import com.kennyb1201.kbstream.ui.iptv.GridCellScore
@@ -55,6 +61,7 @@ import com.kennyb1201.kbstream.data.reporting.GuideGeometryTrace
 import com.kennyb1201.kbstream.ui.iptv.GridWindow
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
+import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.iptv.GuideRowCellMemo
 import com.kennyb1201.kbstream.ui.iptv.GuideRowGuideState
 import com.kennyb1201.kbstream.ui.iptv.GuideScore
@@ -68,7 +75,9 @@ import com.kennyb1201.kbstream.ui.iptv.halfHourBoundaryTicks
 import com.kennyb1201.kbstream.ui.iptv.halfHourStripeEven
 import com.kennyb1201.kbstream.ui.iptv.guideRowGuideState
 import com.kennyb1201.kbstream.ui.iptv.cellWidthDp
-import com.kennyb1201.kbstream.ui.iptv.gridCellHeadline
+import com.kennyb1201.kbstream.ui.iptv.formatTimeRange
+import com.kennyb1201.kbstream.ui.iptv.guideChannelKey
+import com.kennyb1201.kbstream.ui.iptv.guideGridRowHeightDp
 import com.kennyb1201.kbstream.ui.iptv.gridCellTitle
 import com.kennyb1201.kbstream.ui.iptv.gridContentWidthDp
 import com.kennyb1201.kbstream.ui.iptv.hourMarks
@@ -133,12 +142,16 @@ internal fun GuideGridMobileView(
     onToggleReminder: (IptvChannelWithEpg, GridCell) -> Unit,
     onCatchup: ((IptvChannelWithEpg, GridCell) -> Unit)?,
     onRequestWindow: (List<String>, Long, Long) -> Unit,
+    favorites: Set<String> = emptySet(),
+    onShowActions: ((IptvChannelWithEpg) -> Unit)? = null,
+    landingChannelKey: String? = null,
     modifier: Modifier = Modifier,
 ) {
     // F1a: one fixed scale, the same 8dp a minute the three-hour window drew at
     // - the span grew, the cells did not shrink. Every width below reads THIS
     // value, so the hour marks, the cells and the now-line cannot drift apart.
     val pxPerMin = GRID_SCALE_DP_PER_MIN
+    val rowHeight = guideGridRowHeightDp(LocalDensity.current.fontScale, baseDp = 58).dp
 
     // The window opens at now and then stays put until the clock leaves it
     // (F1b). It used to re-open on the hour, which moved the axis whether the
@@ -149,6 +162,23 @@ internal fun GuideGridMobileView(
 
     val timeScroll = rememberScrollState()
     val listState = rememberLazyListState()
+    // B4: group switch inside the phone in-player guide lands on the playing
+    // channel's row when the new category contains it.
+    LaunchedEffect(items, landingChannelKey) {
+        val wanted = landingChannelKey ?: return@LaunchedEffect
+        val index = items.indexOfFirst { it.channelKey() == wanted }
+        if (index >= 0) listState.scrollToItem(index)
+    }
+    // G4: only an untouched timeline follows the clock. A drag marks it
+    // touched until the viewer returns to the live edge.
+    var timelineTouched by remember { mutableStateOf(false) }
+    LaunchedEffect(timeScroll.isScrollInProgress) {
+        if (timeScroll.isScrollInProgress && timeScroll.value > 0) {
+            timelineTouched = true
+        } else if (!timeScroll.isScrollInProgress && timeScroll.value == 0) {
+            timelineTouched = false
+        }
+    }
     var selected by remember { mutableStateOf<Pair<IptvChannelWithEpg, GridCell>?>(null) }
 
     // Entry is a fresh anchor on the phone too (spec 2026-12-16, F1): the
@@ -186,6 +216,7 @@ internal fun GuideGridMobileView(
             scheduleEndMs = scheduleEndMs,
         ) ?: return@LaunchedEffect
         autoFollowedEdgeMs = window.endUtcMillis
+        if (timelineTouched) return@LaunchedEffect
         Log.d(TAG, "follow window ${window.startUtcMillis} -> ${next.startUtcMillis}")
         window = next
         timeScroll.scrollTo(0)
@@ -206,6 +237,7 @@ internal fun GuideGridMobileView(
             windowHours = GRID_SPAN_HOURS,
             viewerPaged = false,
         ) ?: return@LaunchedEffect
+        if (timelineTouched) return@LaunchedEffect
         Log.d(TAG, "hour rollover ${window.startUtcMillis} -> ${next.startUtcMillis}")
         window = next
         timeScroll.scrollTo(0)
@@ -294,7 +326,11 @@ internal fun GuideGridMobileView(
         if (ids.isNotEmpty()) onRequestWindow(ids, window.startUtcMillis, window.endUtcMillis)
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(bottom = MobileNavClearanceDp)
+    ) {
         // F5: the paste names the geometry it was drawn at, once per process.
         LaunchedEffect(Unit) {
             GuideGeometryTrace.note(::guideGeometryLine)
@@ -386,7 +422,7 @@ internal fun GuideGridMobileView(
                 // (TiviMate parity, 2026-11-26). A hole in a populated row keeps
                 // the old text.
                 val gapOnlyRow = remember(cells) { isGapOnlyRow(cells) }
-                Row(modifier = Modifier.fillMaxWidth().height(MOBILE_ROW_HEIGHT)) {
+                Row(modifier = Modifier.fillMaxWidth().height(rowHeight)) {
                     MobileChannelCell(
                         item = item,
                         guideState = guideRowGuideState(
@@ -395,6 +431,9 @@ internal fun GuideGridMobileView(
                             programsByChannel = programsByChannel,
                             loadingIds = loadingGuideIds,
                         ),
+                        isFavorite = guideChannelKey(item) in favorites,
+                        onTap = { onPlay(item) },
+                        onLongPress = onShowActions?.let { { it(item) } }
                     )
                     BoxWithConstraints(
                         modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()
@@ -427,12 +466,12 @@ internal fun GuideGridMobileView(
                         Row(
                             modifier = Modifier
                                 .horizontalScroll(timeScroll)
-                                .height(MOBILE_ROW_HEIGHT)
+                                .height(rowHeight)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(gridContentWidthDp(window).dp)
-                                    .height(MOBILE_ROW_HEIGHT)
+                                    .height(rowHeight)
                             ) {
                                 Row(modifier = Modifier.fillMaxSize()) {
                                     if (slice.leadDp > 0) {
@@ -472,6 +511,8 @@ internal fun GuideGridMobileView(
                                                         cell.startUtcMillis
                                                     )
                                                 ),
+                                            isSelected = selected?.first?.channel?.id == item.channel.id &&
+                                                selected?.second?.id == cell.id,
                                             onTap = {
                                                 if (cell.isGap) {
                                                     selected = item to cell
@@ -484,7 +525,8 @@ internal fun GuideGridMobileView(
                                                         else -> onCatchup?.invoke(item, cell)
                                                     }
                                                 }
-                                            }
+                                            },
+                                            onLongPress = onShowActions?.let { { it(item) } }
                                         )
                                     }
                                 }
@@ -521,13 +563,29 @@ internal fun GuideGridMobileView(
 private const val TAG = "GUIDE_GRID"
 
 private val CHANNEL_CELL_WIDTH = 128.dp
-private val MOBILE_ROW_HEIGHT = 58.dp
 
 @Composable
 private fun MobileChannelCell(
     item: IptvChannelWithEpg,
     guideState: GuideRowGuideState,
+    isFavorite: Boolean,
+    onTap: () -> Unit,
+    onLongPress: (() -> Unit)?,
 ) {
+    val channelTitle = item.channel.displayName.ifBlank {
+        stringResource(R.string.guide_grid_live_channel)
+    }
+    val number = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() }
+    val spoken = buildList {
+        add(channelTitle)
+        number?.let { add(it) }
+        if (isFavorite) add(stringResource(R.string.guide_favorite_channel))
+        when (guideState) {
+            GuideRowGuideState.LOADING -> add(stringResource(R.string.guide_grid_loading))
+            GuideRowGuideState.NO_GUIDE_DATA -> add(stringResource(R.string.guide_grid_no_guide))
+            else -> Unit
+        }
+    }.joinToString(" · ")
     Row(
         modifier = Modifier
             .width(CHANNEL_CELL_WIDTH)
@@ -535,6 +593,18 @@ private fun MobileChannelCell(
             .padding(end = 4.dp)
             .clip(KBShapePill)
             .background(KBSurface)
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = onLongPress
+            )
+            .kbCustomActions(
+                actions = emptyList(),
+                onMoreActions = onLongPress
+            )
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = spoken
+            }
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -568,20 +638,27 @@ private fun MobileChannelCell(
             }
         }
         Column(modifier = Modifier.padding(start = 6.dp)) {
-            Text(
-                text = item.channel.displayName.ifBlank {
-                    stringResource(R.string.guide_grid_live_channel)
-                },
-                color = KBTextHi,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = channelTitle,
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isFavorite) {
+                    Text(
+                        text = "★",
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(start = 3.dp)
+                    )
+                }
+            }
             // The number is the channel's own, so it wins; the guide line under it
             // is only ever about the guide (F3b). "No guide data" is a result, and
             // only a finished read may print it (F3c) - that is
             // [GuideRowGuideState]'s job, not the cell's.
-            val number = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() }
             Text(
                 text = when {
                     number != null -> number
@@ -615,9 +692,25 @@ private fun MobileProgramCell(
     /** The game this cell is carrying, if any (F3m-c); null draws the reminder. */
     score: GridCellScore? = null,
     reminderSet: Boolean,
+    isSelected: Boolean = false,
     onTap: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val fill = if (isLive) liveFillFraction(cell, nowMs) else 0f
+    val use24Hour = rememberUse24HourClock()
+    val readableTitle = gridCellTitle(
+        cell = cell,
+        channelName = channelName,
+        gapOnlyRow = gapOnlyRow,
+        gapText = stringResource(R.string.guide_grid_no_program)
+    )
+    val spoken = buildList {
+        if (channelName.isNotBlank()) add(channelName)
+        add(readableTitle)
+        add(formatTimeRange(cell.startUtcMillis, cell.endUtcMillis, use24Hour))
+        if (isLive) add(stringResource(R.string.guide_on_now))
+        if (reminderSet) add(stringResource(R.string.guide_grid_reminder_set))
+    }.joinToString(" · ")
     val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis, pxPerMin = pxPerMin)
     // The same alternating half-hour shade as the TV (F2), from the cell's
     // START half-hour so a long cell keeps its start parity.
@@ -657,7 +750,19 @@ private fun MobileProgramCell(
                 },
                 shape = KBShapeCard
             )
-            .clickable { onTap() }
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = onLongPress
+            )
+            .kbCustomActions(
+                actions = emptyList(),
+                onMoreActions = onLongPress
+            )
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                selected = isSelected
+                contentDescription = spoken
+            }
     ) {
         // Internal half-hour ticks, behind the text (F2).
         boundaryTicks.forEach { tick ->
@@ -680,12 +785,7 @@ private fun MobileProgramCell(
             Text(
                 // The gap-only name is one line so it reads as a placeholder; a
                 // populated row's hole keeps the two-line "No program data".
-                text = gridCellTitle(
-                    cell = cell,
-                    channelName = channelName,
-                    gapOnlyRow = gapOnlyRow,
-                    gapText = stringResource(R.string.guide_grid_no_program)
-                ),
+                text = readableTitle,
                 color = if (cell.isGap) KBTextLo else KBTextHi,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
@@ -733,7 +833,7 @@ private fun MobileGridDetailStrip(
                 text = if (cell.isGap) {
                     stringResource(R.string.guide_grid_no_program)
                 } else {
-                    cell.title.orEmpty()
+                    KidsLiveTvFilter.safeTitle(cell.title) ?: ""
                 },
                 color = if (cell.isGap) KBTextLo else KBTextHi,
                 style = MaterialTheme.typography.labelLarge,
@@ -745,14 +845,15 @@ private fun MobileGridDetailStrip(
                     text = stringResource(
                         R.string.guide_grid_channel_line,
                         item.channel.displayName,
-                        gridCellHeadline(cell, nowMs, use24Hour)
+                        com.kennyb1201.kbstream.ui.iptv.gridCellHeadlineUi(cell, nowMs, use24Hour)
                     ),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 2.dp)
                 )
-                cell.description?.takeIf { it.isNotBlank() }?.let { description ->
+                KidsLiveTvFilter.safeDescription(cell.title, cell.description)
+                    ?.takeIf { it.isNotBlank() }?.let { description ->
                     Text(
                         text = description,
                         color = KBTextLo,

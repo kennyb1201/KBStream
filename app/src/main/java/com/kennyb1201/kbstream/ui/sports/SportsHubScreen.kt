@@ -95,9 +95,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -136,6 +142,7 @@ import com.kennyb1201.kbstream.data.sports.StandingGroup
 import com.kennyb1201.kbstream.data.sports.pointsCell
 import com.kennyb1201.kbstream.data.sports.standingsTeam
 import com.kennyb1201.kbstream.data.sports.TournamentEvent
+import com.kennyb1201.kbstream.data.sports.involvesFavorite
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
@@ -277,6 +284,9 @@ fun SportsHubScreen(
     val sectionsPending by viewModel.sectionsPending.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteTeamKeys.collectAsStateWithLifecycle()
     val favoritesSection by viewModel.favoritesSection.collectAsStateWithLifecycle()
+    val liveSection by viewModel.liveSection.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val refreshFailedOverData by viewModel.refreshFailedOverData.collectAsStateWithLifecycle()
     val leagueView by viewModel.view.collectAsStateWithLifecycle()
     val standings by viewModel.standings.collectAsStateWithLifecycle()
     val standingsLoading by viewModel.standingsLoading.collectAsStateWithLifecycle()
@@ -288,6 +298,8 @@ fun SportsHubScreen(
     val divisionStandingsLoading by viewModel.divisionStandingsLoading.collectAsStateWithLifecycle()
     val divisionStandingsFailed by viewModel.divisionStandingsFailed.collectAsStateWithLifecycle()
     val gameReminders by viewModel.gameReminders.collectAsStateWithLifecycle()
+    val editingLocked by viewModel.editingLocked.collectAsStateWithLifecycle()
+    val profileRevision by viewModel.profileRevision.collectAsStateWithLifecycle()
     // The per-game reminders (audit: sports F3), read here so the sheet can
     // show its own row's state rather than re-reading the store per frame.
     val gameReminderRequests by viewModel.gameReminderRequests.collectAsStateWithLifecycle()
@@ -315,7 +327,7 @@ fun SportsHubScreen(
     // so it is the one they are most likely to want, and it is the only place
     // the feature is discoverable from. The leagues panel never lists it - it
     // switches leagues on and off, and this tab is a view over them.
-    val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES) + leagues }
+    val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES, SportsLeagues.LIVE) + leagues }
 
     // Keep a tab selected as the catalog changes: a league that was just
     // switched off must not stay the selection (its tab is gone).
@@ -471,6 +483,7 @@ fun SportsHubScreen(
     // this ONE-SHOT, so a league switched on from the panel later cannot pull
     // the viewer off the card they are reading.
     val selectedTabFocus = remember { FocusRequester() }
+    val entryCardFocus = remember { FocusRequester() }
     var entryFocusPlaced by remember { mutableStateOf(false) }
     // Re-armed by the tab row when it puts the selection on screen (see
     // LeagueTabRow): a LazyRow composes only its viewport, so a RESTORED
@@ -482,7 +495,15 @@ fun SportsHubScreen(
     // that is already composed claims focus on the first pass, as it always
     // did.
     var entryFocusPlacements by remember { mutableStateOf(0) }
-    LaunchedEffect(leagues, selectedPath, entryFocusPlacements) {
+    LaunchedEffect(
+        leagues,
+        selectedPath,
+        entryFocusPlacements,
+        sections,
+        favoritesSection,
+        selectedDay,
+        searchQuery
+    ) {
         if (entryFocusPlaced || leagues.isEmpty()) return@LaunchedEffect
         if (initialDetailGameId != null || initialDetailTournamentId != null) {
             entryFocusPlaced = true
@@ -497,7 +518,7 @@ fun SportsHubScreen(
         var attempts = 0
         while (!landed && attempts < HUB_ENTRY_FOCUS_ATTEMPTS) {
             awaitFrame()
-            landed = runCatching { selectedTabFocus.requestFocus() }
+            landed = runCatching { entryCardFocus.requestFocus() }
                 .getOrDefault(false)
             attempts++
         }
@@ -637,6 +658,26 @@ fun SportsHubScreen(
     // this: the card itself stays one focus stop, and the two teams - the
     // things a viewer actually follows - are chosen inside the dialog.
     var favoriteEditor by remember { mutableStateOf<SportsGame?>(null) }
+    var showFavoritesManager by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
+
+    // A profile switch resets every piece of screen-local state too: search,
+    // open sheets, and the scroll position must never bleed into the next profile.
+    var seenProfileRevision by remember { mutableStateOf(profileRevision) }
+    LaunchedEffect(profileRevision) {
+        if (profileRevision == seenProfileRevision) return@LaunchedEffect
+        seenProfileRevision = profileRevision
+        favoriteEditor = null
+        detailGame = null
+        detailTournament = null
+        showLeagues = false
+        searchQuery = ""
+        searchExpanded = false
+        searchFocused = false
+        searchEditing = false
+        reopenConsumed = true
+        scrollScope.launch { listState.scrollToItem(0) }
+    }
 
     // The field's own Back ladder, in the order the spec asks for: the first
     // Back gives up the FIELD (its editing session if it still has one, then its
@@ -737,9 +778,10 @@ fun SportsHubScreen(
                     searchFocusRequests++
                 },
                 searchActive = searchQuery.isNotEmpty(),
-                onLeaguesClick = { showLeagues = true },
+                onLeaguesClick = { if (!editingLocked) showLeagues = true },
                 onRefreshClick = { viewModel.refresh(force = true) },
                 searchFocusRequester = searchIconFocus,
+                showLeaguesButton = !editingLocked,
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -749,8 +791,8 @@ fun SportsHubScreen(
                     title = stringResource(R.string.sports_no_leagues_enabled),
                     message = stringResource(R.string.sports_turn_on_a_league_to_see_its),
                     icon = KB_STATUS_ICON_EMPTY,
-                    actionLabel = stringResource(R.string.sports_choose_leagues),
-                    onRetry = { showLeagues = true },
+                    actionLabel = if (editingLocked) null else stringResource(R.string.sports_choose_leagues),
+                    onRetry = if (editingLocked) null else ({ showLeagues = true }),
                     modifier = Modifier.fillMaxSize()
                 )
                 return@Column
@@ -778,6 +820,7 @@ fun SportsHubScreen(
             LeagueTabRow(
                 leagues = tabs,
                 selectedPath = selectedPath,
+                liveCounts = remember(sections) { SportsLiveTabRules.liveCounts(sections) },
                 selectedFocusRequester = selectedTabFocus,
                 onSelectionPlaced = { entryFocusPlacements++ },
                 onSelect = { path ->
@@ -792,6 +835,18 @@ fun SportsHubScreen(
                 },
             )
 
+            if (refreshing || refreshFailedOverData) {
+                Text(
+                    text = stringResource(
+                        if (refreshing) R.string.sports_refreshing
+                        else R.string.sports_refresh_failed_cached
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (refreshFailedOverData && !refreshing) KBDanger else KBTextLo,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             // One search field, below the tabs, and only while the magnifier in
@@ -801,7 +856,13 @@ fun SportsHubScreen(
             if (searchExpanded) {
                 SportsSearchField(
                     query = searchQuery,
-                    onQueryChanged = { searchQuery = it },
+                    onQueryChanged = {
+                        if (it != searchQuery) {
+                            viewModel.forgetHubScroll()
+                            scrollScope.launch { listState.scrollToItem(0) }
+                        }
+                        searchQuery = it
+                    },
                     onFocusChanged = { searchFocused = it },
                     onEditingChanged = { searchEditing = it },
                     endEditingSignal = searchEndEditingSignal,
@@ -826,11 +887,12 @@ fun SportsHubScreen(
             }
 
             val favoritesTab = selectedPath == SportsLeagues.FAVORITES.path
+            val liveTab = selectedPath == SportsLeagues.LIVE.path
             val selectedLeague = leagues.firstOrNull { it.path == selectedPath }
-            val section = if (favoritesTab) {
-                favoritesSection
-            } else {
-                sections.firstOrNull { it.league.path == selectedPath }
+            val section = when {
+                favoritesTab -> favoritesSection
+                liveTab -> liveSection
+                else -> sections.firstOrNull { it.league.path == selectedPath }
             }
 
             // ── Search results ──────────────────────────────────────
@@ -851,10 +913,10 @@ fun SportsHubScreen(
                 // focus move or a clock tick on this screen (perf audit,
                 // sports/iptv follow-up).
                 val searchSections = if (favoritesTab) listOf(favoritesSection) else sections
-                val searchLeague = if (favoritesTab) {
-                    SportsLeagues.FAVORITES
-                } else {
-                    SportsSearchRules.RESULTS_LEAGUE
+                val searchLeague = when {
+                    favoritesTab -> SportsLeagues.FAVORITES
+                    liveTab -> SportsLeagues.LIVE
+                    else -> SportsSearchRules.RESULTS_LEAGUE
                 }
                 val results = remember(searchSections, searchQuery, searchLeague) {
                     SportsSearchRules.results(searchSections, searchQuery, searchLeague)
@@ -888,6 +950,14 @@ fun SportsHubScreen(
                         )
                     }
                 } else {
+                    Text(
+                        text = stringResource(
+                            if (favoritesTab) R.string.sports_search_scope_favorites
+                            else R.string.sports_search_scope_all
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KBTextLo
+                    )
                     SearchResultsLine(
                         games = results.games.size,
                         events = results.tournaments.size,
@@ -900,13 +970,14 @@ fun SportsHubScreen(
                         matches = matches,
                         favoriteKeys = favoriteKeys,
                         listState = listState,
+                        entryFocusRequester = entryCardFocus.takeIf { !entryFocusPlaced },
                         onGridFocusChanged = { gamesGridHasFocus = it },
                         lineupMissing = lineupMissing,
                         matchingDone = matchingDone,
                         onOpenDetail = { detailGame = it },
                         onOpenTournamentDetail = { detailTournament = it },
                         onPlayChannels = onPlayChannels,
-                        onEditFavorites = { favoriteEditor = it },
+                        onEditFavorites = { if (!editingLocked) favoriteEditor = it },
                     )
                 }
                 return@Column
@@ -916,7 +987,7 @@ fun SportsHubScreen(
             // outside the favourites tab - which is a view over the leagues,
             // not one of them. A league with no table is never offered a view
             // that could only be empty.
-            val standingsAvailable = !favoritesTab && selectedLeague?.hasStandings == true
+            val standingsAvailable = !favoritesTab && !liveTab && selectedLeague?.hasStandings == true
             if (standingsAvailable) {
                 LeagueViewToggle(selected = leagueView, onSelect = viewModel::setView)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1004,13 +1075,14 @@ fun SportsHubScreen(
                         matches = matches,
                         favoriteKeys = favoriteKeys,
                         listState = listState,
+                        entryFocusRequester = entryCardFocus.takeIf { !entryFocusPlaced },
                         onGridFocusChanged = { gamesGridHasFocus = it },
                         onOpenDetail = { detailGame = it },
                         onOpenTournamentDetail = { detailTournament = it },
                         onPlayChannels = onPlayChannels,
                         lineupMissing = lineupMissing,
                         matchingDone = matchingDone,
-                        onEditFavorites = { favoriteEditor = it },
+                        onEditFavorites = { if (!editingLocked) favoriteEditor = it },
                     )
 
                     // A failed ESPN fetch used to read as "your teams aren't
@@ -1042,6 +1114,26 @@ fun SportsHubScreen(
                     )
                 }
 
+                // Batch F1: the LIVE tab's honest empty state.
+                liveTab -> {
+                    val nextKickoff = remember(sections) {
+                        SportsLiveTabRules.nextKickoffMs(sections, System.currentTimeMillis())
+                    }
+                    KBStatusMessage(
+                        title = stringResource(R.string.sports_nothing_live),
+                        message = if (nextKickoff != null) {
+                            stringResource(
+                                R.string.sports_next_kickoff,
+                                DateFormats.time(nextKickoff, rememberUse24HourClock())
+                            )
+                        } else {
+                            stringResource(R.string.sports_nothing_live_now)
+                        },
+                        icon = KB_STATUS_ICON_EMPTY,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
                 // A failed fetch with NOTHING to show is the error state. A
                 // failed fetch over cards the hub already has keeps them up -
                 // a stale scoreboard beats an empty screen while ESPN is
@@ -1051,7 +1143,7 @@ fun SportsHubScreen(
                         title = stringResource(R.string.sports_couldnt_reach_espn),
                         message = stringResource(
                             R.string.sports_scores_for_league_unavailable,
-                            section.league.label
+                            SportsText.leagueDisplayName(section.league)
                         ),
                         onRetry = { viewModel.refresh(force = true) },
                         modifier = Modifier.fillMaxSize()
@@ -1067,7 +1159,10 @@ fun SportsHubScreen(
                     } else {
                         SportsDayRules.label(selectedDay)
                     },
-                    message = SportsDayRules.emptyMessage(selectedDay, section.league.label),
+                    message = SportsDayRules.emptyMessage(
+                        selectedDay,
+                        SportsText.leagueDisplayName(section.league)
+                    ),
                     icon = KB_STATUS_ICON_EMPTY,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1078,13 +1173,14 @@ fun SportsHubScreen(
                     matches = matches,
                     favoriteKeys = favoriteKeys,
                     listState = listState,
+                    entryFocusRequester = entryCardFocus.takeIf { !entryFocusPlaced },
                     onGridFocusChanged = { gamesGridHasFocus = it },
                     lineupMissing = lineupMissing,
                     matchingDone = matchingDone,
                     onOpenDetail = { detailGame = it },
                     onOpenTournamentDetail = { detailTournament = it },
                     onPlayChannels = onPlayChannels,
-                    onEditFavorites = { favoriteEditor = it },
+                    onEditFavorites = { if (!editingLocked) favoriteEditor = it },
                 )
             }
         }
@@ -1098,7 +1194,7 @@ fun SportsHubScreen(
             )
         }
 
-        if (showLeagues) {
+        if (showLeagues && !editingLocked) {
             // The panel is the one place league visibility is edited. Back
             // closes it before it can leave the hub: an overlay that swallowed
             // Back into a navigation would read as a lost press.
@@ -1111,11 +1207,42 @@ fun SportsHubScreen(
                 onToggleReminders = viewModel::setGameReminders,
                 onMove = viewModel::moveLeague,
                 onClearMemory = viewModel::clearChannelMemory,
+                onOpenFavorites = { showLeagues = false; showFavoritesManager = true },
+                onOpenReminders = { showLeagues = false; showReminders = true },
                 onClose = { showLeagues = false },
             )
         }
 
-        favoriteEditor?.let { game ->
+        if (showFavoritesManager) {
+            BackHandler { showFavoritesManager = false }
+            FavoritesManagerDialog(
+                favoriteKeys = favoriteKeys,
+                teams = remember(sections) {
+                    sections.flatMap { it.games }
+                        .flatMap { listOf(it.away, it.home) }
+                        .associateBy { it.favoriteKey }
+                },
+                editingLocked = editingLocked,
+                onUnfollow = { key -> viewModel.setFavoriteKey(key, false) },
+                onClose = { showFavoritesManager = false },
+            )
+        }
+
+        if (showReminders) {
+            BackHandler { showReminders = false }
+            RemindersDialog(
+                requests = gameReminderRequests,
+                names = remember(sections) {
+                    sections.flatMap { it.games }.associate { it.id to it.name } +
+                        sections.flatMap { it.tournaments }.associate { it.id to it.name }
+                },
+                editingLocked = editingLocked,
+                onCancel = viewModel::cancelGameReminder,
+                onClose = { showReminders = false },
+            )
+        }
+
+        favoriteEditor?.takeIf { !editingLocked }?.let { game ->
             BackHandler { favoriteEditor = null }
             FavoriteTeamsDialog(
                 game = game,
@@ -1146,7 +1273,12 @@ fun SportsHubScreen(
                 // either team opens there. See [SportsChannelMemory].
                 onManualPick = { chosen -> viewModel.rememberChannel(game, chosen.id) },
                 reminderRequested = game.id in gameReminderRequests,
+                remindersEnabled = gameReminders,
+                leagueEnabled = game.league in enabled,
+                editingLocked = editingLocked,
                 onToggleReminder = { viewModel.toggleGameReminder(game) },
+                favoriteKeys = favoriteKeys,
+                onToggleFavorite = { team, on -> viewModel.setTeamFavorite(team, on) },
                 // Either side's season, one press away (Sports M2's second half).
                 // The hub had no team-centric view at all: a followed team's next
                 // fixture existed nowhere unless it happened to be on this
@@ -1171,6 +1303,11 @@ fun SportsHubScreen(
             BackHandler { detailTournament = null }
             TournamentDetailSheet(
                 event = event,
+                reminderRequested = event.id in gameReminderRequests,
+                remindersEnabled = gameReminders,
+                leagueEnabled = event.league in enabled,
+                editingLocked = editingLocked,
+                onToggleReminder = { viewModel.toggleTournamentReminder(event) },
                 // Every feed the playlist holds for this tournament, strongest
                 // first. Usually empty - the sheet is raised by cards with none -
                 // but the match can land while it is open, and then the sheet
@@ -1212,6 +1349,7 @@ fun SportsHubScreen(
                 },
                 onClose = { viewModel.closeTeamSchedule() },
                 onRetry = viewModel::retryTeamSchedule,
+                editingLocked = editingLocked,
             )
         }
     }
@@ -1243,6 +1381,7 @@ private fun SportsHeader(
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
     searchFocusRequester: FocusRequester? = null,
+    showLeaguesButton: Boolean = true,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -1252,7 +1391,7 @@ private fun SportsHeader(
         Column(modifier = Modifier.weight(1f)) {
             KBPageTitle(text = stringResource(R.string.sports_sports_hub))
             Text(
-                text = stringResource(R.string.sports_live_scores_tap_to_watch_long_press),
+                text = stringResource(R.string.sports_live_scores_tap_for_details_long_press),
                 style = MaterialTheme.typography.bodyMedium,
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 2.dp)
@@ -1279,11 +1418,13 @@ private fun SportsHeader(
                 contentDescription = stringResource(R.string.cw_widget_refresh),
                 onClick = onRefreshClick,
             )
-            HeaderIconButton(
-                icon = Icons.AutoMirrored.Filled.List,
-                contentDescription = stringResource(R.string.sports_leagues),
-                onClick = onLeaguesClick,
-            )
+            if (showLeaguesButton) {
+                HeaderIconButton(
+                    icon = Icons.AutoMirrored.Filled.List,
+                    contentDescription = stringResource(R.string.sports_leagues),
+                    onClick = onLeaguesClick,
+                )
+            }
             // The wall clock, LAST so its right edge is the header's right
             // edge and a wider time extends leftward instead of nudging the
             // controls. Display-only, so the D-pad's order across the three
@@ -1382,15 +1523,22 @@ private fun HeaderIconButton(
             if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
         ),
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = contentDescription,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                maxLines = 1
             )
         }
     }
@@ -1429,6 +1577,7 @@ private fun LeagueTabRow(
     leagues: List<SportsLeague>,
     selectedPath: String?,
     onSelect: (String) -> Unit,
+    liveCounts: Map<String, Int> = emptyMap(),
     selectedFocusRequester: FocusRequester? = null,
     onSelectionPlaced: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1465,7 +1614,10 @@ private fun LeagueTabRow(
         itemsIndexed(leagues, key = { _, league -> league.path }) { _, league ->
             val selected = league.path == selectedPath
             LeagueTab(
-                label = league.label,
+                label = SportsText.leagueDisplayName(league) +
+                    (liveCounts[league.path]?.takeIf { it > 0 }?.let {
+                        " · " + stringResource(R.string.sports_live_count, it)
+                    } ?: ""),
                 selected = selected,
                 onClick = { onSelect(league.path) },
                 // The selected tab is the hub's initial D-pad landing (see
@@ -1554,7 +1706,7 @@ private fun LeagueTab(
 ) {
     KBCard(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics { this.selected = selected },
         focusedScale = KBFocusChip,
         shape = KBShapePill,
     ) {
@@ -1921,6 +2073,7 @@ private fun LeagueBody(
     matches: Map<String, List<IptvChannel>>,
     favoriteKeys: Set<String>,
     listState: LazyGridState,
+    entryFocusRequester: FocusRequester? = null,
     lineupMissing: Boolean,
     matchingDone: Boolean,
     /**
@@ -1950,6 +2103,9 @@ private fun LeagueBody(
     // sorts over a league's card list is real work for an answer that only
     // changes when the poll or the favorites do (audit runner-up). `section` is
     // a fresh instance each poll, so the inputs, not the instance, are the key.
+    val crossLeague = section.league.path == SportsLeagues.FAVORITES_PATH ||
+        section.league.path == SportsLeagues.LIVE_PATH ||
+        section.league.path == SportsSearchRules.RESULTS_LEAGUE.path
     val live = remember(section.games, favoriteKeys) {
         SportsGameOrder.favoritesFirst(
             section.games.filter { it.state == GameState.LIVE },
@@ -2081,6 +2237,7 @@ private fun LeagueBody(
     // way this goes wrong. [firstCardFocus] is attached to whichever card leads
     // the new league, so the cue lands on a card the viewer can see.
     val firstCardFocus = remember { FocusRequester() }
+    val leadCardFocus = entryFocusRequester ?: firstCardFocus
     var gridHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(leaguePath, listState) {
         val switched = lastLeaguePath != null && lastLeaguePath != leaguePath
@@ -2192,6 +2349,7 @@ private fun LeagueBody(
             gameItems(
                 games = live,
                 fullWidth = true,
+                showLeague = crossLeague,
                 matches = matches,
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -2199,7 +2357,7 @@ private fun LeagueBody(
                 matchingDone = matchingDone,
                 onOpenDetail = onOpenDetail,
                 onEditFavorites = onEditFavorites,
-                focusRequester = firstCardFocus
+                focusRequester = leadCardFocus
             )
         }
 
@@ -2228,7 +2386,7 @@ private fun LeagueBody(
                     onPlayChannels = onPlayChannels,
                     onOpenDetail = onOpenTournamentDetail,
                     modifier = if (tournamentsLead && event.id == section.tournaments.first().id) {
-                        Modifier.focusRequester(firstCardFocus)
+                        Modifier.focusRequester(leadCardFocus)
                     } else {
                         Modifier
                     },
@@ -2242,6 +2400,7 @@ private fun LeagueBody(
             }
             gameItems(
                 games = upcoming,
+                showLeague = crossLeague,
                 matches = matches,
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -2249,7 +2408,7 @@ private fun LeagueBody(
                 matchingDone = matchingDone,
                 onOpenDetail = onOpenDetail,
                 onEditFavorites = onEditFavorites,
-                focusRequester = firstCardFocus.takeIf { upcomingLeads }
+                focusRequester = leadCardFocus.takeIf { upcomingLeads }
             )
         }
 
@@ -2259,6 +2418,7 @@ private fun LeagueBody(
             }
             gameItems(
                 games = final,
+                showLeague = crossLeague,
                 matches = matches,
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -2266,7 +2426,7 @@ private fun LeagueBody(
                 matchingDone = matchingDone,
                 onOpenDetail = onOpenDetail,
                 onEditFavorites = onEditFavorites,
-                focusRequester = firstCardFocus.takeIf { finalLeads }
+                focusRequester = leadCardFocus.takeIf { finalLeads }
             )
         }
     }
@@ -2297,6 +2457,7 @@ private fun LeagueBody(
 private fun LazyGridScope.gameItems(
     games: List<SportsGame>,
     fullWidth: Boolean = false,
+    showLeague: Boolean = false,
     matches: Map<String, List<IptvChannel>>,
     livePulse: State<Float>,
     favoriteKeys: Set<String>,
@@ -2322,6 +2483,12 @@ private fun LazyGridScope.gameItems(
     ) { game ->
         GameCard(
             game = game,
+            leagueName = if (showLeague) {
+                SportsLeagues.byPath(game.league)?.let { SportsText.leagueDisplayName(it) }
+                    ?: game.league
+            } else {
+                null
+            },
             channel = matches.primaryChannel(game.id),
             livePulse = livePulse,
             favoriteKeys = favoriteKeys,
@@ -2353,13 +2520,15 @@ private fun SportsSectionHeader(
     count: Int? = null,
 ) {
     Row(
+        modifier = Modifier
+            .semantics { heading() }
+            // 12dp of the gap above comes from the list's own spacing, so the
+            // heading sits 24dp below the section before it and 12dp above the
+            // first card - the two gaps used to be within a couple of dp of each
+            // other, which is why a heading read as part of the card under it.
+            .padding(top = CARD_GAP_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        // 12dp of the gap above comes from the list's own spacing, so the
-        // heading sits 24dp below the section before it and 12dp above the
-        // first card - the two gaps used to be within a couple of dp of each
-        // other, which is why a heading read as part of the card under it.
-        modifier = Modifier.padding(top = CARD_GAP_DP.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = title,
@@ -2406,7 +2575,7 @@ private fun Map<String, List<IptvChannel>>.primaryChannel(id: String): IptvChann
 @Composable
 private fun PartialSlateNote() {
     Text(
-        text = PARTIAL_SLATE_NOTE,
+        text = stringResource(R.string.sports_partial_slate_note),
         style = MaterialTheme.typography.labelMedium,
         color = KBTextLo,
         modifier = Modifier.fillMaxWidth()
@@ -2523,6 +2692,7 @@ private fun LineupMissingNotice(
 @Composable
 private fun GameCard(
     game: SportsGame,
+    leagueName: String? = null,
     channel: IptvChannel?,
     livePulse: State<Float>,
     favoriteKeys: Set<String>,
@@ -2535,8 +2705,36 @@ private fun GameCard(
     // "Week 6" where the feed numbers the week, the venue otherwise. The note
     // chip is suppressed when it says the same thing, which NFL notes often do.
     val context = game.week?.takeIf { it.isNotBlank() } ?: game.venue?.takeIf { it.isNotBlank() }
+    val spokenLabel = listOfNotNull(
+        SportsDetailRules.matchupTitle(game),
+        if (game.state != GameState.UPCOMING) {
+            "${teamLabel(game.away)} ${game.away.score.orEmpty()} " +
+                "${teamLabel(game.home)} ${game.home.score.orEmpty()}"
+        } else {
+            null
+        },
+        SportsDetailRules.statusLine(game, rememberUse24HourClock()),
+        game.situation?.takeIf { it.isNotBlank() },
+        if (game.state == GameState.LIVE && game.involvesFavorite(favoriteKeys)) {
+            stringResource(R.string.sports_followed)
+        } else {
+            null
+        },
+        channel?.let { it.displayName.ifBlank { it.name } } ?: when {
+            !matchingDone -> stringResource(R.string.sports_finding_channel)
+            lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)
+            else -> stringResource(R.string.sports_not_in_your_playlist)
+        },
+    ).joinToString(", ")
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            leagueName?.let { name ->
+                Text(
+                    text = name.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KBTextLo
+                )
+            }
             Row(verticalAlignment = Alignment.Top) {
                 // The ball, on the card too: the situation row below names where
                 // the ball is and the down, and never which side has it, so
@@ -2598,6 +2796,13 @@ private fun GameCard(
                     livePulse = livePulse,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+                if (game.state == GameState.LIVE && game.involvesFavorite(favoriteKeys)) {
+                    Text(
+                        text = stringResource(R.string.sports_followed).uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KBAccent
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2648,7 +2853,9 @@ private fun GameCard(
         // are unchanged.
         focusedScale = if (game.state == GameState.LIVE) 1f else KBFocusRow,
         shape = KBShapeCard,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
     ) {
         body()
     }
@@ -3071,7 +3278,7 @@ private fun GameStatusLine(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -3330,6 +3537,11 @@ private fun TournamentCard(
 ) {
     val channel = channels.firstOrNull()
     val playable = channel != null
+    val spokenLabel = listOfNotNull(
+        event.name.ifBlank { event.league },
+        SportsDetailRules.statusLine(event, rememberUse24HourClock()),
+        channel?.displayName ?: channel?.name,
+    ).joinToString(", ")
 
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -3412,10 +3624,12 @@ private fun TournamentCard(
             // card the playlist cannot carry (the non-playable branch below
             // opens it), or reads the card's own line, which is the same
             // [SportsDetailRules.statusLine] the sheet draws.
-            onClick = { onPlayChannels(null, null, channels) },
+            onClick = { onOpenDetail(event) },
             focusedScale = KBFocusRow,
             shape = KBShapeCard,
-            modifier = modifier.fillMaxWidth()
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
         ) {
             body()
         }
@@ -3431,7 +3645,9 @@ private fun TournamentCard(
             onClick = { onOpenDetail(event) },
             focusedScale = KBFocusRow,
             shape = KBShapeCard,
-            modifier = modifier.fillMaxWidth()
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
         ) {
             body()
         }
@@ -3772,7 +3988,10 @@ private fun StandingsBody(
         groups == null && failed -> StandingsSplitStatus(league, split, onSelectSplit) {
             KBStatusMessage(
                 title = stringResource(R.string.sports_couldnt_reach_espn),
-                message = stringResource(R.string.sports_standings_for_league_unavailable, league.label),
+                message = stringResource(
+                    R.string.sports_standings_for_league_unavailable,
+                    SportsText.leagueDisplayName(league)
+                ),
                 onRetry = onRetry,
                 modifier = Modifier.fillMaxSize()
             )
@@ -3781,7 +4000,10 @@ private fun StandingsBody(
         groups.isNullOrEmpty() -> StandingsSplitStatus(league, split, onSelectSplit) {
             KBStatusMessage(
                 title = stringResource(R.string.sports_no_standings),
-                message = stringResource(R.string.sports_no_standings_for_league, league.label),
+                message = stringResource(
+                    R.string.sports_no_standings_for_league,
+                    SportsText.leagueDisplayName(league)
+                ),
                 icon = KB_STATUS_ICON_EMPTY,
                 modifier = Modifier.fillMaxSize()
             )
@@ -4324,6 +4546,11 @@ private fun StandingsInitials(entry: StandingEntry) {
 @Composable
 private fun TournamentDetailSheet(
     event: TournamentEvent,
+    reminderRequested: Boolean = false,
+    remindersEnabled: Boolean = true,
+    leagueEnabled: Boolean = true,
+    editingLocked: Boolean = false,
+    onToggleReminder: () -> Unit = {},
     channels: List<IptvChannel>,
     lineupMissing: Boolean,
     matchingDone: Boolean,
@@ -4337,6 +4564,7 @@ private fun TournamentDetailSheet(
     onClose: () -> Unit,
 ) {
     val watchButton = remember { FocusRequester() }
+    val closeButton = remember { FocusRequester() }
     val channel = channels.firstOrNull()
     val backups = channels.drop(1)
     // The game sheet's own explicit D-pad walk, for the same reason: the pills
@@ -4411,7 +4639,9 @@ private fun TournamentDetailSheet(
                         // label the hub already knows is what a viewer reads; a
                         // path it does not know is shown as it came rather than
                         // hidden.
-                        text = (SportsLeagues.byPath(event.league)?.label ?: event.league)
+                        text = SportsLeagues.byPath(event.league)?.let {
+                            SportsText.leagueDisplayName(it)
+                        } ?: event.league
                             .uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         color = KBTextLo
@@ -4425,14 +4655,25 @@ private fun TournamentDetailSheet(
                     // The same invisible stop the game sheet draws (see there):
                     // 1dp and non-interactive, first in the body, so whatever
                     // takes focus in here lands the scroll at the top.
-                    Box(
-                        modifier = Modifier
-                            .size(1.dp)
-                            .focusRequester(topAnchor)
-                            .focusDownTo(backupButtons.firstOrNull() ?: watchButton)
-                            .focusProperties { canFocus = true }
-                            .focusable()
-                    )
+                    if (channel != null || backups.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(1.dp)
+                                .focusRequester(topAnchor)
+                                .focusDownTo(backupButtons.firstOrNull() ?: watchButton)
+                                .focusProperties { canFocus = true }
+                                .focusable()
+                        )
+                    }
+
+                    if (!editingLocked && remindersEnabled && leagueEnabled &&
+                        event.state == GameState.UPCOMING
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.sports_remind_tournament),
+                            onClick = onToggleReminder
+                        )
+                    }
 
                     // Every row is already filtered to the non-blanks, so a stop
                     // with no venue and no note simply draws fewer rows.
@@ -4498,6 +4739,7 @@ private fun TournamentDetailSheet(
                                     // game sheet links its footer by hand.
                                     .focusDownTo(
                                         backupButtons.getOrNull(index + 1)
+                                            ?: reminderFocus
                                             ?: watchButton.takeIf { channel != null }
                                     )
                             ) {
@@ -4515,7 +4757,7 @@ private fun TournamentDetailSheet(
                  // written to fix (see GameDetailSheet). Same remedy: the action
                  // lives outside the scroll container, and Up hands to the LAST
                  // backup pill because the pills are inside it.
-                 if (channel != null) {
+                 if (channel != null && SportsDetailRules.watchOffered(event)) {
                      KBCard(
                          // The whole ordered list, head first - the same
                          // launch a matched card takes.
@@ -4529,7 +4771,10 @@ private fun TournamentDetailSheet(
                              .focusUpTo(backupButtons.lastOrNull())
                      ) {
                          WatchButtonLabel(
-                             label = SportsDetailRules.watchLabel(true),
+                             label = SportsDetailRules.watchLabel(
+                                 true,
+                                 channelName = channel.displayName.ifBlank { channel.name }
+                             ),
                              enabled = true
                          )
                      }
@@ -4565,8 +4810,8 @@ private fun TournamentDetailSheet(
                         }
                     }
                     // Not focusable: a disabled action must not be a D-pad
-                    // stop. It carries the reason instead of the action's name,
-                    // from the same shared rule the game sheet uses.
+                    // stop. A final/far-upcoming tournament shows its status
+                    // instead of a Watch that would launch unrelated programming.
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4578,7 +4823,11 @@ private fun TournamentDetailSheet(
                         )
                     ) {
                         WatchButtonLabel(
-                            label = SportsDetailRules.watchLabel(false, lineupMissing, matchingDone),
+                            label = if (channel != null) {
+                                SportsDetailRules.statusLine(event, rememberUse24HourClock())
+                            } else {
+                                SportsDetailRules.watchLabel(false, lineupMissing, matchingDone)
+                            },
                             enabled = false
                         )
                     }
@@ -4620,7 +4869,12 @@ private fun GameDetailSheet(
     game: SportsGame,
     /** Whether this game has its own reminder armed (audit: sports F3). */
     reminderRequested: Boolean = false,
+    remindersEnabled: Boolean = true,
+    leagueEnabled: Boolean = true,
+    editingLocked: Boolean = false,
     onToggleReminder: () -> Unit = {},
+    favoriteKeys: Set<String> = emptySet(),
+    onToggleFavorite: (SportsTeam, Boolean) -> Unit = { _, _ -> },
     channels: List<IptvChannel>,
     lineupMissing: Boolean,
     matchingDone: Boolean,
@@ -4643,6 +4897,11 @@ private fun GameDetailSheet(
     onClose: () -> Unit,
 ) {
     val watchButton = remember { FocusRequester() }
+    val reminderFocus = remember { FocusRequester() }
+    val reminderActionable = !editingLocked && remindersEnabled && leagueEnabled
+    val schedulable = listOf(game.away, game.home)
+        .filter { SportsTeamScheduleRules.canOpen(it) }
+    val seasonButtons = remember(schedulable.size) { List(schedulable.size) { FocusRequester() } }
     val channel = channels.firstOrNull()
     val backups = channels.drop(1)
     // One requester per backup pill, so each row can name the row under it. The
@@ -4723,6 +4982,29 @@ private fun GameDetailSheet(
                     overflow = TextOverflow.Ellipsis
                 )
 
+                Text(
+                    text = listOfNotNull(
+                        SportsLeagues.byPath(game.league)?.let { SportsText.leagueDisplayName(it) },
+                        SportsDetailRules.statusLine(game, rememberUse24HourClock()),
+                        game.situation?.takeIf { it.isNotBlank() }
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KBTextLo
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(game.away, game.home).forEach { team ->
+                        val followed = team.favoriteKey in favoriteKeys
+                        KBButton(
+                            label = stringResource(
+                                if (followed) R.string.sports_unfollow else R.string.sports_follow_team
+                            ),
+                            enabled = !editingLocked,
+                            onClick = { onToggleFavorite(team, !followed) }
+                        )
+                    }
+                }
+
                 // Header: away mark + code + record | @ | home mark + code +
                 // record, the card's own sides in a wider plate - and the ball
                 // on the side the feed says has it. The card never marks one,
@@ -4781,10 +5063,22 @@ private fun GameDetailSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        schedulable.forEach { team ->
+                        schedulable.forEachIndexed { index, team ->
                             KBButton(
                                 label = teamLabel(team).uppercase() + " SEASON",
-                                onClick = { onTeamSchedule(team) }
+                                onClick = { onTeamSchedule(team) },
+                                modifier = Modifier
+                                    .focusRequester(seasonButtons[index])
+                                    .focusUpTo(seasonButtons.getOrNull(index - 1))
+                                    .focusDownTo(
+                                        seasonButtons.getOrNull(index + 1)
+                                            ?: statRows.firstOrNull()
+                                            ?: backupButtons.firstOrNull()
+                                            ?: reminderFocus.takeIf {
+                                                reminderActionable && game.state == GameState.UPCOMING
+                                            }
+                                            ?: watchButton.takeIf { channel != null }
+                                    )
                             )
                         }
                     }
@@ -4803,6 +5097,10 @@ private fun GameDetailSheet(
                     backupButtons = backupButtons,
                     statRows = statRows,
                     topAnchor = topAnchor,
+                    reminderFocus = reminderFocus.takeIf {
+                        reminderActionable && game.state == GameState.UPCOMING
+                    },
+                    headerFocus = seasonButtons.lastOrNull(),
                     onManualPick = onManualPick,
                     onPlay = onPlay
                 )
@@ -4816,6 +5114,15 @@ private fun GameDetailSheet(
                 GameReminderRow(
                     requested = reminderRequested,
                     upcoming = game.state == GameState.UPCOMING,
+                    focusRequester = reminderFocus.takeIf {
+                        reminderActionable && game.state == GameState.UPCOMING
+                    },
+                    focusUp = backupButtons.lastOrNull() ?: statRows.lastOrNull()
+                        ?: seasonButtons.lastOrNull() ?: topAnchor,
+                    focusDown = watchButton,
+                    remindersEnabled = remindersEnabled,
+                    leagueEnabled = leagueEnabled,
+                    editingLocked = editingLocked,
                     onToggle = onToggleReminder
                 )
 
@@ -4827,7 +5134,7 @@ private fun GameDetailSheet(
                 // the scroll container it is always laid out, and focusing it on
                 // open cannot scroll the body - which is also why the stats at
                 // the top of the body stay exactly where they are.
-                if (channel != null) {
+                if (channel != null && SportsDetailRules.watchOffered(game)) {
                     KBCard(
                         // The whole ordered list, head first: the one-press path is
                         // the feed the matcher chose, and the rest ride along
@@ -4844,10 +5151,17 @@ private fun GameDetailSheet(
                             .fillMaxWidth()
                             .padding(top = 10.dp)
                             .focusRequester(watchButton)
-                            .focusUpTo(backupButtons.lastOrNull() ?: statRows.lastOrNull())
+                            .focusUpTo(
+                                if (reminderActionable && game.state == GameState.UPCOMING) reminderFocus
+                                else backupButtons.lastOrNull() ?: statRows.lastOrNull()
+                                    ?: seasonButtons.lastOrNull()
+                            )
                     ) {
                         WatchButtonLabel(
-                            label = SportsDetailRules.watchLabel(true),
+                            label = SportsDetailRules.watchLabel(
+                                true,
+                                channelName = channel.displayName.ifBlank { channel.name }
+                            ),
                             enabled = true
                         )
                     }
@@ -4870,7 +5184,6 @@ private fun GameDetailSheet(
                     // ring anywhere and a press did nothing - a dead D-pad until
                     // Back, as the old comment here conceded. CLOSE is visible,
                     // focusable, and the honest action for this sheet.
-                    val closeButton = remember { FocusRequester() }
                     LaunchedEffect(Unit) {
                         var landed = false
                         var attempts = 0
@@ -4893,7 +5206,11 @@ private fun GameDetailSheet(
                         )
                     ) {
                         WatchButtonLabel(
-                            label = SportsDetailRules.watchLabel(false, lineupMissing, matchingDone),
+                            label = if (channel != null) {
+                                SportsDetailRules.statusLine(game, rememberUse24HourClock())
+                            } else {
+                                SportsDetailRules.watchLabel(false, lineupMissing, matchingDone)
+                            },
                             enabled = false
                         )
                     }
@@ -4902,6 +5219,7 @@ private fun GameDetailSheet(
                         modifier = Modifier
                             .padding(top = 8.dp)
                             .focusRequester(closeButton)
+                            .focusUpTo(backupButtons.lastOrNull() ?: topAnchor.takeIf { channel != null })
                     ) {
                         onClose()
                     }
@@ -4953,6 +5271,7 @@ private fun TeamScheduleSheet(
     // The failed branch's RETRY. Defaulted so every old caller still compiles,
     // the same shape the game sheet's `onTeamSchedule` uses.
     onRetry: () -> Unit = {},
+    editingLocked: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     // The season list's landing, the same shape the other card lists use: the
@@ -5018,7 +5337,9 @@ private fun TeamScheduleSheet(
                             // of it the feed actually carries.
                             text = listOfNotNull(
                                 state.team.league?.let { path ->
-                                    SportsLeagues.byPath(path)?.label
+                                    SportsLeagues.byPath(path)?.let {
+                                        SportsText.leagueDisplayName(it)
+                                    }
                                 },
                                 when {
                                     state.loading -> null
@@ -5031,13 +5352,15 @@ private fun TeamScheduleSheet(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    KBButton(
-                        label = if (favorite) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
-                        // Disabled while the season is still reading is wrong -
-                        // following is a local pref and needs no feed - so it is
-                        // always live.
-                        onClick = { onToggleFavorite(!favorite) }
-                    )
+                    if (!editingLocked) {
+                        KBButton(
+                            label = if (favorite) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
+                            // Disabled while the season is still reading is wrong -
+                            // following is a local pref and needs no feed - so it is
+                            // always live.
+                            onClick = { onToggleFavorite(!favorite) }
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     KBButton(
                         label = stringResource(R.string.action_close),
@@ -5309,6 +5632,8 @@ private fun ColumnScope.DetailSheetBody(
      * [focusUpTo]), and the requester has to be the one the sheet declared.
      */
     topAnchor: FocusRequester,
+    reminderFocus: FocusRequester? = null,
+    headerFocus: FocusRequester? = null,
     onManualPick: (IptvChannel) -> Unit,
     onPlay: (List<IptvChannel>) -> Unit,
 ) {
@@ -5330,6 +5655,7 @@ private fun ColumnScope.DetailSheetBody(
                 .focusDownTo(statRows.firstOrNull() ?: backupButtons.firstOrNull())
                 .focusProperties { canFocus = true }
                 .focusable()
+                .focusUpTo(headerFocus)
         )
 
         // The stats are the TOP of the scroll now, not part of the pinned
@@ -5414,7 +5740,7 @@ private fun ColumnScope.DetailSheetBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(backupButtons[index])
-                        .focusDownTo(backupButtons.getOrNull(index + 1))
+                        .focusDownTo(backupButtons.getOrNull(index + 1) ?: reminderFocus)
                         .then(
                             if (index == 0) Modifier.focusUpTo(statRows.lastOrNull() ?: topAnchor)
                             else Modifier
@@ -5711,6 +6037,8 @@ private fun LeagueTogglesPanel(
     onToggleReminders: (Boolean) -> Unit,
     onMove: (String, Int) -> Unit,
     onClearMemory: () -> Unit,
+    onOpenFavorites: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     // Handed to the first row, so opening the panel puts focus INSIDE it
@@ -5890,6 +6218,8 @@ private fun LeagueTogglesPanel(
                 color = KBTextLo
             )
             ClearMemoryRow(onClear = onClearMemory)
+            KBButton(label = stringResource(R.string.sports_favorites_manager), onClick = onOpenFavorites)
+            KBButton(label = stringResource(R.string.sports_armed_reminders), onClick = onOpenReminders)
 
             KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
@@ -5917,11 +6247,15 @@ private fun LeagueToggleRow(
         // The toggle keeps the row's whole width minus the two move stops, as
         // it had before they existed - and it is still the row's first focus
         // target, which is what focus on open lands on.
-        KBCard(
+                        KBCard(
             onClick = { onToggle(!checked) },
             shape = KBShapeRow,
             modifier = Modifier
                 .weight(1f)
+                .semantics {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(checked)
+                }
                 .then(
                     if (focusRequester != null) Modifier.focusRequester(focusRequester)
                     else Modifier
@@ -5936,7 +6270,7 @@ private fun LeagueToggleRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = league.label,
+                    text = SportsText.leagueDisplayName(league),
                     style = MaterialTheme.typography.bodyMedium,
                     color = KBTextHi
                 )
@@ -6036,7 +6370,16 @@ private fun ReminderToggleRow(
     checked: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
-    KBCard(onClick = { onToggle(!checked) }, shape = KBShapeRow, modifier = Modifier.fillMaxWidth()) {
+    KBCard(
+        onClick = { onToggle(!checked) },
+        shape = KBShapeRow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            }
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -6077,8 +6420,36 @@ private fun ReminderToggleRow(
 private fun GameReminderRow(
     requested: Boolean,
     upcoming: Boolean,
+    focusRequester: FocusRequester? = null,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
+    remindersEnabled: Boolean = true,
+    leagueEnabled: Boolean = true,
+    editingLocked: Boolean = false,
     onToggle: () -> Unit,
 ) {
+    // Entry points to reminder editing are hidden on a kids profile.
+    if (editingLocked) return
+    if (!leagueEnabled) {
+        Text(
+            text = stringResource(R.string.sports_turn_on_a_league_to_see_its),
+            style = MaterialTheme.typography.bodySmall,
+            color = KBTextLo,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
+    if (!remindersEnabled) {
+        Text(
+            text = stringResource(R.string.sports_notify_me_when_followed_teams_play),
+            style = MaterialTheme.typography.bodySmall,
+            color = KBTextLo,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
     if (!upcoming) {
         // Not a D-pad stop: there is nothing to press, and a focusable row that
         // does nothing is worse than a line of text saying so.
@@ -6095,7 +6466,16 @@ private fun GameReminderRow(
         )
         return
     }
-    KBCard(onClick = onToggle, focusedScale = KBFocusRow, shape = KBShapeRow, modifier = Modifier.fillMaxWidth()) {
+    KBCard(
+        onClick = onToggle,
+        focusedScale = KBFocusRow,
+        shape = KBShapeRow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusUpTo(focusUp)
+            .focusDownTo(focusDown)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -6168,6 +6548,116 @@ private fun ClearMemoryRow(onClear: () -> Unit) {
                     .background(if (cleared) KBAccent else KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun FavoritesManagerDialog(
+    favoriteKeys: Set<String>,
+    teams: Map<String, com.kennyb1201.kbstream.data.sports.SportsTeam>,
+    editingLocked: Boolean,
+    onUnfollow: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        KBDialogPanel(title = stringResource(R.string.sports_favorites_manager), width = 460.dp) {
+            Text(
+                text = stringResource(R.string.sports_followed_teams),
+                style = MaterialTheme.typography.labelLarge,
+                color = KBTextLo
+            )
+            if (favoriteKeys.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.sports_no_followed_teams),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KBTextLo
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    favoriteKeys.sorted().forEach { key ->
+                        val team = teams[key]
+                        val name = team?.let { it.displayName.ifBlank { it.abbreviation } }
+                            ?.takeIf { it.isNotBlank() } ?: key
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = KBTextHi,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KBButton(
+                                label = stringResource(R.string.sports_unfollow),
+                                enabled = !editingLocked,
+                                onClick = { onUnfollow(key) }
+                            )
+                        }
+                    }
+                }
+            }
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
+        }
+    }
+}
+
+@Composable
+private fun RemindersDialog(
+    requests: Set<String>,
+    names: Map<String, String>,
+    editingLocked: Boolean,
+    onCancel: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        KBDialogPanel(title = stringResource(R.string.sports_armed_reminders), width = 460.dp) {
+            if (requests.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.sports_no_armed_reminders),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KBTextLo
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    requests.sorted().forEach { id ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = names[id] ?: id,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = KBTextHi,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KBButton(
+                                label = stringResource(R.string.sports_cancel_reminder),
+                                enabled = !editingLocked,
+                                onClick = { onCancel(id) }
+                            )
+                        }
+                    }
+                }
+            }
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
     }
 }

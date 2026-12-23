@@ -46,9 +46,17 @@ internal object HomeCatalogSnapshot {
      */
     private const val MAX_RAILS = 32
 
-    /** The scope key: one profile's ceiling is the other's poison. */
-    fun scopeOf(profileId: String, kidsCeiling: Boolean): String =
-        "$profileId|kids=$kidsCeiling"
+    /** The scope key: profile, numeric ceiling and app language all change the answer. */
+    fun scopeOf(
+        profileId: String,
+        kidsCeiling: Boolean,
+        ceiling: Int? = null,
+        languageTag: String = "en"
+    ): String {
+        val base = "$profileId|kids=$kidsCeiling|ceil=${if (kidsCeiling) ceiling ?: 0 else 0}"
+        val language = languageTag.trim().lowercase().ifBlank { "en" }
+        return if (language == "en") base else "$base|lang=$language"
+    }
 
     /**
      * The rails last written for [scope], or empty when there is none.

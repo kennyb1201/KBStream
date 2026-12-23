@@ -48,6 +48,7 @@ import com.kennyb1201.kbstream.data.sports.TeamVariants
 import com.kennyb1201.kbstream.data.sports.TheSportsDbClient
 import com.kennyb1201.kbstream.data.sports.TournamentEvent
 import com.kennyb1201.kbstream.data.sports.involvesFavorite
+import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.work.SportsNotificationWorker
@@ -287,18 +288,45 @@ class SportsHubViewModel @Inject constructor(
      */
     val favoritesSection: StateFlow<LeagueSection> =
         combine(_sections, _favoriteTeamKeys) { sections, keys ->
+            val followedLeagues = keys.mapNotNullTo(HashSet()) { key ->
+                key.takeIf { it.contains(':') }?.substringBefore(':')
+            }
+            val ownFailed = sections.any { section ->
+                section.failed && (
+                    section.league.path in followedLeagues ||
+                        section.games.any { it.involvesFavorite(keys) }
+                    )
+            }
             LeagueSection(
                 league = SportsLeagues.FAVORITES,
                 games = if (keys.isEmpty()) {
                     emptyList()
                 } else {
                     sections.flatMap { it.games }.filter { it.involvesFavorite(keys) }
-                }
+                },
+                failed = ownFailed,
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = LeagueSection(SportsLeagues.FAVORITES)
+        )
+
+    /**
+     * Batch F1: the LIVE tab, aggregating live games across enabled leagues,
+     * favorites-first then the viewer's league order.
+     */
+    val liveSection: StateFlow<LeagueSection> =
+        combine(_sections, _favoriteTeamKeys, _leagueOrder) { sections, keys, order ->
+            SportsLiveTabRules.liveSection(
+                sections = sections,
+                favoriteKeys = keys,
+                leagueOrder = SportsLeagues.ordered(order).map { it.path },
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = LeagueSection(SportsLeagues.LIVE)
         )
 
     /**
@@ -363,6 +391,7 @@ class SportsHubViewModel @Inject constructor(
 
     /** Writes the reminder toggle and re-arms (or cancels) the periodic round. */
     fun setGameReminders(enabled: Boolean) {
+        if (_editingLocked.value) return
         AppPreferences.setSportsGameReminders(getApplication(), enabled)
         _gameReminders.value = enabled
         SportsNotificationWorker.syncScheduleForPrefs(getApplication())
@@ -393,10 +422,23 @@ class SportsHubViewModel @Inject constructor(
      * last request (with nobody followed) is what cancels it.
      */
     fun toggleGameReminder(game: SportsGame) {
+        toggleReminder(game.id, game.league, game.dateMs)
+    }
+
+    /** Batch F3: the tournament twin of [toggleGameReminder]. */
+    fun toggleTournamentReminder(event: TournamentEvent) {
+        toggleReminder(event.id, event.league, event.dateMs)
+    }
+
+    private fun toggleReminder(id: String, league: String, dateMs: Long) {
+        if (_editingLocked.value) return
         val app = getApplication<android.app.Application>()
+        // Master off or league disabled would silently void the request.
+        if (!AppPreferences.getSportsGameReminders(app)) return
+        if (league !in AppPreferences.getSportsEnabledLeagues(app)) return
         val prefs = SportsReminderStore.prefsFor(app)
-        val wanted = game.id !in _gameReminderRequests.value
-        SportsReminderStore.setRequested(prefs, game.id, game.dateMs, wanted)
+        val wanted = id !in _gameReminderRequests.value
+        SportsReminderStore.setRequested(prefs, id, dateMs, wanted)
         _gameReminderRequests.value = SportsReminderStore.loadRequested(prefs).keys.toSet()
         SportsNotificationWorker.syncScheduleForPrefs(app)
         if (wanted) {
@@ -406,6 +448,16 @@ class SportsHubViewModel @Inject constructor(
             // because the tick just went by.
             SportsNotificationWorker.enqueueImmediate(app)
         }
+    }
+
+    /** Batch F3: cancels one armed reminder from the reminder list. */
+    fun cancelGameReminder(id: String) {
+        if (_editingLocked.value) return
+        val app = getApplication<android.app.Application>()
+        val prefs = SportsReminderStore.prefsFor(app)
+        SportsReminderStore.setRequested(prefs, id, 0L, false)
+        _gameReminderRequests.value = SportsReminderStore.loadRequested(prefs).keys.toSet()
+        SportsNotificationWorker.syncScheduleForPrefs(app)
     }
 
     /**
@@ -656,6 +708,24 @@ class SportsHubViewModel @Inject constructor(
     private val _sectionsPending = MutableStateFlow(false)
     val sectionsPending: StateFlow<Boolean> = _sectionsPending.asStateFlow()
 
+    /** Batch E6: a refresh over existing cards is running. */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /** Batch E6: the last refresh failed over cached cards, so they are stale. */
+    private val _refreshFailedOverData = MutableStateFlow(false)
+    val refreshFailedOverData: StateFlow<Boolean> = _refreshFailedOverData.asStateFlow()
+
+    /** Incremented on a profile switch so screen-local sheet/search state resets. */
+    private val _profileRevision = MutableStateFlow(0)
+    val profileRevision: StateFlow<Int> = _profileRevision.asStateFlow()
+
+    /** True on a kids profile: league/favorite/reminder editing is locked. */
+    private val _editingLocked = MutableStateFlow(
+        ProfileManager.activeProfile.value?.kidsMaxAge != null
+    )
+    val editingLocked: StateFlow<Boolean> = _editingLocked.asStateFlow()
+
     /**
      * The guide-source set [guideIndexCache] was built against.
      *
@@ -743,8 +813,10 @@ class SportsHubViewModel @Inject constructor(
         // scoreboard), and serializing them added the lineup's whole read to the
         // time before the first card could be matched. See [channelsJob].
         prewarmLineup()
+        restorePlace()
         refresh()
         observeProfileSwitches()
+        observeSportsPrefs()
         observeGuideImports()
     }
 
@@ -831,17 +903,115 @@ class SportsHubViewModel @Inject constructor(
         viewModelScope.launch {
             var first = true
             var lastProfileId: String? = null
+            var lastIdentity: String? = null
             ProfileManager.activeProfile.collect { profile ->
+                val id = profile?.id
+                val identity = sportsProfileIdentity(
+                    id,
+                    profile?.kidsMaxAge,
+                    profile?.kidsLockLiveTv == true,
+                )
                 if (first) {
                     first = false
-                    lastProfileId = profile?.id
+                    lastProfileId = id
+                    lastIdentity = identity
+                    _editingLocked.value = profile?.kidsMaxAge != null
                     return@collect
                 }
-                if (profile?.id == lastProfileId) return@collect
-                lastProfileId = profile?.id
-                Log.d("SPORTS_VM", "profile switched -> ${profile?.id ?: "legacy"}")
-                onProfileSwitched()
+                if (id != lastProfileId) {
+                    lastProfileId = id
+                    lastIdentity = identity
+                    Log.d("SPORTS_VM", "profile switched -> ${id ?: "legacy"}")
+                    onProfileSwitched()
+                    return@collect
+                }
+                if (identity != lastIdentity) {
+                    lastIdentity = identity
+                    onKidsIdentityChanged(profile?.kidsMaxAge != null)
+                }
             }
+        }
+    }
+
+    /**
+     * Watches synced and local sports preferences. A change synced from another
+     * device is applied to the open hub without process death.
+     */
+    private fun observeSportsPrefs() {
+        viewModelScope.launch {
+            var first = true
+            PrefsPayloadApplier.revision.collect {
+                if (first) {
+                    first = false
+                    return@collect
+                }
+                val app = getApplication<Application>()
+                val enabled = AppPreferences.getSportsEnabledLeagues(app)
+                val order = AppPreferences.getSportsLeagueOrder(app)
+                val favorites = AppPreferences.getSportsFavoriteTeams(app)
+                val reminders = AppPreferences.getSportsGameReminders(app)
+                val requests = SportsReminderStore.loadRequested(SportsReminderStore.prefsFor(app)).keys.toSet()
+                val leaguesChanged = enabled != _enabledLeagues.value || order != _leagueOrder.value
+                _enabledLeagues.value = enabled
+                _leagueOrder.value = order
+                _favoriteTeamKeys.value = favorites
+                _gameReminders.value = reminders
+                _gameReminderRequests.value = requests
+                SportsNotificationWorker.syncScheduleForPrefs(app)
+                val storedPlace = AppPreferences.getSportsPlaceLeague(app)
+                val storedDay = AppPreferences.getSportsPlaceDay(app)
+                val storedView = AppPreferences.getSportsPlaceView(app)
+                val placeChanged = storedPlace != _selectedLeaguePath.value.orEmpty() ||
+                    storedDay != _selectedDay.value ||
+                    storedView != _view.value.name
+                var dayChanged = false
+                if (placeChanged) {
+                    val beforeDay = _selectedDay.value
+                    restorePlace()
+                    dayChanged = beforeDay != _selectedDay.value
+                }
+                if (leaguesChanged) {
+                    val valid = _selectedLeaguePath.value
+                    if (valid != null && valid != SportsLeagues.FAVORITES_PATH &&
+                        leagues.none { it.path == valid }
+                    ) {
+                        _selectedLeaguePath.value = null
+                    }
+                    refresh()
+                } else if (dayChanged) {
+                    refresh()
+                } else {
+                    if (placeChanged) ensureStandings()
+                    syncLivePoll()
+                }
+            }
+        }
+    }
+
+    /**
+     * A same-profile edit to kids mode (the kids-lock toggle) changes the
+     * visible channel set immediately, and re-gates the match state.
+     */
+    private fun onKidsIdentityChanged(locked: Boolean) {
+        _editingLocked.value = locked
+        _profileRevision.value++
+        subsetMatchJob?.cancel()
+        subsetMatchJob = null
+        subsetPassStarted = false
+        SportsMatchSeed.clear(getApplication())
+        sportsPrewarm.evict()
+        guideIndexCache = null
+        guideIndexSourceKey = null
+        dropChannelCaches()
+        prewarmedAdopted = false
+        lastMatchKey = null
+        lastMatchLineupGeneration = -1
+        lastMatchGuideGeneration = -1
+        _matches.value = emptyMap()
+        _matchingDone.value = false
+        val sections = _sections.value
+        if (sections.isNotEmpty()) {
+            viewModelScope.launch { resolveMatches(sections) }
         }
     }
 
@@ -874,8 +1044,7 @@ class SportsHubViewModel @Inject constructor(
         _gameReminderRequests.value = SportsReminderStore.loadRequested(
             SportsReminderStore.prefsFor(app)
         ).keys.toSet()
-        _selectedLeaguePath.value = null
-        _view.value = LeagueView.GAMES
+        restorePlace()
         _standings.value = emptyMap()
         _standingsLoading.value = emptySet()
         _standingsFailed.value = emptySet()
@@ -883,6 +1052,25 @@ class SportsHubViewModel @Inject constructor(
         _divisionStandings.value = emptyMap()
         _divisionStandingsLoading.value = emptySet()
         _divisionStandingsFailed.value = emptySet()
+        // Complete reset: nothing from the outgoing profile may survive into the
+        // incoming profile's fetch, sheet, scroll, search or match state.
+        _editingLocked.value = ProfileManager.activeProfile.value?.kidsMaxAge != null
+        _profileRevision.value++
+        _sections.value = emptyList()
+        refreshBaseSections = emptyList()
+        lastMatchKey = null
+        lastMatchLineupGeneration = -1
+        lastMatchGuideGeneration = -1
+        detailRequest = null
+        detailJob?.cancel()
+        detailJob = null
+        _detailSummary.value = null
+        teamScheduleJob?.cancel()
+        teamScheduleJob = null
+        _teamSchedule.value = null
+        _isLoading.value = true
+        _sectionsPending.value = false
+        forgetHubScroll()
         // No return to answer for: this hub is being rebuilt, not resumed.
         pollPaused = false
         livePollJob?.cancel()
@@ -916,6 +1104,7 @@ class SportsHubViewModel @Inject constructor(
         // on its conference table rather than on a division document it may not
         // even publish.
         _standingsSplit.value = StandingsSplit.CONFERENCE
+        savePlace()
         if (_view.value == LeagueView.STANDINGS) ensureStandings()
         syncLivePoll()
     }
@@ -939,6 +1128,7 @@ class SportsHubViewModel @Inject constructor(
         val next = SportsDayRules.clamp(offset)
         if (next == _selectedDay.value) return
         _selectedDay.value = next
+        savePlace()
         refreshGeneration++
         subsetMatchJob?.cancel()
         subsetMatchJob = null
@@ -1032,7 +1222,48 @@ class SportsHubViewModel @Inject constructor(
     fun setView(view: LeagueView) {
         if (view == LeagueView.STANDINGS && !selectedLeagueHasStandings()) return
         _view.value = view
+        savePlace()
         if (view == LeagueView.STANDINGS) ensureStandings()
+    }
+
+    /** Batch F4: saves the current hub place for this profile (synced). */
+    private fun savePlace() {
+        AppPreferences.setSportsPlace(
+            getApplication(),
+            _selectedLeaguePath.value.orEmpty(),
+            _view.value.name,
+            _selectedDay.value,
+        )
+    }
+
+    /**
+     * Batch F4: restores the profile's hub place. A day saved before today's
+     * local midnight expires to Today; a tab that no longer exists falls back
+     * to null so the screen picks Favorites/first enabled as usual.
+     */
+    private fun restorePlace() {
+        val app = getApplication<Application>()
+        val today = java.time.LocalDate.now().toString()
+        val stamp = AppPreferences.getSportsPlaceDayStamp(app)
+        _selectedDay.value = if (stamp == today) {
+            SportsDayRules.clamp(AppPreferences.getSportsPlaceDay(app))
+        } else {
+            SportsDayRules.TODAY
+        }
+        val path = AppPreferences.getSportsPlaceLeague(app)
+        _selectedLeaguePath.value = path.takeIf {
+            it == SportsLeagues.FAVORITES_PATH ||
+                it == SportsLeagues.LIVE_PATH ||
+                it in _enabledLeagues.value
+        }
+        val restoredView = AppPreferences.getSportsPlaceView(app)
+        _view.value = if (restoredView == LeagueView.STANDINGS.name &&
+            selectedLeagueHasStandings()
+        ) {
+            LeagueView.STANDINGS
+        } else {
+            LeagueView.GAMES
+        }
     }
 
     private fun selectedLeagueHasStandings(): Boolean =
@@ -1126,10 +1357,17 @@ class SportsHubViewModel @Inject constructor(
      * game-card logic, so they are fetched on their own and never on the
      * scoreboard's clock.
      */
-    private fun ensureStandings() {
+    private fun ensureStandings(force: Boolean = false) {
         val path = _selectedLeaguePath.value ?: return
         if (!selectedLeagueHasStandings()) return
-        if (_standings.value.containsKey(path) || path in _standingsLoading.value) return
+        ensureStandingsFor(path, force)
+    }
+
+    /** One league's conference table, for the selected tab and a forced refresh alike. */
+    private fun ensureStandingsFor(path: String, force: Boolean = false) {
+        if (SportsLeagues.byPath(path)?.hasStandings != true) return
+        if (path in _standingsLoading.value) return
+        if (!force && _standings.value.containsKey(path)) return
         _standingsLoading.value = _standingsLoading.value + path
         viewModelScope.launch {
             // The repository already holds a 6-hour cache; this is a network hop
@@ -1138,9 +1376,9 @@ class SportsHubViewModel @Inject constructor(
             val tsdbLeague = SportsLeagues.byPath(path)?.takeIf { it.isTheSportsDb }
             val groups = withContext(Dispatchers.IO) {
                 if (tsdbLeague != null) {
-                    theSportsDb.standings(theSportsDbKey(), tsdbLeague)
+                    theSportsDb.standings(theSportsDbKey(), tsdbLeague, force = force)
                 } else {
-                    espn.standings(path)
+                    espn.standings(path, force = force)
                 }
             }
             // Best record first, whichever order ESPN sent: the NBA's document
@@ -1179,14 +1417,21 @@ class SportsHubViewModel @Inject constructor(
      * A `tsdb:` league never asks: no division table exists there, and
      * [SportsLeague.hasDivisions] is false for those leagues anyway.
      */
-    private fun ensureDivisionStandings() {
+    private fun ensureDivisionStandings(force: Boolean = false) {
         val path = _selectedLeaguePath.value ?: return
         if (!selectedLeagueHasDivisions()) return
-        if (_divisionStandings.value.containsKey(path) || path in _divisionStandingsLoading.value) return
+        ensureDivisionStandingsFor(path, force)
+    }
+
+    /** One league's division table, for the split's league and a forced refresh alike. */
+    private fun ensureDivisionStandingsFor(path: String, force: Boolean = false) {
+        if (SportsLeagues.byPath(path)?.hasDivisions != true) return
+        if (path in _divisionStandingsLoading.value) return
+        if (!force && _divisionStandings.value.containsKey(path)) return
         _divisionStandingsLoading.value = _divisionStandingsLoading.value + path
         viewModelScope.launch {
             val groups = withContext(Dispatchers.IO) {
-                espn.standings(path, divisions = true)
+                espn.standings(path, divisions = true, force = force)
             }
             // Ranked by the same rule as the conference table, so a division
             // reads best-record-first like every other table (and by points for
@@ -1231,6 +1476,7 @@ class SportsHubViewModel @Inject constructor(
      * on different teams must not both start from the same snapshot.
      */
     fun setTeamFavorite(team: SportsTeam, favorite: Boolean) {
+        if (_editingLocked.value) return
         _favoriteTeamKeys.value = AppPreferences.setSportsTeamFavorite(
             getApplication(),
             team.favoriteKey,
@@ -1244,6 +1490,18 @@ class SportsHubViewModel @Inject constructor(
         // teams' leagues, so following a team whose game is already in play
         // used to arm nothing (stale score until a tab switch), and
         // unfollowing the last live team left the 30 s loop fetching it.
+        syncLivePoll()
+    }
+
+    /** Batch F2: unfollow by favorite key (favorites manager, including disabled leagues). */
+    fun setFavoriteKey(key: String, favorite: Boolean) {
+        if (_editingLocked.value) return
+        _favoriteTeamKeys.value = AppPreferences.setSportsTeamFavorite(
+            getApplication(),
+            key,
+            favorite
+        )
+        SportsNotificationWorker.syncScheduleForPrefs(getApplication())
         syncLivePoll()
     }
 
@@ -1268,20 +1526,30 @@ class SportsHubViewModel @Inject constructor(
         // The team as tapped, so the sheet has its colours, crest and name before
         // the first byte of the season arrives.
         _teamSchedule.value = TeamScheduleState(team = team, loading = true)
+        val isTsdb = leaguePath.startsWith(SportsLeagues.THESPORTSDB_PATH_PREFIX)
         teamScheduleJob = viewModelScope.launch {
             val games = runCatchingCancellable {
-                espn.teamSchedule(leaguePath, teamId)
+                if (isTsdb) {
+                    theSportsDb.teamSchedule(theSportsDbKey(), teamId)
+                } else {
+                    espn.teamSchedule(leaguePath, teamId)
+                }
             }.getOrDefault(emptyList())
             // A second team opened, or the sheet was closed, while this read was
             // in flight: its answer belongs to a sheet that no longer exists.
             if (_teamSchedule.value?.team?.favoriteKey != team.favoriteKey) return@launch
+            val failed = games.isEmpty() && if (isTsdb) {
+                theSportsDb.lastTeamScheduleFailed(teamId, theSportsDbKey())
+            } else {
+                espn.lastTeamScheduleFailed(leaguePath, teamId)
+            }
             _teamSchedule.value = TeamScheduleState(
                 team = team,
                 games = games,
                 loading = false,
                 // An empty season is a real answer (the offseason); a FAILED read
                 // is the only thing the sheet draws as an error.
-                failed = games.isEmpty() && espn.lastTeamScheduleFailed(leaguePath, teamId),
+                failed = failed,
             )
         }
     }
@@ -1316,6 +1584,7 @@ class SportsHubViewModel @Inject constructor(
     }
 
     fun setLeagueEnabled(path: String, enabled: Boolean) {
+        if (_editingLocked.value) return
         AppPreferences.setSportsLeagueEnabled(getApplication(), path, enabled)
         _enabledLeagues.value = AppPreferences.getSportsEnabledLeagues(getApplication())
         if (enabled) _selectedLeaguePath.value = path
@@ -1335,6 +1604,7 @@ class SportsHubViewModel @Inject constructor(
      * a preference.
      */
     fun moveLeague(path: String, delta: Int) {
+        if (_editingLocked.value) return
         val full = SportsLeagues.ordered(_leagueOrder.value).map { it.path }.toMutableList()
         val from = full.indexOf(path)
         if (from < 0) return
@@ -1421,6 +1691,7 @@ class SportsHubViewModel @Inject constructor(
         subsetMatchJob?.cancel()
         subsetMatchJob = null
         subsetPassStarted = false
+        _matchingDone.value = false
         refreshGeneration++
         val generation = refreshGeneration
         // The tick is stopped for the duration of the full load, and re-aimed at
@@ -1441,6 +1712,9 @@ class SportsHubViewModel @Inject constructor(
             livePollJob = null
             return
         }
+        val hadSections = _sections.value.isNotEmpty()
+        _refreshing.value = hadSections
+        _refreshFailedOverData.value = false
         refreshBaseSections = _sections.value
         refreshStartedAtElapsed = SystemClock.elapsedRealtime()
         refreshFirstSectionRecorded = false
@@ -1469,11 +1743,34 @@ class SportsHubViewModel @Inject constructor(
                 subsetMatchJob?.cancelAndJoin()
                 subsetMatchJob = null
                 _sections.value = fetched
+                PerfTrace.recordCount(
+                    "sports.live.count",
+                    (fetched.sumOf { section ->
+                        section.games.count { it.state == GameState.LIVE } +
+                            section.tournaments.count { it.state == GameState.LIVE }
+                    }).toLong()
+                )
+                PerfTrace.recordCount("sports.favorites.count", _favoriteTeamKeys.value.size.toLong())
+                _refreshFailedOverData.value = hadSections && fetched.any { it.failed }
                 adoptLegacyFavoriteKeys(fetched)
                 _isLoading.value = false
                 _sectionsPending.value = false
                 resolveMatches(fetched)
-                if (force) refreshDetailSummary(force = true)
+                if (force) {
+                    refreshDetailSummary(force = true)
+                    // A forced refresh re-fetches every enabled league's held
+                    // standings, not only the selected tab's.
+                    leagues.filter { it.hasStandings }.forEach { league ->
+                        _standingsLoading.value = _standingsLoading.value - league.path
+                        _standingsFailed.value = _standingsFailed.value - league.path
+                        ensureStandingsFor(league.path, force = true)
+                    }
+                    leagues.filter { it.hasDivisions }.forEach { league ->
+                        _divisionStandingsLoading.value = _divisionStandingsLoading.value - league.path
+                        _divisionStandingsFailed.value = _divisionStandingsFailed.value - league.path
+                        ensureDivisionStandingsFor(league.path, force = true)
+                    }
+                }
                 // The selection's live set may have moved with this refresh, so the
                 // tick is re-aimed from the fresh sections. A forced refresh's first
                 // beat is immediate so a failed or racing round trip is corrected
@@ -1483,6 +1780,7 @@ class SportsHubViewModel @Inject constructor(
                 if (generation == refreshGeneration) {
                     _isLoading.value = false
                     _sectionsPending.value = false
+                    _refreshing.value = false
                 }
             }
         }
@@ -1558,6 +1856,7 @@ class SportsHubViewModel @Inject constructor(
         // somebody else's game still live has nothing for this tab (see
         // [SportsLivePollRules.hasFavoriteLive]).
         val favoritesOnly = _selectedLeaguePath.value == SportsLeagues.FAVORITES_PATH
+        val liveOnly = _selectedLeaguePath.value == SportsLeagues.LIVE_PATH
         val favoriteKeys = _favoriteTeamKeys.value
         val paths = SportsLivePollRules.liveLeagues(
             sections = _sections.value,
@@ -1572,15 +1871,37 @@ class SportsHubViewModel @Inject constructor(
             // the selected tab's own rule would not pick it.
             sheetLeaguePath = detailRequest?.first,
         )
-        if (paths.isEmpty()) return
+        if (paths.isEmpty()) {
+            // No live game now, but a future kickoff still arms the loop so the
+            // card flips UPCOMING -> LIVE without a manual refresh.
+            val wait = SportsLivePollRules.delayUntilNextStartMs(
+                sections = _sections.value,
+                paths = if (favoritesOnly || liveOnly) {
+                    _sections.value.map { it.league.path }
+                } else {
+                    listOfNotNull(_selectedLeaguePath.value)
+                },
+                nowMs = System.currentTimeMillis(),
+                favoriteKeys = favoriteKeys,
+                favoritesOnly = favoritesOnly,
+            ) ?: return
+            if (wait <= 0L) return
+        }
         PollerRegistry.start(POLLER)
         livePollJob = viewModelScope.launch {
-            var firstBeatImmediate = immediateFirstBeat
+            val armedDay = SportsDayRules.localDay(System.currentTimeMillis())
+            var sleepMs = if (immediateFirstBeat) 0L else SportsLivePollRules.POLL_INTERVAL_MS
             while (isActive) {
-                if (!firstBeatImmediate) {
-                    delay(SportsLivePollRules.POLL_INTERVAL_MS)
+                if (sleepMs > 0L) delay(sleepMs)
+                // Midnight rollover: Today must never keep showing yesterday.
+                if (SportsDayRules.localDay(System.currentTimeMillis()) != armedDay) {
+                    if (_selectedDay.value == SportsDayRules.TODAY) {
+                        refresh()
+                    } else {
+                        setDay(SportsDayRules.TODAY)
+                    }
+                    return@launch
                 }
-                firstBeatImmediate = false
                 // A beat nobody can see costs a request and buys nothing (spec
                 // 2026-12-08). With the app in the background or a film playing
                 // the tick parks: no fetch, and the diagnostics paste says
@@ -1616,7 +1937,10 @@ class SportsHubViewModel @Inject constructor(
                 // A failed poll keeps the last good scores (the repository hands
                 // back its cache) and simply tries again on the next beat - never
                 // an error card from a background poll.
-                if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly, keys)) continue
+                if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly || liveOnly, keys)) {
+                    sleepMs = SportsLivePollRules.POLL_INTERVAL_MS
+                    continue
+                }
                 // Nothing in play and no kickoff inside the arm. This used to
                 // END the loop, and that was the doubleheader bug: game 1 goes
                 // final, game 2 tips off forty minutes later, and a hub left
@@ -1639,7 +1963,7 @@ class SportsHubViewModel @Inject constructor(
                 // the empty-sections case, and never a null in the wait.
                 val waitMs = SportsLivePollRules.delayUntilNextStartMs(
                     sections = _sections.value,
-                    paths = if (favoritesOnly) {
+                    paths = if (favoritesOnly || liveOnly) {
                         _sections.value.map { it.league.path }
                     } else {
                         listOfNotNull(_selectedLeaguePath.value)
@@ -1650,7 +1974,9 @@ class SportsHubViewModel @Inject constructor(
                     favoriteKeys = keys,
                     favoritesOnly = favoritesOnly,
                 ) ?: break
-                delay(waitMs)
+                val untilMidnight = SportsDayRules.msUntilMidnight(System.currentTimeMillis())
+                sleepMs = 0L
+                delay(minOf(waitMs, untilMidnight).coerceAtLeast(1_000L))
             }
         }
     }
@@ -1866,24 +2192,37 @@ class SportsHubViewModel @Inject constructor(
         }
         _isLoading.value = false
         val landedSections = merged.filter { it.league.path in landedPaths }
-        paintPartialSeed(generation, day, landedSections)
+        paintPartialSeed(generation, day, merged)
         if (allLanded) return
         // When the selected league has landed, its visible-first phase can
         // match while the remaining leagues are still in flight. A subset pass
-        // never files and never sets _matchingDone.
+        // never files and never sets _matchingDone. Favorites is the default
+        // tab, so its followed teams' games in landed leagues must lead too.
+        val favoriteKeys = _favoriteTeamKeys.value
         val selected = effectiveSelectedPath(
             selectedPath = _selectedLeaguePath.value,
             leagues = leagues,
-            favoriteKeys = _favoriteTeamKeys.value,
+            favoriteKeys = favoriteKeys,
         )
-        if (selected == null || selected == SportsLeagues.FAVORITES_PATH) return
-        if (selected !in landedPaths) return
-        val ready = landedSections.filter { it.league.path == selected }
+        val ready = when {
+            selected == SportsLeagues.FAVORITES_PATH -> landedSections.map { section ->
+                section.copy(
+                    games = section.games.filter { it.involvesFavorite(favoriteKeys) },
+                    tournaments = emptyList(),
+                )
+            }.filter { it.games.isNotEmpty() }
+            selected != null && selected in landedPaths ->
+                landedSections.filter { it.league.path == selected }
+            else -> emptyList()
+        }
         if (ready.isEmpty()) return
         if (subsetPassStarted) return
         subsetPassStarted = true
+        val previous = subsetMatchJob
         subsetMatchJob = viewModelScope.launch {
-            resolveMatches(ready, subsetPass = true)
+            previous?.cancelAndJoin()
+            if (generation != refreshGeneration) return@launch
+            resolveMatches(ready, subsetPass = true, expectedGeneration = generation)
         }
     }
 
@@ -2020,7 +2359,13 @@ class SportsHubViewModel @Inject constructor(
             val raw = if (dayParam == null) {
                 espn.scoreboard(league.path, force = force)
             } else {
-                espn.scoreboardForDay(league.path, dayParam)
+                espn.scoreboardForDay(league.path, dayParam, force = force)
+                    // Filter by the VIEWER's calendar day: ESPN groups dates by
+                    // the Eastern day, so an evening west of Eastern otherwise
+                    // mixes tonight's late game into Tomorrow.
+                    .filter { game ->
+                        SportsDayRules.containsMs(day, System.currentTimeMillis(), game.dateMs)
+                    }
             }
             val games = theSportsDb.withBadges(theSportsDbKey(), raw)
             LeagueSection(
@@ -2106,7 +2451,9 @@ class SportsHubViewModel @Inject constructor(
     private suspend fun resolveMatches(
         sections: List<LeagueSection>,
         subsetPass: Boolean = false,
+        expectedGeneration: Int? = null,
     ) {
+        if (subsetPass && expectedGeneration != null && expectedGeneration != refreshGeneration) return
         // The guide generation this pass will actually READ with. Captured here,
         // not read again when the pass finishes: an import completing mid-pass
         // changes nothing about the candidates this pass queried, so recording
@@ -2134,9 +2481,11 @@ class SportsHubViewModel @Inject constructor(
         }
         _matchingDone.value = false
         if (games.isEmpty() && events.isEmpty()) {
-            _matches.value = emptyMap()
-            lastMatchKey = null
-            if (!subsetPass) _matchingDone.value = true
+            if (!subsetPass) {
+                _matches.value = emptyMap()
+                lastMatchKey = null
+                _matchingDone.value = true
+            }
             return
         }
         val channelsStarted = SystemClock.elapsedRealtime()
@@ -2147,16 +2496,20 @@ class SportsHubViewModel @Inject constructor(
         PerfTrace.record("sports.match.channels", channelsMs)
         if (playlistChannelsNow.isEmpty()) {
             _lineupStatus.value = LineupStatus.MISSING
-            _matches.value = emptyMap()
-            if (!subsetPass) _matchingDone.value = true
+            if (!subsetPass) {
+                _matches.value = emptyMap()
+                _matchingDone.value = true
+            }
             return
         }
         _lineupStatus.value = LineupStatus.READY
         if (channels.isEmpty()) {
-            _matches.value = emptyMap()
-            if (!subsetPass) _matchingDone.value = true
-            lastMatchKey = matchKey
-            lastMatchLineupGeneration = lineupGeneration
+            if (!subsetPass) {
+                _matches.value = emptyMap()
+                _matchingDone.value = true
+                lastMatchKey = matchKey
+                lastMatchLineupGeneration = lineupGeneration
+            }
             return
         }
         val partition = partitionSportsCards(
@@ -2451,7 +2804,9 @@ class SportsHubViewModel @Inject constructor(
             _matchingDone.value = true
         } else {
             // A subset pass adds its early results and never files or claims done.
-            _matches.update { it + matches }
+            if (expectedGeneration == null || expectedGeneration == refreshGeneration) {
+                _matches.update { it + matches }
+            }
         }
     }
 
@@ -2654,222 +3009,6 @@ class SportsHubViewModel @Inject constructor(
         channelIndexCacheVisibleIds = channels.map { it.id }
         return index to byId
     }
-
-    /**
-     * The EPG rows worth handing the matcher, for EVERY game that can still be
-     * watched.
-     *
-     * The whole reason this is a search rather than a window read: a playlist
-     * can carry ten thousand channels, and reading every program of every one
-     * of them to find twenty games is minutes of database work. The indexed
-     * lookup below asks for each game's two teams TOGETHER, so the index
-     * itself excludes every title that does not name both - which is precisely
-     * tier 1's rule - and the rows come back already narrowed to the ones that
-     * could be the game.
-     *
-     * Every game, not the first league's worth of them. This pass used to stop
-     * after [MAX_EPG_LOOKUPS]'s predecessor (24) games, taken in league order
-     * from every enabled league's slate - and because the hub matches all of
-     * them at once (see [resolveMatches]), a viewer with all the sports on got
-     * EPG candidates for the first league or two and NOTHING for every league
-     * behind it. Those games could only ever match on the feed's own broadcast
-     * names - which for a regional or streaming game name no channel in an
-     * IPTV lineup - so they read "Not in your playlist" while the guide was
-     * carrying the game on half a dozen channels. That is the reported
-     * symptom, and the fix is coverage: a lookup per matchup, for the whole
-     * slate, with the count bounded by the slate rather than by an arbitrary
-     * constant.
-     *
-     * The order is [epgMatchupOrder]: round-robin across leagues, so that when
-     * the ceiling IS reached it costs each league its depth instead of costing
-     * the last leagues every question (deep dive F2). The ceiling itself is
-     * unchanged - a lookup is a database query, so the pass must stay bounded.
-     *
-     * Two games between the same teams ask the same question, so a matchup is
-     * looked up once (a doubleheader, a home-and-home).
-     *
-     * A guide that titles a game by ABBREVIATION ("MIN @ TB", "LAL vs BOS") -
-     * which plenty do, especially for the leagues a provider gives a bare
-     * "NHL Hockey" channel - names neither team's full name, so the nickname
-     * lookup cannot see the row at all. When it comes back empty the same
-     * matchup is asked again on the two abbreviations, and the matcher's own
-     * name check (which already accepts an abbreviation as a strong name) does
-     * the rest.
-     *
-     * Final games are skipped: the index only reaches programs that have not
-     * ended yet, and a game that is over is not on air to be matched.
-     */
-    private suspend fun epgCandidates(
-        games: List<SportsGame>,
-        guideIndex: Map<String, IptvChannel>,
-        budget: EpgLookups,
-        ledger: SportsTier1Ledger,
-    ): List<MatcherProgram> {
-        val out = LinkedHashMap<String, MatcherProgram>()
-        val asked = HashSet<String>()
-        epgMatchupOrder(games.filter { it.state != GameState.FINAL })
-            .forEach { game ->
-                val terms = listOf(game.away, game.home).mapNotNull(::titleSearchTerm)
-                // Both early returns are RECORDED, not silent (audit finding 18,
-                // 2026-12-01): a pass that reached its ceiling read exactly like
-                // a slate the guide had no rows for, and the tail the ceiling cut
-                // off was invisible. The deduped repeat of a matchup needs no
-                // entry - the first card's own entry already covers it.
-                if (terms.size < 2) {
-                    ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_TERMS)
-                    return@forEach
-                }
-                if (!asked.add(terms.sorted().joinToString("|"))) return@forEach
-                if (!budget.take()) {
-                    ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_CEILING)
-                    return@forEach
-                }
-                val hit = searchTerms(terms)
-                // The abbreviation retry, unchanged in when it runs; it also
-                // carries its own LIKE stage for the guides that title a game
-                // "MIN @ TB" (see [EpgTermLookup]).
-                val abbreviations = if (hit.rows.isEmpty()) {
-                    searchTerms(abbreviationSearchTerms(game))
-                } else {
-                    null
-                }
-                val rows = abbreviations?.rows?.takeIf { it.isNotEmpty() } ?: hit.rows
-                val fallback = (abbreviations?.takeIf { it.rows.isNotEmpty() } ?: hit).fallback
-                val drops = ArrayList<Tier1Drop>()
-                rows.forEach { row ->
-                    // The guide holds this row and the pass cannot name a channel
-                    // for it - the one gate that made a field miss unattributable
-                    // (see [SportsTier1Ledger]).
-                    val channel = guideIndex[row.channelId]
-                    if (channel == null) {
-                        drops += Tier1Drop(TIER1_GATE_GUIDE_INDEX, row.channelId, row.title)
-                        return@forEach
-                    }
-                    out.putIfAbsent(
-                        "${channel.id}|${row.startUtcMillis}|${row.title}",
-                        MatcherProgram(
-                            channelId = channel.id,
-                            title = row.title,
-                            startMs = row.startUtcMillis,
-                            endMs = row.endUtcMillis,
-                            // The guide's synopsis travels with the row so tier
-                            // 1 can fall back to it when the title names no
-                            // team; see [SportsChannelMatcher.epgHits].
-                            description = row.description,
-                        )
-                    )
-                }
-                ledger.matchup(
-                    label = gameTraceLabel(game),
-                    terms = terms,
-                    rows = rows.size,
-                    kept = rows.size - drops.size,
-                    fallback = fallback,
-                    drops = drops,
-                )
-            }
-        return out.values.toList()
-    }
-
-    /**
-     * The EPG rows worth handing the matcher, for every tournament on the slate.
-     *
-     * The tournament twin of [epgCandidates], and the fix for a golf card
-     * reading "not in your playlist" with Golf Channel carrying it: the index
-     * was only ever asked about a GAME's two team names, so a tournament's rows
-     * were never in the candidate list at all - `epgNameHits` searched a pool
-     * built for other games and, when ESPN's payload also carried no broadcast
-     * names, had nothing to answer with. A tournament has no teams, so its OWN
-     * name is the lookup: "The Players Championship" asks the index for
-     * ["the", "players", "championship"], and the matcher still requires the
-     * whole name in the row before a card may play it, so a broad term cannot
-     * invent a match.
-     *
-     * Final tournaments are skipped for the same reason a final game is, and the
-     * tournaments draw from their OWN [MAX_EPG_LOOKUPS] ceiling, not the games'
-     * (see [EpgLookups]): they are asked after every game, so a shared counter
-     * meant a big slate could leave every tournament without a single tier-1
-     * question (deep dive F2).
-     */
-    private suspend fun epgTournamentCandidates(
-        events: List<TournamentEvent>,
-        guideIndex: Map<String, IptvChannel>,
-        budget: EpgLookups,
-        ledger: SportsTier1Ledger,
-    ): List<MatcherProgram> {
-        val out = LinkedHashMap<String, MatcherProgram>()
-        val asked = HashSet<String>()
-        events.asSequence()
-            .filter { it.state != GameState.FINAL }
-            .forEach { event ->
-                val terms = SportsChannelMatcher.words(event.name)
-                // The tournament half of finding 18: the same two early returns,
-                // recorded the same way. An event's own name is its ledger label -
-                // it has no away/home pair to compose.
-                if (terms.isEmpty()) {
-                    ledger.notAsked(event.name, TIER1_UNASKED_TERMS)
-                    return@forEach
-                }
-                if (!asked.add(terms.joinToString("|"))) return@forEach
-                if (!budget.take()) {
-                    ledger.notAsked(event.name, TIER1_UNASKED_CEILING)
-                    return@forEach
-                }
-                val rows = runCatchingCancellable {
-                    iptv.searchProgramsByTitleTerms(terms, EPG_SEARCH_LIMIT)
-                }.getOrDefault(emptyList())
-                val drops = ArrayList<Tier1Drop>()
-                rows.forEach { row ->
-                    // The PLAYLIST channel id, not `row.channelId`: the guide
-                    // index is keyed by the guide's own channel key, while the
-                    // matcher resolves a program back to a playlist channel
-                    // with `channelById[it.channelId]` (see
-                    // SportsChannelMatcher.epgNameHits). A row whose channel is
-                    // not in the playlist is never emitted - and is now NAMED,
-                    // the same gate the games path records (finding 18), so a
-                    // tournament's dropped row is as attributable as a game's.
-                    val channel = guideIndex[row.channelId]
-                    if (channel == null) {
-                        drops += Tier1Drop(TIER1_GATE_GUIDE_INDEX, row.channelId, row.title)
-                        return@forEach
-                    }
-                    out.putIfAbsent(
-                        "${channel.id}|${row.startUtcMillis}|${row.title}",
-                        MatcherProgram(
-                            channelId = channel.id,
-                            title = row.title,
-                            startMs = row.startUtcMillis,
-                            endMs = row.endUtcMillis,
-                            description = row.description,
-                        )
-                    )
-                }
-                // Diagnostics only: what the tournament's lookup asked, what came
-                // back and which gate dropped what. `fallback` is false because a
-                // tournament has no abbreviation retry - it asks
-                // searchProgramsByTitleTerms once, directly.
-                ledger.matchup(
-                    label = event.name,
-                    terms = terms,
-                    rows = rows.size,
-                    kept = rows.size - drops.size,
-                    fallback = false,
-                    drops = drops,
-                )
-            }
-        return out.values.toList()
-    }
-
-    /**
-     * One indexed title/description lookup for a pair of teams.
-     *
-     * Never throws and never fails the pass: a lookup is an optimization over
-     * the tiers below it, so a guide that is unreadable or an index that is not
-     * there degrades to "no EPG signal for these two teams" and the cards fall
-     * through to the network tiers - exactly as they did before tier 1 existed.
-     */
-    private suspend fun searchTerms(terms: List<String>): EpgTermLookup.Hit =
-        tier1Lookup.rows(terms, EPG_SEARCH_LIMIT)
 
     /**
      * A game as the tier-1 ledger names it: the matchup, which is what a guide

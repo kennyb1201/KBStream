@@ -7,6 +7,8 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.iptv.IptvReminderStore
 import com.kennyb1201.kbstream.data.notifications.ReminderNotifier
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
@@ -29,7 +31,10 @@ class ReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
-        ReminderNotifier(applicationContext).run()
+        ReminderNotifier(
+            applicationContext,
+            inputData.getString(KEY_PROFILE_ID)
+        ).run()
         Result.success()
     } catch (e: CancellationException) {
         throw e
@@ -43,6 +48,7 @@ class ReminderWorker(
     companion object {
         private const val TAG = "REMINDER_WORKER"
         private const val WORK_PREFIX = "iptv_reminder_"
+        private const val KEY_PROFILE_ID = "profile_id"
 
         /**
          * Keeps armed work in step with the user's "Live TV Reminders" toggle
@@ -69,9 +75,10 @@ class ReminderWorker(
 
         /** Arms (or re-arms) the job for one reminder at its start time. */
         fun arm(context: Context, reminderKey: String, startUtcMillis: Long) {
+            val profileId = ProfileManager.activeProfileId(context)
             runCatching {
                 WorkManager.getInstance(context).enqueueUniqueWork(
-                    workName(reminderKey),
+                    workName(reminderKey, profileId),
                     ExistingWorkPolicy.REPLACE,
                     OneTimeWorkRequestBuilder<ReminderWorker>()
                         .setInitialDelay(
@@ -81,6 +88,9 @@ class ReminderWorker(
                             ),
                             TimeUnit.MILLISECONDS
                         )
+                        .setInputData(
+                            workDataOf(KEY_PROFILE_ID to profileId)
+                        )
                         .addTag(TAG)
                         .build()
                 )
@@ -89,11 +99,17 @@ class ReminderWorker(
 
         /** Drops the job for a reminder the user just removed. */
         fun cancel(context: Context, reminderKey: String) {
-            runCatching { WorkManager.getInstance(context).cancelUniqueWork(workName(reminderKey)) }
+            runCatching {
+                WorkManager.getInstance(context).cancelUniqueWork(
+                    workName(reminderKey, ProfileManager.activeProfileId(context))
+                )
+            }
         }
 
         /** Work names are opaque and hash-based: a channel id can be a URL. */
-        private fun workName(reminderKey: String): String =
-            WORK_PREFIX + ReminderRules.notificationId(reminderKey)
+        private fun workName(reminderKey: String, profileId: String?): String =
+            WORK_PREFIX + ReminderRules.notificationId(
+                "${profileId.orEmpty()}|$reminderKey"
+            )
     }
 }

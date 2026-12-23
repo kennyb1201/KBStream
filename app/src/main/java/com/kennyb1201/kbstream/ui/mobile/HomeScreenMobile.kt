@@ -152,9 +152,11 @@ import com.kennyb1201.kbstream.ui.home.LibraryHomeRailUi
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatReconnectNotice
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatRingLocked
-import com.kennyb1201.kbstream.ui.home.libraryRailUnreadableLine
+import com.kennyb1201.kbstream.ui.home.libraryRailUnreadableLineLocalized
 import com.kennyb1201.kbstream.ui.home.rememberLibraryHomeRailsState
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
+import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
+import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.CarriedArt
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.armHeroSource
@@ -163,6 +165,7 @@ import com.kennyb1201.kbstream.ui.components.KB_PRESS_SPRING
 import com.kennyb1201.kbstream.ui.components.KBProgressBar
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
@@ -215,8 +218,10 @@ import com.kennyb1201.kbstream.ui.home.HomeContinueWatchingRequest
 import com.kennyb1201.kbstream.ui.home.UpNextBadge
 import com.kennyb1201.kbstream.ui.home.UpNextItem
 import com.kennyb1201.kbstream.ui.home.UpcomingEpisode
+import com.kennyb1201.kbstream.ui.home.UpNextWatchedTarget
 import com.kennyb1201.kbstream.ui.home.formatTimeLeft
 import com.kennyb1201.kbstream.ui.home.heroMetaLineParts
+import com.kennyb1201.kbstream.ui.home.localizedHomeStatus
 import com.kennyb1201.kbstream.ui.home.sanitizedYear
 import com.kennyb1201.kbstream.ui.home.upNextChipLabel
 import com.kennyb1201.kbstream.ui.home.upNextMediaType
@@ -387,16 +392,19 @@ fun HomeScreenMobile(
         // unread; each card's own derived read below decides what it sees.
         val railArtState = viewModel.railArt.collectAsStateWithLifecycle()
         val hiddenTitleKeys = rememberHiddenTitleKeys()
+        // Keep the raw rows of the profile in front only: the empty-state cards
+        // read this, exactly as the television's rail column does.
+        val railsRawForProfile = remember(railsRaw, railsBuiltForProfile, activeProfileId?.id) {
+            if (railsBuiltForProfile == activeProfileId?.id) railsRaw else emptyList()
+        }
         // A rail built for the profile we are leaving must not paint for a
         // frame; hidden titles drop as Home reads its own data, so a Hide from
         // a card takes the title off every row at once (the same rule as TV).
         val rails = remember(
-            railsRaw,
-            railsBuiltForProfile,
-            activeProfileId?.id,
+            railsRawForProfile,
             hiddenTitleKeys
         ) {
-            val built = if (railsBuiltForProfile == activeProfileId?.id) railsRaw else emptyList()
+            val built = railsRawForProfile
             built.mapNotNull { rail ->
                 val visible = rail.items.filterNot { meta ->
                     HiddenTitles.hides(
@@ -413,6 +421,7 @@ fun HomeScreenMobile(
 
         val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
         val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+        val railPageTails by viewModel.railPageTails.collectAsStateWithLifecycle()
 
         // The add-ons whose catalogs did not answer in the last build (see
         // HomeViewModel.failedAddons and the notice below).
@@ -709,22 +718,23 @@ fun HomeScreenMobile(
             billboardTrendingDay,
             hiddenTitleKeys
         ) {
+            val eligible: (MetaPreview) -> Boolean = { item ->
+                !HiddenTitles.hides(
+                    hiddenTitleKeys,
+                    item.type,
+                    item.name,
+                    item.yearOrNull,
+                    item.id
+                )
+            }
+            // Batch E1: filter BEFORE the cap/draw so hidden titles cannot thin the billboard.
             val merged = billboardChosenFeed(
                 keys = billboardFeeds,
                 sources = billboardFeedSources,
-                defaultFeed = billboardTrendingDay
-            ) ?: billboardTrendingDay
-            merged
-                .filterNot { item ->
-                    HiddenTitles.hides(
-                        hiddenTitleKeys,
-                        item.type,
-                        item.name,
-                        item.yearOrNull,
-                        item.id
-                    )
-                }
-                .take(BILLBOARD_MAX_PAGES)
+                defaultFeed = billboardTrendingDay,
+                eligible = eligible
+            ) ?: billboardTrendingDay.filter(eligible)
+            merged.take(BILLBOARD_MAX_PAGES)
         }
 
         // The pinned "Top ... Today" rows' own art has promo text and service
@@ -809,6 +819,8 @@ fun HomeScreenMobile(
         var menuTarget by remember { mutableStateOf<RailMenuTarget?>(null) }
         // The Continue Watching long-press menu's subject (see the TV card menu).
         var continueWatchingMenu by remember { mutableStateOf<UpNextItem?>(null) }
+        var upcomingMenu by remember { mutableStateOf<UpcomingEpisode?>(null) }
+        var pendingBrowseRemoval by remember { mutableStateOf<BrowseHomeShortcut?>(null) }
 
         // Home owns the refresh beats the TV screen triggers: the first paint,
         // and every return from a player or detail page.
@@ -883,7 +895,7 @@ fun HomeScreenMobile(
                 // it. The TV Home and Detail, and the phone's browse screens,
                 // already carry them.
                 item(key = "topBar", contentType = "topbar") {
-                    MobileTopBar()
+                    MobileTopBar(onManageRails = onManageRails)
                 }
 
                 if (billboardVisible) {
@@ -893,6 +905,12 @@ fun HomeScreenMobile(
                             // of the 16:11 aspect the frame falls back to.
                             heroHeight = billboardHeightDp.takeIf { it > 0 }?.dp,
                             pages = billboardPages,
+                            isWatched = { meta ->
+                                viewModel.watchedKey(meta.id, meta.type) in watchedKeys
+                            },
+                            isPartiallyWatched = { meta ->
+                                viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
+                            },
                             cycleMs = billboardCycleMs,
                             onPrioritizePage = viewModel::prioritizeBillboardPage,
                             trailerMode = billboardTrailerMode,
@@ -1034,7 +1052,8 @@ fun HomeScreenMobile(
                                                     }
                                                     UpcomingCard(
                                                         episode = episode,
-                                                        onClick = cardClick
+                                                        onClick = cardClick,
+                                                        onLongClick = { upcomingMenu = episode }
                                                     )
                                                 }
                                             }
@@ -1165,7 +1184,10 @@ fun HomeScreenMobile(
                                                         partiallyWatched = partiallyWatched,
                                                         hasReminder = meta.type == "series",
                                                         onClick = cardClick,
-                                                        onPlayManually = cardLongClick
+                                                        onWatched = {
+                                                            if (watched) viewModel.markUnwatched(meta)
+                                                            else viewModel.markAsWatched(meta)
+                                                        }
                                                     )
                                                     if (landscapeCards) {
                                                         val art = topPicksArt[
@@ -1261,7 +1283,20 @@ fun HomeScreenMobile(
                                                 partialWatchedKeys
                                         },
                                         onOpen = onItemClick,
-                                        onSeeAll = { onOpenPinnedListGrid(pinnedRail) }
+                                        onSeeAll = { onOpenPinnedListGrid(pinnedRail) },
+                                        onLongClick = { meta ->
+                                            menuTarget = RailMenuTarget(
+                                                meta = meta,
+                                                pinnedRail = pinnedRail
+                                            )
+                                        },
+                                        onWatched = { meta ->
+                                            if (viewModel.watchedKey(meta.id, meta.type) in watchedKeys) {
+                                                viewModel.markUnwatched(meta)
+                                            } else {
+                                                viewModel.markAsWatched(meta)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -1293,7 +1328,7 @@ fun HomeScreenMobile(
                                 // clearlogo, per chip key.
                                 artByKey = kbState.browseShortcutArt,
                                 onOpen = onOpenBrowseShortcut,
-                                onLongPress = kbViewModel::removeBrowseShortcut
+                                onLongPress = { shortcut -> pendingBrowseRemoval = shortcut }
                             )
                         }
 
@@ -1518,7 +1553,10 @@ fun HomeScreenMobile(
                                                 partiallyWatched = partiallyWatched,
                                                 hasReminder = meta.type == "series",
                                                 onClick = cardClick,
-                                                onPlayManually = cardLongClick
+                                                onWatched = {
+                                                    if (watched) viewModel.markUnwatched(meta)
+                                                    else viewModel.markAsWatched(meta)
+                                                }
                                             )
                                             if (landscapeCards) {
                                                 // Landscape rows carry their own
@@ -1594,6 +1632,7 @@ fun HomeScreenMobile(
                                                     ),
                                                     onClick = cardClick,
                                                     onLongClick = cardLongClick,
+                                                    semanticsActions = menuActions,
                                                     cardWidth = railLandscapeWidth,
                                                     modifier = landscapeModifier
                                                 )
@@ -1612,6 +1651,20 @@ fun HomeScreenMobile(
                                                     onLongClick = cardLongClick,
                                                     semanticsActions = menuActions,
                                                     modifier = cardModifier
+                                                )
+                                            }
+                                        }
+                                        val tail = railPageTails[railKey]
+                                        if (tail != null) {
+                                            item(
+                                                key = "tail:" + railKey,
+                                                contentType = "rail-tail"
+                                            ) {
+                                                com.kennyb1201.kbstream.ui.home.RailTailIndicator(
+                                                    tail = tail,
+                                                    onRetry = {
+                                                        viewModel.loadMoreForRail(railKey)
+                                                    }
                                                 )
                                             }
                                         }
@@ -1672,9 +1725,23 @@ fun HomeScreenMobile(
                 if (pinnedLibraryRailsState.unreadable.isNotEmpty()) {
                     item(key = "library_rail_unreadable", contentType = "status") {
                         Text(
-                            text = libraryRailUnreadableLine(
+                            text = libraryRailUnreadableLineLocalized(
                                 pinnedLibraryRailsState.unreadable
                             ),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Batch B5: a held rail is not a fresh answer; say so.
+                if (pinnedLibraryRailsState.rails.any { it.held }) {
+                    item(key = "library_rail_held", contentType = "status") {
+                        Text(
+                            text = stringResource(R.string.library_rail_held_note),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
@@ -1689,7 +1756,64 @@ fun HomeScreenMobile(
                 // built from are not, which separates this from a first run
                 // with no catalogs at all - there, there is nothing to manage
                 // yet. Without this card Home was the hero and nothing else.
+                // Batch B7: the TV's two empty states mirrored on phone.
+                val allTitlesHidden = !isLoading && homeEntries.isEmpty() &&
+                    error.isNullOrBlank() && railsRawForProfile.isNotEmpty() && rails.isEmpty()
+                if (allTitlesHidden) {
+                    item(key = "all-titles-hidden", contentType = "status") {
+                        Column(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .fillMaxWidth()
+                                .clip(KBShapeCard)
+                                .background(KBSurface)
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.library_all_titles_on_your_rails_are_hidden),
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            KBButton(
+                                label = stringResource(R.string.guide_unhide_all),
+                                onClick = { HiddenTitles.unhideAll(context) }
+                            )
+                        }
+                    }
+                }
+
+                val noCatalogs = !isLoading && homeEntries.isEmpty() &&
+                    error.isNullOrBlank() && railsRawForProfile.isEmpty() &&
+                    upNext.isEmpty() && !upcomingVisible
+                if (noCatalogs) {
+                    item(key = "no-catalogs", contentType = "status") {
+                        Column(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .fillMaxWidth()
+                                .clip(KBShapeCard)
+                                .background(KBSurface)
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.library_no_catalogs_available_add_an_addon_to),
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            KBButton(
+                                label = stringResource(R.string.action_retry),
+                                onClick = { viewModel.refreshRailsOnly() }
+                            )
+                        }
+                    }
+                }
+
                 val allRailsHidden = !isLoading && homeEntries.isEmpty() &&
+                    !allTitlesHidden && !noCatalogs &&
                     (railsShown.isNotEmpty() || upNext.isNotEmpty() || upcomingVisible)
                 if (allRailsHidden) {
                     item(key = "all-hidden", contentType = "status") {
@@ -1812,6 +1936,7 @@ fun HomeScreenMobile(
                     // names what it does; see [UpNextOpen].
                     actions = listOf(
                         PosterContextAction(
+                            menuId = PosterMenuActionId.GO_TO_DETAILS,
                             label = stringResource(R.string.action_go_to_details),
                             description = stringResource(R.string.action_open_detail_page)
                         ) {
@@ -1827,6 +1952,7 @@ fun HomeScreenMobile(
                             )
                         },
                         PosterContextAction(
+                            menuId = PosterMenuActionId.PLAY_MANUALLY,
                             label = stringResource(R.string.detail_play_manually),
                             description = if (item.startPositionMs > 0L) {
                                 stringResource(R.string.library_open_the_streams_picker_still_resumes_at)
@@ -1846,6 +1972,7 @@ fun HomeScreenMobile(
                             )
                         },
                         PosterContextAction(
+                            menuId = PosterMenuActionId.PLAY_FROM_BEGINNING,
                             label = stringResource(R.string.detail_play_from_beginning),
                             description = stringResource(R.string.detail_start_this_episode_over_from_the_beginning)
                         ) {
@@ -1861,12 +1988,17 @@ fun HomeScreenMobile(
                             )
                         },
                         PosterContextAction(
-                            label = watchedMenuLabel(isWatched, mediaType),
-                            description = watchedMenuDescription(isWatched, mediaType)
+                            label = stringResource(R.string.detail_mark_as_watched),
+                            description = if (
+                                upNextWatchedTarget(item) is UpNextWatchedTarget.Episode
+                            ) {
+                                stringResource(R.string.library_mark_this_episode_watched_and_move_past)
+                            } else {
+                                stringResource(R.string.library_mark_this_title_watched)
+                            }
                         ) {
                             continueWatchingMenu = null
-                            if (isWatched) viewModel.markUnwatched(meta)
-                            else viewModel.markAsWatched(meta)
+                            viewModel.markContinueWatchingAsWatched(item)
                         },
                         PosterContextAction(
                             label = stringResource(R.string.library_remove_from_continue_watching),
@@ -1936,6 +2068,17 @@ fun HomeScreenMobile(
                     // "Open in Grid" exists only when there is a catalog to open:
                     // a Top Picks card has none (see [RailMenuTarget.rail]).
                     actions = buildList {
+                        target.pinnedRail?.let { pinned ->
+                            add(
+                                PosterContextAction(
+                                    label = stringResource(R.string.library_open_in_grid),
+                                    description = stringResource(R.string.library_browse_this_whole_list_as_a_poster)
+                                ) {
+                                    menuTarget = null
+                                    onOpenPinnedListGrid(pinned)
+                                }
+                            )
+                        }
                         target.rail?.let { rail ->
                             add(
                                 PosterContextAction(
@@ -1949,6 +2092,7 @@ fun HomeScreenMobile(
                         }
                         add(
                             PosterContextAction(
+                                menuId = PosterMenuActionId.GO_TO_DETAILS,
                                 label = stringResource(R.string.action_go_to_details),
                                 description = stringResource(R.string.action_open_detail_page)
                             ) {
@@ -1990,6 +2134,54 @@ fun HomeScreenMobile(
                         posterUrl = target.meta.poster
                     ),
                     onDismiss = { menuTarget = null }
+                )
+            }
+
+            upcomingMenu?.let { episode ->
+                PosterContextMenu(
+                    title = episode.title,
+                    hideTarget = hideTarget(
+                        episode.title,
+                        episode.parentType ?: "series",
+                        episode.poster,
+                        listOf(episode.parentId, episode.id)
+                    ),
+                    actions = listOf(
+                        PosterContextAction(
+                            menuId = PosterMenuActionId.GO_TO_DETAILS,
+                            label = stringResource(R.string.action_go_to_details),
+                            description = stringResource(R.string.action_open_detail_page)
+                        ) {
+                            upcomingMenu = null
+                            onItemClick(episode.detail())
+                        }
+                    ),
+                    onDismiss = { upcomingMenu = null }
+                )
+            }
+
+            pendingBrowseRemoval?.let { shortcut ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { pendingBrowseRemoval = null },
+                    title = { Text(stringResource(R.string.library_remove_from_home)) },
+                    text = { Text(shortcut.name) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                pendingBrowseRemoval = null
+                                kbViewModel.removeBrowseShortcut(shortcut)
+                            }
+                        ) {
+                            Text(stringResource(R.string.library_remove_from_home))
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = { pendingBrowseRemoval = null }
+                        ) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    }
                 )
             }
         }
@@ -2322,7 +2514,8 @@ private data class RailMenuTarget(
      * You"), which has no catalog behind it to browse - the menu drops "Open in
      * Grid" there rather than offering a grid that could not load.
      */
-    val rail: Rail? = null
+    val rail: Rail? = null,
+    val pinnedRail: LibraryHomeRailUi? = null
 )
 
 /**
@@ -2351,7 +2544,7 @@ private fun mobileBlendPickPreview(pick: BlendPick): MetaPreview = MetaPreview(
  * (see [MobileBottomNav]). One switcher, in one place.
  */
 @Composable
-private fun MobileTopBar() {
+private fun MobileTopBar(onManageRails: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2366,8 +2559,21 @@ private fun MobileTopBar() {
             style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.weight(1f)
         )
+        if (onManageRails != null) {
+            Text(
+                text = stringResource(R.string.library_manage_rails),
+                color = KBAccent,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(KBShapePill)
+                    .clickable(onClick = onManageRails)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
     }
 }
 
@@ -2394,6 +2600,8 @@ private fun MobileHero(
     statusLabel: String? = null,
     /** False until the page's resolve lands: art/title only, no copy that will replace itself. */
     settled: Boolean = true,
+    isWatched: Boolean = false,
+    isPartiallyWatched: Boolean = false,
     backdropUrl: String?,
     logoUrl: String?,
     /**
@@ -2533,7 +2741,9 @@ private fun MobileHero(
             // edge to edge, because the clip is at the page bounds the frame
             // already is.
             .clipToBounds()
-            .clickable(onClick = onClick)
+            // Batch B4: on the TV the page root is not a focus stop; the pills
+            // and chevrons are the named stops, so no invisible focus ring.
+            .then(if (onPillUpPressed != null) Modifier else Modifier.clickable(onClick = onClick))
     ) {
         // The last frame THIS page painted, held as the placeholder (spec
         // 2026-11-17, F2). Coil sets the image to the request's placeholder the
@@ -2771,6 +2981,15 @@ private fun MobileHero(
                 }
             }
         }
+        if (isWatched) {
+            WatchedCheckBadge(
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+            )
+        } else if (isPartiallyWatched) {
+            WatchedEyeBadge(
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+            )
+        }
     }
 }
 
@@ -2824,6 +3043,8 @@ private fun billboardArtSource(page: BillboardPage?, heroArt: String?): String =
 @Composable
 internal fun MobileBillboard(
     pages: List<BillboardPage>,
+    isWatched: (MetaPreview) -> Boolean = { false },
+    isPartiallyWatched: (MetaPreview) -> Boolean = { false },
     cycleMs: Long,
     trailerMode: BillboardTrailerMode,
     trailerDelayMs: Long,
@@ -4015,8 +4236,10 @@ internal fun MobileBillboard(
                 val sweep = remember(index) { billboardSweep(index) }
                 MobileHero(
                     meta = page.meta,
+                    isWatched = isWatched(page.meta),
+                    isPartiallyWatched = isPartiallyWatched(page.meta),
                     yearRange = page.yearRange,
-                    statusLabel = page.statusLabel,
+                    statusLabel = localizedHomeStatus(page.statusLabel),
                     settled = page.settled,
                     // The page's own art, or - when it has none at all - the art
                     // it was first dealt, so the hero is never a black frame
@@ -4419,7 +4642,9 @@ private fun BillboardPageChevron(
                 } else {
                     Icons.Filled.ChevronLeft
                 },
-                contentDescription = if (forward) "Next title" else "Previous title",
+                contentDescription = stringResource(
+                    if (forward) R.string.billboard_next_title else R.string.billboard_previous_title
+                ),
                 tint = KBTextHi,
                 modifier = Modifier.size(18.dp)
             )
@@ -4600,7 +4825,9 @@ private fun MobileLibraryListRail(
     isWatched: (MetaPreview) -> Boolean,
     isPartiallyWatched: (MetaPreview) -> Boolean,
     onOpen: (MetaPreview) -> Unit,
-    onSeeAll: () -> Unit
+    onSeeAll: () -> Unit,
+    onLongClick: (MetaPreview) -> Unit = {},
+    onWatched: (MetaPreview) -> Unit = {}
 ) {
     // The pin's stored name, plus what the loaded items ARE: a pinned list can
     // be all films, all shows or a mix, and the heading is the only place this
@@ -4673,6 +4900,27 @@ private fun MobileLibraryListRail(
                 }
                 val cardArtFailed: (Throwable?) -> Unit =
                     remember(meta.poster) { { carriedArtFailed = true } }
+                val pinnedMenuActions = rememberPosterCardMenuActions(
+                    libraryTarget = LibraryAddTarget(
+                        mediaType = meta.type,
+                        imdbId = null,
+                        tmdbId = meta.id.toIntOrNull(),
+                        title = meta.name,
+                        year = null,
+                        posterUrl = meta.poster
+                    ),
+                    hideTarget = hideTarget(
+                        meta.name,
+                        meta.type,
+                        meta.poster,
+                        listOf(meta.id),
+                        year = null
+                    ),
+                    watched = watched,
+                    partiallyWatched = partiallyWatched,
+                    onClick = cardClick,
+                    onWatched = { onWatched(meta) }
+                )
                 // The size chain is remembered per card (perf spec 2026-11-22,
                 // item 4 remainder), now that the hero source is a remembered
                 // element.
@@ -4718,6 +4966,8 @@ private fun MobileLibraryListRail(
                         isWatched = watched,
                         isPartiallyWatched = partiallyWatched,
                         onClick = cardClick,
+                        onLongClick = { onLongClick(meta) },
+                        semanticsActions = pinnedMenuActions,
                         cardWidth = landscapeWidth,
                         modifier = landscapeModifier
                     )
@@ -4733,6 +4983,8 @@ private fun MobileLibraryListRail(
                         isWatched = watched,
                         isPartiallyWatched = partiallyWatched,
                         onClick = cardClick,
+                        onLongClick = { onLongClick(meta) },
+                        semanticsActions = pinnedMenuActions,
                         modifier = cardModifier
                     )
                 }
@@ -4774,7 +5026,7 @@ private fun ContinueWatchingCard(
     val timeLeft = if (isResumeCard) formatTimeLeft(item.remainingMinutes) else null
     // The chip's text, from the ONE rule every surface uses (spec 2026-11-16):
     // the home-screen widget draws the same string for the same card.
-    val displayBadge = upNextChipLabel(item)
+    val displayBadge = upNextChipLabel(LocalContext.current, item)
     // The same chip colours the television gives the same states (see
     // `CompactUpNextCard`'s `badgeColor` argument): the chip is a state, and a
     // single accent for all four made a finale and a resume look alike.
@@ -4809,8 +5061,7 @@ private fun ContinueWatchingCard(
             listOf(item.parentId ?: item.id),
             year = null
         ),
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     PosterCard(
         posterUrl = if (hidesEpisodeIdentity) {
@@ -4951,7 +5202,8 @@ private fun ContinueWatchingCard(
 @Composable
 private fun UpcomingCard(
     episode: UpcomingEpisode,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val hidesEpisodeTitle = rememberHidesEpisodeTitle(inProgress = false)
     val episodeScrimBrush = remember {
@@ -4981,6 +5233,7 @@ private fun UpcomingCard(
         semanticsActions = menuActions,
         isWatched = false,
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = Modifier
             .width(250.dp)
             .height(141.dp)
@@ -5120,8 +5373,7 @@ internal fun heroMetaLine(
     rating = meta.imdbRating,
     type = meta.type,
     runtime = meta.runtime,
-    genre = meta.genres?.firstOrNull(),
-    maxChars = 52
+    genre = meta.genres?.firstOrNull()
 )
 
 /**

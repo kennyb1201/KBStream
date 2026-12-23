@@ -227,7 +227,13 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
         // offer the row a Re-download; never open a player that would fall back
         // to streaming, which is the one thing that would defeat the feature.
         DownloadsManager.markMissing(context, record.id)
-        showPillToast(context, DownloadMissingMessage, long = true)
+        showPillToast(
+            context,
+            context.getString(
+                com.kennyb1201.kbstream.R.string.downloads_missing_file
+            ),
+            long = true
+        )
         return
     }
     val intent = Intent(context, NativePlayerActivity::class.java).apply {

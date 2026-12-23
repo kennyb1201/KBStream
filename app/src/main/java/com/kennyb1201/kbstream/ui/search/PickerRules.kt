@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.search
 
+import com.kennyb1201.kbstream.data.library.HiddenTitleKeys
+
 /**
  * The rules behind Search's "Pick something" screen (spec 2026-12-08, picker).
  *
@@ -433,12 +435,65 @@ internal fun pickerOffer(
     candidates: List<PickerCandidate>,
     filters: PickerFilters,
     hiddenUntil: Map<String, Long> = emptyMap(),
-    nowMs: Long = 0L
+    nowMs: Long = 0L,
+    globallyHidden: Set<String> = emptySet()
 ): List<PickerCandidate> = pickerOrder(
-    candidates.filter {
-        pickerMatches(it, filters) && !stillHidden(hiddenUntil[it.key], nowMs)
+    mergePickerCandidates(candidates).filter {
+        pickerMatches(it, filters) &&
+            !stillHidden(hiddenUntil[it.key], nowMs) &&
+            !pickerGloballyHidden(it, globallyHidden)
     },
     filters.mood
+)
+
+/**
+ * Merges rows from every source by stable key before they reach the grid or
+ * the shuffle pool. The same title can arrive from Library, Watchlist,
+ * Continue Watching and the catalog; one card must carry every source flag
+ * it belongs to, not appear several times under one LazyGrid key.
+ */
+internal fun mergePickerCandidates(candidates: List<PickerCandidate>): List<PickerCandidate> {
+    val merged = LinkedHashMap<String, PickerCandidate>()
+    candidates.forEach { row ->
+        val existing = merged[row.key]
+        merged[row.key] = if (existing == null) row else mergePickerCandidate(existing, row)
+    }
+    return merged.values.toList()
+}
+
+private fun mergePickerCandidate(a: PickerCandidate, b: PickerCandidate): PickerCandidate =
+    a.copy(
+        id = a.id.takeIf { it.isNotBlank() } ?: b.id,
+        name = a.name.takeIf { it.isNotBlank() } ?: b.name,
+        type = a.type.takeIf { it.isNotBlank() } ?: b.type,
+        year = a.year ?: b.year,
+        posterUrl = a.posterUrl ?: b.posterUrl,
+        runtimeMinutes = a.runtimeMinutes ?: b.runtimeMinutes,
+        genres = a.genres + b.genres,
+        keywords = a.keywords + b.keywords,
+        rating = a.rating ?: b.rating,
+        popular = a.popular ?: b.popular,
+        watch = if (a.watch.ordinal >= b.watch.ordinal) a.watch else b.watch,
+        inLibrary = a.inLibrary || b.inLibrary,
+        inWatchlist = a.inWatchlist || b.inWatchlist,
+        inContinue = a.inContinue || b.inContinue,
+        inCatalog = a.inCatalog || b.inCatalog,
+        runtimeVerified = a.runtimeVerified || b.runtimeVerified,
+        moodVerified = a.moodVerified || b.moodVerified,
+        originalLanguage = a.originalLanguage ?: b.originalLanguage
+    )
+
+/** True when the title was hidden in Settings (all surfaces). */
+internal fun pickerGloballyHidden(
+    candidate: PickerCandidate,
+    hiddenKeys: Set<String>
+): Boolean = hiddenKeys.isNotEmpty() && HiddenTitleKeys.hides(
+    hidden = hiddenKeys,
+    mediaType = candidate.type,
+    title = candidate.name,
+    year = candidate.year,
+    candidate.id,
+    candidate.key
 )
 
 /**
@@ -465,11 +520,20 @@ internal const val PICKER_ENGLISH_LANGUAGE = "en"
  * (spec 2026-12-09, "local rows unchanged"). Only [PickerCandidate.inCatalog]
  * rows - the ones the picker went and fetched - are filtered.
  */
-internal fun foreignOnly(candidate: PickerCandidate): Boolean {
+internal fun foreignOnly(candidate: PickerCandidate): Boolean =
+    foreignOnly(candidate, PICKER_ENGLISH_LANGUAGE)
+
+/**
+ * The same rule against the active profile's browse language. Null means the
+ * only-show switch is off (worldwide), so no catalog row is foreign.
+ */
+internal fun foreignOnly(candidate: PickerCandidate, language: String?): Boolean {
     if (!candidate.inCatalog) return false
-    val language = candidate.originalLanguage?.trim()?.lowercase()
-    if (language.isNullOrEmpty()) return false
-    return language != PICKER_ENGLISH_LANGUAGE
+    val wanted = language?.trim()?.lowercase()
+    if (wanted.isNullOrEmpty()) return false
+    val actual = candidate.originalLanguage?.trim()?.lowercase()
+    if (actual.isNullOrEmpty()) return false
+    return actual != wanted
 }
 
 /**
@@ -502,13 +566,24 @@ internal fun pickerShufflePool(
     candidates: List<PickerCandidate>,
     hiddenUntil: Map<String, Long> = emptyMap(),
     nowMs: Long = 0L,
-    allowForeign: Boolean = false
+    allowForeign: Boolean = false,
+    language: String? = PICKER_ENGLISH_LANGUAGE,
+    filters: PickerFilters? = null,
+    globallyHidden: Set<String> = emptySet()
 ): List<PickerCandidate> = pickerOrder(
-    candidates.filter { candidate ->
-        !stillHidden(hiddenUntil[candidate.key], nowMs) &&
-            (allowForeign || !foreignOnly(candidate))
+    mergePickerCandidates(candidates).filter { candidate ->
+        !candidate.completeWatched &&
+            !stillHidden(hiddenUntil[candidate.key], nowMs) &&
+            !pickerGloballyHidden(candidate, globallyHidden) &&
+            (allowForeign || !foreignOnly(candidate, language)) &&
+            (filters == null || (
+                runtimeAllows(filters.runtime, candidate.runtimeMinutes, candidate.runtimeVerified) &&
+                    (filters.mood == PickerMood.ANY ||
+                        candidate.moodVerified ||
+                        moodMatches(filters.mood, candidate.genres, candidate.keywords))
+                ))
     },
-    PickerMood.ANY
+    filters?.mood ?: PickerMood.ANY
 )
 
 /**
@@ -519,6 +594,25 @@ internal fun pickerShufflePool(
  * from the same values the chips show and can never name a chip that is not on
  * screen.
  */
+/**
+ * Why a tile is in the current offer: the active chip(s) and source that
+ * matched it, short enough to paint under the poster captions. Null when no
+ * chip or source narrows the offer.
+ */
+internal fun pickerReason(candidate: PickerCandidate, filters: PickerFilters): String? {
+    val parts = buildList {
+        if (filters.runtime != PickerRuntime.ANY) add(filters.runtime.label)
+        if (filters.mood != PickerMood.ANY) add(filters.mood.label)
+        when {
+            candidate.inContinue && PickerSource.CONTINUE in filters.sources -> add(PickerSource.CONTINUE.label)
+            candidate.inLibrary && PickerSource.LIBRARY in filters.sources -> add(PickerSource.LIBRARY.label)
+            candidate.inWatchlist && PickerSource.WATCHLIST in filters.sources -> add(PickerSource.WATCHLIST.label)
+            candidate.inCatalog && PickerSource.EVERYWHERE in filters.sources -> add(PickerSource.EVERYWHERE.label)
+        }
+    }
+    return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+}
+
 internal fun pickerEmptyHint(filters: PickerFilters): String = when {
     filters.runtime != PickerRuntime.ANY && filters.mood != PickerMood.ANY ->
         "Nothing ${filters.runtime.label.lowercase()} in ${filters.mood.label} — " +

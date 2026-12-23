@@ -45,6 +45,7 @@ import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
@@ -464,6 +465,7 @@ fun KBFolderScreen(
                     viewModel.setGridOverride(if (showAsGrid) folderId else null)
                 },
                 PosterContextAction(
+                    menuId = PosterMenuActionId.GO_TO_DETAILS,
                     label = stringResource(R.string.action_go_to_details),
                     description = "Open this title's detail page"
                 ) {

@@ -323,5 +323,7 @@ internal data class TvdbAliasHit(
     val tvdbId: Int,
     val mediaType: String,
     val canonicalName: String,
-    val matchedAlias: String? = null
+    val matchedAlias: String? = null,
+    val poster: String? = null,
+    val year: Int? = null
 )

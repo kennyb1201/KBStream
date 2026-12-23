@@ -625,10 +625,12 @@ class MobileBillboardContractTest {
         // far - page 1's survivors stay ahead of page 2's, movies and shows
         // still alternate by rank, and the existing de-dupe/cap apply.
         assertTrue(
-            "survivors accumulate across pages - `kept`, since the walk carries the page's " +
-                "raw count too (2026-11-16, F2)",
-            vm.contains("moviePage?.kept?.mapTo(movies) { it.toBillboardPreview(\"movie\") }") &&
-                vm.contains("showPage?.kept?.mapTo(shows) { it.toBillboardPreview(\"series\") }")
+            "survivors accumulate across pages - `kept`, filtered for hidden titles " +
+                "before they join the pool (2026-11-16, F2; Batch E1)",
+            vm.contains("moviePage?.kept ?.map { it.toBillboardPreview(\"movie\") }") &&
+                vm.contains("?.filterNot { item -> hidden(item) } ?.mapTo(movies) { it }") &&
+                vm.contains("showPage?.kept ?.map { it.toBillboardPreview(\"series\") }") &&
+                vm.contains("?.filterNot { item -> hidden(item) } ?.mapTo(shows) { it }")
         )
         assertTrue(
             "and one interleave, over the accumulated lists, is the pool",

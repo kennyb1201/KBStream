@@ -2284,7 +2284,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             fresh.mappedId == mapped &&
             fresh.profileId == activeProfile
         ) {
-            if (nowMs - fresh.refreshedAtMs < CACHE_TTL_MS) return fresh
+            // Batch B2: a partial read stays usable but is never treated as a
+            // fresh complete cache; revalidate it behind the stale paint.
+            if (fresh.listsComplete && nowMs - fresh.refreshedAtMs < CACHE_TTL_MS) {
+                return fresh
+            }
             // F5 (smoothness round 2): past the TTL the stale snapshot is served
             // immediately and revalidated behind it, instead of blocking the
             // caller on the four-leg refresh.
@@ -2344,6 +2348,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
             current != null &&
             current.mappedId == mapped &&
             current.profileId == activeProfile &&
+            current.listsComplete &&
             nowMs - current.refreshedAtMs < CACHE_TTL_MS
         ) {
             return@withLock current

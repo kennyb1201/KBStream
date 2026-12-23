@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.supervisorScope
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.ConcurrentHashMap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -48,18 +49,32 @@ class TagViewModel @Inject constructor(
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
-    // The UNWATCHED chip (spec 2026-11-29, F1). Session-scoped and NOT
-    // persisted - the Library toggle's semantics verbatim, not the Home
-    // `hideWatchedOnRails` synced pref: a viewer who wants watched titles gone
-    // everywhere already has that pref for the rails, and a stored value shared
-    // by four pages is four chances to disagree halfway through a landing.
-    private val _hideWatched = MutableStateFlow(false)
+    // The UNWATCHED chip (Browse batch I): persisted per profile in the same
+    // synced pref Home's rails use, so every Browse surface agrees and the
+    // choice travels between devices.
+    private val _hideWatched =
+        MutableStateFlow(AppPreferences.getHomeRailHideWatched(getApplication()))
     val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
 
     /** Toggles the UNWATCHED chip: hides tiles already marked watched. */
     fun toggleHideWatched() {
-        _hideWatched.value = !_hideWatched.value
+        val next = !_hideWatched.value
+        _hideWatched.value = next
+        AppPreferences.setHomeRailHideWatched(getApplication(), next)
     }
+
+    // Browse batch H: media, rating and decade cross-filters on tag pages.
+    private val _mediaFilter = MutableStateFlow(TagMediaFilter.ALL)
+    val mediaFilter: StateFlow<TagMediaFilter> = _mediaFilter.asStateFlow()
+    fun setMediaFilter(filter: TagMediaFilter) { _mediaFilter.value = filter }
+
+    private val _minRating = MutableStateFlow<Int?>(null)
+    val minRating: StateFlow<Int?> = _minRating.asStateFlow()
+    fun setMinRating(value: Int?) { _minRating.value = value }
+
+    private val _yearFilter = MutableStateFlow(TagYearFilter.ALL)
+    val yearFilter: StateFlow<TagYearFilter> = _yearFilter.asStateFlow()
+    fun setYearFilter(filter: TagYearFilter) { _yearFilter.value = filter }
 
     private val _resolvedIds = MutableStateFlow<Map<String, String>>(emptyMap())
     val resolvedIds: StateFlow<Map<String, String>> = _resolvedIds.asStateFlow()
@@ -225,6 +240,8 @@ class TagViewModel @Inject constructor(
                 // The skeleton goes as soon as there is a rail to look at: the
                 // rest of the page keeps filling in behind the viewer.
                 _isLoading.value = false
+                // Badges resolve as rails stream in, not only after the last.
+                viewModelScope.launch { resolveAndPreloadWatched(listOf(section)) }
             }
         }
 
@@ -279,6 +296,9 @@ class TagViewModel @Inject constructor(
                     // failed first visit has no page to keep.
                     _error.value = e.message ?: "Failed to load tag"
                 }
+                if (generation == loadGeneration && cached != null) {
+                    BrowseRailCache.markRetry(cacheKey)
+                }
                 Log.e("TAG_VM", "load failed", e)
             } finally {
                 if (generation == loadGeneration) _isLoading.value = false
@@ -299,7 +319,7 @@ class TagViewModel @Inject constructor(
     ): Map<String, RailPagingState> =
         sections.associate { section ->
             section.title to RailPagingState(
-                nextPage = 2,
+                nextPage = section.nextPage,
                 hasMore = section.items.isNotEmpty(),
                 isLoadingMore = false
             )
@@ -415,7 +435,6 @@ class TagViewModel @Inject constructor(
                 }
                 .distinct()
                 .filter { (tmdbId, mediaType) -> resolvedNow[lookupKey(tmdbId, mediaType)] == null }
-                .take(300)
 
             if (uniqueItems.isEmpty()) {
                 // A page of already-resolved rows, or a cached page whose
@@ -601,4 +620,42 @@ class TagViewModel @Inject constructor(
 
     suspend fun resolveImdbId(tmdbId: Int, type: String): String? =
         tmdbRepository.resolveImdbId(tmdbId, normalizeMediaType(type) ?: type)
+}
+
+enum class TagMediaFilter { ALL, MOVIES, SERIES }
+
+enum class TagYearFilter { ALL, Y2020S, Y2010S, BEFORE_2010 }
+
+internal fun applyTagCrossFilters(
+    sections: List<StudioSection>,
+    media: TagMediaFilter,
+    minRating: Int?,
+    year: TagYearFilter
+): List<StudioSection> {
+    if (media == TagMediaFilter.ALL && minRating == null && year == TagYearFilter.ALL) return sections
+    return sections.mapNotNull { section ->
+        val kept = section.items.filter { item ->
+            val isSeries = item.mediaType.trim().lowercase() in setOf("tv", "series")
+            val mediaOk = when (media) {
+                TagMediaFilter.ALL -> true
+                TagMediaFilter.MOVIES -> !isSeries
+                TagMediaFilter.SERIES -> isSeries
+            }
+            if (!mediaOk) return@filter false
+            if (minRating != null && (item.item.voteAverage ?: 0.0) < minRating) return@filter false
+            if (year != TagYearFilter.ALL) {
+                val yearValue = (item.item.releaseDate ?: item.item.firstAirDate)
+                    ?.take(4)?.toIntOrNull() ?: return@filter false
+                val yearOk = when (year) {
+                    TagYearFilter.ALL -> true
+                    TagYearFilter.Y2020S -> yearValue >= 2020
+                    TagYearFilter.Y2010S -> yearValue in 2010..2019
+                    TagYearFilter.BEFORE_2010 -> yearValue < 2010
+                }
+                if (!yearOk) return@filter false
+            }
+            true
+        }
+        section.takeIf { kept.isNotEmpty() }?.copy(items = kept)
+    }
 }

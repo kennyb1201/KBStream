@@ -195,7 +195,7 @@ class PortraitBrowseContractTest {
         // draws an icon button of its own (the trailer's close mark), and the
         // width this test is about is the HEADER's.
         val header = topBar
-            .substringAfter("private fun MobileTopBar()")
+            .substringAfter("private fun MobileTopBar(")
             .substringBefore("One billboard page")
         assertTrue(
             "the four icon buttons are gone from the header; that is what makes it fit",

@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.mobile
 
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +57,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.pluralStringResource
@@ -70,8 +73,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +108,7 @@ import com.kennyb1201.kbstream.data.sports.SportsTeam
 import com.kennyb1201.kbstream.data.sports.StandingEntry
 import com.kennyb1201.kbstream.data.sports.StandingGroup
 import com.kennyb1201.kbstream.data.sports.TournamentEvent
+import com.kennyb1201.kbstream.data.sports.involvesFavorite
 import com.kennyb1201.kbstream.data.sports.pointsCell
 import com.kennyb1201.kbstream.data.sports.standingsTeam
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
@@ -121,7 +132,9 @@ import com.kennyb1201.kbstream.ui.sports.SportsDetailRules
 import com.kennyb1201.kbstream.ui.sports.SportsFinalWindowRules
 import com.kennyb1201.kbstream.ui.sports.SportsGameOrder
 import com.kennyb1201.kbstream.ui.sports.SportsHubViewModel
+import com.kennyb1201.kbstream.ui.sports.SportsLiveTabRules
 import com.kennyb1201.kbstream.ui.sports.SportsReopenRules
+import com.kennyb1201.kbstream.ui.sports.SportsText
 import com.kennyb1201.kbstream.ui.sports.SportsTeamScheduleRules
 import com.kennyb1201.kbstream.ui.sports.TeamScheduleState
 import com.kennyb1201.kbstream.ui.sports.SportsSearchRules
@@ -139,6 +152,7 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 import com.kennyb1201.kbstream.ui.theme.InterFamily
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.launch
 
 /** Frames the expanded search field's focus claim will wait for its node. */
 private const val SEARCH_FOCUS_ATTEMPTS = 12
@@ -188,6 +202,9 @@ fun SportsHubScreenMobile(
     val sectionsPending by viewModel.sectionsPending.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteTeamKeys.collectAsStateWithLifecycle()
     val favoritesSection by viewModel.favoritesSection.collectAsStateWithLifecycle()
+    val liveSection by viewModel.liveSection.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val refreshFailedOverData by viewModel.refreshFailedOverData.collectAsStateWithLifecycle()
     val leagueView by viewModel.view.collectAsStateWithLifecycle()
     val standings by viewModel.standings.collectAsStateWithLifecycle()
     val standingsLoading by viewModel.standingsLoading.collectAsStateWithLifecycle()
@@ -199,6 +216,8 @@ fun SportsHubScreenMobile(
     val divisionStandingsLoading by viewModel.divisionStandingsLoading.collectAsStateWithLifecycle()
     val divisionStandingsFailed by viewModel.divisionStandingsFailed.collectAsStateWithLifecycle()
     val gameReminders by viewModel.gameReminders.collectAsStateWithLifecycle()
+    val editingLocked by viewModel.editingLocked.collectAsStateWithLifecycle()
+    val profileRevision by viewModel.profileRevision.collectAsStateWithLifecycle()
     // The per-game reminders (audit: sports F3).
     val gameReminderRequests by viewModel.gameReminderRequests.collectAsStateWithLifecycle()
     val lineupStatus by viewModel.lineupStatus.collectAsStateWithLifecycle()
@@ -209,7 +228,7 @@ fun SportsHubScreenMobile(
     val lineupMissing = lineupStatus == LineupStatus.MISSING
 
     val leagues = remember(enabled, leagueOrder) { SportsLeagues.enabled(enabled, leagueOrder) }
-    val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES) + leagues }
+    val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES, SportsLeagues.LIVE) + leagues }
 
     // The same fresh-hub default as the TV page: the viewer's own teams when
     // they follow anyone, the first enabled league otherwise. Keyed on the tabs
@@ -231,6 +250,7 @@ fun SportsHubScreenMobile(
         initialFirstVisibleItemIndex = viewModel.hubScrollIndex,
         initialFirstVisibleItemScrollOffset = viewModel.hubScrollOffset
     )
+    val scrollScope = rememberCoroutineScope()
 
     // Entering a league starts at THAT league's top - the rule the TV hub
     // already applies, and the one thing the phone page was missing. One list
@@ -272,6 +292,8 @@ fun SportsHubScreenMobile(
     var detailGame by remember { mutableStateOf<SportsGame?>(null) }
     var detailTournament by remember { mutableStateOf<TournamentEvent?>(null) }
     var favoriteEditor by remember { mutableStateOf<SportsGame?>(null) }
+    var showFavoritesManager by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
     var showLeagues by remember { mutableStateOf(false) }
 
     var reopenConsumed by remember(initialDetailGameId, initialDetailTournamentId) {
@@ -286,6 +308,21 @@ fun SportsHubScreenMobile(
             detailTournament = tournament
             reopenConsumed = true
         }
+    }
+
+    // A profile switch resets every piece of screen-local state too.
+    var seenProfileRevision by remember { mutableStateOf(profileRevision) }
+    LaunchedEffect(profileRevision) {
+        if (profileRevision == seenProfileRevision) return@LaunchedEffect
+        seenProfileRevision = profileRevision
+        favoriteEditor = null
+        detailGame = null
+        detailTournament = null
+        showLeagues = false
+        searchQuery = ""
+        searchExpanded = false
+        reopenConsumed = true
+        listState.scrollToItem(0)
     }
 
     val sheetOpen = detailGame != null || detailTournament != null
@@ -352,16 +389,17 @@ fun SportsHubScreenMobile(
                     onBack = onBack,
                     onSearchClick = { searchExpanded = true },
                     searchActive = searchQuery.isNotEmpty(),
-                    onLeaguesClick = { showLeagues = true },
-                    onRefreshClick = { viewModel.refresh(force = true) }
+                    onLeaguesClick = { if (!editingLocked) showLeagues = true },
+                    onRefreshClick = { viewModel.refresh(force = true) },
+                    showLeaguesButton = !editingLocked
                 )
 
                 if (leagues.isEmpty()) {
                     SportsStatusMobile(
                         title = stringResource(R.string.sports_no_leagues_enabled),
                         message = stringResource(R.string.sports_turn_on_a_league_to_see_its),
-                        actionLabel = stringResource(R.string.sports_choose_leagues),
-                        onAction = { showLeagues = true },
+                        actionLabel = if (editingLocked) null else stringResource(R.string.sports_choose_leagues),
+                        onAction = if (editingLocked) null else ({ showLeagues = true }),
                         modifier = Modifier.fillMaxSize()
                     )
                     return@Column
@@ -373,7 +411,10 @@ fun SportsHubScreenMobile(
                 SportsDayRowMobile(
                     selectedOffset = selectedDay,
                     onSelect = { offset ->
-                        if (offset != selectedDay) viewModel.forgetHubScroll()
+                        if (offset != selectedDay) {
+                            viewModel.forgetHubScroll()
+                            scrollScope.launch { listState.scrollToItem(0) }
+                        }
                         viewModel.setDay(offset)
                     }
                 )
@@ -383,20 +424,40 @@ fun SportsHubScreenMobile(
                 LeagueTabsMobile(
                     leagues = tabs,
                     selectedPath = selectedPath,
+                    liveCounts = remember(sections) { SportsLiveTabRules.liveCounts(sections) },
                     onSelect = { path ->
                         if (path != selectedPath) {
                             viewModel.forgetHubScroll()
+                            scrollScope.launch { listState.scrollToItem(0) }
                             viewModel.selectLeague(path)
                         }
                     }
                 )
+
+                if (refreshing || refreshFailedOverData) {
+                    Text(
+                        text = stringResource(
+                            if (refreshing) R.string.sports_refreshing
+                            else R.string.sports_refresh_failed_cached
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (refreshFailedOverData && !refreshing) KBDanger else KBTextLo,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 if (searchExpanded) {
                     KBTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        onValueChange = {
+                            if (it != searchQuery) {
+                                viewModel.forgetHubScroll()
+                                scrollScope.launch { listState.scrollToItem(0) }
+                            }
+                            searchQuery = it
+                        },
                         placeholder = stringResource(R.string.sports_search_teams_or_events),
                         // The field's own clear action collapses it too: an
                         // empty field has nothing left to show.
@@ -423,11 +484,12 @@ fun SportsHubScreenMobile(
                 }
 
                 val favoritesTab = selectedPath == SportsLeagues.FAVORITES.path
+                val liveTab = selectedPath == SportsLeagues.LIVE.path
                 val selectedLeague = leagues.firstOrNull { it.path == selectedPath }
-                val section = if (favoritesTab) {
-                    favoritesSection
-                } else {
-                    sections.firstOrNull { it.league.path == selectedPath }
+                val section = when {
+                    favoritesTab -> favoritesSection
+                    liveTab -> liveSection
+                    else -> sections.firstOrNull { it.league.path == selectedPath }
                 }
 
                 if (SportsSearchRules.isActive(searchQuery)) {
@@ -436,10 +498,10 @@ fun SportsHubScreenMobile(
                     } else {
                         sections
                     }
-                    val searchLeague = if (favoritesTab) {
-                        SportsLeagues.FAVORITES
-                    } else {
-                        SportsSearchRules.RESULTS_LEAGUE
+                    val searchLeague = when {
+                        favoritesTab -> SportsLeagues.FAVORITES
+                        liveTab -> SportsLeagues.LIVE
+                        else -> SportsSearchRules.RESULTS_LEAGUE
                     }
                     val results =
                         SportsSearchRules.results(searchSections, searchQuery, searchLeague)
@@ -477,6 +539,14 @@ fun SportsHubScreenMobile(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
                         ) {
+                            Text(
+                                text = stringResource(
+                                    if (favoritesTab) R.string.sports_search_scope_favorites
+                                    else R.string.sports_search_scope_all
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KBTextLo
+                            )
                             SearchResultsLineMobile(
                                 games = results.games.size,
                                 events = results.tournaments.size,
@@ -495,13 +565,13 @@ fun SportsHubScreenMobile(
                             onOpenDetail = { detailGame = it },
                             onOpenTournamentDetail = { detailTournament = it },
                             onPlayChannels = onPlayChannels,
-                            onEditFavorites = { favoriteEditor = it }
+                            onEditFavorites = { if (!editingLocked) favoriteEditor = it }
                         )
                     }
                     return@Column
                 }
 
-                val standingsAvailable = !favoritesTab && selectedLeague?.hasStandings == true
+                val standingsAvailable = !favoritesTab && !liveTab && selectedLeague?.hasStandings == true
                 if (standingsAvailable) {
                     LeagueViewToggleMobile(
                         selected = leagueView,
@@ -599,7 +669,7 @@ fun SportsHubScreenMobile(
                             onOpenDetail = { detailGame = it },
                             onOpenTournamentDetail = { detailTournament = it },
                             onPlayChannels = onPlayChannels,
-                            onEditFavorites = { favoriteEditor = it }
+                            onEditFavorites = { if (!editingLocked) favoriteEditor = it }
                         )
 
                         sections.any { it.failed } -> SportsStatusMobile(
@@ -623,12 +693,30 @@ fun SportsHubScreenMobile(
                         )
                     }
 
+                    liveTab -> {
+                        val nextKickoff = remember(sections) {
+                            SportsLiveTabRules.nextKickoffMs(sections, System.currentTimeMillis())
+                        }
+                        SportsStatusMobile(
+                            title = stringResource(R.string.sports_nothing_live),
+                            message = if (nextKickoff != null) {
+                                stringResource(
+                                    R.string.sports_next_kickoff,
+                                    DateFormats.time(nextKickoff, rememberUse24HourClock())
+                                )
+                            } else {
+                                stringResource(R.string.sports_nothing_live_now)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
                     section.failed && section.games.isEmpty() &&
                         section.tournaments.isEmpty() -> SportsStatusMobile(
                         title = stringResource(R.string.sports_couldnt_reach_espn),
                         message = stringResource(
                             R.string.sports_scores_for_league_unavailable,
-                            section.league.label
+                            SportsText.leagueDisplayName(section.league)
                         ),
                         actionLabel = stringResource(R.string.action_try_again),
                         onAction = { viewModel.refresh(force = true) },
@@ -646,7 +734,7 @@ fun SportsHubScreenMobile(
                             },
                             message = SportsDayRules.emptyMessage(
                                 selectedDay,
-                                section.league.label
+                                SportsText.leagueDisplayName(section.league)
                             ),
                             modifier = Modifier.fillMaxSize()
                         )
@@ -662,7 +750,7 @@ fun SportsHubScreenMobile(
                         onOpenDetail = { detailGame = it },
                         onOpenTournamentDetail = { detailTournament = it },
                         onPlayChannels = onPlayChannels,
-                        onEditFavorites = { favoriteEditor = it }
+                        onEditFavorites = { if (!editingLocked) favoriteEditor = it }
                     )
                 }
             }
@@ -682,7 +770,7 @@ fun SportsHubScreenMobile(
             }
         }
 
-        if (showLeagues) {
+        if (showLeagues && !editingLocked) {
             LeaguesPanelMobile(
                 enabled = enabled,
                 order = leagueOrder,
@@ -691,11 +779,40 @@ fun SportsHubScreenMobile(
                 onToggleReminders = viewModel::setGameReminders,
                 onMove = viewModel::moveLeague,
                 onClearMemory = viewModel::clearChannelMemory,
+                onOpenFavorites = { showLeagues = false; showFavoritesManager = true },
+                onOpenReminders = { showLeagues = false; showReminders = true },
                 onClose = { showLeagues = false }
             )
         }
 
-        favoriteEditor?.let { game ->
+        if (showFavoritesManager) {
+            FavoritesManagerDialogMobile(
+                favoriteKeys = favoriteKeys,
+                teams = remember(sections) {
+                    sections.flatMap { it.games }
+                        .flatMap { listOf(it.away, it.home) }
+                        .associateBy { it.favoriteKey }
+                },
+                editingLocked = editingLocked,
+                onUnfollow = { key -> viewModel.setFavoriteKey(key, false) },
+                onClose = { showFavoritesManager = false }
+            )
+        }
+
+        if (showReminders) {
+            RemindersDialogMobile(
+                requests = gameReminderRequests,
+                names = remember(sections) {
+                    sections.flatMap { it.games }.associate { it.id to it.name } +
+                        sections.flatMap { it.tournaments }.associate { it.id to it.name }
+                },
+                editingLocked = editingLocked,
+                onCancel = viewModel::cancelGameReminder,
+                onClose = { showReminders = false }
+            )
+        }
+
+        favoriteEditor?.takeIf { !editingLocked }?.let { game ->
             FavoriteTeamsDialogMobile(
                 game = game,
                 favoriteKeys = favoriteKeys,
@@ -713,7 +830,12 @@ fun SportsHubScreenMobile(
                 summary = detailSummary,
                 onManualPick = { chosen -> viewModel.rememberChannel(game, chosen.id) },
                 reminderRequested = game.id in gameReminderRequests,
+                remindersEnabled = gameReminders,
+                leagueEnabled = game.league in enabled,
+                editingLocked = editingLocked,
                 onToggleReminder = { viewModel.toggleGameReminder(game) },
+                favoriteKeys = favoriteKeys,
+                onToggleFavorite = { team, on -> viewModel.setTeamFavorite(team, on) },
                 // Either side's season, one tap away (Sports M2's second half).
                 onTeamSchedule = { team -> viewModel.openTeamSchedule(team) },
                 onPlay = { feeds ->
@@ -735,13 +857,19 @@ fun SportsHubScreenMobile(
                     detailGame = game
                 },
                 onClose = { viewModel.closeTeamSchedule() },
-                onRetry = viewModel::retryTeamSchedule
+                onRetry = viewModel::retryTeamSchedule,
+                editingLocked = editingLocked
             )
         }
 
         sheetTournament?.let { event ->
             TournamentDetailSheetMobile(
                 event = event,
+                reminderRequested = event.id in gameReminderRequests,
+                remindersEnabled = gameReminders,
+                leagueEnabled = event.league in enabled,
+                editingLocked = editingLocked,
+                onToggleReminder = { viewModel.toggleTournamentReminder(event) },
                 channels = matches[event.id].orEmpty(),
                 lineupMissing = lineupMissing,
                 matchingDone = matchingDone,
@@ -777,7 +905,8 @@ private fun SportsHeaderMobile(
     onSearchClick: () -> Unit,
     searchActive: Boolean,
     onLeaguesClick: () -> Unit,
-    onRefreshClick: () -> Unit
+    onRefreshClick: () -> Unit,
+    showLeaguesButton: Boolean = true
 ) {
     Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -793,7 +922,7 @@ private fun SportsHeaderMobile(
             )
         }
         Text(
-            text = stringResource(R.string.sports_live_scores_tap_to_watch_long_press),
+            text = stringResource(R.string.sports_live_scores_tap_for_details_long_press),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp)
@@ -814,11 +943,13 @@ private fun SportsHeaderMobile(
                 contentDescription = stringResource(R.string.cw_widget_refresh),
                 onClick = onRefreshClick
             )
-            HeaderIconButtonMobile(
-                icon = Icons.AutoMirrored.Filled.List,
-                contentDescription = stringResource(R.string.sports_leagues),
-                onClick = onLeaguesClick
-            )
+            if (showLeaguesButton) {
+                HeaderIconButtonMobile(
+                    icon = Icons.AutoMirrored.Filled.List,
+                    contentDescription = stringResource(R.string.sports_leagues),
+                    onClick = onLeaguesClick
+                )
+            }
         }
         Spacer(modifier = Modifier.height(12.dp))
     }
@@ -838,12 +969,20 @@ private fun HeaderIconButtonMobile(
     tint: Color = KBTextHi
 ) {
     IconButton(onClick = onClick, modifier = modifier) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(24.dp)
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = contentDescription,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -868,7 +1007,11 @@ private fun SportsDayRowMobile(
     ) {
         items(SportsDayRules.offsets, key = { offset -> "day-$offset" }) { offset ->
             val selected = offset == selectedOffset
-            KBCard(onClick = { onSelect(offset) }, shape = KBShapePill) {
+            KBCard(
+                onClick = { onSelect(offset) },
+                shape = KBShapePill,
+                modifier = Modifier.semantics { this.selected = selected }
+            ) {
                 Text(
                     text = SportsDayRules.label(offset).uppercase(),
                     style = MaterialTheme.typography.labelLarge,
@@ -891,6 +1034,7 @@ private fun SportsDayRowMobile(
 private fun LeagueTabsMobile(
     leagues: List<SportsLeague>,
     selectedPath: String?,
+    liveCounts: Map<String, Int> = emptyMap(),
     onSelect: (String) -> Unit
 ) {
     LazyRow(
@@ -904,9 +1048,17 @@ private fun LeagueTabsMobile(
             contentType = { _, _ -> "league-chip" }
         ) { _, league ->
             val selected = league.path == selectedPath
-            KBCard(onClick = { onSelect(league.path) }, shape = KBShapePill) {
+            KBCard(
+                onClick = { onSelect(league.path) },
+                shape = KBShapePill,
+                modifier = Modifier.semantics { this.selected = selected }
+            ) {
                 Text(
-                    text = league.label.uppercase(),
+                    text = (SportsText.leagueDisplayName(league) +
+                        (liveCounts[league.path]?.takeIf { it > 0 }?.let {
+                            " · " + stringResource(R.string.sports_live_count, it)
+                        } ?: "")
+                        ).uppercase(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (selected) KBVoid else KBTextHi,
@@ -1140,6 +1292,9 @@ private fun LeagueBodyMobile(
 ) {
     // The TV page's own partition and its own favourites-first order, so the
     // groups on a phone are the groups on TV and a followed team leads each one.
+    val crossLeague = section.league.path == SportsLeagues.FAVORITES_PATH ||
+        section.league.path == SportsLeagues.LIVE_PATH ||
+        section.league.path == SportsSearchRules.RESULTS_LEAGUE.path
     val live = SportsGameOrder.favoritesFirst(
         section.games.filter { it.state == GameState.LIVE },
         favoriteKeys
@@ -1210,6 +1365,7 @@ private fun LeagueBodyMobile(
             }
             gameItemsMobile(
                 games = live,
+                showLeague = crossLeague,
                 matches = matches,
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -1253,6 +1409,7 @@ private fun LeagueBodyMobile(
             }
             gameItemsMobile(
                 games = upcoming,
+                showLeague = crossLeague,
                 matches = matches,
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -1269,6 +1426,7 @@ private fun LeagueBodyMobile(
             }
             gameItemsMobile(
                 games = final,
+                showLeague = crossLeague,
                 matches = matches,
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -1294,7 +1452,7 @@ private fun LeagueBodyMobile(
 @Composable
 private fun PartialSlateNoteMobile() {
     Text(
-        text = PARTIAL_SLATE_NOTE,
+        text = stringResource(R.string.sports_partial_slate_note),
         style = MaterialTheme.typography.labelMedium,
         color = KBTextLo,
         modifier = Modifier.fillMaxWidth()
@@ -1308,6 +1466,7 @@ private fun PartialSlateNoteMobile() {
  */
 private fun LazyListScope.gameItemsMobile(
     games: List<SportsGame>,
+    showLeague: Boolean = false,
     matches: Map<String, List<IptvChannel>>,
     livePulse: State<Float>,
     favoriteKeys: Set<String>,
@@ -1328,6 +1487,12 @@ private fun LazyListScope.gameItemsMobile(
         Box(modifier = Modifier.then(kbAnimateItem())) {
             GameCardMobile(
                 game = game,
+                leagueName = if (showLeague) {
+                    SportsLeagues.byPath(game.league)?.let { SportsText.leagueDisplayName(it) }
+                        ?: game.league
+                } else {
+                    null
+                },
                 channel = matches[game.id]?.firstOrNull(),
                 livePulse = livePulse,
                 favoriteKeys = favoriteKeys,
@@ -1345,7 +1510,9 @@ private fun SportsSectionHeaderMobile(title: String, accent: Boolean = false, co
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 6.dp)
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .semantics { heading() }
     ) {
         Text(
             text = title,
@@ -1370,6 +1537,7 @@ private fun SportsSectionHeaderMobile(title: String, accent: Boolean = false, co
 @Composable
 private fun GameCardMobile(
     game: SportsGame,
+    leagueName: String? = null,
     channel: IptvChannel?,
     livePulse: State<Float>,
     favoriteKeys: Set<String>,
@@ -1380,14 +1548,44 @@ private fun GameCardMobile(
 ) {
     val context = game.week?.takeIf { it.isNotBlank() }
         ?: game.venue?.takeIf { it.isNotBlank() }
+    val spokenLabel = listOfNotNull(
+        SportsDetailRules.matchupTitle(game),
+        if (game.state != GameState.UPCOMING) {
+            "${teamLabelMobile(game.away)} ${game.away.score.orEmpty()} " +
+                "${teamLabelMobile(game.home)} ${game.home.score.orEmpty()}"
+        } else {
+            null
+        },
+        SportsDetailRules.statusLine(game, rememberUse24HourClock()),
+        game.situation,
+        if (game.state == GameState.LIVE && game.involvesFavorite(favoriteKeys)) {
+            stringResource(R.string.sports_followed)
+        } else {
+            null
+        },
+        channel?.let { it.displayName.ifBlank { it.name } } ?: when {
+            !matchingDone -> stringResource(R.string.sports_finding_channel)
+            lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)
+            else -> stringResource(R.string.sports_not_in_your_playlist)
+        },
+    ).joinToString(", ")
 
     KBCard(
         onClick = onOpenDetail,
         onLongClick = onEditFavorites,
         shape = KBShapeCard,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            leagueName?.let { name ->
+                Text(
+                    text = name.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KBTextLo
+                )
+            }
             TeamRowMobile(
                 game = game,
                 team = game.away,
@@ -1419,6 +1617,13 @@ private fun GameCardMobile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GameStatusLineMobile(game = game, livePulse = livePulse)
+                if (game.state == GameState.LIVE && game.involvesFavorite(favoriteKeys)) {
+                    Text(
+                        text = stringResource(R.string.sports_followed).uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KBAccent
+                    )
+                }
             }
 
             FlowRow(
@@ -1500,6 +1705,7 @@ private fun TeamRowMobile(game: SportsGame, team: SportsTeam, favorite: Boolean)
 @Composable
 private fun GameStatusLineMobile(game: SportsGame, livePulse: State<Float>) {
     Row(
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1781,12 +1987,21 @@ private fun TournamentCardMobile(
 
     // Playable cards play on tap, as the TV card does; a card the playlist
     // cannot carry opens its sheet instead, which is where the reason is stated.
+    val spokenLabel = listOfNotNull(
+        event.name.ifBlank { event.league },
+        SportsDetailRules.statusLine(event, rememberUse24HourClock()),
+        channel?.let { it.displayName.ifBlank { it.name } } ?: when {
+            !matchingDone -> stringResource(R.string.sports_finding_channel)
+            lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)
+            else -> stringResource(R.string.sports_not_in_your_playlist)
+        }
+    ).joinToString(", ")
     KBCard(
-        onClick = {
-            if (channel != null) onPlayChannels(null, null, channels) else onOpenDetail(event)
-        },
+        onClick = { onOpenDetail(event) },
         shape = KBShapeCard,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
     ) {
         body()
     }
@@ -1867,7 +2082,10 @@ private fun StandingsBodyMobile(
         groups == null && loading -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
             SportsStatusMobile(
                 title = stringResource(R.string.sports_loading_standings),
-                message = stringResource(R.string.sports_reading_league_table, league.label),
+                message = stringResource(
+                    R.string.sports_reading_league_table,
+                    SportsText.leagueDisplayName(league)
+                ),
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1875,7 +2093,10 @@ private fun StandingsBodyMobile(
         groups == null && failed -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
             SportsStatusMobile(
                 title = stringResource(R.string.sports_couldnt_reach_espn),
-                message = stringResource(R.string.sports_standings_for_league_unavailable, league.label),
+                message = stringResource(
+                    R.string.sports_standings_for_league_unavailable,
+                    SportsText.leagueDisplayName(league)
+                ),
                 actionLabel = stringResource(R.string.action_try_again),
                 onAction = onRetry,
                 modifier = Modifier.fillMaxSize()
@@ -1885,7 +2106,10 @@ private fun StandingsBodyMobile(
         groups.isNullOrEmpty() -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
             SportsStatusMobile(
                 title = stringResource(R.string.sports_no_standings),
-                message = stringResource(R.string.sports_no_standings_for_league, league.label),
+                message = stringResource(
+                    R.string.sports_no_standings_for_league,
+                    SportsText.leagueDisplayName(league)
+                ),
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1927,6 +2151,43 @@ private fun StandingsBodyMobile(
                         conferences = conferences,
                         selected = conference,
                         onSelect = { conference = it }
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.sports_team),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KBTextLo,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val headerLabels = when {
+                        league.pointsTable -> league.pointsColumns.map { it.label }
+                        league.hasTies -> listOf(
+                            stringResource(R.string.sports_w),
+                            stringResource(R.string.sports_l),
+                            stringResource(R.string.sports_t),
+                            stringResource(R.string.sports_pct),
+                            stringResource(R.string.sports_gb),
+                            stringResource(R.string.sports_strk)
+                        )
+                        else -> listOf(
+                            stringResource(R.string.sports_w),
+                            stringResource(R.string.sports_l),
+                            stringResource(R.string.sports_pct),
+                            stringResource(R.string.sports_gb),
+                            stringResource(R.string.sports_strk)
+                        )
+                    }
+                    Text(
+                        text = headerLabels.joinToString(" "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KBTextLo,
+                        maxLines = 1
                     )
                 }
                 LazyColumn(
@@ -2228,9 +2489,14 @@ private fun MobileReminderToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(KBShapeRow)
             .background(KBSurfaceRaised)
             .clickable(onClick = onToggle)
+            .semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -2257,7 +2523,12 @@ private fun GameDetailSheetMobile(
     onManualPick: (IptvChannel) -> Unit,
     /** Whether this game has its own reminder armed (audit: sports F3). */
     reminderRequested: Boolean = false,
+    remindersEnabled: Boolean = true,
+    leagueEnabled: Boolean = true,
+    editingLocked: Boolean = false,
     onToggleReminder: () -> Unit = {},
+    favoriteKeys: Set<String> = emptySet(),
+    onToggleFavorite: (SportsTeam, Boolean) -> Unit = { _, _ -> },
     /** Either side's season (Sports M2's second half). */
     onTeamSchedule: (SportsTeam) -> Unit = {},
     onPlay: (List<IptvChannel>) -> Unit,
@@ -2273,6 +2544,28 @@ private fun GameDetailSheetMobile(
             modifier = Modifier.fillMaxHeight(0.92f)
         ) {
             DetailHeaderMobile(game = game)
+
+            Text(
+                text = listOfNotNull(
+                    SportsLeagues.byPath(game.league)?.let { SportsText.leagueDisplayName(it) },
+                    SportsDetailRules.statusLine(game, rememberUse24HourClock()),
+                    game.situation?.takeIf { it.isNotBlank() }
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = KBTextLo
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(game.away, game.home).forEach { team ->
+                    val followed = team.favoriteKey in favoriteKeys
+                    KBButton(
+                        label = stringResource(
+                            if (followed) R.string.sports_unfollow else R.string.sports_follow_team
+                        ),
+                        enabled = !editingLocked,
+                        onClick = { onToggleFavorite(team, !followed) }
+                    )
+                }
+            }
 
             // Each side's season, one tap away (Sports M2's second half). A side
             // with no ESPN id (a person, keyed by name) has no season endpoint
@@ -2293,9 +2586,23 @@ private fun GameDetailSheetMobile(
                 }
             }
 
-            // The per-game reminder: the hub's switch is about followed teams,
-            // so a one-off game had no control at all (audit: sports F3).
-            if (game.state == GameState.UPCOMING) {
+            // The per-game reminder: hidden on kids profiles; blocked states
+            // say why instead of silently voiding the request.
+            if (editingLocked) {
+                // no reminder editing entry on a kids profile
+            } else if (!leagueEnabled) {
+                Text(
+                    text = stringResource(R.string.sports_turn_on_a_league_to_see_its),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KBTextLo
+                )
+            } else if (!remindersEnabled) {
+                Text(
+                    text = stringResource(R.string.sports_notify_me_when_followed_teams_play),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KBTextLo
+                )
+            } else if (game.state == GameState.UPCOMING) {
                 MobileReminderToggleRow(
                     label = stringResource(R.string.sports_remind_me_when_this_game_starts),
                     checked = reminderRequested,
@@ -2360,19 +2667,26 @@ private fun GameDetailSheetMobile(
                 }
             }
 
-            if (channel != null) {
+            if (channel != null && SportsDetailRules.watchOffered(game)) {
                 KBButton(
-                    label = SportsDetailRules.watchLabel(true),
+                    label = SportsDetailRules.watchLabel(
+                        true,
+                        channelName = channel.displayName.ifBlank { channel.name }
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { onPlay(channels) }
                 )
             } else {
                 KBButton(
-                    label = SportsDetailRules.watchLabel(
-                        hasChannel = false,
-                        lineupMissing = lineupMissing,
-                        matchingDone = matchingDone
-                    ),
+                    label = if (channel != null) {
+                        SportsDetailRules.statusLine(game, rememberUse24HourClock())
+                    } else {
+                        SportsDetailRules.watchLabel(
+                            hasChannel = false,
+                            lineupMissing = lineupMissing,
+                            matchingDone = matchingDone
+                        )
+                    },
                     enabled = false,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {}
@@ -2602,6 +2916,11 @@ private fun DetailRowMobile(label: String, value: String) {
 @Composable
 private fun TournamentDetailSheetMobile(
     event: TournamentEvent,
+    reminderRequested: Boolean = false,
+    remindersEnabled: Boolean = true,
+    leagueEnabled: Boolean = true,
+    editingLocked: Boolean = false,
+    onToggleReminder: () -> Unit = {},
     channels: List<IptvChannel>,
     lineupMissing: Boolean,
     matchingDone: Boolean,
@@ -2630,7 +2949,9 @@ private fun TournamentDetailSheetMobile(
                     color = if (event.state == GameState.LIVE) KBDanger else KBTextLo
                 )
                 Text(
-                    text = (SportsLeagues.byPath(event.league)?.label ?: event.league)
+                    text = SportsLeagues.byPath(event.league)?.let {
+                        SportsText.leagueDisplayName(it)
+                    } ?: event.league
                         .uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     color = KBTextLo
@@ -2643,6 +2964,15 @@ private fun TournamentDetailSheetMobile(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (!editingLocked && remindersEnabled && leagueEnabled &&
+                    event.state == GameState.UPCOMING
+                ) {
+                    MobileReminderToggleRow(
+                        label = stringResource(R.string.sports_remind_tournament),
+                        checked = reminderRequested,
+                        onToggle = onToggleReminder
+                    )
+                }
                 SportsDetailRules.detailRows(event).forEach { row: GameDetailRow ->
                     DetailRowMobile(label = row.label, value = row.value)
                 }
@@ -2689,22 +3019,34 @@ private fun TournamentDetailSheetMobile(
                 }
             }
 
-            if (channel != null) {
+            if (channel != null && SportsDetailRules.watchOffered(event)) {
                 KBButton(
-                    label = SportsDetailRules.watchLabel(true),
+                    label = SportsDetailRules.watchLabel(
+                        true,
+                        channelName = channel.displayName.ifBlank { channel.name }
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { onPlay(channels) }
                 )
             } else {
                 KBButton(
-                    label = SportsDetailRules.watchLabel(
-                        hasChannel = false,
-                        lineupMissing = lineupMissing,
-                        matchingDone = matchingDone
-                    ),
+                    label = if (channel != null) {
+                        SportsDetailRules.statusLine(event, rememberUse24HourClock())
+                    } else {
+                        SportsDetailRules.watchLabel(
+                            hasChannel = false,
+                            lineupMissing = lineupMissing,
+                            matchingDone = matchingDone
+                        )
+                    },
                     enabled = false,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {}
+                )
+                KBButton(
+                    label = stringResource(R.string.action_close),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onClose
                 )
             }
         }
@@ -2805,14 +3147,17 @@ private fun TeamScheduleSheetMobile(
     onOpenGame: (SportsGame) -> Unit,
     onClose: () -> Unit,
     // The failed branch's TRY AGAIN, defaulted like the TV sheet's.
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    editingLocked: Boolean = false
 ) {
     val groups = SportsTeamScheduleRules.groups(state.games)
     Dialog(onDismissRequest = onClose) {
         KBDialogPanel(
             title = state.team.displayName.uppercase(),
             subtitle = listOfNotNull(
-                state.team.league?.let { path -> SportsLeagues.byPath(path)?.label },
+                state.team.league?.let { path ->
+                    SportsLeagues.byPath(path)?.let { SportsText.leagueDisplayName(it) }
+                },
                 when {
                     state.loading -> null
                     groups.isEmpty -> null
@@ -2821,10 +3166,12 @@ private fun TeamScheduleSheetMobile(
             ).joinToString(" • "),
             modifier = Modifier.fillMaxHeight(0.92f)
         ) {
-            KBButton(
-                label = if (favorite) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
-                onClick = { onToggleFavorite(!favorite) }
-            )
+            if (!editingLocked) {
+                KBButton(
+                    label = if (favorite) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
+                    onClick = { onToggleFavorite(!favorite) }
+                )
+            }
 
             when {
                 state.loading -> SportsStatusMobile(
@@ -2947,6 +3294,8 @@ private fun LeaguesPanelMobile(
     onToggleReminders: (Boolean) -> Unit,
     onMove: (String, Int) -> Unit,
     onClearMemory: () -> Unit,
+    onOpenFavorites: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose) {
@@ -2984,7 +3333,12 @@ private fun LeaguesPanelMobile(
                 KBCard(
                     onClick = { onToggleReminders(!reminders) },
                     shape = KBShapeRow,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            role = Role.Switch
+                            toggleableState = ToggleableState(reminders)
+                        }
                 ) {
                     Row(
                         modifier = Modifier
@@ -3015,6 +3369,8 @@ private fun LeaguesPanelMobile(
                     modifier = Modifier.padding(top = 8.dp)
                 )
                 ClearMemoryRowMobile(onClear = onClearMemory)
+                KBButton(label = stringResource(R.string.sports_favorites_manager), onClick = onOpenFavorites)
+                KBButton(label = stringResource(R.string.sports_armed_reminders), onClick = onOpenReminders)
             }
 
             KBButton(label = stringResource(R.string.action_done), onClick = onClose)
@@ -3040,7 +3396,12 @@ private fun LeagueToggleRowMobile(
         KBCard(
             onClick = { onToggle(!checked) },
             shape = KBShapeRow,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .semantics {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(checked)
+                }
         ) {
             Row(
                 modifier = Modifier
@@ -3051,7 +3412,7 @@ private fun LeagueToggleRowMobile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = league.label,
+                    text = SportsText.leagueDisplayName(league),
                     style = MaterialTheme.typography.bodyMedium,
                     color = KBTextHi,
                     maxLines = 1,
@@ -3173,6 +3534,11 @@ private fun clubTintMobile(colorHex: String?): androidx.compose.ui.graphics.Colo
     return androidx.compose.ui.graphics.Color(red, green, blue).copy(alpha = 0.28f)
 }
 
+private fun teamLabelMobile(team: SportsTeam): String =
+    team.shortName?.takeIf { it.isNotBlank() }
+        ?: team.abbreviation.takeIf { it.isNotBlank() }
+        ?: team.displayName
+
 private fun initialsMobile(team: SportsTeam): String {
     val source = team.abbreviation.ifBlank { team.displayName }
     return source.split(' ', '-')
@@ -3208,4 +3574,114 @@ private fun teamBarColorMobile(
     val blue = (value and 0xFF) / 255f
     if (red + green + blue < 0.35f) return fallback
     return androidx.compose.ui.graphics.Color(red, green, blue)
+}
+
+@Composable
+private fun FavoritesManagerDialogMobile(
+    favoriteKeys: Set<String>,
+    teams: Map<String, com.kennyb1201.kbstream.data.sports.SportsTeam>,
+    editingLocked: Boolean,
+    onUnfollow: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    Dialog(onDismissRequest = onClose) {
+        KBDialogPanel(title = stringResource(R.string.sports_favorites_manager)) {
+            Text(
+                text = stringResource(R.string.sports_followed_teams),
+                style = MaterialTheme.typography.labelLarge,
+                color = KBTextLo
+            )
+            if (favoriteKeys.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.sports_no_followed_teams),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KBTextLo
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    favoriteKeys.sorted().forEach { key ->
+                        val team = teams[key]
+                        val name = team?.let { it.displayName.ifBlank { it.abbreviation } }
+                            ?.takeIf { it.isNotBlank() } ?: key
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = KBTextHi,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KBButton(
+                                label = stringResource(R.string.sports_unfollow),
+                                enabled = !editingLocked,
+                                onClick = { onUnfollow(key) }
+                            )
+                        }
+                    }
+                }
+            }
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
+        }
+    }
+}
+
+@Composable
+private fun RemindersDialogMobile(
+    requests: Set<String>,
+    names: Map<String, String>,
+    editingLocked: Boolean,
+    onCancel: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    Dialog(onDismissRequest = onClose) {
+        KBDialogPanel(title = stringResource(R.string.sports_armed_reminders)) {
+            if (requests.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.sports_no_armed_reminders),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KBTextLo
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    requests.sorted().forEach { id ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = names[id] ?: id,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = KBTextHi,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KBButton(
+                                label = stringResource(R.string.sports_cancel_reminder),
+                                enabled = !editingLocked,
+                                onClick = { onCancel(id) }
+                            )
+                        }
+                    }
+                }
+            }
+            KBButton(label = stringResource(R.string.action_done), onClick = onClose)
+        }
+    }
 }

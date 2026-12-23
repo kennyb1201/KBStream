@@ -60,6 +60,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -169,6 +175,7 @@ internal fun CatalogManagerDialog(
     /** A library row's remove: unpins it, whether or not its list still loads. */
     onLibraryRemove:
         (com.kennyb1201.kbstream.data.library.LibraryHomeRailPin) -> Unit = {},
+    onResetArrangement: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -199,6 +206,8 @@ internal fun CatalogManagerDialog(
     // It used to open itself on a first run, which put a text field and a paste
     // chip at the top of a manager nobody had imported anything into yet.
     var importExpanded by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+    val managerView = androidx.compose.ui.platform.LocalView.current
 
     // One flat list: addon catalog rows first-class alongside collection
     // rows, arranged by the merged home order the ViewModel owns.
@@ -236,6 +245,20 @@ internal fun CatalogManagerDialog(
             row.isBuiltinRail -> onBuiltinMove(row.key, delta)
             row.isCollection -> onCollectionMove(row.key, delta)
             else -> row.config?.let { onCatalogMove(it, delta) }
+        }
+        val destinationIndex = when (delta) {
+            Int.MIN_VALUE -> 0
+            Int.MAX_VALUE -> (visibleRows.size - 1).coerceAtLeast(0)
+            else -> (fromIndex + delta).coerceIn(0, (visibleRows.size - 1).coerceAtLeast(0))
+        }
+        runCatching {
+            managerView.announceForAccessibility(
+                managerContext.getString(
+                    R.string.home_manager_moved,
+                    row.title,
+                    destinationIndex + 1
+                )
+            )
         }
     }
 
@@ -397,6 +420,38 @@ internal fun CatalogManagerDialog(
         }
     }
 
+    if (showResetConfirm) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showResetConfirm = false }) {
+            Column(
+                modifier = Modifier
+                    .width(560.dp)
+                    .kbDialogPlate()
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_manager_reset_arrangement_confirm),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = { showResetConfirm = false }
+                    )
+                    ActionButton(
+                        label = stringResource(R.string.home_manager_reset_arrangement),
+                        onClick = {
+                            showResetConfirm = false
+                            onResetArrangement()
+                        }
+                    )
+                }
+            }
+        }
+        return
+    }
+
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
             // The canonical dialog plate (see KBDialogPanel): the app's own
@@ -459,6 +514,11 @@ internal fun CatalogManagerDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
+                ActionButton(
+                    label = stringResource(R.string.home_manager_reset_arrangement),
+                    onClick = { showResetConfirm = true }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 ActionButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
 
@@ -808,6 +868,7 @@ private fun UnifiedManagerRow(
             } else {
                 CatalogToggle(
                     checked = !row.isHidden,
+                    label = row.title,
                     onClick = onToggle,
                     modifier = Modifier.focusRequester(rowFocus.toggle)
                 )
@@ -992,7 +1053,9 @@ private fun CatalogIconButton(
                 containerColor = KBSurface.copy(alpha = 0.50f),
                 contentColor = KBTextLo
             ),
-            modifier = modifier
+            modifier = modifier.semantics {
+                disabled()
+            }
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1012,15 +1075,23 @@ private fun CatalogIconButton(
 @Composable
 private fun CatalogToggle(
     checked: Boolean,
+    label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // One D-pad target (the whole capsule) — the state is read from the
-    // track color/knob position instead of ON/OFF text.
+    val stateText = stringResource(
+        if (checked) R.string.home_manager_on else R.string.home_manager_off
+    )
+    // One D-pad target (the whole capsule) — the state is read by TalkBack
+    // from the state description, not only from track color.
     KBCard(
         onClick = onClick,
         shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
-        modifier = modifier
+        modifier = modifier.semantics {
+            contentDescription = label
+            stateDescription = stateText
+            role = Role.Switch
+        }
     ) {
         Box(
             contentAlignment = Alignment.Center,

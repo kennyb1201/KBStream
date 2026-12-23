@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,7 +55,9 @@ import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.localizedRailTitle
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
@@ -208,6 +213,7 @@ internal fun SectionsBrowseMobile(
     // that opt in are the only ones that draw one.
     hideWatched: Boolean = false,
     onToggleHideWatched: (() -> Unit)? = null,
+    filterBar: (@Composable () -> Unit)? = null,
     genres: List<TmdbGenre> = emptyList(),
     selectedGenreId: Int? = null,
     onSelectGenre: (Int?) -> Unit = {},
@@ -316,6 +322,7 @@ internal fun SectionsBrowseMobile(
     }
     var returnTarget by remember { mutableStateOf<BrowseReturnTarget?>(null) }
     var menu by remember { mutableStateOf<Pair<StudioItem, BrowseReturnTarget>?>(null) }
+    var expandedRailTitle by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(screenKey) {
         returnTarget = BrowseReturnFocus.consume(screenKey)
@@ -363,6 +370,7 @@ internal fun SectionsBrowseMobile(
             .fillMaxSize()
             .background(KBVoid)
     ) {
+        if (expandedRailTitle == null) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = 16.dp, bottom = 28.dp),
@@ -392,6 +400,7 @@ internal fun SectionsBrowseMobile(
                             )
                         }
                     }
+                    filterBar?.invoke()
                 }
             }
 
@@ -424,7 +433,7 @@ internal fun SectionsBrowseMobile(
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
                                 message = stringResource(R.string.error_with_detail, error),
-                                action = "TRY AGAIN",
+                                action = stringResource(R.string.action_try_again),
                                 onAction = onRetry
                             )
                         }
@@ -448,7 +457,7 @@ internal fun SectionsBrowseMobile(
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
                                 message = stringResource(R.string.app_every_title_here_is_hidden),
-                                action = "UNHIDE ALL",
+                                action = stringResource(R.string.guide_unhide_all),
                                 onAction = { HiddenTitles.unhideAll(context) }
                             )
                         }
@@ -463,7 +472,7 @@ internal fun SectionsBrowseMobile(
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
                                 message = stringResource(R.string.app_all_watched_tap_unwatched_to_show_watched),
-                                action = "UNWATCHED",
+                                action = stringResource(R.string.library_unwatched),
                                 onAction = { onToggleHideWatched?.invoke() }
                             )
                         }
@@ -495,8 +504,9 @@ internal fun SectionsBrowseMobile(
 
                     Column {
                         BrowseRailTitle(
-                            title = section.title,
-                            loadingMore = pagingState.isLoadingMore
+                            title = localizedRailTitle(section.title),
+                            loadingMore = pagingState.isLoadingMore,
+                            onSeeAll = { expandedRailTitle = section.title }
                         )
 
                         LazyRow(
@@ -608,6 +618,117 @@ internal fun SectionsBrowseMobile(
                 }
             }
         }
+        }
+
+        // Full-screen grid for one rail's SEE ALL action.
+        sections.firstOrNull { it.title == expandedRailTitle }?.let { section ->
+            val railIndex = sections.indexOf(section)
+            val pagingState = paging(section.title)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(KBVoid)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+                ) {
+                    Text(
+                        text = localizedRailTitle(section.title).uppercase(),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KBButton(
+                        label = stringResource(R.string.action_close),
+                        onClick = { expandedRailTitle = null }
+                    )
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = tileWidth + 8.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 28.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    gridItemsIndexed(
+                        items = section.items,
+                        key = { _, railItem -> cardKey(railItem) }
+                    ) { position, railItem ->
+                        val mediaType = sectionsMediaType(railItem.mediaType)
+                        val imdbId = resolvedIds[lookupKey(railItem.item.id, mediaType)]
+                        val tmdbKeyId = "tmdb:${railItem.item.id}"
+                        val watched =
+                            imdbId?.let {
+                                watchedKey(it, mediaType) in watchedKeys
+                            } == true ||
+                                watchedKey(tmdbKeyId, mediaType) in watchedKeys
+                        val partial = !watched && (
+                            imdbId?.let {
+                                watchedKey(it, mediaType) in partialWatchedKeys
+                            } == true ||
+                                watchedKey(tmdbKeyId, mediaType) in partialWatchedKeys
+                            )
+                        BrowseTile(
+                            item = railItem,
+                            width = tileWidth,
+                            posterSize = posterSize,
+                            isWatched = watched,
+                            isPartiallyWatched = partial,
+                            onClick = {
+                                BrowseReturnFocus.record(
+                                    record(
+                                        section.title,
+                                        railIndex,
+                                        position,
+                                        railItem
+                                    )
+                                )
+                                expandedRailTitle = null
+                                onOpenItem(railItem)
+                            },
+                            onLongClick = {
+                                menu = railItem to record(
+                                    section.title,
+                                    railIndex,
+                                    position,
+                                    railItem
+                                )
+                            }
+                        )
+                    }
+
+                    if (pagingState.tailVisible) {
+                        item(key = "more:${section.title}") {
+                            KBButton(
+                                label = if (pagingState.isLoadingMore) {
+                                    stringResource(R.string.guide_loading)
+                                } else {
+                                    stringResource(R.string.app_load_more)
+                                },
+                                enabled = !pagingState.isLoadingMore,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                onLoadMore(section.title)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // The row menu: the same sheet the rest of the app uses, with the same
         // library, hide, details and watched rows the TV rail menu holds.
@@ -647,10 +768,12 @@ internal fun SectionsBrowseMobile(
                 ),
                 actions = listOf(
                     PosterContextAction(
+                        menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
                         description = stringResource(R.string.action_open_detail_page)
                     ) {
                         menu = null
+                        expandedRailTitle = null
                         // The menu opens the same Detail page the card does,
                         // so it raises the same return record.
                         BrowseReturnFocus.record(target)
@@ -802,7 +925,7 @@ private fun BrowseHeaderPanel(
  * flight - the phone's stand-in for the TV pendant that hangs off the rail.
  */
 @Composable
-private fun BrowseRailTitle(title: String, loadingMore: Boolean) {
+private fun BrowseRailTitle(title: String, loadingMore: Boolean, onSeeAll: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -828,6 +951,7 @@ private fun BrowseRailTitle(title: String, loadingMore: Boolean) {
                 maxLines = 1
             )
         }
+        KBButton(label = stringResource(R.string.home_see_all), onClick = onSeeAll)
     }
 }
 
@@ -853,8 +977,7 @@ private fun BrowseTile(
         posterUrl = item.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
-        onClick = onClick,
-        onPlayManually = onLongClick
+        onClick = onClick
     )
     Column(
         modifier = Modifier.width(width),

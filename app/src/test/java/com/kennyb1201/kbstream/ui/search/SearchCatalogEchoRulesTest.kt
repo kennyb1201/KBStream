@@ -212,11 +212,11 @@ class SearchCatalogEchoRulesTest {
     }
 
     @Test
-    fun `the rank pre-filter and the search-style exemption still hold`() {
+    fun `echo detection is widened past rank-style names with a search-style exemption`() {
         assertTrue(
-            "the cheaper pre-filter still spares a normal catalog the probe's " +
-                "extra HTTP call",
-            guard().contains("if (!catalog.isRankStyleCatalog()) return false")
+            "non-rank catalogs are probed when the answer is large enough to be an echo",
+            guard().contains("if (hits.size < CATALOG_ECHO_MIN_HITS) return false") &&
+                !guard().contains("if (!catalog.isRankStyleCatalog()) return false")
         )
         assertTrue(
             "and a search-style catalog is still never dropped at the call site",

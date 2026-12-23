@@ -204,7 +204,7 @@ class SpotlightFixContractTest {
             settings.indexOf("private fun billboardFeedOptions(context: Context)"),
             // The section takes the sync revision (spec 2026-11-30); the
             // boundary it marks is unchanged.
-            settings.indexOf("private fun BillboardSettingsSection(syncedRevision: Long)")
+            settings.indexOf("internal fun BillboardSettingsSection(syncedRevision: Long)")
         )
         assertTrue("the builder exists", options.isNotEmpty())
         assertTrue(

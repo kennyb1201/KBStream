@@ -88,6 +88,30 @@ internal object GuideMatchKey {
         return channelIds.size.toString() + ":" + hash.toString(16)
     }
 
+    /**
+     * C5: fingerprint that also covers matcher-input names, so renaming a
+     * channel rotates stale no-match verdicts even when its id is unchanged.
+     */
+    fun playlistMatchFingerprint(channels: List<IptvChannel>): String {
+        var hash = 0xcbf29ce484222325uL
+        channels.forEach { channel ->
+            val fields = listOf(
+                channel.id,
+                channel.name,
+                channel.displayName,
+                channel.groupTitle.orEmpty(),
+                channel.tvgId.orEmpty(),
+                channel.tvgName.orEmpty(),
+                channel.providerChannelId.orEmpty()
+            ).joinToString("\u001f")
+            fields.forEach { char ->
+                hash = (hash xor char.code.toULong()) * 0x100000001b3uL
+            }
+            hash = (hash xor 0x1euL) * 0x100000001b3uL
+        }
+        return channels.size.toString() + ":" + hash.toString(16)
+    }
+
 }
 
 /**

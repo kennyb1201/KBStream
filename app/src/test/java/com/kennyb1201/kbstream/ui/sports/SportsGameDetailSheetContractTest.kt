@@ -133,7 +133,7 @@ class SportsGameDetailSheetContractTest {
         )
         assertTrue(
             "the enabled label too",
-            sheet.contains("SportsDetailRules.watchLabel(true)")
+            sheet.contains("SportsDetailRules.watchLabel(")
         )
         assertTrue(
             "and the disabled branch is a plain, non-focusable surface",
@@ -301,7 +301,9 @@ class SportsGameDetailSheetContractTest {
                 "when the sheet has no backups",
             sheet.contains(
                 ".focusRequester(watchButton) " +
-                    ".focusUpTo(backupButtons.lastOrNull() ?: statRows.lastOrNull())"
+                    ".focusUpTo( if (reminderActionable && game.state == GameState.UPCOMING) " +
+                    "reminderFocus else backupButtons.lastOrNull() ?: statRows.lastOrNull() " +
+                    "?: seasonButtons.lastOrNull() )"
             )
         )
         assertTrue(
@@ -309,7 +311,7 @@ class SportsGameDetailSheetContractTest {
             sheet.contains("backups.forEachIndexed { index, backup ->") &&
                 sheet.contains(
                     ".focusRequester(backupButtons[index]) " +
-                        ".focusDownTo(backupButtons.getOrNull(index + 1))"
+                        ".focusDownTo(backupButtons.getOrNull(index + 1) ?: reminderFocus)"
                 )
         )
         val down = slice("private fun Modifier.focusDownTo(", "private fun Modifier.focusUpTo(")

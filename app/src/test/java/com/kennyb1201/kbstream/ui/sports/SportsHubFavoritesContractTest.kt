@@ -30,7 +30,7 @@ class SportsHubFavoritesContractTest {
     fun `the favourites tab leads the tab row and is selectable`() {
         assertTrue(
             "it is the first chip, ahead of the leagues",
-            hubFlat.contains("val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES) + leagues }")
+            hubFlat.contains("val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES, SportsLeagues.LIVE) + leagues }")
         )
         assertTrue(
             "the row draws the tabs, not the raw catalog",
@@ -78,7 +78,7 @@ class SportsHubFavoritesContractTest {
         )
         assertTrue(
             "and FAVOURITES really is in the row the selection is checked against",
-            hubFlat.contains("val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES) + leagues }")
+            hubFlat.contains("val tabs = remember(leagues) { listOf(SportsLeagues.FAVORITES, SportsLeagues.LIVE) + leagues }")
         )
     }
 

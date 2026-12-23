@@ -169,9 +169,9 @@ class SportsLeagueEntryScrollContractTest {
         assertTrue(
             "the requester is on the FIRST card of whichever group leads the league",
             leagueBody.contains("val firstCardFocus = remember { FocusRequester() }") &&
-                leagueBody.contains("focusRequester = firstCardFocus") &&
-                leagueBody.contains("focusRequester = firstCardFocus.takeIf { upcomingLeads }") &&
-                leagueBody.contains("focusRequester = firstCardFocus.takeIf { finalLeads }")
+                leagueBody.contains("focusRequester = leadCardFocus") &&
+                leagueBody.contains("focusRequester = leadCardFocus.takeIf { upcomingLeads }") &&
+                leagueBody.contains("focusRequester = leadCardFocus.takeIf { finalLeads }")
         )
         assertTrue(
             "a freshly composed card is not attached until laid out, so the request is retried " +

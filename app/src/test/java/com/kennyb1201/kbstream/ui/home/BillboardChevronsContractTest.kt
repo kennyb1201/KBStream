@@ -185,7 +185,9 @@ class BillboardChevronsContractTest {
                 heroOf(mobile).contains("BillboardPageChevron(") &&
                 heroOf(mobile).indexOf(".clickable(onClick = onClick)") <
                 heroOf(mobile).indexOf("BillboardPageChevron(") &&
-                mobile.contains("contentDescription = if (forward) \"Next title\" else \"Previous title\"")
+                mobile.contains(
+                    "if (forward) R.string.billboard_next_title else R.string.billboard_previous_title"
+                )
         )
         assertFalse(
             "F7: no page counter came back with them",

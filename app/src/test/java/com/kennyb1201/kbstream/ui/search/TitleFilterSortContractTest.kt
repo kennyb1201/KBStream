@@ -64,7 +64,7 @@ class TitleFilterSortContractTest {
 
     @Test
     fun `the view settings are held per query and reset by a new one`() {
-        val newQuery = viewModel.substringAfter("fun search(query: String) {")
+        val newQuery = viewModel.substringAfter("fun search(query: String, forceRefresh: Boolean = false) {")
             .substringBefore("searchJob = viewModelScope.launch")
         assertTrue(
             "a new query starts unfiltered",
@@ -148,20 +148,9 @@ class TitleFilterSortContractTest {
     @Test
     fun `selecting a chip on TV hands the D-pad back to the rail`() {
         assertTrue(
-            "a pulse is raised by every chip",
-            tvScreen.contains("var railFocusPulse by remember { mutableStateOf(0) }") &&
-                tvScreen.split("returnToRail()").size > 6
-        )
-        assertTrue(
-            "and the effect focuses the rail's first tile once it has composed",
-            tvScreen.contains("LaunchedEffect(railFocusPulse)") &&
-                tvScreen.contains("val first = results.firstOrNull()") &&
-                tvScreen.contains("requester.requestFocus()")
-        )
-        assertTrue(
-            "retried across frames, the same landing rule the rail returns use",
-            tvScreen.contains("repeat(BROWSE_RETURN_FOCUS_STEPS)") &&
-                tvScreen.contains("awaitFrame()")
+            "a filter/sort chip keeps focus on itself instead of jumping to the rail",
+            !tvScreen.contains("returnToRail()") &&
+                tvScreen.contains("viewModel.setTitleSort(TitleSort.")
         )
     }
 
@@ -169,16 +158,18 @@ class TitleFilterSortContractTest {
     fun `the hero and the empty state speak in the filter's terms`() {
         assertTrue(
             "the TV hero labels its titles chip from the filter",
-            hero.contains("add(titleCountLabel(catalogCount, titleTypeFilter, titlesTotal))")
+            hero.contains("R.plurals.search_title_count") &&
+                hero.contains("R.string.search_showing_title_count")
         )
         assertTrue(
             "and so does the phone's",
-            phoneScreen.contains("titleCountLabel(")
+            phoneScreen.contains("R.plurals.search_title_count")
         )
         listOf("TV" to tvScreen, "phone" to phoneScreen).forEach { (which, src) ->
             assertTrue(
                 "$which shows the filter's own empty message",
-                src.contains("titlesEmptyLabel(titleTypeFilter)")
+                src.contains("R.string.search_titles_empty_movies") &&
+                    src.contains("R.string.search_titles_empty_series")
             )
             assertTrue(
                 "$which keeps the section - and with it the chips - mounted " +

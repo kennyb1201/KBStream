@@ -41,11 +41,7 @@ internal object SportsDayRules {
     fun clamp(offset: Int): Int = offset.coerceIn(YESTERDAY, TOMORROW)
 
     /** The chip label, and the word an empty slate names. */
-    fun label(offset: Int): String = when (clamp(offset)) {
-        YESTERDAY -> "Yesterday"
-        TOMORROW -> "Tomorrow"
-        else -> "Today"
-    }
+    fun label(offset: Int): String = SportsText.dayLabel(offset)
 
     /** The viewer's calendar day [offset] days from [nowMs]. */
     fun day(
@@ -95,6 +91,22 @@ internal object SportsDayRules {
      */
     fun pollsLive(offset: Int): Boolean = clamp(offset) == TODAY
 
+    /** The viewer's local calendar day at [nowMs], used to detect midnight rollover. */
+    fun localDay(
+        nowMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): LocalDate = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+
+    /** Millis until the viewer's next local midnight, at least one second. */
+    fun msUntilMidnight(
+        nowMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val today = localDay(nowMs, zone)
+        val next = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return (next - nowMs).coerceAtLeast(1_000L)
+    }
+
     /**
      * The sentence an empty slate shows, e.g. "No NFL games tomorrow."
      *
@@ -104,11 +116,7 @@ internal object SportsDayRules {
      * wondering is whether the hub is broken or simply showing a day they may
      * not remember picking.
      */
-    fun emptyMessage(offset: Int, subject: String): String = when (clamp(offset)) {
-        TODAY -> "No $subject games on the schedule right now."
-        else -> "No $subject games ${label(offset).lowercase()}. " +
-            "Pick TODAY to come back."
-    }
+    fun emptyMessage(offset: Int, subject: String): String = SportsText.emptyMessage(offset, subject)
 
     /**
      * The day word takes no "on": the labels are Today, Yesterday and
@@ -118,11 +126,7 @@ internal object SportsDayRules {
      * anyone I follow on?" rather than "what is on?" - so it keeps its own
      * wording on today and only names the day when there is one to name.
      */
-    fun emptyFavoritesMessage(offset: Int): String = when (clamp(offset)) {
-        TODAY -> "None of your teams are playing right now."
-        else -> "None of your teams are playing ${label(offset).lowercase()}. " +
-            "Pick TODAY to come back."
-    }
+    fun emptyFavoritesMessage(offset: Int): String = SportsText.emptyFavoritesMessage(offset)
 
     /**
      * The sentence a SEARCH with no hits shows, e.g. `Nothing matching "lakers"
@@ -140,10 +144,6 @@ internal object SportsDayRules {
      * from [label], [offsets] and [clamp], so this file stays free of project
      * imports.
      */
-    fun searchEmptyMessage(offset: Int, query: String): String {
-        val day = label(offset).lowercase()
-        val others = offsets.filter { it != clamp(offset) }
-            .joinToString(" or ") { label(it) }
-        return "Nothing matching \"${query.trim()}\" $day. Try $others."
-    }
+    fun searchEmptyMessage(offset: Int, query: String): String =
+        SportsText.searchEmptyMessage(offset, query)
 }

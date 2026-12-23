@@ -39,7 +39,8 @@ internal data class PlayFromSearchMatch(
  */
 internal fun pickPlayFromSearchMatch(
     movies: List<TmdbSearchTitleResult>,
-    shows: List<TmdbSearchTitleResult>
+    shows: List<TmdbSearchTitleResult>,
+    query: String = ""
 ): PlayFromSearchMatch? {
     val candidates = buildList {
         movies.forEachIndexed { index, item -> add(Candidate("movie", index, item)) }
@@ -57,6 +58,18 @@ internal fun pickPlayFromSearchMatch(
             { if (it.type == "movie") 0 else 1 }
         )
     ) ?: return null
+
+    // Similarity gate: a weak rank-0 hit must open Search, never play a
+    // wrong title. Callers that pass no query keep the legacy behaviour.
+    val q = query.trim().lowercase()
+    if (q.isNotEmpty()) {
+        val t = best.item.spokenTitle().lowercase()
+        val qTokens = q.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+        val tTokens = t.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+        val similar = t == q || t.startsWith(q) || q.startsWith(t) ||
+            qTokens.any { qt -> tTokens.any { tt -> tt == qt || tt.startsWith(qt) } }
+        if (!similar) return null
+    }
 
     return PlayFromSearchMatch(best.type, best.item.id, best.item.spokenTitle())
 }

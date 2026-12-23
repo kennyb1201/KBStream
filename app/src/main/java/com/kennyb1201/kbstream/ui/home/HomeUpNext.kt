@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import androidx.compose.runtime.Immutable
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
@@ -1953,6 +1954,21 @@ internal fun upNextChipLabel(item: UpNextItem): String =
                 UpNextBadge.NEW_SEASON -> "NEW SEASON"
             }
     }
+
+/** The localized card chip; the pure function above stays for JVM callers/tests. */
+internal fun upNextChipLabel(context: android.content.Context, item: UpNextItem): String {
+    val resId = when {
+        item.isSeriesFinale -> R.string.upnext_chip_series_finale
+        item.isSeasonFinale -> R.string.upnext_chip_season_finale
+        else -> when (item.badge) {
+            UpNextBadge.CONTINUE_WATCHING -> R.string.upnext_chip_resume
+            UpNextBadge.NEXT_UP -> R.string.upnext_chip_next_up
+            UpNextBadge.NEW_EPISODE -> R.string.upnext_chip_new_episode
+            UpNextBadge.NEW_SEASON -> R.string.upnext_chip_new_season
+        }
+    }
+    return context.getString(resId)
+}
 
 /**
  * A tracker card's subtitle: the action word and the episode pair, or the

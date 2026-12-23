@@ -73,7 +73,7 @@ class GuideGridWiringTest {
     fun `a channel still loading is never labelled as having no data`() {
         assertTrue(
             "the channel cell distinguishes pending from empty",
-            grid.contains("guidePending -> \"Loading guide…\"") &&
+            grid.contains("guidePending -> stringResource(R.string.guide_loading_guide)") &&
                 grid.contains("row.item.channel.id !in resolvedGuideIds")
         )
         assertTrue(

@@ -237,22 +237,23 @@ internal fun SpotlightHeroSection(
     // the phone and cycled in the TV's hero.
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     val feed = remember(feedSources, billboardFeeds, trendingDay, hiddenTitleKeys) {
+        val eligible: (MetaPreview) -> Boolean = { item ->
+            !HiddenTitles.hides(
+                hiddenTitleKeys,
+                item.type,
+                item.name,
+                item.yearOrNull,
+                item.id
+            )
+        }
+        // Batch E1: filter BEFORE the cap/draw so hidden titles cannot thin the billboard.
         val chosen = billboardChosenFeed(
             keys = billboardFeeds,
             sources = feedSources,
-            defaultFeed = trendingDay
-        ) ?: trendingDay
-        chosen
-            .filterNot { item ->
-                HiddenTitles.hides(
-                    hiddenTitleKeys,
-                    item.type,
-                    item.name,
-                    item.yearOrNull,
-                    item.id
-                )
-            }
-            .take(BILLBOARD_MAX_PAGES)
+            defaultFeed = trendingDay,
+            eligible = eligible
+        ) ?: trendingDay.filter(eligible)
+        chosen.take(BILLBOARD_MAX_PAGES)
     }
 
     // The pinned "Top ... Today" rows' own art has promo text and service badges
@@ -268,6 +269,8 @@ internal fun SpotlightHeroSection(
     }
 
     val pages by viewModel.billboardPages.collectAsStateWithLifecycle()
+    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
+    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     LaunchedEffect(billboardEnabled, feed, tmdbOnlyIds) {
         if (billboardEnabled) {
             viewModel.resolveBillboard(feed, tmdbOnlyIds)
@@ -365,6 +368,10 @@ internal fun SpotlightHeroSection(
         scrollHeld = scrollHeld,
         firstPillFocusRequester = firstPillFocus,
         pages = pages,
+        isWatched = { meta -> viewModel.watchedKey(meta.id, meta.type) in watchedKeys },
+        isPartiallyWatched = { meta ->
+            viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
+        },
         cycleMs = billboardCycleMs,
         onPrioritizePage = viewModel::prioritizeBillboardPage,
         // 2026-11-30 (Kenny): the TV cycles under its pills, as the phone has
