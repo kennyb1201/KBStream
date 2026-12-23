@@ -408,6 +408,7 @@ fun SettingsScreenMobile(
                                 onOpenBingeCatPublicLists = onOpenBingeCatPublicLists,
                                 onOpenPublicLists = onOpenPublicLists,
                                 onOpenProfiles = onOpenProfiles,
+                                onOpenGuideSetup = onOpenGuideSetup,
                                 onOpenTorBoxFile = onOpenTorBoxFile,
                                 onOpenCatalogManager = onOpenCatalogManager,
                                 onOpenCatalogBuilder = onOpenCatalogBuilder,
@@ -482,6 +483,7 @@ private fun SettingsPaneContentMobile(
     onOpenBingeCatPublicLists: () -> Unit,
     onOpenPublicLists: (String) -> Unit,
     onOpenProfiles: () -> Unit,
+    onOpenGuideSetup: () -> Unit,
     onOpenTorBoxFile: (
         type: String,
         id: String,
