@@ -1804,8 +1804,9 @@ class SportsHubViewModel @Inject constructor(
                     // league, a pending league keeps its previous section on a
                     // refresh (or stays absent on first load). Never blank a
                     // populated tab.
-                    val merged = leagues.mapNotNull { it.path to (snapshot[it.path] ?: base[it.path]) }
-                        .map { it.second }
+                    val merged = leagues.mapNotNull { league ->
+                        snapshot[league.path] ?: base[league.path]
+                    }
                     withContext(Dispatchers.Main.immediate) {
                         onPartialSections(
                             generation = generation,
@@ -2234,7 +2235,7 @@ class SportsHubViewModel @Inject constructor(
                     tier1Lookup.rowsStaged(lookupQuestions, EPG_SEARCH_LIMIT)
                 }
                 if (epgResult.isFailure) epgFailed = true
-                epgResult.getOrDefault(emptyList())
+                return epgResult.getOrDefault(emptyList())
             }
 
             // Batch F: paint the stored seed before any matching. It is a paint

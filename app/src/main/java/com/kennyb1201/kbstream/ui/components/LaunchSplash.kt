@@ -437,8 +437,8 @@ private fun LockupRow(
             val anchorShiftMaxPx = ((gap + wordWidth) / 2f) * fitScale
             lockupMetrics.anchorShiftMaxPx = anchorShiftMaxPx
             lockupMetrics.fitScale = fitScale
-            lockupMetrics.wordmarkLeftPx = mark.width + gap
-            lockupMetrics.wordmarkWidthPx = wordWidth
+            lockupMetrics.wordmarkLeftPx = (mark.width + gap).toFloat()
+            lockupMetrics.wordmarkWidthPx = wordWidth.toFloat()
             lockupMetrics.wordmarkBottomPx =
                 naturalHeight / 2f + maxLetterHeight / 2f
 

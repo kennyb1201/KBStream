@@ -112,7 +112,7 @@ internal class EpgTermLookup(
         fun twoTerms(terms: List<String>): Boolean = terms.count { it.isNotBlank() } >= 2
         fun usable(question: Question): Boolean =
             if (question.requireTwoTerms) twoTerms(question.terms) else question.terms.any { it.isNotBlank() }
-        fun abbreviationAsked(index: Int, nicknameFts: List<List<EpgProgramRow>>): Boolean {
+        fun abbreviationAsked(index: Int, nicknameFts: Array<List<EpgProgramRow>>): Boolean {
             val question = questions[index]
             val abbr = question.abbreviationTerms ?: return false
             return usable(question) && nicknameFts[index].isEmpty() && twoTerms(abbr)
