@@ -258,11 +258,11 @@ class RecommendationBlendTest {
     @Test
     fun `the reason names the signal that actually matched`() {
         assertEquals(
-            "Same series",
+            BlendReason(BlendReasonKind.SAME_SERIES),
             blendReason(candidate(1, setOf(BlendTier.FRANCHISE)), seedPeople, "Seed")
         )
         assertEquals(
-            "Directed by A Director",
+            BlendReason(BlendReasonKind.DIRECTED_BY, "A Director"),
             blendReason(
                 candidate(2, setOf(BlendTier.CREATIVES), people = listOf(seedPeople[0])),
                 seedPeople,
@@ -270,7 +270,7 @@ class RecommendationBlendTest {
             )
         )
         assertEquals(
-            "Written by A Writer",
+            BlendReason(BlendReasonKind.WRITTEN_BY, "A Writer"),
             blendReason(
                 candidate(3, setOf(BlendTier.CREATIVES), people = listOf(seedPeople[1])),
                 seedPeople,
@@ -278,7 +278,7 @@ class RecommendationBlendTest {
             )
         )
         assertEquals(
-            "Starring A Star",
+            BlendReason(BlendReasonKind.STARRING, "A Star"),
             blendReason(
                 candidate(4, setOf(BlendTier.CREATIVES), people = listOf(seedPeople[2])),
                 seedPeople,
@@ -286,7 +286,7 @@ class RecommendationBlendTest {
             )
         )
         assertEquals(
-            "Similar theme: heist",
+            BlendReason(BlendReasonKind.SIMILAR_THEME, "heist"),
             blendReason(
                 candidate(
                     5,
@@ -299,7 +299,7 @@ class RecommendationBlendTest {
             )
         )
         assertEquals(
-            "Similar to Seed",
+            BlendReason(BlendReasonKind.SIMILAR_TO, "Seed"),
             blendReason(candidate(6, setOf(BlendTier.SIMILAR)), seedPeople, "Seed")
         )
     }
@@ -308,7 +308,7 @@ class RecommendationBlendTest {
     fun `the director is named when a pick matched more than one person`() {
         assertEquals(
             "precedence is director, then writer, then cast - not match order",
-            "Directed by A Director",
+            BlendReason(BlendReasonKind.DIRECTED_BY, "A Director"),
             blendReason(
                 candidate(
                     1,

@@ -107,9 +107,9 @@ class SportsMatchSpeedContractTest {
     @Test
     fun `the loop's per-pass invariants are hoisted out of it`() {
         assertTrue(
-            "the pass's channel id map is built once, not per game - 60+ rebuilds of the " +
-                "same map was the first of the two costs",
-            resolve.contains("val channelById = channels.associateBy { it.id }")
+            "the pass's channel id map is cached with the lineup and handed in once, not per game",
+            resolve.contains("val channelById = channelArtifacts.second") &&
+                model.contains("val byId = channels.associateBy { it.id }")
         )
         assertTrue(
             "and a game's two name-form lists once per game, not once per program",
@@ -119,7 +119,7 @@ class SportsMatchSpeedContractTest {
         val beforeLoops = resolve.substringBefore("games.forEach")
         assertTrue(
             "both live BEFORE the first card is matched",
-            beforeLoops.contains("val channelById = channels.associateBy { it.id }") &&
+            beforeLoops.contains("val channelById = channelArtifacts.second") &&
                 beforeLoops.contains("SportsChannelMatcher.strongVariants(game.away)")
         )
         assertFalse(
@@ -143,13 +143,14 @@ class SportsMatchSpeedContractTest {
         // runs over, sixty cards went from ~11s to ~10ms of tier time once the
         // names were hoisted out of the loop (plus ~120ms once for the index).
         assertTrue(
-            "the pass's channel names are normalized once, beside the id map it already builds once",
-            resolve.contains("val channelIndex = SportsChannelMatcher.ChannelIndex.of(channels)")
+            "the pass's channel names are cached with the lineup, beside the id map",
+            resolve.contains("val channelIndex = channelArtifacts.first") &&
+                model.contains("val index = SportsChannelMatcher.ChannelIndex.of(channels)")
         )
         val beforeLoops = resolve.substringBefore("games.forEach")
         assertTrue(
             "and it is built before the first card is matched",
-            beforeLoops.contains("val channelIndex = SportsChannelMatcher.ChannelIndex.of(channels)")
+            beforeLoops.contains("val channelIndex = channelArtifacts.first")
         )
         assertTrue(
             "both card shapes hand that one index to the matcher rather than letting each call build its own",

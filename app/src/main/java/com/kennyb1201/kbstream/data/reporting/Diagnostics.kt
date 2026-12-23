@@ -1198,8 +1198,16 @@ object Diagnostics {
             append(count("sports.match.programs")).append(" programs, ")
             append("channels ").append(ms("sports.match.channels")).append(", ")
             append("guide_index ").append(ms("sports.match.guide_index")).append(", ")
+            append("channel_index ").append(ms("sports.match.channel_index")).append(", ")
             append("epg_query ").append(ms("sports.match.epg_query")).append(", ")
-            append("match_loop ").append(ms("sports.match.match_loop"))
+            append("match_loop ").append(ms("sports.match.match_loop")).append(", ")
+            append("visible ").append(ms("sports.match.visible")).append(", ")
+            append("first_section ").append(ms("sports.match.first_section")).append(", ")
+            append("prewarm ").append(count("sports.match.prewarm")).append(", ")
+            append("seed ").append(count("sports.match.seed")).append(", ")
+            append("visible_flips ").append(count("sports.match.visible_flips")).append(", ")
+            append("seed_flips ").append(count("sports.match.seed_flips")).append(", ")
+            append("epg_parallel ").append(count("sports.match.epg_parallel"))
             if (count("sports.match.epg_failed") > 0) {
                 append(" \u2014 EPG FAILED, tier 2/3 only")
             }

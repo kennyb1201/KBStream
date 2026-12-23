@@ -6,10 +6,13 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
@@ -17,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
+import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,6 +183,142 @@ class PlayerChromeCastThemeTest {
         )
     }
 
+    // ── guest labels ─────────────────────────────────────────────────────
+
+    @Test
+    fun `cast tiles label guests in the theme accent and announce the same line`() {
+        AppPreferences.setAmoledBlack(context, false)
+        AppPreferences.setAccentIndex(context, EMERALD_INDEX)
+        val sep = context.getString(R.string.panel_separator)
+        val guestLabel = context.getString(R.string.player_cast_guest)
+        val guestStarLabel = context.getString(R.string.player_cast_guest_star)
+        val accent = themeAccentColor(context)
+        assertEquals(emerald, accent)
+        val cast = listOf(
+            PlayerCastMember(10, "Guest One", "The Visitor", null, isGuest = true),
+            PlayerCastMember(11, "Guest Two", "   ", null, isGuest = true),
+            PlayerCastMember(2, "Regular Two", "Regular Character", null),
+            PlayerCastMember(3, "Regular Three", null, null)
+        )
+
+        val tiles = bindCastTiles(cast)
+
+        val guestChar = tiles[0].findViewById<TextView>(R.id.cast_member_character)
+        assertEquals("$guestLabel$sep" + "The Visitor", guestChar.text.toString())
+        assertEquals(View.VISIBLE, guestChar.visibility)
+        assertEquals(context.getColor(R.color.kb_text_lo), guestChar.currentTextColor)
+        assertEquals(1, guestChar.maxLines)
+        assertEquals(android.text.TextUtils.TruncateAt.END, guestChar.ellipsize)
+        assertAccentSpan(guestChar, guestLabel, accent)
+        assertEquals(
+            listOf("Guest One", guestLabel, "The Visitor").joinToString(sep),
+            tiles[0].contentDescription
+        )
+        assertEquals(
+            "the avatar keeps its own content description",
+            "Cast member photo",
+            tiles[0].findViewById<ImageView>(R.id.cast_member_image).contentDescription
+        )
+
+        val guestNoChar = tiles[1].findViewById<TextView>(R.id.cast_member_character)
+        assertEquals(guestStarLabel, guestNoChar.text.toString())
+        assertEquals(View.VISIBLE, guestNoChar.visibility)
+        assertAccentSpan(guestNoChar, guestStarLabel, accent)
+        assertEquals(
+            listOf("Guest Two", guestStarLabel).joinToString(sep),
+            tiles[1].contentDescription
+        )
+
+        val regularChar = tiles[2].findViewById<TextView>(R.id.cast_member_character)
+        assertEquals("Regular Character", regularChar.text.toString())
+        assertEquals(View.VISIBLE, regularChar.visibility)
+        val regularSpans = (regularChar.text as? Spanned)
+            ?.getSpans(0, regularChar.text.length, ForegroundColorSpan::class.java)
+            .orEmpty()
+        assertTrue("regular tiles must have no guest accent span", regularSpans.isEmpty())
+        assertEquals(
+            listOf("Regular Two", "Regular Character").joinToString(sep),
+            tiles[2].contentDescription
+        )
+
+        val regularNoChar = tiles[3].findViewById<TextView>(R.id.cast_member_character)
+        assertEquals(View.GONE, regularNoChar.visibility)
+        assertEquals("", regularNoChar.text.toString())
+        assertEquals("Regular Three", tiles[3].contentDescription)
+    }
+
+    @Test
+    fun `guest labels do not grow the cast band height`() {
+        AppPreferences.setAmoledBlack(context, false)
+        AppPreferences.setAccentIndex(context, EMERALD_INDEX)
+        val guestCast = listOf(
+            PlayerCastMember(10, "Guest One", "The Visitor", null, isGuest = true),
+            PlayerCastMember(11, "Guest Two", null, null, isGuest = true),
+            PlayerCastMember(2, "Regular Two", "Regular Character", null)
+        )
+        val regularCast = guestCast.map { it.copy(isGuest = false) }
+
+        assertEquals(guestCast.size, regularCast.size)
+        assertEquals(
+            "the guest labels must fit the same avatar-sized row with no band growth",
+            measureCastBandHeight(regularCast),
+            measureCastBandHeight(guestCast)
+        )
+    }
+
+    @Test
+    fun `long guest character names keep the prefix at the start`() {
+        AppPreferences.setAmoledBlack(context, false)
+        AppPreferences.setAccentIndex(context, EMERALD_INDEX)
+        val sep = context.getString(R.string.panel_separator)
+        val guestLabel = context.getString(R.string.player_cast_guest)
+        val longCharacter = "A Very Long Character Name That Must Ellipsize In The Tile"
+        val tile = bindCastTiles(
+            listOf(PlayerCastMember(10, "Guest One", longCharacter, null, isGuest = true))
+        ).single()
+
+        val name = tile.findViewById<TextView>(R.id.cast_member_name)
+        val character = tile.findViewById<TextView>(R.id.cast_member_character)
+        assertEquals(2, name.maxLines)
+        assertEquals(android.text.TextUtils.TruncateAt.END, name.ellipsize)
+        assertEquals(guestLabel + sep + longCharacter, character.text.toString())
+        assertEquals(1, character.maxLines)
+        assertEquals(android.text.TextUtils.TruncateAt.END, character.ellipsize)
+        assertAccentSpan(character, guestLabel, themeAccentColor(context))
+    }
+
+    @Test
+    fun `later episodes rebind the band without carrying a guest label onto regulars`() {
+        AppPreferences.setAmoledBlack(context, false)
+        AppPreferences.setAccentIndex(context, EMERALD_INDEX)
+        val sep = context.getString(R.string.panel_separator)
+        val layer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
+        val host = CastHost(
+            listOf(PlayerCastMember(10, "Guest One", "First Guest", null, isGuest = true))
+        )
+        val chrome = PlayerChrome(layer, host)
+        chrome.refreshTitle()
+        val row = layer.findViewById<LinearLayout>(R.id.chrome_cast_row)
+        val guestChar = row.getChildAt(0).findViewById<TextView>(R.id.cast_member_character)
+        assertEquals(
+            context.getString(R.string.player_cast_guest) + sep + "First Guest",
+            guestChar.text.toString()
+        )
+
+        host.cast = listOf(PlayerCastMember(2, "Regular Two", "Regular Character", null))
+        chrome.refreshCastBand()
+
+        assertEquals(1, row.childCount)
+        val tile = row.getChildAt(0)
+        val regularChar = tile.findViewById<TextView>(R.id.cast_member_character)
+        assertEquals("Regular Character", regularChar.text.toString())
+        val spans = (regularChar.text as? Spanned)
+            ?.getSpans(0, regularChar.text.length, ForegroundColorSpan::class.java)
+            .orEmpty()
+        assertTrue("a guest label must not carry over to the next episode", spans.isEmpty())
+        assertEquals("Regular Two${sep}Regular Character", tile.contentDescription)
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     /**
@@ -186,17 +326,44 @@ class PlayerChromeCastThemeTest {
      * its title repainted from the host's cast (the MPV setup path), then each
      * tile read out of the band.
      */
-    private fun bindCastTiles(): List<View> {
-        val layer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
-        val cast = listOf(
+    private fun bindCastTiles(
+        cast: List<PlayerCastMember> = listOf(
             PlayerCastMember(id = 1, name = "Ada", character = "The Mechanic", profilePath = null),
             PlayerCastMember(id = 2, name = "Grace", character = null, profilePath = null)
         )
+    ): List<View> {
+        val layer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
         PlayerChrome(layer, CastHost(cast)).refreshTitle()
 
         val row = layer.findViewById<LinearLayout>(R.id.chrome_cast_row)
         assertEquals("bindCast paints one tile per cast member", cast.size, row.childCount)
         return (0 until row.childCount).map { row.getChildAt(it) }
+    }
+
+    private fun assertAccentSpan(view: TextView, label: String, accent: Int) {
+        val spanned = view.text as Spanned
+        val spans = spanned.getSpans(0, spanned.length, ForegroundColorSpan::class.java)
+        assertEquals("one accent span over the guest label", 1, spans.size)
+        val span = spans.single()
+        assertEquals(0, spanned.getSpanStart(span))
+        assertEquals(label.length, spanned.getSpanEnd(span))
+        assertEquals(accent, span.foregroundColor)
+    }
+
+    private fun measureCastBandHeight(cast: List<PlayerCastMember>): Int {
+        val layer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
+        PlayerChrome(layer, CastHost(cast)).refreshTitle()
+        val width = context.resources.displayMetrics.widthPixels.coerceAtLeast(640)
+        val height = context.resources.displayMetrics.heightPixels.coerceAtLeast(480)
+        layer.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        )
+        layer.layout(0, 0, width, height)
+        val row = layer.findViewById<LinearLayout>(R.id.chrome_cast_row)
+        assertEquals(cast.size, row.childCount)
+        assertTrue("the cast row must have a measured height", row.height > 0)
+        return row.height
     }
 
     /** The selector inside the tile's ripple - the plate that carries the chip. */
@@ -211,7 +378,7 @@ class PlayerChromeCastThemeTest {
     private fun Drawable?.fill(): Int? = (this as? GradientDrawable)?.color?.defaultColor
 
     /** A host whose only job is to hand the chrome a cast to draw. */
-    private class CastHost(private val cast: List<PlayerCastMember>) : PlayerChromeHost {
+    private class CastHost(var cast: List<PlayerCastMember>) : PlayerChromeHost {
 
         /** Recorded, so a test can prove the tile's tap reaches the host. */
         val pressed = mutableListOf<PlayerCastMember>()

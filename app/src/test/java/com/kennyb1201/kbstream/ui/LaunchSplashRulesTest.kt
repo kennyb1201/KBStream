@@ -192,7 +192,7 @@ class LaunchSplashRulesTest {
             railsPresent = false,
             elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS - 1,
             expected = true,
-            why = "a genuinely slow load keeps the cover right up to the 2.5s cap"
+            why = "a genuinely slow load keeps the cover right up to the 3.4s cap"
         ),
         Row(
             target = LaunchSplashTarget.HOME,
@@ -267,21 +267,21 @@ class LaunchSplashRulesTest {
     }
 
     /**
-     * The bounds are part of the promise (HOME caps at 2.5s, the picker keeps
+     * The bounds are part of the promise (HOME caps at 3.4s, the picker keeps
      * its 8s failsafe, publish-quiet is 350ms), so a change to one is a change
      * to behavior and should have to touch this line.
      */
     @Test
     fun `the documented caps and quiet window`() {
-        assertEquals(2_500L, LAUNCH_SPLASH_HOME_CAP_MS)
+        assertEquals(3_400L, LAUNCH_SPLASH_HOME_CAP_MS)
         assertEquals(8_000L, LAUNCH_SPLASH_TIMEOUT_MS)
         assertEquals(350L, LAUNCH_SPLASH_PUBLISH_QUIET_MS)
-        assertEquals(1_600L, LAUNCH_SPLASH_COLD_FLOOR_MS)
-        assertEquals(900L, LAUNCH_SPLASH_WARM_FLOOR_MS)
+        assertEquals(2_650L, LAUNCH_SPLASH_COLD_FLOOR_MS)
+        assertEquals(1_350L, LAUNCH_SPLASH_WARM_FLOOR_MS)
     }
 
     @Test
-    fun `the HOME cap is 2_5s while the picker keeps 8s`() {
+    fun `the HOME cap is 3_4s while the picker keeps 8s`() {
         val homeCap = launchSplashDecision(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = false,
@@ -304,7 +304,7 @@ class LaunchSplashRulesTest {
     }
 
     @Test
-    fun `the cold floor holds a ready beat for 1600ms then releases it`() {
+    fun `the cold floor holds a ready beat for 2650ms then releases it`() {
         fun visibleAt(elapsedMs: Long, readyBeforeFloor: Boolean = true) = launchSplashVisible(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = true,
@@ -315,7 +315,14 @@ class LaunchSplashRulesTest {
             readyBeforeFloor = readyBeforeFloor
         )
         assertTrue("holds at 300ms while animation is still running", visibleAt(300))
-        assertTrue("holds just before the floor deadline", visibleAt(1_599))
+        assertTrue(
+            "holds through the reveal and settled hold before the floor",
+            visibleAt(SplashTimeline.COLD_REVEAL_MS)
+        )
+        assertTrue(
+            "holds just before the floor deadline",
+            visibleAt(LAUNCH_SPLASH_COLD_FLOOR_MS - 1)
+        )
         assertFalse("releases at the floor deadline", visibleAt(LAUNCH_SPLASH_COLD_FLOOR_MS))
         assertEquals(
             "a dismiss at the floor edge reports floor when readiness was already true",
@@ -338,7 +345,7 @@ class LaunchSplashRulesTest {
                 profilesEmitted = true,
                 homeLoading = false,
                 railsPresent = true,
-                elapsedMs = 1_700,
+                elapsedMs = LAUNCH_SPLASH_COLD_FLOOR_MS + 50,
                 coldFloor = true,
                 readyBeforeFloor = false
             ).dismissReason
@@ -346,7 +353,7 @@ class LaunchSplashRulesTest {
     }
 
     @Test
-    fun `the warm launcher floor holds for 900ms then releases or skips`() {
+    fun `the warm launcher floor holds for 1350ms then releases or skips`() {
         fun warmVisible(elapsedMs: Long, ready: Boolean = true) = launchSplashVisible(
             target = LaunchSplashTarget.HOME,
             profilesEmitted = true,
@@ -356,7 +363,14 @@ class LaunchSplashRulesTest {
             mode = LaunchSplashMode.ANIMATED_WARM
         )
         assertTrue("warm holds a ready screen to the greeting floor", warmVisible(300))
-        assertTrue("warm holds just before the floor deadline", warmVisible(899))
+        assertTrue(
+            "warm holds through the compressed reveal before the floor",
+            warmVisible(SplashTimeline.WARM_REVEAL_MS)
+        )
+        assertTrue(
+            "warm holds just before the floor deadline",
+            warmVisible(LAUNCH_SPLASH_WARM_FLOOR_MS - 1)
+        )
         assertFalse("warm releases at its floor", warmVisible(LAUNCH_SPLASH_WARM_FLOOR_MS))
         assertEquals(
             "a warm dismissal at the floor edge reports floor",
@@ -609,7 +623,7 @@ class LaunchSplashRulesTest {
             publishQuiet = false,
             elapsedMs = LAUNCH_SPLASH_HOME_CAP_MS
         )
-        assertFalse("the cap dismisses at 2.5s regardless", capped.visible)
+        assertFalse("the cap dismisses at 3.4s regardless", capped.visible)
         assertEquals(LaunchSplashDismissReason.CAP, capped.dismissReason)
         val skipped = homeVisible(
             railsForActive = false,

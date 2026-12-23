@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.app.Application
+import android.graphics.Rect
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -12,8 +14,12 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.player.PlayerPanelCast
 import com.kennyb1201.kbstream.data.player.PlayerPanelCrew
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
+import com.kennyb1201.kbstream.data.player.PlayerPanelMoreFromCredit
+import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
+import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import org.junit.Assert.assertEquals
@@ -21,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -529,6 +536,73 @@ class PlayerPanelUiTest {
     }
 
     @Test
+    fun `panel crew and full-cast tiles never use the overlay guest prefix`() {
+        val panel = richEpisodePanel().copy(
+            fullCast = listOf(
+                com.kennyb1201.kbstream.data.player.PlayerPanelCast(
+                    id = 11,
+                    name = "Guest One",
+                    character = "Mystery Guest",
+                    count = 2
+                )
+            )
+        )
+        val host = baseHost(panel)
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, host)
+        chrome.refreshTitle()
+
+        val sep = context.getString(R.string.panel_separator)
+        val prefix = context.getString(R.string.player_cast_guest) + sep
+        val roleTexts = descendants(panelContent(layer))
+            .filterIsInstance<TextView>()
+            .filter { it.id == R.id.cast_member_character }
+            .map { it.text.toString() }
+        assertTrue("crew and full-cast role lines must be present", roleTexts.size >= 3)
+        assertTrue(
+            "the full-cast tile keeps its usual role text",
+            roleTexts.contains("Mystery Guest$sep" + context.getString(R.string.panel_guest_also, 2))
+        )
+        roleTexts.forEach { role ->
+            assertFalse("panel tile must not carry the overlay Guest prefix: $role", role.startsWith(prefix))
+            assertFalse("panel tile must not carry the overlay Guest prefix: $role", role.contains(prefix))
+        }
+    }
+
+    @Test
+    fun `overlay guest flag stays out of Detail Home Library and Up Next UI`() {
+        val root = generateSequence(java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "app/src/main/java") }
+            .first { it.isDirectory }
+        val ui = java.io.File(root, "com/kennyb1201/kbstream/ui")
+        val targets = listOf(
+            java.io.File(ui, "detail"),
+            java.io.File(ui, "home"),
+            java.io.File(ui, "library")
+        ).flatMap { dir ->
+            dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        } + listOf(
+            java.io.File(ui, "mobile/DetailScreenMobile.kt"),
+            java.io.File(ui, "mobile/HomeScreenMobile.kt"),
+            java.io.File(ui, "mobile/LibraryScreenMobile.kt")
+        )
+        targets.forEach { file ->
+            assertTrue("missing UI source: $file", file.isFile)
+            assertFalse("${file.name} must not read the overlay isGuest flag", file.readText().contains("isGuest"))
+        }
+        assertFalse(
+            "EpisodePanelUi.kt must stay deleted",
+            java.io.File(ui, "player/EpisodePanelUi.kt").exists()
+        )
+        listOf("NativePlayerActivity.kt", "MpvPlayerActivity.kt").forEach { name ->
+            val src = java.io.File(ui, "player/$name").readText()
+            val nextUp = src.substringAfter("private fun showNextUpPanel(")
+                .substringBefore("private fun armNextUpAutoAdvance")
+            assertFalse("$name Up Next panel must not read isGuest", nextUp.contains("isGuest"))
+        }
+    }
+
+    @Test
     fun `Up Next card has no guest strip in either engine`() {
         val root = generateSequence(java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "app/src/main/java") }
@@ -551,6 +625,160 @@ class PlayerPanelUiTest {
             val id = if (layout.contains("mpv")) "mpv_next_up_guests" else "next_up_guests"
             assertFalse("$layout still has $id", xml.contains("@+id/$id"))
         }
+    }
+
+    @Test
+    fun `more from band paints after crew before full cast with credit lines and click handoff`() {
+        val sep = context.getString(R.string.panel_separator)
+        val credit = "Director$sep" + "Dir One$sep" + "Writer$sep" + "Writer Two"
+        val panel = richEpisodePanel().copy(
+            fullCast = listOf(PlayerPanelCast(11, "Guest One", "Mystery Guest", count = 2)),
+            moreFrom = listOf(
+                PlayerPanelRecommendation(
+                    id = 701,
+                    title = "Other Film",
+                    mediaType = "series",
+                    year = 2021,
+                    credits = listOf(
+                        PlayerPanelMoreFromCredit(21, "Dir One", isDirector = true),
+                        PlayerPanelMoreFromCredit(22, "Writer Two", isWriter = true)
+                    )
+                ),
+                PlayerPanelRecommendation(
+                    id = 702,
+                    title = "Second Film",
+                    mediaType = "movie",
+                    year = 2019,
+                    credits = listOf(PlayerPanelMoreFromCredit(21, "Dir One", isDirector = true))
+                )
+            )
+        )
+        val host = baseHost(panel)
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, host)
+        chrome.refreshTitle()
+        openPanelFromFirstCast(layer)
+
+        val texts = panelTexts(layer)
+        val heading = context.getString(R.string.panel_more_from_director_writer)
+        assertTrue(texts.contains(heading))
+        val crewIndex = texts.indexOf(context.getString(R.string.panel_crew))
+        val moreIndex = texts.indexOf(heading)
+        val castIndex = texts.indexOf(context.getString(R.string.panel_full_cast))
+        assertTrue("crew heading comes before more-from", crewIndex >= 0 && crewIndex < moreIndex)
+        assertTrue("more-from heading comes before full cast", moreIndex < castIndex)
+        assertTrue(texts.contains(credit))
+
+        val focus = panelFocusStops(layer)
+        val more0 = focus.first { it.contentDescription.toString() == "Other Film$sep" + "2021$sep" + credit }
+        val more1 = focus.first { it.contentDescription.toString() == "Second Film$sep" + "2019$sep" + "Director$sep" + "Dir One" }
+        val crew0 = focus.first { it.contentDescription.toString().startsWith("Dir One$sep") }
+        val cast0 = focus.first { it.contentDescription.toString().startsWith("Guest One$sep") }
+
+        assertEquals(more0.id, crew0.nextFocusDownId)
+        assertEquals(more1.id, more0.nextFocusRightId)
+        assertEquals(more0.id, more1.nextFocusLeftId)
+        assertEquals(View.NO_ID, more1.nextFocusRightId)
+        assertEquals(crew0.id, more0.nextFocusUpId)
+        assertEquals(cast0.id, more0.nextFocusDownId)
+        assertEquals(more0.id, cast0.nextFocusUpId)
+        assertTrue(more0.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)))
+        assertTrue(more1.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)))
+
+        more0.performClick()
+        assertTrue(host.calls.contains("rec:701"))
+        assertEquals(View.GONE, layer.findViewById<View>(R.id.chrome_panel_extension).visibility)
+    }
+
+    @Test
+    fun `more from heading follows contributing roles and empty paints nothing`() {
+        fun panelWith(credits: List<PlayerPanelMoreFromCredit>) = richEpisodePanel().copy(
+            moreFrom = listOf(
+                PlayerPanelRecommendation(id = 801, title = "Work", credits = credits)
+            )
+        )
+        fun textsFor(panel: PlayerPanelData): List<String> {
+            val host = baseHost(panel)
+            val layer = inflateChrome()
+            val chrome = PlayerChrome(layer, host)
+            chrome.refreshTitle()
+            return panelTexts(layer)
+        }
+
+        val directorOnly = textsFor(
+            panelWith(listOf(PlayerPanelMoreFromCredit(21, "Dir One", isDirector = true)))
+        )
+        assertTrue(directorOnly.contains(context.getString(R.string.panel_more_from_director)))
+        assertFalse(directorOnly.contains(context.getString(R.string.panel_more_from_writer)))
+        assertFalse(directorOnly.contains(context.getString(R.string.panel_more_from_director_writer)))
+
+        val writerOnly = textsFor(
+            panelWith(listOf(PlayerPanelMoreFromCredit(22, "Writer Two", isWriter = true)))
+        )
+        assertTrue(writerOnly.contains(context.getString(R.string.panel_more_from_writer)))
+        assertFalse(writerOnly.contains(context.getString(R.string.panel_more_from_director)))
+        assertFalse(writerOnly.contains(context.getString(R.string.panel_more_from_director_writer)))
+
+        val empty = textsFor(richEpisodePanel())
+        assertFalse(empty.contains(context.getString(R.string.panel_more_from_director)))
+        assertFalse(empty.contains(context.getString(R.string.panel_more_from_writer)))
+        assertFalse(empty.contains(context.getString(R.string.panel_more_from_director_writer)))
+    }
+
+    @Test
+    @Config(application = NoopApplication::class, qualifiers = "w960dp-h540dp-xhdpi")
+    fun `focused last more-from tile including credit line fits 540dp viewport`() {
+        val panel = richEpisodePanel().copy(
+            fullCast = listOf(PlayerPanelCast(11, "Guest One", "Mystery Guest", count = 2)),
+            moreFrom = listOf(
+                PlayerPanelRecommendation(
+                    id = 701,
+                    title = "A Very Long More From Title That Ellipsizes",
+                    year = 2021,
+                    credits = listOf(
+                        PlayerPanelMoreFromCredit(21, "A Very Long Director Name That Ellipsizes", isDirector = true)
+                    )
+                ),
+                PlayerPanelRecommendation(
+                    id = 702,
+                    title = "Another Long More From Title",
+                    year = 2019,
+                    credits = listOf(
+                        PlayerPanelMoreFromCredit(
+                            22,
+                            "Another Very Long Writer Name That Ellipsizes",
+                            isWriter = true
+                        )
+                    )
+                )
+            )
+        )
+        val host = baseHost(panel)
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, host)
+        chrome.refreshTitle()
+        val width = context.resources.displayMetrics.widthPixels
+        val height = context.resources.displayMetrics.heightPixels
+        layoutAt(layer, width, height)
+        openPanelFromFirstCast(layer)
+        layoutAt(layer, width, height)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val scroller = (layer.findViewById<ViewGroup>(R.id.chrome_panel_extension).getChildAt(0) as ScrollView)
+        val tile = panelFocusStops(layer).first {
+            it.contentDescription.toString().startsWith("Another Long More From Title")
+        }
+        tile.requestFocus()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(tile.hasFocus())
+        assertTrue("poster, title and credit line are inside the tile", (tile as ViewGroup).childCount >= 3)
+        val rect = Rect()
+        tile.getDrawingRect(rect)
+        scroller.offsetDescendantRectToMyCoords(tile, rect)
+        rect.offset(0, -scroller.scrollY)
+        val margin = (14 * context.resources.displayMetrics.density).toInt() - 1
+        assertTrue("tile top ${rect.top} inside panel", rect.top >= scroller.paddingTop - margin)
+        assertTrue("tile bottom ${rect.bottom} inside panel", rect.bottom <= scroller.height - scroller.paddingBottom + margin)
     }
 
     @Test
@@ -650,6 +878,16 @@ class PlayerPanelUiTest {
         }
         override fun onChromeCastPressed(member: PlayerCastMember) {
             calls += "cast:${member.id}"
+        }
+        override fun onChromePanelPersonRequested(
+            personId: Int,
+            onResult: (PlayerPanelPersonCard?) -> Unit
+        ) {
+            calls += "person:$personId"
+            onResult(null)
+        }
+        override fun onChromePanelRecommendationPressed(rec: PlayerPanelRecommendation) {
+            calls += "rec:${rec.id}"
         }
     }
 }

@@ -2123,6 +2123,8 @@
     <string name="player_aspect_fit">Ajustar</string>
     <string name="player_playback_no_video_frames_message">La reproducción empezó pero no se renderizan fotogramas%1$s. Se probaron ambas superficies de vídeo (SurfaceView y TextureView) en este televisor. %2$sSi Dolby Vision está activado, prueba a desactivarlo para este archivo o elige otra fuente: una versión 1080p H.264 suele reproducirse en cualquier dispositivo.</string>
     <string name="player_other_sources_auto_tried">También se probaron otras fuentes automáticamente.%1$s</string>
+    <string name="player_cast_guest">Invitado</string>
+    <string name="player_cast_guest_star">Estrella invitada</string>
     <string name="home_billboard_page_of">Página %1$s de %2$s</string>
     <string name="search_browse_categories_count">%1$s categorías</string>
     <string name="detail_couldnt_play_trailer">No se pudo reproducir el tráiler</string>
@@ -2195,6 +2197,9 @@
     <string name="panel_next_episode">PRÓXIMO EPISODIO</string>
     <string name="panel_full_cast">REPARTO COMPLETO</string>
     <string name="panel_ratings">VALORACIONES</string>
+    <string name="panel_more_from_director_writer">MÁS DEL DIRECTOR Y GUIONISTA</string>
+    <string name="panel_more_from_director">MÁS DEL DIRECTOR</string>
+    <string name="panel_more_from_writer">MÁS DEL GUIONISTA</string>
     <string name="panel_more_like_this">SIMILARES</string>
     <string name="panel_collection_parts">COLECCIÓN</string>
     <string name="panel_stills">IMÁGENES</string>
@@ -2237,4 +2242,24 @@
     <string name="panel_next_tomorrow">Mañana</string>
     <string name="panel_next_today">Hoy</string>
     <string name="panel_person_known_for">Conocido por %1$s</string>
+    <string name="byw_kicker">Porque viste</string>
+    <string name="byw_hint">Elige un título · ARRIBA para valorar · Mantén OK para opciones · ATRÁS para salir</string>
+    <string name="byw_this_title">Este título</string>
+    <string name="byw_like">Me gusta este título</string>
+    <string name="byw_liked">Te gusta — toca para quitar tu me gusta</string>
+    <string name="byw_dislike">No me gusta este título</string>
+    <string name="byw_disliked">No te gusta — toca para quitar tu no me gusta</string>
+    <string name="byw_reason_same_series">Misma serie</string>
+    <string name="byw_reason_directed_by">Dirigida por %1$s</string>
+    <string name="byw_reason_written_by">Escrita por %1$s</string>
+    <string name="byw_reason_starring">Protagonizada por %1$s</string>
+    <string name="byw_reason_guest_starring">Estrella invitada: %1$s</string>
+    <string name="byw_reason_similar_theme">Tema similar: %1$s</string>
+    <string name="byw_reason_similar_to">Similar a %1$s</string>
+    <string name="byw_talkback_play">Reproducir %1$s, %2$s</string>
+    <string name="byw_talkback_details">Detalles de %1$s, %2$s</string>
+    <string name="byw_talkback_in_list">, en tu lista</string>
+    <string name="byw_not_interested">No me interesa</string>
+    <string name="byw_more_picks">Más opciones</string>
+    <string name="byw_first_picks">Volver a las primeras opciones</string>
 </resources>

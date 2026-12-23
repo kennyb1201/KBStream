@@ -1807,6 +1807,7 @@ class HomeViewModel @Inject constructor(
                 // the viewer's sagas, so a franchise tier here would repeat the
                 // synopses of titles Home is already showing.
                 includeFranchise = false,
+                browseLanguage = AppLanguage.browseFilter(app),
                 // Completions only: a title the viewer has merely STARTED stays
                 // in the row (badged), because they are still watching it.
                 watchedMode = BlendWatchedMode.DROP_COMPLETED,

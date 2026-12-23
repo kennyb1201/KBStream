@@ -400,7 +400,8 @@
             android:layout_height="wrap_content"
             android:fontFamily="@font/inter_medium"
             android:letterSpacing="0.18"
-            android:text="BECAUSE YOU WATCHED"
+            android:text="@string/byw_kicker"
+            android:textAllCaps="true"
             android:textColor="@color/kb_accent"
             android:textSize="12sp" />
 
@@ -435,7 +436,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:fontFamily="@font/inter_medium"
-            android:text="Pick a title · UP to rate · BACK to exit"
+            android:text="@string/byw_hint"
             android:textColor="@color/kb_text_lo"
             android:textSize="11sp" />
     </LinearLayout>

@@ -226,6 +226,42 @@ internal object SportsChannelMemory {
         return channels.firstOrNull { it.id == id }
     }
 
+    /**
+     * One pass's read of the memory, decoded once and reused for every card.
+     *
+     * The pass owns the snapshot: a correction written mid-pass is seen by the
+     * next pass (the writer nulls the match key, as today), never by a half-read
+     * card.  Recall validates through the pass's own channel-by-id map instead of
+     * scanning the playlist per card.
+     */
+    class Snapshot internal constructor(
+        private val teams: Map<String, String>,
+        private val matchups: Map<String, String>,
+    ) {
+        /** Per-team fallback, from the snapshot, validated against [channelById]. */
+        fun recall(teamKey: String, channelById: Map<String, IptvChannel>): IptvChannel? {
+            val key = teamKey.trim()
+            if (key.isEmpty() || channelById.isEmpty()) return null
+            val id = teams[key] ?: return null
+            return channelById[id]
+        }
+
+        /** Matchup pick, from the snapshot, validated against [channelById]. */
+        fun recallMatchup(game: SportsGame, channelById: Map<String, IptvChannel>): IptvChannel? {
+            if (channelById.isEmpty()) return null
+            val key = matchupKey(game)
+            if (key.isEmpty()) return null
+            val id = matchups[key] ?: return null
+            return channelById[id]
+        }
+    }
+
+    /** Reads and decodes the store once for a matching pass. */
+    fun snapshot(context: Context): Snapshot {
+        val store = runCatching { read(context) }.getOrDefault(Store())
+        return Snapshot(store.teams, store.matchups)
+    }
+
     /** Forgets every mapping: the settings panel's one row. */
     @Synchronized
     fun clear(context: Context) {

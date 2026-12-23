@@ -42,7 +42,9 @@ class SportsDiagnosticsLineTest {
 
         assertEquals(
             "sports: 12 cards, 8 matched, 340 programs, channels 1200ms, " +
-                "guide_index 38000ms, epg_query 4200ms, match_loop 300ms",
+                "guide_index 38000ms, channel_index \u2014, epg_query 4200ms, match_loop 300ms, " +
+                "visible \u2014, first_section \u2014, prewarm 0, seed 0, " +
+                "visible_flips 0, seed_flips 0, epg_parallel 0",
             Diagnostics.sportsLine()
         )
     }

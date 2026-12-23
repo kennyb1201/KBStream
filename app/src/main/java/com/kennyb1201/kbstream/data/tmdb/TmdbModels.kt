@@ -150,10 +150,12 @@ data class TmdbRecommendationItem(
     // Formats have to be separable: a recommendation row for a scripted
     // series should not surface talk shows (see UNSCRIPTED_TV_GENRES).
     @Json(name = "genre_ids") val genreIds: List<Int>? = null,
+    // The title's original language, for the profile's only-show-language rule.
+    @Json(name = "original_language") val originalLanguage: String? = null,
     // The blend's one-line reason for this pick ("Directed by ...", "Similar
     // theme: heist", "Same series"). Detail's More Like This rail is filled by
-    // RecommendationBlend now, and this is the field that carries the label
-    // from the blend to the card. TMDB's own payload never sends it.
+    // RecommendationBlend now, and this is the field that carries the rendered
+    // label from the blend to the card. TMDB's own payload never sends it.
     val reason: String? = null
 )
 
@@ -239,7 +241,8 @@ data class TmdbKeywordDiscoverItem(
     val name: String? = null,
     @Json(name = "poster_path") val posterPath: String? = null,
     @Json(name = "backdrop_path") val backdropPath: String? = null,
-    val overview: String? = null
+    val overview: String? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -443,7 +446,8 @@ data class TmdbPersonCredit(
     // with talk shows before this was parsed: cast members guest on them, and
     // nothing on TMDB out-popularizes a nightly talk show, so the cast tier's
     // "top works by popularity" returned The Tonight Show.
-    @Json(name = "genre_ids") val genreIds: List<Int>? = null
+    @Json(name = "genre_ids") val genreIds: List<Int>? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -724,7 +728,8 @@ data class TmdbCollectionPart(
     @Json(name = "release_date") val releaseDate: String? = null,
     // Collection parts are always movies; TMDB sends vote_average here too,
     // parsed so the collection rail can caption ratings.
-    @Json(name = "vote_average") val voteAverage: Double? = null
+    @Json(name = "vote_average") val voteAverage: Double? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null
 )
 
 /**

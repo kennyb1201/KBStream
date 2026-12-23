@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.tmdb
 
 import android.content.Context
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -65,6 +66,12 @@ import kotlinx.coroutines.coroutineScope
 internal const val BYW_PICK_COUNT = 8
 
 /**
+ * How many gated survivors BYW retains behind its first row: enough for hide
+ * replacement and the More picks pages without another blend.
+ */
+internal const val BYW_POOL_COUNT = BYW_PICK_COUNT * 3
+
+/**
  * How many survivors the kids walk aims to hand the ceiling: twice the row, so
  * candidates the ceiling turns away still leave room for the row to fill.
  *
@@ -95,7 +102,90 @@ internal enum class BlendTier(val weight: Int) {
 internal enum class BlendCreditRole {
     DIRECTOR,
     WRITER,
-    CAST
+    CAST,
+    GUEST
+}
+
+/** What kind of match produced a pick's reason line. */
+internal enum class BlendReasonKind {
+    SAME_SERIES,
+    DIRECTED_BY,
+    WRITTEN_BY,
+    STARRING,
+    GUEST_STARRING,
+    SIMILAR_THEME,
+    SIMILAR_TO
+}
+
+/**
+ * Only-show-language predicate: null filter passes everything; unknown language
+ * passes; a known original language must match the filter (case-insensitive).
+ */
+internal fun blendLanguageAllowed(originalLanguage: String?, browseLanguage: String?): Boolean {
+    val filter = browseLanguage?.trim()?.takeIf { it.isNotBlank() } ?: return true
+    val original = originalLanguage?.trim()
+    return original.isNullOrEmpty() || original.equals(filter, ignoreCase = true)
+}
+
+/**
+ * Seed people order: episode director/writer, title director/writer/top cast,
+ * then episode guests. Caps title 4 + episode 4, dedupe strongest role.
+ */
+internal fun assembleBlendSeedPeople(
+    titlePeople: List<BlendPerson>,
+    episodePeople: List<BlendPerson>
+): List<BlendPerson> {
+    val title = titlePeople.distinctBy { it.id }.take(4)
+    val episodeCreatives = episodePeople
+        .filter { it.role != BlendCreditRole.GUEST }
+        .distinctBy { it.id }
+    val episodeGuests = episodePeople
+        .filter { it.role == BlendCreditRole.GUEST }
+        .distinctBy { it.id }
+    val episode = (episodeCreatives + episodeGuests).distinctBy { it.id }
+        .take(4)
+        .let { selected ->
+            val guests = selected.filter { it.role == BlendCreditRole.GUEST }.take(2)
+            selected.filter { it.role != BlendCreditRole.GUEST } + guests
+        }
+        .distinctBy { it.id }
+        .take(4)
+    return (
+        episode.filter { it.role != BlendCreditRole.GUEST } +
+            title +
+            episode.filter { it.role == BlendCreditRole.GUEST }
+        ).distinctBy { it.id }.take(8)
+}
+
+/**
+ * One pick's reason, as data rather than an English sentence. Renderers resolve
+ * [kind] and [argument] through localized string resources at paint time.
+ */
+internal data class BlendReason(
+    val kind: BlendReasonKind,
+    val argument: String? = null
+)
+
+/** Resolves a structured blend reason with the current context's resources. */
+internal fun BlendReason.render(context: Context): String = when (kind) {
+    BlendReasonKind.SAME_SERIES -> context.getString(R.string.byw_reason_same_series)
+    BlendReasonKind.DIRECTED_BY ->
+        context.getString(R.string.byw_reason_directed_by, argument.orEmpty())
+
+    BlendReasonKind.WRITTEN_BY ->
+        context.getString(R.string.byw_reason_written_by, argument.orEmpty())
+
+    BlendReasonKind.STARRING ->
+        context.getString(R.string.byw_reason_starring, argument.orEmpty())
+
+    BlendReasonKind.GUEST_STARRING ->
+        context.getString(R.string.byw_reason_guest_starring, argument.orEmpty())
+
+    BlendReasonKind.SIMILAR_THEME ->
+        context.getString(R.string.byw_reason_similar_theme, argument.orEmpty())
+
+    BlendReasonKind.SIMILAR_TO ->
+        context.getString(R.string.byw_reason_similar_to, argument.orEmpty())
 }
 
 /** One person of the seed's own credits, with the role they are credited in. */
@@ -125,8 +215,10 @@ internal data class BlendPick(
     val firstAirDate: String? = null,
     val voteAverage: Double? = null,
     val genreIds: List<Int>? = null,
-    /** One short line for the card ("Directed by ..."), never null in a rail. */
-    val reason: String? = null,
+    /** The title's original language, for the only-show-language gate. */
+    val originalLanguage: String? = null,
+    /** One structured reason for the card, never null in a rail. */
+    val reason: BlendReason? = null,
     /** The resolved IMDB id, for the PLAY handoff. */
     var imdbId: String? = null
 )
@@ -151,7 +243,10 @@ internal data class BlendCandidate(
     val tiers: Set<BlendTier> = emptySet(),
     val people: List<BlendPerson> = emptyList(),
     val keywordIds: List<Int> = emptyList(),
-    val keywordNames: List<String> = emptyList()
+    val keywordNames: List<String> = emptyList(),
+    /** Company / network ids from a cache-first detail enrichment, if any. */
+    val companyIds: Set<Int> = emptySet(),
+    val networkIds: Set<Int> = emptySet()
 )
 
 /** What a watched title means on one surface. */
@@ -186,10 +281,16 @@ internal data class BlendParams(
     val mediaType: String,
     val seedName: String,
     val pickCount: Int,
+    /** How many ranked survivors to return; defaults to the row's own size. */
+    val poolCount: Int = pickCount,
     val includeFranchise: Boolean,
     val watchedMode: BlendWatchedMode,
     /** The active profile's kids ceiling, or null for an ordinary profile. */
     val kidsMaxAge: Int? = null,
+    /** The profile's only-show-language code, or null when the rule is off. */
+    val browseLanguage: String? = null,
+    /** Finished-episode creatives and guests, in payload order; empty on a miss. */
+    val episodePeople: List<BlendPerson> = emptyList(),
     /** True when the blend itself must drop hidden titles (BYW). */
     val dropHidden: Boolean = false,
     /**
@@ -541,20 +642,24 @@ internal fun blendReason(
     candidate: BlendCandidate,
     seedPeople: List<BlendPerson>,
     seedName: String
-): String {
-    if (BlendTier.FRANCHISE in candidate.tiers) return "Same series"
+): BlendReason {
+    if (BlendTier.FRANCHISE in candidate.tiers) {
+        return BlendReason(BlendReasonKind.SAME_SERIES)
+    }
     val matched = candidate.people.map { it.id }.toSet()
     seedPeople.firstOrNull { it.id in matched }?.let { person ->
-        return when (person.role) {
-            BlendCreditRole.DIRECTOR -> "Directed by ${person.name}"
-            BlendCreditRole.WRITER -> "Written by ${person.name}"
-            BlendCreditRole.CAST -> "Starring ${person.name}"
+        val kind = when (person.role) {
+            BlendCreditRole.DIRECTOR -> BlendReasonKind.DIRECTED_BY
+            BlendCreditRole.WRITER -> BlendReasonKind.WRITTEN_BY
+            BlendCreditRole.CAST -> BlendReasonKind.STARRING
+            BlendCreditRole.GUEST -> BlendReasonKind.GUEST_STARRING
         }
+        return BlendReason(kind, person.name)
     }
     candidate.keywordNames.firstOrNull()?.let { keyword ->
-        return "Similar theme: $keyword"
+        return BlendReason(BlendReasonKind.SIMILAR_THEME, keyword)
     }
-    return "Similar to $seedName"
+    return BlendReason(BlendReasonKind.SIMILAR_TO, seedName)
 }
 
 /**
@@ -582,8 +687,9 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
         keepRecommendedGenre(genreIds, parentIsUnscripted)
     }
 
-    // The seed's own people, in the order the reason label prefers them.
-    val seedPeople: List<BlendPerson> = buildList {
+    // The seed's own people, in the order the reason label prefers them:
+    // finished-episode creatives, then the title's people, then episode guests.
+    val titlePeople: List<BlendPerson> = buildList {
         detail.credits?.crew.orEmpty()
             .filter { it.job.equals("Director", ignoreCase = true) }
             .forEach { add(BlendPerson(it.id, it.name, BlendCreditRole.DIRECTOR)) }
@@ -593,7 +699,8 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
             .sortedBy { it.order }
             .take(3)
             .forEach { add(BlendPerson(it.id, it.name, BlendCreditRole.CAST)) }
-    }.distinctBy { it.id }.take(4)
+    }
+    val seedPeople = assembleBlendSeedPeople(titlePeople, params.episodePeople)
 
     val candidates = LinkedHashMap<Int, BlendCandidate>()
     var order = 0
@@ -609,6 +716,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
         firstAirDate: String? = null,
         voteAverage: Double? = null,
         genreIds: List<Int>? = null,
+        originalLanguage: String? = null,
         tier: BlendTier,
         people: List<BlendPerson> = emptyList(),
         keywordId: Int? = null,
@@ -646,7 +754,8 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                     overview = existing.pick.overview ?: overview,
                     releaseDate = existing.pick.releaseDate ?: releaseDate,
                     firstAirDate = existing.pick.firstAirDate ?: firstAirDate,
-                    voteAverage = existing.pick.voteAverage ?: voteAverage
+                    voteAverage = existing.pick.voteAverage ?: voteAverage,
+                    originalLanguage = existing.pick.originalLanguage ?: originalLanguage
                 )
             )
             if (merged != existing) candidates[tmdbId] = merged
@@ -663,7 +772,8 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                 releaseDate = releaseDate,
                 firstAirDate = firstAirDate,
                 voteAverage = voteAverage,
-                genreIds = genreIds
+                genreIds = genreIds,
+                originalLanguage = originalLanguage
             ),
             score = 0,
             order = order++,
@@ -691,6 +801,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                         posterPath = part.posterPath,
                         releaseDate = part.releaseDate,
                         voteAverage = part.voteAverage,
+                        originalLanguage = part.originalLanguage,
                         tier = BlendTier.FRANCHISE
                     )
                 }
@@ -721,8 +832,8 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                     }
 
                 // A performer is credited in the cast list; their crew rows are
-                // other people's jobs.
-                BlendCreditRole.CAST -> { _ -> false }
+                // other people's jobs. A guest is a cast credit too.
+                BlendCreditRole.CAST, BlendCreditRole.GUEST -> { _ -> false }
             }
             val rows = buildList {
                 addAll(credits.cast)
@@ -736,7 +847,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                         keepScripted(credit.genreIds)
                 }
                 .sortedByDescending { personCreditRank(it) }
-                .take(4)
+                .take(if (seedPerson.role == BlendCreditRole.GUEST) 3 else 4)
             rows.forEach { credit ->
                 add(
                     tmdbId = credit.id,
@@ -747,6 +858,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                     firstAirDate = credit.firstAirDate,
                     voteAverage = credit.voteAverage,
                     genreIds = credit.genreIds,
+                    originalLanguage = credit.originalLanguage,
                     tier = BlendTier.CREATIVES,
                     people = listOf(seedPerson)
                 )
@@ -770,16 +882,25 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                 firstAirDate = rec.firstAirDate,
                 voteAverage = rec.voteAverage,
                 genreIds = rec.genreIds,
+                originalLanguage = rec.originalLanguage,
                 tier = BlendTier.RECOMMENDATIONS
             )
         }
 
-    // T4: the seed's keyword neighbours.
+    // T4: the seed's keyword neighbours, fetched concurrently and merged in
+    // seed-keyword order so ranking stays deterministic.
     val seedKeywords = detail.keywords.list().take(5)
-    seedKeywords.forEach { keyword ->
-        runCatchingCancellable { repo.getKeywordItems(keyword.id, mediaType) }
-            .getOrNull()
-            .orEmpty()
+    val keywordRows = coroutineScope {
+        seedKeywords.map { keyword ->
+            async(Dispatchers.IO) {
+                keyword to runCatchingCancellable {
+                    repo.getKeywordItems(keyword.id, mediaType)
+                }.getOrNull()
+            }
+        }.awaitAll()
+    }
+    keywordRows.forEach { (keyword, items) ->
+        items.orEmpty()
             .take(6)
             .forEach { item ->
                 add(
@@ -789,6 +910,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                     posterPath = item.posterPath,
                     backdropPath = item.backdropPath,
                     overview = item.overview,
+                    originalLanguage = item.originalLanguage,
                     tier = BlendTier.KEYWORDS,
                     keywordId = keyword.id,
                     keywordName = keyword.name
@@ -833,6 +955,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                     firstAirDate = item.firstAirDate,
                     voteAverage = item.voteAverage,
                     genreIds = item.genreIds,
+                    originalLanguage = item.originalLanguage,
                     tier = BlendTier.SIMILAR
                 )
             }
@@ -886,15 +1009,61 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
             imdbId = candidate.pick.imdbId
         )
     }
+    // Only-show-language: a known foreign original language is dropped before
+    // ranking; unknown language always passes (the Home rule).
+    val browseLanguage = params.browseLanguage?.trim()?.takeIf { it.isNotBlank() }
+    val isForeignLanguage: (BlendCandidate) -> Boolean = { candidate ->
+        !blendLanguageAllowed(candidate.pick.originalLanguage, browseLanguage)
+    }
     val scored = candidates.values
         .filterNot { isHidden(it) }
         .filterNot { isDisliked(it) }
+        .filterNot { isForeignLanguage(it) }
         // The score that ranks: the tiers plus the profile's own bonus, floored
         // at zero. A candidate whose strongest tier is full stays cap-limited
         // exactly as before - the bonus is not tier membership.
         .map { it.copy(score = blendTotalScore(it, seedGenreIds, affinity)) }
 
-    val ranked = blendRank(scored, seedGenreIds, affinity)
+    var ranked = blendRank(scored, seedGenreIds, affinity)
+    // Company / network affinity (spec Batch F): cache-first only. The top 32
+    // candidates' details are read from the repository's memory/disk cache with
+    // zero network; a miss adds no ids and therefore no bonus. Empty profiles and
+    // uncached details stay byte-identical.
+    val companyNetworkAffinity = profile?.let { snapshot ->
+        !snapshot.isEmpty &&
+            (AFFINITY_COMPANY in snapshot.entries.keys || AFFINITY_NETWORK in snapshot.entries.keys)
+    } == true
+    if (companyNetworkAffinity) {
+        val top = ranked.take(32)
+        val details = HashMap<Int, TmdbDetail?>()
+        top.chunked(8).forEach { chunk ->
+            val rows = coroutineScope {
+                chunk.map { candidate ->
+                    async(Dispatchers.IO) {
+                        candidate.pick.tmdbId to runCatchingCancellable {
+                            repo.cachedDetailByTmdbId(
+                                candidate.pick.tmdbId,
+                                candidate.pick.type
+                            )
+                        }.getOrNull()
+                    }
+                }.awaitAll()
+            }
+            rows.forEach { (id, detail) -> details[id] = detail }
+        }
+        if (details.values.any { it != null }) {
+            val enriched = scored.map { candidate ->
+                val detail = details[candidate.pick.tmdbId] ?: return@map candidate
+                candidate.copy(
+                    companyIds = detail.productionCompanies.map { it.id }.toSet(),
+                    networkIds = detail.networks.map { it.id }.toSet()
+                )
+            }.map { candidate ->
+                candidate.copy(score = blendTotalScore(candidate, seedGenreIds, affinity))
+            }
+            ranked = blendRank(enriched, seedGenreIds, affinity)
+        }
+    }
     // What this profile has already watched, in the two shapes the app stores
     // it in: the local history rows (which name whatever flavor started
     // playback) and the merged tracker/menu state the rest of the app badges
@@ -955,12 +1124,12 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
     // rail.
     val walkTarget = if (params.kidsMaxAge != null) {
         // The ceiling can turn a survivor away after this walk, so the walk
-        // hands it a deeper pool than the row needs.
-        BYW_KIDS_CERT_POOL
+        // hands it a deeper pool than the row needs; scale with the retained pool.
+        maxOf(BYW_KIDS_CERT_POOL, params.poolCount * 2)
     } else {
-        // Twice the row: enough headroom for the per-tier cap's second pass to
+        // Twice the pool: enough headroom for the per-tier cap's second pass to
         // have something to reach for, without resolving the entire list.
-        params.pickCount * 2
+        params.poolCount * 2
     }
     // The forward IMDB check is the third of the three flavors and the only one
     // that costs a lookup, so it is paid for where being wrong costs a pick -
@@ -968,6 +1137,29 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
     // it: its own tracker read answers the same question under both flavors.
     val resolveInWalk = dropWatched
     val demoted = HashSet<Int>()
+
+    suspend fun resolveWalkImdb(candidate: BlendCandidate): String? =
+        runCatchingCancellable {
+            repo.resolveImdbId(candidate.pick.tmdbId, candidate.pick.type)
+        }.getOrNull()
+
+    // Resolve the walk window concurrently (bounded fan-out 8); verdicts are
+    // still applied in ranked order by the walk below.
+    val resolvedImdb = HashMap<Int, String?>()
+    suspend fun prefetchWalkImdb(list: List<BlendCandidate>, limit: Int) {
+        if (!resolveInWalk || limit <= 0) return
+        list.take(limit).distinctBy { it.pick.tmdbId }.chunked(8).forEach { chunk ->
+            coroutineScope {
+                chunk.map { candidate ->
+                    async(Dispatchers.IO) {
+                        candidate.pick.tmdbId to resolveWalkImdb(candidate)
+                    }
+                }.awaitAll()
+            }.forEach { (id, imdb) -> resolvedImdb[id] = imdb }
+        }
+    }
+
+    prefetchWalkImdb(ranked, walkTarget + params.poolCount * 2)
 
     /**
      * One candidate's trip through the watched rule - declared once, so the
@@ -978,9 +1170,11 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
         var imdbId: String? = null
         var isWatched = watched(candidate, imdbId = null)
         if (!isWatched && resolveInWalk) {
-            imdbId = runCatchingCancellable {
-                repo.resolveImdbId(candidate.pick.tmdbId, candidate.pick.type)
-            }.getOrNull()
+            imdbId = if (resolvedImdb.containsKey(candidate.pick.tmdbId)) {
+                resolvedImdb[candidate.pick.tmdbId]
+            } else {
+                resolveWalkImdb(candidate)
+            }
             isWatched = watched(candidate, imdbId)
         }
         if (isWatched) {
@@ -1027,7 +1221,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
     val pool = blendWalkWithBackfill(
         ranked = ranked,
         walkTarget = walkTarget,
-        pickCount = params.pickCount,
+        pickCount = params.poolCount,
         survive = { candidate -> survive(candidate) },
         gate = { batch -> gateKeep(batch) }
     )
@@ -1061,7 +1255,8 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                         releaseDate = item.releaseDate,
                         firstAirDate = item.firstAirDate,
                         voteAverage = item.voteAverage,
-                        genreIds = item.genreIds
+                        genreIds = item.genreIds,
+                        originalLanguage = item.originalLanguage
                     ),
                     score = 0,
                     order = order++,
@@ -1071,6 +1266,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
             }
             .filterNot { isHidden(it) }
             .filterNot { isDisliked(it) }
+            .filterNot { isForeignLanguage(it) }
             .map { it.copy(score = blendTotalScore(it, seedGenreIds, affinity)) }
         if (late.isNotEmpty()) {
             // The repository read the first walk's candidates got, for the ids
@@ -1084,12 +1280,13 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
             }.getOrNull() ?: (emptySet<String>() to emptySet<String>())
             repoWatchedKeys = repoWatchedKeys + lateWatched
             repoPartialKeys = repoPartialKeys + latePartial
+            prefetchWalkImdb(late, late.size)
             gated = gated + blendWalkWithBackfill(
                 ranked = blendRank(late, seedGenreIds, affinity),
                 // One TMDB page, walked whole: the depth bound belongs to the
                 // ranked list the tiers built, not to a fill this small.
                 walkTarget = late.size,
-                pickCount = params.pickCount,
+                pickCount = params.poolCount,
                 survive = { candidate -> survive(candidate) },
                 gate = { batch -> gateKeep(batch) }
             )
@@ -1108,7 +1305,15 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
         gated
     }
 
-    return blendSelect(finalPool, params.pickCount).map { candidate ->
+    val primary = blendSelect(finalPool, params.pickCount)
+    val selected = if (params.poolCount > params.pickCount) {
+        val wider = blendSelect(finalPool, params.poolCount)
+        val primaryIds = primary.mapTo(HashSet()) { it.pick.tmdbId }
+        (primary + wider.filterNot { it.pick.tmdbId in primaryIds }).take(params.poolCount)
+    } else {
+        primary
+    }
+    return selected.map { candidate ->
         candidate.pick.copy(
             reason = blendReason(candidate, seedPeople, seedName)
         )

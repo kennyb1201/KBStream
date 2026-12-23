@@ -56,7 +56,8 @@ internal fun episodeGuestCast(episode: ResolvedEpisode?): List<PlayerCastMember>
             id = member.id,
             name = member.name,
             character = member.character,
-            profilePath = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
+            profilePath = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it },
+            isGuest = true
         )
     }
 

@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.stableBackDestination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -103,6 +104,37 @@ class ActorHandoffTest {
             "and the startup net must not resurrect what the callback already spent",
             ActorHandoff.restoreIfDropped(context)
         )
+    }
+
+    @Test
+    fun `guest flags survive the actor ticket and old tickets decode as regulars`() {
+        val pending = ticket().copy(
+            cast = listOf(
+                PlayerCastMember(
+                    id = 287,
+                    name = "Brad Pitt",
+                    character = "Tyler Durden",
+                    profilePath = "/profile.jpg",
+                    isGuest = true
+                ),
+                PlayerCastMember(
+                    id = 819,
+                    name = "Edward Norton",
+                    character = null,
+                    profilePath = null,
+                    isGuest = false
+                )
+            )
+        )
+
+        val decoded = ActorHandoff.decode(ActorHandoff.encode(pending))
+
+        assertEquals(pending.cast, decoded?.cast)
+        assertEquals(listOf(true, false), decoded?.cast?.map { it.isGuest })
+        val legacy = """{"personId":287,"url":"https://cdn.example.test/a.mkv","cast":[{"id":287,"name":"Brad Pitt","character":"Tyler Durden","profilePath":"/profile.jpg"}]}"""
+        val old = ActorHandoff.decode(legacy)
+        assertNotNull(old)
+        assertFalse("an older ticket without isGuest must decode as a regular", old!!.cast.single().isGuest)
     }
 
     @Test

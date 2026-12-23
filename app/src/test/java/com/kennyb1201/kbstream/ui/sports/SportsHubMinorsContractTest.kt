@@ -34,7 +34,7 @@ class SportsHubMinorsContractTest {
     /** `resolveMatches` from its declaration to the empty-slate early return. */
     private val matchPass: String by lazy {
         viewModel
-            .substringAfter("private suspend fun resolveMatches(sections: List<LeagueSection>) {")
+            .substringAfter("private suspend fun resolveMatches(")
             .substringBefore("if (games.isEmpty() && events.isEmpty()) {")
     }
 
@@ -42,7 +42,7 @@ class SportsHubMinorsContractTest {
     private val matchPassEnd: String by lazy {
         viewModel
             .substringAfter("SportsTier1Trace.record { tier1.render() }")
-            .substringBefore("private fun guideIndexSourceKey")
+            .substringBefore("private suspend fun cachedGuideIndex(")
     }
 
     // ── F1: a zero-match slate is a completed pass ─────────────────────────

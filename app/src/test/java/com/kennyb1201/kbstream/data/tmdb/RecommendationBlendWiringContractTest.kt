@@ -127,24 +127,43 @@ class RecommendationBlendWiringContractTest {
     }
 
     @Test
-    fun `the reason line is the pinned wording and there is no match percentage`() {
+    fun `the reason is structured and there is no match percentage`() {
         val blend = source(BLEND)
         listOf(
-            "\"Same series\"",
-            "\"Directed by \${person.name}\"",
-            "\"Written by \${person.name}\"",
-            "\"Starring \${person.name}\"",
-            "\"Similar theme: \$keyword\"",
-            "\"Similar to \$seedName\""
-        ).forEach { template ->
-            assertTrue("the reason template $template is missing", blend.contains(template))
+            "BlendReasonKind.SAME_SERIES",
+            "BlendReasonKind.DIRECTED_BY",
+            "BlendReasonKind.WRITTEN_BY",
+            "BlendReasonKind.STARRING",
+            "BlendReasonKind.GUEST_STARRING",
+            "BlendReasonKind.SIMILAR_THEME",
+            "BlendReasonKind.SIMILAR_TO"
+        ).forEach { kind ->
+            assertTrue("the structured reason kind $kind is missing", blend.contains(kind))
         }
+        listOf(
+            "\"Same series\"",
+            "\"Directed by",
+            "\"Written by",
+            "\"Starring",
+            "\"Similar theme",
+            "\"Similar to"
+        ).forEach { template ->
+            assertFalse(
+                "the blend must not bake the English template $template",
+                blend.contains(template)
+            )
+        }
+        assertTrue(
+            "the blend resolves reasons through string resources",
+            blend.contains("R.string.byw_reason_same_series") &&
+                blend.contains("R.string.byw_reason_guest_starring")
+        )
         assertFalse(
             "a fake match percentage is exactly what this row must not have",
             blend.contains("%")
         )
         assertTrue(
-            "the reason is carried on the model the rail renders",
+            "the rendered reason is carried on the model the rail renders",
             source(MODELS).contains("val reason: String? = null")
         )
         assertTrue(

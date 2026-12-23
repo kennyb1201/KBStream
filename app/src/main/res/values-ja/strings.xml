@@ -2110,6 +2110,8 @@
     <string name="player_aspect_fit">フィット</string>
     <string name="player_playback_no_video_frames_message">再生は開始されましたが、映像フレームが表示されていません%1$s。このテレビで両方の映像サーフェス（SurfaceViewとTextureView）を試しました。%2$sDolby Vision再生が有効な場合は、このファイルでオフにするか別のソースを選択してください。1080p H.264版は通常どのデバイスでも再生できます。</string>
     <string name="player_other_sources_auto_tried">他のソースも自動で試しました。%1$s</string>
+    <string name="player_cast_guest">ゲスト</string>
+    <string name="player_cast_guest_star">ゲスト出演</string>
     <string name="home_billboard_page_of">%2$sページ中%1$sページ</string>
     <string name="search_browse_categories_count">%1$sカテゴリ</string>
     <string name="detail_couldnt_play_trailer">予告編を再生できませんでした</string>
@@ -2182,6 +2184,9 @@
     <string name="panel_next_episode">次のエピソード</string>
     <string name="panel_full_cast">キャスト一覧</string>
     <string name="panel_ratings">評価</string>
+    <string name="panel_more_from_director_writer">監督・脚本家の他の作品</string>
+    <string name="panel_more_from_director">監督の他の作品</string>
+    <string name="panel_more_from_writer">脚本家の他の作品</string>
     <string name="panel_more_like_this">似ている作品</string>
     <string name="panel_collection_parts">コレクション</string>
     <string name="panel_stills">スチール</string>
@@ -2224,4 +2229,24 @@
     <string name="panel_next_tomorrow">明日</string>
     <string name="panel_next_today">今日</string>
     <string name="panel_person_known_for">代表作 %1$s</string>
+    <string name="byw_kicker">視聴履歴からおすすめ</string>
+    <string name="byw_hint">作品を選択 · 上で評価 · OK長押しでオプション · 戻るで終了</string>
+    <string name="byw_this_title">この作品</string>
+    <string name="byw_like">この作品に高評価</string>
+    <string name="byw_liked">高評価 — タップで解除</string>
+    <string name="byw_dislike">この作品に低評価</string>
+    <string name="byw_disliked">低評価 — タップで解除</string>
+    <string name="byw_reason_same_series">同じシリーズ</string>
+    <string name="byw_reason_directed_by">監督: %1$s</string>
+    <string name="byw_reason_written_by">脚本: %1$s</string>
+    <string name="byw_reason_starring">出演: %1$s</string>
+    <string name="byw_reason_guest_starring">ゲスト出演: %1$s</string>
+    <string name="byw_reason_similar_theme">似たテーマ: %1$s</string>
+    <string name="byw_reason_similar_to">%1$sに似ています</string>
+    <string name="byw_talkback_play">%1$sを再生、%2$s</string>
+    <string name="byw_talkback_details">%1$sの詳細、%2$s</string>
+    <string name="byw_talkback_in_list">、マイリストに追加済み</string>
+    <string name="byw_not_interested">興味なし</string>
+    <string name="byw_more_picks">もっと見る</string>
+    <string name="byw_first_picks">最初の候補に戻る</string>
 </resources>

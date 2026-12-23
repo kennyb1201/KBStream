@@ -124,7 +124,8 @@ data class PlayerCastMember(
     val id: Int,
     val name: String,
     val character: String?,
-    val profilePath: String?
+    val profilePath: String?,
+    val isGuest: Boolean = false
 )
 
 /**

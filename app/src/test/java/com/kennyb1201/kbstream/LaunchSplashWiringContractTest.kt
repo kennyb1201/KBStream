@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -205,7 +206,7 @@ class LaunchSplashWiringContractTest {
         assertTrue(
             "the reveal scales and fades the whole mark from the timeline's handoff bounds",
             timeline.contains("internal const val MARK_HANDOFF_SCALE = 0.64f") &&
-                timeline.contains("internal const val MARK_OVERSHOOT_SCALE = 1.04f") &&
+                timeline.contains("internal const val MARK_OVERSHOOT_SCALE = 1.03f") &&
                 splash.contains("SplashTimeline.markScale(") &&
                 splash.contains("SplashTimeline.markAlpha(") &&
                 splash.contains("val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion")
@@ -232,29 +233,91 @@ class LaunchSplashWiringContractTest {
                 !splash.contains("SplashEntranceMs")
         )
         assertTrue(
-            "streak, ring, sheen and capsule each read their own stage window",
-            splash.contains("SplashTimeline.ringFraction(") &&
+            "points, ring, rule, sheen and capsule each read their own stage window",
+            splash.contains("SplashTimeline.ringAlpha(") &&
+                splash.contains("SplashTimeline.ruleFraction(") &&
                 splash.contains("SplashTimeline.sheenFraction(") &&
                 splash.contains("SplashTimeline.capsuleFraction(") &&
-                timeline.contains("COLD_STREAK_END_MS = 700L") &&
-                timeline.contains("COLD_RING_START_MS = 250L") &&
-                timeline.contains("COLD_CAPSULE_START_MS = 1_300L")
+                timeline.contains("COLD_POINTS_START_MS = 200L") &&
+                timeline.contains("COLD_POINTS_END_MS = 1_050L") &&
+                timeline.contains("COLD_RING_START_MS = 950L") &&
+                timeline.contains("COLD_CAPSULE_START_MS = 2_050L")
         )
         assertTrue(
             "hold motion starts when the reveal ends, never gated behind the floor",
-            splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)") &&
-                splash.contains("rememberSplashShimmer(enabled = animateCold && entranceComplete)") &&
+            splash.contains("rememberSplashPulse(enabled = holdMotionEnabled)") &&
+                splash.contains("rememberSplashShimmer(enabled = holdMotionEnabled)") &&
+                splash.contains("val holdMotionEnabled = animate && entranceComplete && showCapsule") &&
                 splash.contains("entranceComplete = true") &&
                 !splash.contains("delay(LAUNCH_SPLASH_COLD_FLOOR_MS") &&
-                timeline.contains("COLD_REVEAL_MS = 1_500L") &&
-                timeline.contains("WARM_REVEAL_MS = 800L")
+                timeline.contains("COLD_REVEAL_MS = 2_500L") &&
+                timeline.contains("WARM_REVEAL_MS = 1_250L")
         )
         assertTrue(
-            "streaks stay capped and their arc specs are cached, not built per frame",
-            splash.contains("SPLASH_STREAK_COUNT = 10") &&
-                splash.contains("Array(SPLASH_STREAK_COUNT)") &&
-                splash.contains("StreakSpec(") &&
-                splash.contains("drawWithCache")
+            "the constellation replaces streaks and ring-build with the fixed point table",
+            splash.contains("SplashConstellation(") &&
+                splash.contains("splashPointTable(mode)") &&
+                splash.contains("drawCircle(") &&
+                splash.contains("drawLine(") &&
+                splash.contains("drawWithCache") &&
+                !splash.contains("SplashStreaks") &&
+                !splash.contains("SplashRingBuild") &&
+                !splash.contains("SPLASH_STREAK_COUNT") &&
+                !splash.contains("StreakSpec") &&
+                timeline.contains("SPLASH_COLD_POINT_COUNT = 24") &&
+                timeline.contains("SPLASH_WARM_POINT_COUNT = 14")
+        )
+    }
+
+    @Test
+    fun `the constellation has no connecting lines, runtime randomness, or blur`() {
+        val splash = flat(source("com/kennyb1201/kbstream/ui/components/LaunchSplash.kt"))
+        val timeline = flat(source("com/kennyb1201/kbstream/ui/LaunchSplashTimeline.kt"))
+        listOf(splash, timeline).forEach { text ->
+            assertFalse("no runtime randomness in the splash", text.contains("Random"))
+            assertFalse("no blur filters", text.contains("RenderEffect"))
+            assertFalse("no bitmaps or Lottie", text.contains("Lottie") || text.contains("drawBitmap"))
+            assertFalse("no constellation polylines or paths", text.contains("drawPath("))
+        }
+        assertEquals(
+            "only the per-point trail and the underline rule draw lines",
+            2,
+            splash.split("drawLine(").size - 1
+        )
+        val brandMark = splash
+            .substringAfter("private fun BrandMark(")
+            .substringBefore("private fun SplashConstellation(")
+        val constellationAt = brandMark.indexOf("SplashConstellation(")
+        val shimmerAt = brandMark.indexOf("SplashHoldShimmer(")
+        val markAt = brandMark.indexOf("painterResource(R.drawable.ic_brand_mark)")
+        assertTrue(
+            "points, ring and shimmer paint behind the whole mark, never over it",
+            constellationAt >= 0 && shimmerAt >= 0 && markAt > constellationAt && markAt > shimmerAt
+        )
+        assertTrue(
+            "the constellation table is remembered, not rebuilt per frame",
+            splash.contains("val pointVisuals = remember(mode)") &&
+                splash.contains("splashPointTable(mode)") &&
+                timeline.contains("private val COLD_POINT_TABLE") &&
+                timeline.contains("private val WARM_POINT_TABLE")
+        )
+    }
+
+    @Test
+    fun `diagnostics stage names are the five constellation beats`() {
+        val timeline = flat(source("com/kennyb1201/kbstream/ui/LaunchSplashTimeline.kt"))
+        listOf("points", "ring", "letters", "dissolve", "hold").forEach { stage ->
+            assertTrue(
+                "the stage name \"$stage\" is present in stageAt",
+                timeline.contains("\"$stage\"")
+            )
+        }
+        assertFalse("streaks is no longer a stage name", timeline.contains("\"streaks\""))
+        assertFalse("sheen is no longer a stage name", timeline.contains("\"sheen\""))
+        assertFalse("mark is no longer a warm stage name", timeline.contains("\"mark\""))
+        assertTrue(
+            "profile and reduced motion stay settled",
+            timeline.contains("-> \"settled\"")
         )
     }
 
@@ -395,7 +458,7 @@ class LaunchSplashWiringContractTest {
     }
 
     @Test
-    fun `the settle cover reads readiness from Home and caps at 2_5s`() {
+    fun `the settle cover reads readiness from Home and caps at 3_4s`() {
         val activity = flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
         assertTrue(
             "the rule gets every settle input explicitly",
@@ -416,7 +479,7 @@ class LaunchSplashWiringContractTest {
                 activity.contains("HomeLayout.fromStored(AppPreferences.getHomeLayout(context))")
         )
         assertTrue(
-            "HOME caps at 2.5s while the picker keeps its 8s failsafe",
+            "HOME caps at 3.4s while the picker keeps its 8s failsafe",
             activity.contains("LAUNCH_SPLASH_HOME_CAP_MS") &&
                 activity.contains("delay(splashCapMs)") &&
                 activity.contains("elapsedMs = splashElapsedMs")
@@ -536,12 +599,13 @@ class LaunchSplashWiringContractTest {
                 splash.contains("val animateWarm = mode == LaunchSplashMode.ANIMATED_WARM && !reducedMotion") &&
                 splash.contains("Animatable(if (animate) 0f else 1f)") &&
                 splash.contains("var started by remember(mode) { mutableStateOf(!animate) }") &&
-                splash.contains("var entranceComplete by remember(mode) { mutableStateOf(!animateCold) }")
+                splash.contains("var entranceComplete by remember(mode) { mutableStateOf(!animate) }")
         )
         assertTrue(
-            "pulse and shimmer are cold-hold only and disabled under reduced motion",
-            splash.contains("rememberSplashPulse(enabled = animateCold && entranceComplete)") &&
-                splash.contains("rememberSplashShimmer(enabled = animateCold && entranceComplete)") &&
+            "pulse and shimmer are reveal-hold only and disabled under reduced motion",
+            splash.contains("rememberSplashPulse(enabled = holdMotionEnabled)") &&
+                splash.contains("rememberSplashShimmer(enabled = holdMotionEnabled)") &&
+                splash.contains("val holdMotionEnabled = animate && entranceComplete && showCapsule") &&
                 splash.contains("if (!enabled || reducedMotion) return remember") &&
                 splash.contains("rememberInfiniteTransition(")
         )
@@ -598,8 +662,14 @@ class LaunchSplashWiringContractTest {
             "the capsule is a demoted late hint, not the dominant element",
             splash.contains("SPLASH_CAPSULE_MAX_ALPHA * capsuleFractionAt(") &&
                 splash.contains("SplashTimeline.capsuleFraction(") &&
+                splash.contains("val capsuleAllowed = showCapsule") &&
                 flat(source("com/kennyb1201/kbstream/ui/LaunchSplashTimeline.kt"))
-                    .contains("COLD_CAPSULE_START_MS = 1_300L")
+                    .contains("COLD_CAPSULE_START_MS = 2_050L")
+        )
+        assertTrue(
+            "a ready screen never passes the capsule to the splash",
+            flat(source("com/kennyb1201/kbstream/MainActivity.kt"))
+                .contains("showCapsule = !splashReady")
         )
     }
 
@@ -632,7 +702,7 @@ class LaunchSplashWiringContractTest {
             "and it is the composable the theme half hands over to, in the arm's mode",
             activity.contains("LaunchSplash(") &&
                 activity.contains("mode = splashMode") &&
-                activity.contains("showCapsule = splashMode != LaunchSplashMode.ANIMATED_WARM || !splashReady")
+                activity.contains("showCapsule = !splashReady")
         )
         assertTrue(
             "the shell fade-out is raised to 250ms",
@@ -667,7 +737,7 @@ class LaunchSplashWiringContractTest {
             "warm arrivals use the warm floor and skip input is active on the warm cover",
             activity.contains("LAUNCH_SPLASH_WARM_FLOOR_MS") &&
                 activity.contains("splashMode == LaunchSplashMode.ANIMATED_WARM ||") &&
-                activity.contains("showCapsule = splashMode != LaunchSplashMode.ANIMATED_WARM || !splashReady")
+                activity.contains("showCapsule = !splashReady")
         )
         assertTrue(
             "cold and warm diagnostics keep the single shared trace line",

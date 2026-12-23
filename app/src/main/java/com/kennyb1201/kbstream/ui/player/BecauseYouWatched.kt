@@ -20,9 +20,14 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.compose.runtime.snapshotFlow
+import com.kennyb1201.kbstream.data.library.HiddenTitles
+import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.LibraryAdds
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
@@ -37,13 +42,21 @@ import com.kennyb1201.kbstream.ui.components.posterEdgeRadiusPx
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
+import com.kennyb1201.kbstream.data.player.EpisodePanelStore
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.BYW_CERT_TIMEOUT_MS
 import com.kennyb1201.kbstream.data.tmdb.BYW_PICK_COUNT
+import com.kennyb1201.kbstream.data.tmdb.BYW_POOL_COUNT
+import com.kennyb1201.kbstream.data.tmdb.BlendCreditRole
 import com.kennyb1201.kbstream.data.tmdb.BlendParams
+import com.kennyb1201.kbstream.data.tmdb.BlendPerson
 import com.kennyb1201.kbstream.data.tmdb.BlendPick
+import com.kennyb1201.kbstream.data.tmdb.BlendReason
 import com.kennyb1201.kbstream.data.tmdb.BlendWatchedMode
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.isSelfAppearance
+import com.kennyb1201.kbstream.data.tmdb.render
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
 import com.kennyb1201.kbstream.data.tmdb.buildRecommendationBlend
 import com.kennyb1201.kbstream.data.tmdb.displayCardMeta
@@ -57,6 +70,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -87,11 +102,11 @@ internal data class BywPick(
     val logoUrl: String?,
     val overview: String?,
     /**
-     * Why this pick is here, one short line ("Directed by ...", "Same
-     * series", "Similar theme: heist"). Filled by the shared blend; the card
-     * renders it under the name.
+     * Why this pick is here, as structured data. Filled by the shared blend
+     * and resolved with localized string resources when the card paints.
      */
-    val reason: String? = null,
+    val reason: BlendReason? = null,
+    val year: Int? = null,
     var imdbId: String? = null
 )
 
@@ -145,7 +160,9 @@ internal suspend fun buildBecauseYouWatchedPicks(
     ctx: Context,
     tmdbId: Int,
     mediaType: String,
-    kidsMaxAge: Int? = null
+    kidsMaxAge: Int? = null,
+    episodePeople: List<BlendPerson> = emptyList(),
+    takeAll: Boolean = false
 ): List<BywPick> {
     val repo = TmdbRepository.getInstance(ctx)
     val detail = runCatchingCancellable {
@@ -166,9 +183,12 @@ internal suspend fun buildBecauseYouWatchedPicks(
                 mediaType = bywMediaType(mediaType),
                 seedName = detail.title ?: detail.name.orEmpty(),
                 pickCount = BYW_PICK_COUNT,
+                poolCount = BYW_POOL_COUNT,
                 includeFranchise = true,
                 watchedMode = BlendWatchedMode.DROP,
                 kidsMaxAge = kidsMaxAge,
+                browseLanguage = AppLanguage.browseFilter(ctx),
+                episodePeople = episodePeople,
                 dropHidden = true,
                 // The profile's taste signals, so a title this viewer thumbed
                 // down is never suggested to them here either (the same rule
@@ -217,6 +237,7 @@ internal suspend fun buildBecauseYouWatchedPicks(
             key = { pick -> pick.tmdbId to pick.type }
         )
     }.getOrNull().orEmpty().map { it.toBywPick() }
+        .let { all -> if (takeAll) all else all.take(BYW_PICK_COUNT) }
 }
 
 /** The blend's pick, as the panel's own card shape (paths -> the URLs it loads). */
@@ -229,6 +250,7 @@ private fun BlendPick.toBywPick(): BywPick = BywPick(
     logoUrl = null,
     overview = overview,
     reason = reason,
+    year = (releaseDate ?: firstAirDate)?.take(4)?.toIntOrNull(),
     imdbId = imdbId
 )
 
@@ -350,8 +372,96 @@ internal suspend fun finishedTitleFor(
  */
 internal data class BywPanelPlan(
     val finished: FinishedTitle?,
-    val picks: List<BywPick>
+    val picks: List<BywPick>,
+    /** Ranked, gated picks past the first row, retained for hide/paging. */
+    val pool: List<BywPick> = emptyList()
 )
+
+/** Reads the finished episode's director, writer and up to two guests from store. */
+internal fun episodePeopleFor(
+    parentId: String?,
+    season: Int?,
+    episode: Int?
+): List<BlendPerson> {
+    if (parentId.isNullOrBlank() || season == null || episode == null) return emptyList()
+    val row = EpisodePanelStore.episode(parentId, season, episode) ?: return emptyList()
+    return buildList {
+        row.episodeCrew.forEach { credit ->
+            if (credit.jobs.any { it.equals("Director", ignoreCase = true) }) {
+                add(BlendPerson(credit.id, credit.name, BlendCreditRole.DIRECTOR))
+            }
+            if (credit.jobs.any {
+                    it.equals("Writer", ignoreCase = true) ||
+                        it.equals("Screenplay", ignoreCase = true)
+                }
+            ) {
+                add(BlendPerson(credit.id, credit.name, BlendCreditRole.WRITER))
+            }
+        }
+        row.guestCast
+            .filter { !it.character.isNullOrBlank() && !isSelfAppearance(it.character) }
+            .take(2)
+            .forEach { guest ->
+                add(BlendPerson(guest.id, guest.name, BlendCreditRole.GUEST))
+            }
+    }.distinctBy { it.id }.take(4)
+}
+
+/** Builds the full session plan: finished identity, first row and retained pool. */
+internal suspend fun buildBywPanelPlan(
+    ctx: Context,
+    tmdbId: Int,
+    mediaType: String,
+    title: String?,
+    parentId: String?,
+    season: Int?,
+    episode: Int?,
+    kidsMaxAge: Int?
+): BywPanelPlan {
+    val people = episodePeopleFor(parentId, season, episode)
+    val all = buildBecauseYouWatchedPicks(
+        ctx = ctx,
+        tmdbId = tmdbId,
+        mediaType = mediaType,
+        kidsMaxAge = kidsMaxAge,
+        episodePeople = people,
+        takeAll = true
+    )
+    return BywPanelPlan(
+        finished = finishedTitleFor(ctx, tmdbId, mediaType, title),
+        picks = all.take(BYW_PICK_COUNT),
+        pool = all.drop(BYW_PICK_COUNT)
+    )
+}
+
+/** Time before the trigger that the in-app engines start warming the BYW plan. */
+internal const val BYW_PREFETCH_LEAD_MS = 120_000L
+
+/**
+ * Warm point math: the trigger minus the lead, but never before half the file.
+ * A resume already past the warm point (but before trigger) warms on this tick.
+ */
+internal fun bywWarmDue(pos: Long, dur: Long, triggerAt: Long): Boolean =
+    dur > 0L && triggerAt > 0L && pos * 2 >= dur && pos >= triggerAt - BYW_PREFETCH_LEAD_MS
+
+/** Stale-plan identity: parent id/type/season/episode only. */
+internal fun bywIdentityToken(
+    parentId: String?,
+    parentType: String?,
+    season: Int?,
+    episode: Int?
+): String = "${parentId.orEmpty()}|${parentType.orEmpty()}|${season ?: -1}|${episode ?: -1}"
+
+/** One retained-pool page: page 0 is the first row, later pages advance by 8. */
+internal fun bywPoolPage(
+    firstPage: List<BywPick>,
+    poolAfterFirst: List<BywPick>,
+    pageIndex: Int
+): List<BywPick> = if (pageIndex <= 0) {
+    firstPage.toList()
+} else {
+    poolAfterFirst.drop((pageIndex - 1) * BYW_PICK_COUNT).take(BYW_PICK_COUNT)
+}
 
 /** AMOLED-aware stand-in for @color/kb_surface (card / artwork fills). */
 internal fun playerPanelSurfaceColor(context: Context): Int = when {
@@ -782,7 +892,15 @@ internal class BecauseYouWatchedUi(
         val nameView: TextView,
         val reasonView: TextView?,
         val metaView: TextView?,
+        val badge: ImageView?,
+        val pick: BywPick,
         var imdbId: String?
+    )
+
+    private class StopRefs(
+        val frame: View,
+        val labelView: TextView,
+        val pill: TextView
     )
 
     /**
@@ -803,6 +921,20 @@ internal class BecauseYouWatchedUi(
     private val logoCache = mutableMapOf<Int, String>()
     private val pills = mutableListOf<Pair<TextView, Boolean>>()
     private var featured: Int? = null
+
+    // Retained pool and paging/hide state (spec Batch B/D).
+    private var pendingPool: List<BywPick> = emptyList()
+    private val firstPage = mutableListOf<BywPick>()
+    private val poolAfterFirst = mutableListOf<BywPick>()
+    private var pageIndex = 0
+    private var rebuildingPage = false
+    private var focusTargetIndex = 0
+    private var focusTargetDetails = false
+    private var showBackStop = false
+    private var currentPicks: List<BywPick> = emptyList()
+    private var libraryJob: Job? = null
+    private var menuPopup: PopupWindow? = null
+    private val stops = mutableListOf<StopRefs>()
 
     /** The finished title THIS raise writes for; null while the panel is down. */
     private var finishedTitle: FinishedTitle? = null
@@ -888,21 +1020,31 @@ internal class BecauseYouWatchedUi(
      */
     fun show(titleText: String?, finished: FinishedTitle? = null) {
         finishedTitle = finished
-        title.text = titleText?.takeIf { it.isNotBlank() } ?: "This title"
+        title.text = titleText?.takeIf { it.isNotBlank() } ?: host.getString(R.string.byw_this_title)
         ensureTasteRow()
         applyTheme()
         panel.visibility = View.VISIBLE
         observeTaste()
+        observeLibrary()
     }
 
     fun hide() {
         // Nothing may paint or write for a title the panel is no longer showing:
         // the identity and the collector go with the raise, so a stale collector
         // can never repaint (or a press write) for the previous session's title.
+        menuDismissFocus = null
+        dismissActionMenu()
         tasteJob?.cancel()
         tasteJob = null
+        libraryJob?.cancel()
+        libraryJob = null
         finishedTitle = null
         panel.visibility = View.GONE
+    }
+
+    /** Sets the retained pool; hosts call this before build() on a new raise. */
+    fun setPool(pool: List<BywPick>) {
+        pendingPool = pool.toList()
     }
 
     /**
@@ -1040,10 +1182,10 @@ internal class BecauseYouWatchedUi(
         nextFocusUpId = id
         if (up) {
             setImageResource(R.drawable.ic_detail_thumb_up_outline)
-            contentDescription = LIKE_DESCRIPTION
+            contentDescription = host.getString(R.string.byw_like)
         } else {
             setImageResource(R.drawable.ic_detail_thumb_down_outline)
-            contentDescription = DISLIKE_DESCRIPTION
+            contentDescription = host.getString(R.string.byw_dislike)
         }
         setOnClickListener { pressThumb(if (up) TasteSignals.LIKE else TasteSignals.DISLIKE) }
         setOnFocusChangeListener { view, hasFocus ->
@@ -1116,10 +1258,16 @@ internal class BecauseYouWatchedUi(
             active = signal == TasteSignals.DISLIKE,
             focused = dislike.isFocused
         )
-        like.contentDescription =
-            if (signal == TasteSignals.LIKE) LIKED_DESCRIPTION else LIKE_DESCRIPTION
-        dislike.contentDescription =
-            if (signal == TasteSignals.DISLIKE) DISLIKED_DESCRIPTION else DISLIKE_DESCRIPTION
+        like.contentDescription = if (signal == TasteSignals.LIKE) {
+            host.getString(R.string.byw_liked)
+        } else {
+            host.getString(R.string.byw_like)
+        }
+        dislike.contentDescription = if (signal == TasteSignals.DISLIKE) {
+            host.getString(R.string.byw_disliked)
+        } else {
+            host.getString(R.string.byw_dislike)
+        }
     }
 
     /**
@@ -1131,6 +1279,332 @@ internal class BecauseYouWatchedUi(
      * the job dies with the raise, so no collector outlives the panel it belongs
      * to.
      */
+    /** Repaints badges and TalkBack suffixes whenever a library write lands. */
+    private fun observeLibrary() {
+        libraryJob?.cancel()
+        libraryJob = scope()?.launch {
+            snapshotFlow { LibraryAdds.revision }.collectLatest {
+                withContext(Dispatchers.Main) {
+                    cards.values.forEach { refs ->
+                        paintLibraryBadge(refs)
+                        updatePillDescriptions(refs)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun libraryTargetFor(pick: BywPick, imdbId: String?): LibraryAddTarget {
+        val rawImdb = imdbId ?: pick.imdbId ?: cards[pick.tmdbId]?.imdbId
+        val imdb = rawImdb?.takeIf { it.isNotBlank() && !it.startsWith("tmdb:") }
+        return LibraryAddTarget(
+            mediaType = pick.type,
+            imdbId = imdb,
+            tmdbId = pick.tmdbId,
+            title = pick.name,
+            year = pick.year,
+            posterUrl = pick.posterUrl
+        )
+    }
+
+    private fun paintLibraryBadge(refs: CardRefs) {
+        val badge = refs.badge ?: return
+        val inList = runCatching {
+            LibraryAdds.inMyList(host, libraryTargetFor(refs.pick, refs.imdbId))
+        }.getOrDefault(false)
+        if (!inList) {
+            badge.visibility = View.GONE
+            return
+        }
+        val accent = themeAccentColor(host)
+        badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(accent)
+            setStroke(dp(1), ContextCompat.getColor(host, R.color.kb_void))
+        }
+        badge.visibility = View.VISIBLE
+    }
+
+    private fun updatePillDescriptions(refs: CardRefs) {
+        val reason = refs.pick.reason?.render(host)?.takeIf { it.isNotBlank() }
+        val inList = runCatching {
+            LibraryAdds.inMyList(host, libraryTargetFor(refs.pick, refs.imdbId))
+        }.getOrDefault(false)
+        val suffix = if (inList) host.getString(R.string.byw_talkback_in_list) else ""
+        val playBase = if (reason != null) {
+            host.getString(R.string.byw_talkback_play, refs.pick.name, reason)
+        } else {
+            host.getString(R.string.action_play) + " " + refs.pick.name
+        }
+        val detailsBase = if (reason != null) {
+            host.getString(R.string.byw_talkback_details, refs.pick.name, reason)
+        } else {
+            host.getString(R.string.public_lists_details) + " " + refs.pick.name
+        }
+        refs.playPill.contentDescription = playBase + suffix
+        refs.detailsPill.contentDescription = detailsBase + suffix
+    }
+
+    private fun pageItems(index: Int): List<BywPick> =
+        bywPoolPage(firstPage, poolAfterFirst, index)
+
+    private fun rebuildCurrentPage() {
+        rebuildingPage = true
+        try {
+            build(pageItems(pageIndex))
+        } finally {
+            rebuildingPage = false
+        }
+    }
+
+    private fun showNextPage() {
+        val next = pageItems(pageIndex + 1)
+        if (next.isEmpty()) return
+        pageIndex += 1
+        showBackStop = true
+        focusTargetIndex = 0
+        focusTargetDetails = false
+        rebuildCurrentPage()
+    }
+
+    private fun showFirstPage() {
+        pageIndex = 0
+        showBackStop = false
+        focusTargetIndex = 0
+        focusTargetDetails = false
+        rebuildCurrentPage()
+    }
+
+    private fun buildStopTile(
+        labelRes: Int,
+        tag: String,
+        onClick: () -> Unit
+    ): Pair<View, TextView> {
+        val card = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(CARD_SIDE_PADDING_DP), dp(4), dp(CARD_SIDE_PADDING_DP), dp(8))
+            this.tag = tag
+        }
+        val frame = FrameLayout(host).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                dp(POSTER_FULL_WIDTH_DP),
+                dp(POSTER_FULL_HEIGHT_DP)
+            )
+            background = posterEdgeBackground(host, surfaceColor())
+        }
+        val glyph = TextView(host).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            text = if (tag == TAG_MORE_STOP) "›" else "‹"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(themeAccentColor(host))
+        }
+        frame.addView(glyph)
+        card.addView(frame)
+        val pill = TextView(host).apply {
+            text = host.getString(labelRes)
+            textSize = PILL_TEXT_PX
+            id = View.generateViewId()
+            isFocusable = true
+            isFocusableInTouchMode = true
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(POSTER_FULL_WIDTH_DP)
+            setPadding(dp(PILL_PADDING_DP), dp(4), dp(PILL_PADDING_DP), dp(4))
+            setTextColor(ContextCompat.getColor(host, R.color.kb_text_hi))
+            nextFocusDownId = id
+            nextFocusUpId = likeThumb?.id ?: id
+            nextFocusLeftId = id
+            nextFocusRightId = id
+        }
+        applyPill(pill, false, false)
+        pill.setOnClickListener { onClick() }
+        pill.setOnFocusChangeListener { v, hasFocus ->
+            applyPill(v as TextView, false, hasFocus)
+        }
+        card.addView(pill)
+        stops.add(StopRefs(frame = frame, labelView = pill, pill = pill))
+        return card to pill
+    }
+
+    private fun hidePick(pick: BywPick, keepDetails: Boolean) {
+        val slot = currentPicks.indexOfFirst { it.tmdbId == pick.tmdbId }.coerceAtLeast(0)
+        val rawImdb = pick.imdbId ?: cards[pick.tmdbId]?.imdbId
+        val imdb = rawImdb?.takeIf { it.startsWith("tt") }
+        val hostScope = scope()
+        if (hostScope == null) {
+            HiddenTitles.hide(
+                host, pick.name, pick.type, pick.posterUrl,
+                listOf("tmdb:${pick.tmdbId}", imdb), pick.year
+            )
+        } else {
+            hostScope.launch {
+                withContext(Dispatchers.IO) {
+                    HiddenTitles.hide(
+                        host, pick.name, pick.type, pick.posterUrl,
+                        listOf("tmdb:${pick.tmdbId}", imdb), pick.year
+                    )
+                }
+            }
+        }
+        if (pageIndex == 0) {
+            val at = firstPage.indexOfFirst { it.tmdbId == pick.tmdbId }
+            if (at >= 0) {
+                firstPage.removeAt(at)
+                if (poolAfterFirst.isNotEmpty()) {
+                    firstPage.add(at.coerceAtMost(firstPage.size), poolAfterFirst.removeAt(0))
+                }
+            }
+        } else {
+            val global = (pageIndex - 1) * BYW_PICK_COUNT + slot
+            if (global in poolAfterFirst.indices) poolAfterFirst.removeAt(global)
+        }
+        val next = pageItems(pageIndex)
+        if (next.isEmpty()) {
+            if (pageIndex > 0) {
+                pageIndex -= 1
+                showBackStop = pageIndex > 0
+                focusTargetIndex = 0
+                focusTargetDetails = keepDetails
+                rebuildCurrentPage()
+            } else {
+                hide()
+            }
+            return
+        }
+        focusTargetIndex = slot.coerceAtMost(next.lastIndex)
+        focusTargetDetails = keepDetails
+        rebuildCurrentPage()
+    }
+
+    private fun dismissActionMenu() {
+        val popup = menuPopup ?: return
+        menuPopup = null
+        popup.dismiss()
+    }
+
+    private fun showActionMenu(pick: BywPick, anchor: View, returnFocus: View) {
+        dismissActionMenu()
+        val focusDetails = returnFocus === cards[pick.tmdbId]?.detailsPill
+        val target = libraryTargetFor(pick, cards[pick.tmdbId]?.imdbId)
+        val inList = runCatching { LibraryAdds.inMyList(host, target) }.getOrDefault(false)
+        val density = host.resources.displayMetrics.density
+        val screenWidth = host.resources.displayMetrics.widthPixels
+        val menuWidth = minOf(dp(280), (screenWidth - dp(32)).coerceAtLeast(dp(160)))
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = ViewGroup.LayoutParams(menuWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+            background = GradientDrawable().apply {
+                cornerRadius = 14f * density
+                setColor(playerPanelRaisedColor(host))
+                setStroke(dp(1), themeAccentColor(host) and 0x00FFFFFF or (0x66 shl 24))
+            }
+        }
+        val header = TextView(host).apply {
+            text = pick.name
+            textSize = 13f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(themeAccentColor(host))
+            setPadding(dp(10), dp(6), dp(10), dp(8))
+            maxWidth = menuWidth - dp(36)
+        }
+        content.addView(header)
+        val labels = buildList {
+            add(host.getString(R.string.byw_not_interested) to { notInterested(pick, focusDetails) })
+            add(
+                host.getString(
+                    if (inList) R.string.detail_remove_from_my_list
+                    else R.string.detail_add_to_my_list
+                ) to {
+                    libraryToggle(pick, target)
+                }
+            )
+        }
+        val rowViews = mutableListOf<TextView>()
+        labels.forEachIndexed { index, (label, action) ->
+            val row = TextView(host).apply {
+                id = View.generateViewId()
+                text = label
+                textSize = 13f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isFocusable = true
+                isFocusableInTouchMode = true
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                setTextColor(ContextCompat.getColor(host, R.color.kb_text_hi))
+            }
+            row.setOnClickListener {
+                menuDismissFocus = returnFocus
+                dismissActionMenu()
+                action()
+            }
+            row.setOnFocusChangeListener { v, hasFocus ->
+                applyPill(v as TextView, false, hasFocus)
+            }
+            rowViews.add(row)
+            content.addView(row)
+        }
+        rowViews.forEachIndexed { index, row ->
+            row.nextFocusUpId = rowViews.getOrNull(index - 1)?.id ?: row.id
+            row.nextFocusDownId = rowViews.getOrNull(index + 1)?.id ?: row.id
+        }
+        val popup = PopupWindow(
+            content,
+            menuWidth,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0x00000000))
+            elevation = dp(12).toFloat()
+            setOnDismissListener {
+                menuPopup = null
+                val back = menuDismissFocus
+                menuDismissFocus = null
+                back?.post {
+                    if (panel.visibility == View.VISIBLE && back.isAttachedToWindow && back.isShown) {
+                        parkFocus(back)
+                    }
+                }
+            }
+        }
+        menuPopup = popup
+        runCatching {
+            popup.showAsDropDown(anchor, 0, dp(4))
+            rowViews.firstOrNull()?.let { parkFocus(it) }
+        }.onFailure {
+            menuPopup = null
+            parkFocus(returnFocus)
+        }
+    }
+
+    private var menuDismissFocus: View? = null
+
+    private fun notInterested(pick: BywPick, focusDetails: Boolean) {
+        hidePick(pick, focusDetails)
+    }
+
+    private fun libraryToggle(pick: BywPick, target: LibraryAddTarget) {
+        val wasSaved = runCatching { LibraryAdds.inMyList(host, target) }.getOrDefault(false)
+        LibraryAdds.toggle(host, target) { nowSaved ->
+            val changed = nowSaved != wasSaved
+            val messageRes = when {
+                changed && nowSaved -> R.string.library_picker_added
+                changed -> R.string.library_picker_removed
+                wasSaved -> R.string.library_picker_remove_failed
+                else -> R.string.library_picker_add_failed
+            }
+            showPillToast(host, host.getString(messageRes))
+        }
+    }
+
     private fun observeTaste() {
         tasteJob?.cancel()
         tasteJob = null
@@ -1207,10 +1681,17 @@ internal class BecauseYouWatchedUi(
                 showPillToast(
                     host,
                     when {
-                        !result.stored -> "Couldn't save your rating"
-                        result.next == null -> "Rating removed: ${finished.title}"
-                        result.next == TasteSignals.LIKE -> "Liked: ${finished.title}"
-                        else -> "Disliked: ${finished.title}"
+                        !result.stored ->
+                            host.getString(R.string.settings_couldnt_save_your_rating)
+
+                        result.next == null ->
+                            host.getString(R.string.settings_rating_removed, finished.title)
+
+                        result.next == TasteSignals.LIKE ->
+                            host.getString(R.string.poster_liked_title, finished.title)
+
+                        else ->
+                            host.getString(R.string.poster_disliked_title, finished.title)
                     },
                     // The players report real problems for longer, as they do
                     // for every other failure toast.
@@ -1244,6 +1725,11 @@ internal class BecauseYouWatchedUi(
         applyPanelBackground()
         applyHeaderInset()
         keepRowClearOfNotch()
+    }
+
+    /** Focus helper kept outside the thumbs section so that section stays focus-inert. */
+    private fun parkFocus(view: View) {
+        view.requestFocus()
     }
 
     /**
@@ -1511,6 +1997,19 @@ internal class BecauseYouWatchedUi(
             // carries is measured against the poster this level wants.
             applyCardWidth(refs)
         }
+        stops.forEach { stop ->
+            (stop.frame.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+                if (params.width != posterWidth || params.height != posterHeight) {
+                    params.width = posterWidth
+                    params.height = posterHeight
+                    stop.frame.requestLayout()
+                }
+            }
+            if (stop.pill.maxWidth != posterWidth) {
+                stop.pill.maxWidth = posterWidth
+                stop.pill.requestLayout()
+            }
+        }
     }
 
     /**
@@ -1650,6 +2149,11 @@ internal class BecauseYouWatchedUi(
                     frame.foreground = bywPosterFocusOutline(host)
                 }
             }
+            paintLibraryBadge(refs)
+        }
+        stops.forEach { stop ->
+            stop.frame.background = posterEdgeBackground(host, surfaceColor())
+            applyPill(stop.pill, false, stop.pill.isFocused)
         }
         panel.findViewWithTag<View>(TAG_FEATURED_BACKDROP)
             ?.setBackgroundColor(surfaceColor())
@@ -1662,9 +2166,22 @@ internal class BecauseYouWatchedUi(
 
     /** Renders the pick cards: poster, name, meta line, PLAY + DETAILS. */
     fun build(picks: List<BywPick>) {
+        if (!rebuildingPage) {
+            firstPage.clear()
+            firstPage.addAll(picks)
+            val firstIds = picks.mapTo(HashSet()) { it.tmdbId }
+            poolAfterFirst.clear()
+            poolAfterFirst.addAll(pendingPool.filterNot { it.tmdbId in firstIds })
+            pageIndex = 0
+            showBackStop = false
+            focusTargetIndex = 0
+            focusTargetDetails = false
+        }
+        currentPicks = picks
         row.removeAllViews()
         cards.clear()
         pills.clear()
+        stops.clear()
         metaCache.clear()
         logoCache.clear()
         featured = null
@@ -1674,6 +2191,14 @@ internal class BecauseYouWatchedUi(
         // The previous card's rightmost pill, so the row's own traversal can be
         // pinned card to card (see the RIGHT/LEFT wiring below).
         var prevDetails: TextView? = null
+        if (showBackStop) {
+            val (tile, pill) = buildStopTile(
+                labelRes = R.string.byw_first_picks,
+                tag = TAG_BACK_STOP
+            ) { showFirstPage() }
+            row.addView(tile)
+            prevDetails = pill
+        }
 
         picks.forEachIndexed { index, pick ->
             val card = LinearLayout(host).apply {
@@ -1711,6 +2236,21 @@ internal class BecauseYouWatchedUi(
                 pick.posterUrl?.let { load(it) }
             }
             posterFrame.addView(poster)
+            // My List badge: not focusable, no layout change, part of the poster frame.
+            val badge = ImageView(host).apply {
+                id = View.generateViewId()
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END).apply {
+                    topMargin = dp(5)
+                    marginEnd = dp(5)
+                }
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setImageResource(R.drawable.ic_detail_bookmark_filled)
+                imageTintList = ColorStateList.valueOf(ContextCompat.getColor(host, R.color.kb_void))
+                visibility = View.GONE
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            posterFrame.addView(badge)
             card.addView(posterFrame)
 
             val name = TextView(host).apply {
@@ -1728,14 +2268,14 @@ internal class BecauseYouWatchedUi(
             }
             card.addView(name)
 
-            // WHY this pick is here: one short line from the shared blend,
-            // "Directed by ...", "Same series", "Similar theme: heist". A
-            // second caption line rather than a replacement for the year and
-            // rating below it - "why" and "should I bother" are different
-            // questions, and the row is wide enough for both. Accent-tinted so
-            // the reason reads as the panel talking rather than as metadata,
-            // and held to the poster's width so every card keeps one pitch.
-            val reasonView = pick.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+            // WHY this pick is here: one short localized line from the shared
+            // blend. A second caption line rather than a replacement for the
+            // year and rating below it - "why" and "should I bother" are
+            // different questions, and the row is wide enough for both.
+            // Accent-tinted so the reason reads as the panel talking rather than
+            // as metadata, and held to the poster's width so every card keeps one pitch.
+            val renderedReason = pick.reason?.render(host)?.takeIf { it.isNotBlank() }
+            val reasonView = renderedReason?.let { reason ->
                 TextView(host).apply {
                     text = reason
                     textSize = 9f
@@ -1836,6 +2376,8 @@ internal class BecauseYouWatchedUi(
                 nameView = name,
                 reasonView = reasonView,
                 metaView = cardMeta,
+                badge = badge,
+                pick = pick,
                 imdbId = pick.imdbId
             )
             cards[pick.tmdbId] = refs
@@ -1845,11 +2387,25 @@ internal class BecauseYouWatchedUi(
             applyCardWidth(refs)
             pills.add(play to true)
             pills.add(details to false)
+            paintLibraryBadge(refs)
 
-            // Only the two pills do anything: the card itself is not focusable
-            // and has no click handler of its own.
+            // Only the two pills do anything on click; long-press opens the
+            // shared action menu on any of the card's touch surfaces (phone card
+            // or TV focused pill).
             play.setOnClickListener { playPick(pick) }
             details.setOnClickListener { onDetails(pick, imdbFor(pick)) }
+            play.setOnLongClickListener {
+                showActionMenu(pick, card, play)
+                true
+            }
+            details.setOnLongClickListener {
+                showActionMenu(pick, card, details)
+                true
+            }
+            card.setOnLongClickListener {
+                showActionMenu(pick, card, play)
+                true
+            }
 
             // The poster's echo of pill focus (spec 2026-11-30). Not a second
             // focusable and not a button: the pills keep the D-pad and the OK
@@ -1873,15 +2429,28 @@ internal class BecauseYouWatchedUi(
                 if (hasFocus) feature(pick)
                 paintPosterOutline()
             }
-
+            updatePillDescriptions(refs)
             row.addView(card)
+        }
 
-            if (index == 0) {
-                card.post {
-                    play.requestFocus()
-                    feature(pick)
-                }
+        // More picks stop after the last card whenever the retained pool has
+        // unshown picks on this or a later page.
+        val remaining = if (pageIndex == 0) {
+            poolAfterFirst.size
+        } else {
+            (poolAfterFirst.size - pageIndex * BYW_PICK_COUNT).coerceAtLeast(0)
+        }
+        if (remaining > 0) {
+            val (tile, pill) = buildStopTile(
+                labelRes = R.string.byw_more_picks,
+                tag = TAG_MORE_STOP
+            ) { showNextPage() }
+            row.addView(tile)
+            prevDetails?.let { lastDetails ->
+                lastDetails.nextFocusRightId = pill.id
+                pill.nextFocusLeftId = lastDetails.id
             }
+            pill.nextFocusRightId = pill.id
         }
 
         // A raise always starts at full size: the cards above were just built
@@ -1906,49 +2475,65 @@ internal class BecauseYouWatchedUi(
         // corner video with no daylight while the panel had room below it).
         settleCreditsLayout()
 
-        // Clear-logo + description pass: fetch images/metadata per pick and fill
-        // the featured strip as answers land (cards render instantly with
-        // posters; logos/descriptions stream in).
-        scope()?.launch {
+        // Focus lands after the row is built: a replacement/hide page keeps the
+        // same slot's PLAY or DETAILS pill, paging lands the first card's PLAY.
+        row.post {
+            val target = picks.getOrNull(focusTargetIndex)?.let { cards[it.tmdbId] }
+                ?: picks.firstOrNull()?.let { cards[it.tmdbId] }
+            target?.let { refs ->
+                val pill = if (focusTargetDetails) refs.detailsPill else refs.playPill
+                pill.requestFocus()
+                feature(refs.pick)
+            }
+        }
+
+        // Clear-logo + description pass: per-pick detail+resolve concurrent,
+        // bounded to 8, with each pick painting on Main as its answer lands.
+        val hostScope = scope()
+        if (hostScope != null) {
+            val gate = Semaphore(8)
             picks.forEach { pick ->
-                val detail = withContext(Dispatchers.IO) {
-                    runCatchingCancellable {
-                        TmdbRepository.getInstance(host)
-                            .getDetailByTmdbId(pick.tmdbId, pick.type)
-                    }.getOrNull()
-                } ?: return@forEach
-                // The shared English-only pick (see [bestLogoPath]): a `null`
-                // logo is an unset-language wordmark, often the title's
-                // original-language mark, so the local copy that preferred
-                // English and otherwise took TMDB's first entry could still
-                // draw a foreign clearlogo here.
-                val logo = detail.bestLogoPath()
-                val isMovie = pick.type != "series"
-                val meta = PickMeta(
-                    // One genre: the featured strip is a single line wide.
-                    metaLine = detail.displayMetaLine(isMovie, genreLimit = 1),
-                    cardLine = detail.displayCardMeta(isMovie),
-                    overview = pick.overview ?: detail.displayDescription(),
-                    // Franchise and credits candidates ship a poster only; the
-                    // fetched detail is what gives the strip a backdrop.
-                    backdropUrl = pick.backdropUrl
-                        ?: detail.backdropPath?.takeIf { it.isNotBlank() }
-                            ?.let { TmdbRepository.BACKDROP_BASE + it }
-                )
-                val imdb = withContext(Dispatchers.IO) {
-                    runCatchingCancellable {
-                        TmdbRepository.getInstance(host).resolveImdbId(pick.tmdbId, pick.type)
-                    }.getOrNull()
-                }
-                withContext(Dispatchers.Main) {
-                    val refs = cards[pick.tmdbId] ?: return@withContext
-                    if (!logo.isNullOrBlank()) {
-                        logoCache[pick.tmdbId] = TmdbRepository.LOGO_BASE + logo
+                hostScope.launch {
+                    val answer = withContext(Dispatchers.IO) {
+                        gate.withPermit {
+                            val detail = runCatchingCancellable {
+                                TmdbRepository.getInstance(host)
+                                    .getDetailByTmdbId(pick.tmdbId, pick.type)
+                            }.getOrNull()
+                            val imdb = runCatchingCancellable {
+                                TmdbRepository.getInstance(host)
+                                    .resolveImdbId(pick.tmdbId, pick.type)
+                            }.getOrNull()
+                            detail to imdb
+                        }
                     }
-                    metaCache[pick.tmdbId] = meta
-                    refs.metaView?.text = meta.cardLine.orEmpty()
-                    imdb?.let { refs.imdbId = it }
-                    if (featured == pick.tmdbId) feature(pick)
+                    val detail = answer.first
+                    val imdb = answer.second
+                    withContext(Dispatchers.Main) {
+                        val refs = cards[pick.tmdbId] ?: return@withContext
+                        imdb?.let {
+                            refs.imdbId = it
+                            updatePillDescriptions(refs)
+                        }
+                        if (detail != null) {
+                            val logo = detail.bestLogoPath()
+                            val isMovie = pick.type != "series"
+                            val meta = PickMeta(
+                                metaLine = detail.displayMetaLine(isMovie, genreLimit = 1),
+                                cardLine = detail.displayCardMeta(isMovie),
+                                overview = pick.overview ?: detail.displayDescription(),
+                                backdropUrl = pick.backdropUrl
+                                    ?: detail.backdropPath?.takeIf { it.isNotBlank() }
+                                        ?.let { TmdbRepository.BACKDROP_BASE + it }
+                            )
+                            if (!logo.isNullOrBlank()) {
+                                logoCache[pick.tmdbId] = TmdbRepository.LOGO_BASE + logo
+                            }
+                            metaCache[pick.tmdbId] = meta
+                            refs.metaView?.text = meta.cardLine.orEmpty()
+                            if (featured == pick.tmdbId) feature(pick)
+                        }
+                    }
                 }
             }
         }
@@ -2105,11 +2690,8 @@ internal class BecauseYouWatchedUi(
         const val TAG_TASTE_LIKE = "byw_taste_like"
         const val TAG_TASTE_DISLIKE = "byw_taste_dislike"
 
-        /** What the two thumbs say, in both states (the Detail row's wording). */
-        const val LIKE_DESCRIPTION = "Like this title"
-        const val LIKED_DESCRIPTION = "Liked — tap to remove your like"
-        const val DISLIKE_DESCRIPTION = "Dislike this title"
-        const val DISLIKED_DESCRIPTION = "Disliked — tap to remove your dislike"
+        const val TAG_MORE_STOP = "byw_more_picks"
+        const val TAG_BACK_STOP = "byw_first_picks"
 
         /**
          * Kicker, title, taste row, [strip], row scroll, hint.

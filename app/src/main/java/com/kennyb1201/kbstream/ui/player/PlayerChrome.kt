@@ -6,7 +6,10 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -1981,6 +1984,22 @@ class PlayerChrome(
             addPanelBandRow(content, crewRow, hsv)
         }
 
+        // More from the current title's director/writer (runtime prefetch).
+        if (data.moreFrom.isNotEmpty()) {
+            val hasDirector = data.moreFrom.any { rec -> rec.credits.any { it.isDirector } }
+            val hasWriter = data.moreFrom.any { rec -> rec.credits.any { it.isWriter } }
+            val heading = when {
+                hasDirector && hasWriter -> R.string.panel_more_from_director_writer
+                hasDirector -> R.string.panel_more_from_director
+                hasWriter -> R.string.panel_more_from_writer
+                else -> null
+            }
+            if (heading != null) {
+                addPanelSectionHeading(content, heading)
+                renderRecommendationBand(content, data.moreFrom, sep)
+            }
+        }
+
         // Full cast with this-season appearance counts (Batch E).
         if (data.fullCast.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_full_cast)
@@ -2615,6 +2634,7 @@ class PlayerChrome(
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val tiles = mutableListOf<View>()
         recs.forEach { rec ->
+            val creditLine = recommendationCreditLine(rec, ctx, sep)
             val tile = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusable = true
@@ -2623,7 +2643,11 @@ class PlayerChrome(
                 defaultFocusHighlightEnabled = false
                 background = panelRowBackground()
                 setPadding(panelDp(5), panelDp(5), panelDp(5), panelDp(5))
-                contentDescription = listOfNotNull(rec.title, rec.year?.toString()).joinToString(sep)
+                contentDescription = listOfNotNull(
+                    rec.title,
+                    rec.year?.toString(),
+                    creditLine
+                ).joinToString(sep)
                 setOnClickListener {
                     hidePanel(returnFocus = false)
                     host.onChromePanelRecommendationPressed(rec)
@@ -2652,6 +2676,20 @@ class PlayerChrome(
                     topMargin = panelDp(3)
                 }
             )
+            if (creditLine != null) {
+                val credit = panelBody(
+                    creditLine,
+                    sizeSp = 10f,
+                    colorRes = R.color.kb_text_lo,
+                    maxLines = 2
+                )
+                tile.addView(
+                    credit,
+                    LinearLayout.LayoutParams(panelDp(86), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = panelDp(2)
+                    }
+                )
+            }
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2664,6 +2702,24 @@ class PlayerChrome(
         if (tiles.isNotEmpty()) panelGroups += tiles
         val hsv = HorizontalScrollView(ctx)
         addPanelBandRow(content, row, hsv)
+    }
+
+    private fun recommendationCreditLine(
+        rec: PlayerPanelRecommendation,
+        ctx: android.content.Context,
+        sep: String
+    ): String? {
+        if (rec.credits.isEmpty()) return null
+        val director = ctx.getString(R.string.panel_director)
+        val writer = ctx.getString(R.string.panel_writer)
+        val parts = ArrayList<String>()
+        rec.credits.forEach { credit ->
+            val name = credit.personName.trim()
+            if (name.isBlank()) return@forEach
+            if (credit.isDirector) parts += director + sep + name
+            if (credit.isWriter) parts += writer + sep + name
+        }
+        return parts.joinToString(sep).takeIf { it.isNotBlank() }
     }
 
     private fun schedulePanelPerson(view: View) {
@@ -2948,6 +3004,10 @@ class PlayerChrome(
         }
         section.visibility = View.VISIBLE
         row.removeAllViews()
+        val ctx = row.context
+        val sep = ctx.getString(R.string.panel_separator)
+        val guestLabel = ctx.getString(R.string.player_cast_guest)
+        val guestStarLabel = ctx.getString(R.string.player_cast_guest_star)
         cast.forEach { member ->
             val itemView = row.inflateCastTile()
             itemView.nextFocusDownId = R.id.chrome_seekbar
@@ -2970,14 +3030,40 @@ class PlayerChrome(
                 }
             }
             itemView.findViewById<TextView>(R.id.cast_member_name).text = member.name
+            val characterText = member.character?.takeIf { it.isNotBlank() }
             itemView.findViewById<TextView>(R.id.cast_member_character).apply {
-                val character = member.character
-                if (character.isNullOrBlank()) {
-                    visibility = View.GONE
-                } else {
-                    text = character
+                if (member.isGuest) {
+                    val label = if (characterText != null) guestLabel else guestStarLabel
+                    val line = SpannableStringBuilder(label)
+                    line.setSpan(
+                        ForegroundColorSpan(themeAccentColor(ctx)),
+                        0,
+                        line.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    if (characterText != null) {
+                        line.append(sep)
+                        line.append(characterText)
+                    }
+                    text = line
                     visibility = View.VISIBLE
+                } else if (characterText != null) {
+                    text = characterText
+                    visibility = View.VISIBLE
+                } else {
+                    visibility = View.GONE
                 }
+            }
+            itemView.contentDescription = if (member.isGuest) {
+                if (characterText != null) {
+                    listOf(member.name, guestLabel, characterText).joinToString(sep)
+                } else {
+                    listOf(member.name, guestStarLabel).joinToString(sep)
+                }
+            } else if (characterText != null) {
+                listOf(member.name, characterText).joinToString(sep)
+            } else {
+                member.name
             }
             itemView.findViewById<ImageView>(R.id.cast_member_image).apply {
                 val url = member.profileImageUrl()

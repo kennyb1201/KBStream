@@ -52,7 +52,7 @@ internal const val LAUNCH_SPLASH_TIMEOUT_MS = 8_000L
  * Home alike). Readiness is the exit; if this cap becomes the norm, that is a
  * load regression to fix, not a cap to raise.
  */
-internal const val LAUNCH_SPLASH_HOME_CAP_MS = 2_500L
+internal const val LAUNCH_SPLASH_HOME_CAP_MS = 3_400L
 
 /** No rail insert/replace for this long before Home counts as settled. */
 internal const val LAUNCH_SPLASH_PUBLISH_QUIET_MS = 350L
@@ -67,16 +67,16 @@ internal const val LAUNCH_SPLASH_PUBLISH_QUIET_MS = 350L
  * profile picks, restore/recreate, or reduced motion - and one skip press ends
  * it early.
  */
-internal const val LAUNCH_SPLASH_COLD_FLOOR_MS = 1_600L
+internal const val LAUNCH_SPLASH_COLD_FLOOR_MS = 2_650L
 
 /**
- * The warm launcher greeting's floor: the compressed 800ms reveal (mark
- * resolve, quick letter stagger and sheen) plus a brief hold so the beat reads
- * as a greeting, not a flicker. It applies only to
+ * The warm launcher greeting's floor: the compressed 1,250ms reveal (fewer
+ * points, merge/bloom, quick letter stagger, dissolve/rule and sheen) plus a
+ * brief hold so the beat reads as a greeting, not a flicker. It applies only to
  * [LaunchSplashMode.ANIMATED_WARM] with motion not reduced, and one skip press
  * ends it early.
  */
-internal const val LAUNCH_SPLASH_WARM_FLOOR_MS = 900L
+internal const val LAUNCH_SPLASH_WARM_FLOOR_MS = 1_350L
 
 /** The Main action a plain launcher tap delivers. */
 internal const val LAUNCHER_INTENT_ACTION_MAIN = "android.intent.action.MAIN"
@@ -192,7 +192,7 @@ internal fun launchSplashReady(
  *    (or the load finished), the hero/billboard leg is settled (or load
  *    finished / not applicable), and 350ms of publish-quiet has elapsed. Rails
  *    belonging to the profile just left ([railsStale]) never satisfy it. The
- *    HOME cap is 2.5s; the picker keeps the 8s failsafe.
+ *    HOME cap is 3.4s; the picker keeps the 8s failsafe.
  *
  * [coldFloor] is true only for the initial cold open with animation enabled.
  * With that true and motion not reduced, a ready beat still holds until

@@ -354,13 +354,94 @@ class TasteProfileBuilderTest {
     }
 
     @Test
+    fun `company and network evidence use the same values and leave-out rule`() {
+        val profile = profileOf(
+            evidence(1, TasteSignals.LIKE, detail = detail(1, companies = listOf(501), networks = listOf(213))),
+            evidence(2, completed = true, detail = detail(2, companies = listOf(501), networks = listOf(213)))
+        )
+        assertEquals(AFFINITY_LIKE, profile.entry(AFFINITY_COMPANY, 501)?.score)
+        assertEquals(AFFINITY_LIKE + AFFINITY_PLAYBACK_COMPLETION, profile.entry(AFFINITY_NETWORK, 213)?.score)
+        val leftOut = profile.withoutEvidence(setOf("tmdb:movie:1"))!!
+        assertEquals(AFFINITY_PLAYBACK_COMPLETION, leftOut.entry(AFFINITY_COMPANY, 501)?.score)
+        assertEquals(0, leftOut.entry(AFFINITY_NETWORK, 213)?.likeCount)
+        assertEquals(1, leftOut.entry(AFFINITY_NETWORK, 213)?.completionCount)
+        assertEquals(AFFINITY_PLAYBACK_COMPLETION, leftOut.entry(AFFINITY_NETWORK, 213)?.score)
+    }
+
+    @Test
+    fun `company and network matches add small strong and weak bonuses within the cap`() {
+        val profile = profileOf(
+            evidence(1, TasteSignals.LIKE, detail = detail(1, companies = listOf(501), networks = listOf(213)))
+        )
+        val matching = candidate(1, emptySet(), companies = setOf(501), networks = setOf(213))
+        val partial = candidate(2, emptySet(), companies = setOf(501))
+        assertEquals(
+            AFFINITY_STUDIO_BONUS_WEAK,
+            affinityBonus(partial, profile)
+        )
+        assertEquals(
+            AFFINITY_STUDIO_BONUS_WEAK + AFFINITY_STUDIO_BONUS_WEAK,
+            affinityBonus(matching, profile)
+        )
+        val strongProfile = TasteProfile(
+            entries = mapOf(
+                AFFINITY_COMPANY to mapOf("501" to AffinityEntry(
+                    dimension = AFFINITY_COMPANY,
+                    key = "501",
+                    displayName = "Studio 501",
+                    score = AFFINITY_STRONG_FLOOR
+                )),
+                AFFINITY_NETWORK to mapOf("213" to AffinityEntry(
+                    dimension = AFFINITY_NETWORK,
+                    key = "213",
+                    displayName = "Network 213",
+                    score = AFFINITY_STRONG_FLOOR
+                ))
+            )
+        )
+        assertEquals(
+            AFFINITY_STUDIO_BONUS_STRONG * 2,
+            affinityBonus(matching, strongProfile)
+        )
+        assertEquals(
+            "the total affinity bonus still caps at twenty",
+            AFFINITY_BONUS_CAP,
+            affinityBonus(
+                candidate(
+                    3,
+                    setOf(BlendTier.CREATIVES),
+                    genres = listOf(28),
+                    people = listOf(person(10)),
+                    keywords = listOf(5),
+                    companies = setOf(501),
+                    networks = setOf(213)
+                ),
+                profileWith(directorScore = 12, keywordScore = 12, genreScore = 12)
+                    .let { base ->
+                        TasteProfile(
+                            entries = base.entries + strongProfile.entries
+                        )
+                    }
+            )
+        )
+    }
+
+    @Test
+    fun `a cache-miss candidate with no company or network ids gets no bonus`() {
+        val profile = profileOf(
+            evidence(1, TasteSignals.LIKE, detail = detail(1, companies = listOf(501), networks = listOf(213)))
+        )
+        assertEquals(0, affinityBonus(candidate(1, emptySet()), profile))
+    }
+
+    @Test
     fun `a genre affinity steers order silently, with no label invented`() {
         val profile = profileWith(directorScore = 0, genreScore = 12)
         val candidate = candidate(1, setOf(BlendTier.RECOMMENDATIONS), genres = listOf(28))
         assertEquals(AFFINITY_THEME_BONUS_STRONG, affinityBonus(candidate, profile))
         assertEquals(
             "the fallback reason stands: a genre has no name on a candidate",
-            "Similar to Seed",
+            BlendReason(BlendReasonKind.SIMILAR_TO, "Seed"),
             blendReason(candidate, emptyList(), "Seed")
         )
     }
@@ -527,9 +608,13 @@ class TasteProfileBuilderTest {
         directors: List<Int> = emptyList(),
         cast: List<Int> = emptyList(),
         genres: List<Int> = emptyList(),
-        keywords: List<Int> = emptyList()
+        keywords: List<Int> = emptyList(),
+        companies: List<Int> = emptyList(),
+        networks: List<Int> = emptyList()
     ) = TmdbDetail(
         id = id,
+        productionCompanies = companies.map { TmdbProductionCompany(it, "Studio $it") },
+        networks = networks.map { TmdbNetwork(it, "Network $it") },
         genres = genres.map { TmdbGenre(it, "Genre $it") },
         keywords = TmdbKeywords(keywords = keywords.map { TmdbKeyword(it, "Keyword $it") }),
         credits = TmdbCredits(
@@ -556,7 +641,9 @@ class TasteProfileBuilderTest {
         order: Int = id,
         genres: List<Int>? = null,
         people: List<BlendPerson> = emptyList(),
-        keywords: List<Int> = emptyList()
+        keywords: List<Int> = emptyList(),
+        companies: Set<Int> = emptySet(),
+        networks: Set<Int> = emptySet()
     ) = BlendCandidate(
         pick = BlendPick(
             tmdbId = id,
@@ -570,6 +657,8 @@ class TasteProfileBuilderTest {
         tiers = tiers,
         people = people,
         keywordIds = keywords,
-        keywordNames = keywords.map { "Keyword $it" }
+        keywordNames = keywords.map { "Keyword $it" },
+        companyIds = companies,
+        networkIds = networks
     )
 }

@@ -19,14 +19,15 @@ class SportsChannelMemoryWiringContractTest {
     fun `the correction memory is read before matching and written on a manual pick`() {
         val vm = source(VIEW_MODEL)
         assertTrue(
-            "the read path: the matcher is handed the memory so a remembered channel skips the tiers",
-            vm.contains("SportsChannelMemory.recall(getApplication(), key, channels)")
+            "the read path: one pass-local snapshot feeds the matcher so a remembered channel skips the tiers",
+            vm.contains("val memory = SportsChannelMemory.snapshot(getApplication())") &&
+                vm.contains("memory.recall(key, channelById)")
         )
         assertTrue(
             "the MATCHUP half is read too, and handed to the game matcher beside it " +
                 "(2026-12-01): a pick made on one game is a fact about that matchup, not " +
                 "about either team's every later game",
-            vm.contains("SportsChannelMemory.recallMatchup(getApplication(), game, channels)") &&
+            vm.contains("memory.recallMatchup(game, channelById)") &&
                 vm.contains("rememberedMatchup = rememberedMatchup")
         )
         assertTrue(

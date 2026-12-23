@@ -44,6 +44,7 @@ import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import com.kennyb1201.kbstream.data.tmdb.BYW_PICK_COUNT
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.displayRuntimeMinutes
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -2051,6 +2052,17 @@ class ExternalPlayerActivity : ComponentActivity() {
                     )
                     return@withContext BywPanelPlan(null, emptyList())
                 }
+                val all = buildBecauseYouWatchedPicks(
+                    this@ExternalPlayerActivity,
+                    tmdb,
+                    bywMediaType(parentType),
+                    // The profile's own ceiling (null on an ordinary profile):
+                    // a kids profile's credits row is held to it, exactly like
+                    // every rail behind the player.
+                    activeKidsMaxAge(),
+                    episodePeople = episodePeopleFor(parentId, season, episode),
+                    takeAll = true
+                )
                 BywPanelPlan(
                     // The finished title's identity, resolved with the picks: the
                     // panel's thumbs write for it, and its IMDB flavor is the one
@@ -2061,15 +2073,8 @@ class ExternalPlayerActivity : ComponentActivity() {
                         bywMediaType(parentType),
                         itemName
                     ),
-                    picks = buildBecauseYouWatchedPicks(
-                        this@ExternalPlayerActivity,
-                        tmdb,
-                        bywMediaType(parentType),
-                        // The profile's own ceiling (null on an ordinary profile):
-                        // a kids profile's credits row is held to it, exactly like
-                        // every rail behind the player.
-                        activeKidsMaxAge()
-                    )
+                    picks = all.take(BYW_PICK_COUNT),
+                    pool = all.drop(BYW_PICK_COUNT)
                 )
             }
             val picks = plan.picks
@@ -2108,6 +2113,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                 scrim?.visibility = View.VISIBLE
                 // Built in the same turn as the raise, so the panel is never on
                 // screen without its row; focus lands on the first pick.
+                ui.setPool(plan.pool)
                 ui.build(picks)
                 ui.focusFirst()
             }

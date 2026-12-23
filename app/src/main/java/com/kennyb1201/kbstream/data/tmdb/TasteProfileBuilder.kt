@@ -24,12 +24,11 @@ import kotlinx.serialization.Serializable
  * Three decisions are worth stating where the code is, because they are the
  * ones a later reader is most likely to "fix":
  *
- *  - **Three dimensions only.** Person (director / writer / cast), genre and
- *    keyword. Production companies and networks sit on the evidence payload but
- *    a candidate never carries them - the blend only ever computed its matched
- *    people, its genre ids and its matched keywords - so an affinity in either
- *    could never fire. A dimension that cannot score a candidate is not a
- *    dimension.
+ *  - **Five dimensions, all candidate-backed.** Person (director / writer /
+ *    cast), genre, keyword, company and network. Production companies and
+ *    networks are read from the evidence payload and the candidate now carries
+ *    the same ids from repository detail cache reads, so both dimensions can
+ *    score a candidate. A cache miss contributes no id and is never a penalty.
  *  - **No decay.** Taste is stable on the timescale this profile measures, and
  *    recency already lives where it belongs (seed order in Top Picks). Staleness
  *    is bounded by the evidence cap instead: the profile reflects the newest
@@ -54,6 +53,12 @@ internal const val AFFINITY_GENRE = "GENRE"
 
 /** A TMDB keyword id's affinity. */
 internal const val AFFINITY_KEYWORD = "KEYWORD"
+
+/** A production company id's affinity. */
+internal const val AFFINITY_COMPANY = "COMPANY"
+
+/** A TV network id's affinity. */
+internal const val AFFINITY_NETWORK = "NETWORK"
 
 /**
  * What one evidence title is worth to one dimension it carries.
@@ -94,6 +99,8 @@ internal const val AFFINITY_EVIDENCE_CAP = 60
 internal const val AFFINITY_PERSON_DIMENSION_CAP = 20
 internal const val AFFINITY_GENRE_CAP = 40
 internal const val AFFINITY_KEYWORD_CAP = 60
+internal const val AFFINITY_COMPANY_CAP = 20
+internal const val AFFINITY_NETWORK_CAP = 20
 
 /**
  * The affinity bands the blend's bonus is read from.
@@ -120,6 +127,10 @@ internal const val AFFINITY_PERSON_BONUS_STRONG = 10
 internal const val AFFINITY_PERSON_BONUS_WEAK = 5
 internal const val AFFINITY_THEME_BONUS_STRONG = 5
 internal const val AFFINITY_THEME_BONUS_WEAK = 2
+
+/** Company / network matches are smaller than a theme match. */
+internal const val AFFINITY_STUDIO_BONUS_STRONG = 8
+internal const val AFFINITY_STUDIO_BONUS_WEAK = 4
 internal const val AFFINITY_BONUS_CAP = 20
 
 /** One dimension's cap, by the dimension's own spelling. */
@@ -128,6 +139,8 @@ internal fun affinityDimensionCap(dimension: String): Int = when (dimension) {
         AFFINITY_PERSON_DIMENSION_CAP
 
     AFFINITY_GENRE -> AFFINITY_GENRE_CAP
+    AFFINITY_COMPANY -> AFFINITY_COMPANY_CAP
+    AFFINITY_NETWORK -> AFFINITY_NETWORK_CAP
     else -> AFFINITY_KEYWORD_CAP
 }
 
@@ -135,7 +148,8 @@ internal fun affinityDimensionCap(dimension: String): Int = when (dimension) {
 internal fun affinityDimensionFor(role: BlendCreditRole): String = when (role) {
     BlendCreditRole.DIRECTOR -> AFFINITY_PERSON_DIRECTOR
     BlendCreditRole.WRITER -> AFFINITY_PERSON_WRITER
-    BlendCreditRole.CAST -> AFFINITY_PERSON_CAST
+    // A guest spot is acting evidence, not a new dimension.
+    BlendCreditRole.CAST, BlendCreditRole.GUEST -> AFFINITY_PERSON_CAST
 }
 
 /**
@@ -418,6 +432,10 @@ private fun dimensionsOf(detail: TmdbDetail?): List<Triple<String, String, Strin
         detail.keywords.list()
             .take(5)
             .forEach { add(Triple(AFFINITY_KEYWORD, it.id.toString(), it.name)) }
+        detail.productionCompanies
+            .forEach { add(Triple(AFFINITY_COMPANY, it.id.toString(), it.name)) }
+        detail.networks
+            .forEach { add(Triple(AFFINITY_NETWORK, it.id.toString(), it.name)) }
     }
 }
 
@@ -480,6 +498,12 @@ internal fun affinityBonus(candidate: BlendCandidate, profile: TasteProfile?): I
     val genreMatch = candidate.genreIds.orEmpty()
         .mapNotNull { genreId -> profile.entry(AFFINITY_GENRE, genreId)?.score }
         .maxByOrNull { abs(it) }
+    val companyMatch = candidate.companyIds
+        .mapNotNull { companyId -> profile.entry(AFFINITY_COMPANY, companyId)?.score }
+        .maxByOrNull { abs(it) }
+    val networkMatch = candidate.networkIds
+        .mapNotNull { networkId -> profile.entry(AFFINITY_NETWORK, networkId)?.score }
+        .maxByOrNull { abs(it) }
 
     var total = 0
     personMatch?.let {
@@ -490,6 +514,12 @@ internal fun affinityBonus(candidate: BlendCandidate, profile: TasteProfile?): I
     }
     genreMatch?.let {
         total += bandBonus(it, AFFINITY_THEME_BONUS_STRONG, AFFINITY_THEME_BONUS_WEAK)
+    }
+    companyMatch?.let {
+        total += bandBonus(it, AFFINITY_STUDIO_BONUS_STRONG, AFFINITY_STUDIO_BONUS_WEAK)
+    }
+    networkMatch?.let {
+        total += bandBonus(it, AFFINITY_STUDIO_BONUS_STRONG, AFFINITY_STUDIO_BONUS_WEAK)
     }
     return total.coerceIn(-AFFINITY_BONUS_CAP, AFFINITY_BONUS_CAP)
 }

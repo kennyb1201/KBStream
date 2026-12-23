@@ -274,6 +274,7 @@ fun SportsHubScreen(
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val matches by viewModel.matches.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val sectionsPending by viewModel.sectionsPending.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteTeamKeys.collectAsStateWithLifecycle()
     val favoritesSection by viewModel.favoritesSection.collectAsStateWithLifecycle()
     val leagueView by viewModel.view.collectAsStateWithLifecycle()
@@ -991,7 +992,7 @@ fun SportsHubScreen(
                     // reads a derived section that is non-null even when empty -
                     // so without this it would announce "none of your teams are
                     // playing tomorrow" for the length of the load (Sports M2).
-                    isLoading && section.games.isEmpty() -> KBStatusMessage(
+                    (isLoading || sectionsPending) && section.games.isEmpty() -> KBStatusMessage(
                         message = stringResource(R.string.sports_loading_scores_2),
                         loading = true,
                         modifier = Modifier.fillMaxSize()

@@ -173,7 +173,7 @@ class SportsDayNavigationContractTest {
             val screen = source(path)
             assertTrue(
                 "$path gives an in-flight day switch its own loading branch",
-                screen.contains("isLoading && section.games.isEmpty() ->")
+                screen.contains("(isLoading || sectionsPending) && section.games.isEmpty() ->")
             )
         }
         val phone = source(PHONE)

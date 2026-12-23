@@ -3724,7 +3724,8 @@ class TmdbRepository private constructor(context: Context) :
                     name = item.name,
                     posterPath = item.posterPath,
                     backdropPath = item.backdropPath,
-                    overview = null
+                    overview = null,
+                    originalLanguage = item.originalLanguage
                 )
             }
         }.getOrNull()

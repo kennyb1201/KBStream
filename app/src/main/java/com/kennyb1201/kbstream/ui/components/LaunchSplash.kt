@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,13 +32,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
@@ -56,12 +60,33 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.LaunchSplashMode
 import com.kennyb1201.kbstream.ui.SPLASH_CAPSULE_MAX_ALPHA
+import com.kennyb1201.kbstream.ui.SPLASH_DISSOLVE_DISTANCE_DP
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_BOW_DP
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_CORE_RADIUS_DP
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_CORE_WHITE_MIX
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_HALO_ALPHA
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_HALO_RADIUS_DP
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_MERGE_SHRINK
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_TRAIL_ALPHA_FACTOR
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_TRAIL_MS
+import com.kennyb1201.kbstream.ui.SPLASH_POINT_TRAIL_WIDTH_DP
 import com.kennyb1201.kbstream.ui.SPLASH_PULSE_HALF_PERIOD_MS
 import com.kennyb1201.kbstream.ui.SPLASH_PULSE_MIN_ALPHA
+import com.kennyb1201.kbstream.ui.SPLASH_RING_RADIUS_FACTOR
+import com.kennyb1201.kbstream.ui.SPLASH_RING_STROKE_DP
+import com.kennyb1201.kbstream.ui.SPLASH_RULE_ALPHA
+import com.kennyb1201.kbstream.ui.SPLASH_RULE_GAP_DP
+import com.kennyb1201.kbstream.ui.SPLASH_RULE_WIDTH_DP
 import com.kennyb1201.kbstream.ui.SPLASH_SHIMMER_PERIOD_MS
 import com.kennyb1201.kbstream.ui.SplashTimeline
 import com.kennyb1201.kbstream.ui.easeOutCubic
+import com.kennyb1201.kbstream.ui.isSplashDissolvePoint
 import com.kennyb1201.kbstream.ui.smoothstep
+import com.kennyb1201.kbstream.ui.splashPointBowSign
+import com.kennyb1201.kbstream.ui.splashPointPathPoint
+import com.kennyb1201.kbstream.ui.splashPointRingPosition
+import com.kennyb1201.kbstream.ui.splashPointStartPosition
+import com.kennyb1201.kbstream.ui.splashPointTable
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -74,20 +99,21 @@ import kotlin.math.roundToInt
  * millisecond clock (see [SplashTimeline]): the FIRST frame is the icon-only
  * frame the launch theme's window background already painted (see
  * @drawable/splash_background / Theme.KBStream.Splash), at the same
- * `splash_logo_size` and centred. From there accent streaks gather toward the
- * mark, an accent ring draws around it and hands over to the baked ring, the
- * whole original mark resolves from those exact painted bounds, the wordmark
- * staggers in per letter into its tracked settle, one low-alpha light sweep
- * crosses the lockup, and the capsule arrives late as a demoted status hint.
- * During the hold the mark breathes and faint arcs shimmer around the ring
- * until the shell fades the cover out.
+ * `splash_logo_size` and centred. From there 24 deterministic points drift in
+ * from the void to a ring around the whole original mark, merge into that ring
+ * with one soft bloom, the whole mark resolves from the handoff bounds, the
+ * wordmark staggers in per letter into its tracked settle as the mark eases
+ * left, a subset of points dissolves outward while the accent underline rule
+ * draws beneath the wordmark, and the finished lockup holds for one sheen.
+ * During a genuine loading hold after the reveal the mark breathes and faint
+ * arcs shimmer around the ring until the shell fades the cover out.
  *
  * [LaunchSplashMode.ANIMATED_WARM] is the compressed version of the same
- * reveal: no streaks or ring, but the mark resolve, a quick letter stagger,
- * the sheen and the late capsule if the screen behind it is not ready yet.
+ * beats with the fixed 14-point subset and the same late capsule rule.
  *
  * [LaunchSplashMode.STATIC_PROFILE] paints the settled lockup - the whole
- * `ic_brand_mark`, wordmark and capsule - from frame one, with no entrance.
+ * `ic_brand_mark`, wordmark and capsule - from frame one, with no entrance and
+ * no constellation points or underline rule.
  *
  * Reduced motion paints the settled lockup immediately, with no entrance and
  * no floor. The colour comes from [KBVoid], not a literal, so an AMOLED viewer
@@ -110,14 +136,15 @@ internal fun LaunchSplash(
     val animate = animateCold || animateWarm
     val entrance = remember(mode) { Animatable(if (animate) 0f else 1f) }
     val progress: State<Float> = remember(entrance) { derivedStateOf { entrance.value } }
-    val capsuleAllowed = when (mode) {
-        LaunchSplashMode.ANIMATED_WARM -> showCapsule
-        else -> true
-    }
+    // The capsule may appear only from its late reveal window and only while
+    // the content behind the cover is still not ready. If it is ready, no
+    // loading bar ever paints.
+    val capsuleAllowed = showCapsule
     var started by remember(mode) { mutableStateOf(!animate) }
-    var entranceComplete by remember(mode) { mutableStateOf(!animateCold) }
-    val pulse = rememberSplashPulse(enabled = animateCold && entranceComplete)
-    val shimmer = rememberSplashShimmer(enabled = animateCold && entranceComplete)
+    var entranceComplete by remember(mode) { mutableStateOf(!animate) }
+    val holdMotionEnabled = animate && entranceComplete && showCapsule
+    val pulse = rememberSplashPulse(enabled = holdMotionEnabled)
+    val shimmer = rememberSplashShimmer(enabled = holdMotionEnabled)
 
     LaunchedEffect(mode, animate) {
         if (animate) {
@@ -141,12 +168,11 @@ internal fun LaunchSplash(
                     easing = LinearEasing
                 )
             )
-            if (animateCold) {
-                // The hold starts when the reveal itself ends, never after the
-                // floor: if readiness is late the breathing and ring shimmer
-                // keep moving until the cover is dismissed.
-                entranceComplete = true
-            }
+            // The hold motion starts when the reveal itself ends (2,500ms
+            // cold / 1,250ms warm), never after the floor and never during a
+            // reveal beat: if readiness is late the breathing and ring
+            // shimmer keep moving until the cover is dismissed.
+            entranceComplete = true
         }
     }
 
@@ -170,13 +196,15 @@ internal fun LaunchSplash(
         Modifier
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(KBVoid)
             .then(skipModifier),
         contentAlignment = Alignment.Center
     ) {
+        val canvasWidth = maxWidth
+        val canvasHeight = maxHeight
         if (animate && !started) {
             Image(
                 painter = painterResource(R.drawable.ic_launcher_foreground),
@@ -201,7 +229,10 @@ internal fun LaunchSplash(
                     mode = mode,
                     progress = progress,
                     pulse = pulse,
-                    shimmer = shimmer
+                    shimmer = shimmer,
+                    holdMotionEnabled = holdMotionEnabled,
+                    canvasWidth = canvasWidth,
+                    canvasHeight = canvasHeight
                 )
                 Spacer(Modifier.height(SpinnerGap))
                 Box(
@@ -243,6 +274,9 @@ private fun LockupRow(
     progress: State<Float>,
     pulse: State<Float>,
     shimmer: State<Float>,
+    holdMotionEnabled: Boolean,
+    canvasWidth: Dp,
+    canvasHeight: Dp,
 ) {
     val reducedMotion = rememberReducedMotion()
     val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion
@@ -262,6 +296,7 @@ private fun LockupRow(
     }
 
     val markFitScale = remember { mutableStateOf(1f) }
+    val lockupMetrics = remember { LockupMetrics() }
 
     Layout(
         content = {
@@ -270,7 +305,11 @@ private fun LockupRow(
                 progress = progress,
                 pulse = pulse,
                 shimmer = shimmer,
-                fitScale = markFitScale
+                holdMotionEnabled = holdMotionEnabled,
+                fitScale = markFitScale,
+                canvasWidth = canvasWidth,
+                canvasHeight = canvasHeight,
+                lockupMetrics = lockupMetrics
             )
             letters.forEachIndexed { index, letter ->
                 Text(
@@ -303,7 +342,6 @@ private fun LockupRow(
             if (animate) {
                 Box(
                     modifier = Modifier
-                        .clipToBounds()
                         .drawWithCache {
                             val bandWidth = size.width * 0.34f
                             val sheenBrush = Brush.horizontalGradient(
@@ -315,15 +353,43 @@ private fun LockupRow(
                                 startX = 0f,
                                 endX = bandWidth
                             )
+                            val ruleStroke = SPLASH_RULE_WIDTH_DP.dp.toPx()
+                            val ruleGap = SPLASH_RULE_GAP_DP.dp.toPx()
                             onDrawBehind {
                                 val elapsed = SplashTimeline.elapsedMs(progress.value, mode)
+                                val wordLeft = lockupMetrics.wordmarkLeftPx
+                                val wordWidth = lockupMetrics.wordmarkWidthPx
+                                if (wordWidth <= 0f) return@onDrawBehind
                                 val sweep = SplashTimeline.sheenFraction(elapsed, mode)
-                                if (sweep <= 0f || sweep >= 1f) return@onDrawBehind
-                                val left = -bandWidth + (size.width + bandWidth) * sweep
-                                translate(left = left) {
-                                    drawRect(
-                                        brush = sheenBrush,
-                                        size = Size(bandWidth, size.height)
+                                if (sweep > 0f && sweep < 1f) {
+                                    val left = wordLeft - bandWidth +
+                                        (wordWidth + bandWidth) * sweep
+                                    clipRect(
+                                        left = wordLeft,
+                                        top = 0f,
+                                        right = wordLeft + wordWidth,
+                                        bottom = size.height
+                                    ) {
+                                        translate(left = left) {
+                                            drawRect(
+                                                brush = sheenBrush,
+                                                size = Size(bandWidth, size.height)
+                                            )
+                                        }
+                                    }
+                                }
+                                val rule = SplashTimeline.ruleFraction(elapsed, mode)
+                                if (rule > 0f) {
+                                    val fit = lockupMetrics.fitScale.coerceAtLeast(0.01f)
+                                    val y = lockupMetrics.wordmarkBottomPx + ruleGap / fit
+                                    val endX = wordLeft + wordWidth * easeOutCubic(rule)
+                                    drawLine(
+                                        color = KBAccent,
+                                        start = Offset(wordLeft, y),
+                                        end = Offset(endX, y),
+                                        strokeWidth = ruleStroke / fit,
+                                        cap = StrokeCap.Round,
+                                        alpha = SPLASH_RULE_ALPHA
                                     )
                                 }
                             }
@@ -344,10 +410,8 @@ private fun LockupRow(
         val wordWidth = letterPlaceables.sumOf { it.width } +
             tracking * (letterPlaceables.size - 1).coerceAtLeast(0)
         val naturalTotal = mark.width + gap + wordWidth
-        val naturalHeight = maxOf(
-            mark.height,
-            letterPlaceables.maxOfOrNull { it.height } ?: 0
-        )
+        val maxLetterHeight = letterPlaceables.maxOfOrNull { it.height } ?: 0
+        val naturalHeight = maxOf(mark.height, maxLetterHeight)
         val maxWidth = constraints.maxWidth
         val fit = if (naturalTotal > 0) {
             minOf(1f, maxWidth * PhoneLockupWidthFraction / naturalTotal)
@@ -371,6 +435,12 @@ private fun LockupRow(
             val fitScale = fit
             if (markFitScale.value != fitScale) markFitScale.value = fitScale
             val anchorShiftMaxPx = ((gap + wordWidth) / 2f) * fitScale
+            lockupMetrics.anchorShiftMaxPx = anchorShiftMaxPx
+            lockupMetrics.fitScale = fitScale
+            lockupMetrics.wordmarkLeftPx = mark.width + gap
+            lockupMetrics.wordmarkWidthPx = wordWidth
+            lockupMetrics.wordmarkBottomPx =
+                naturalHeight / 2f + maxLetterHeight / 2f
 
             val markCenterNatural = naturalLeft + mark.width / 2f
             val markCenterScaled = centerX + (markCenterNatural - centerX) * fitScale
@@ -456,9 +526,10 @@ private fun LockupRow(
  *
  * There are no split clips: the ring and play triangle cannot be separated, so
  * the settled frame is the picker's mark by construction and the triangle's
- * corners and tip stay intact at every scale. During the cold reveal the
- * accent streaks, ring build and hold shimmer draw around the mark in the same
- * scaled layer; the warm reveal uses only the mark resolve.
+ * corners and tip stay intact at every scale. The constellation points, merge
+ * ring, bloom glow and hold shimmer paint behind the mark in the mark's
+ * scaled position; the whole mark is the last child, so nothing ever paints
+ * over the triangle.
  */
 @Composable
 private fun BrandMark(
@@ -466,7 +537,11 @@ private fun BrandMark(
     progress: State<Float>,
     pulse: State<Float>,
     shimmer: State<Float>,
+    holdMotionEnabled: Boolean,
     fitScale: State<Float>,
+    canvasWidth: Dp,
+    canvasHeight: Dp,
+    lockupMetrics: LockupMetrics,
 ) {
     val reducedMotion = rememberReducedMotion()
     val animateCold = mode == LaunchSplashMode.ANIMATED_COLD && !reducedMotion
@@ -475,205 +550,354 @@ private fun BrandMark(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .requiredSize(TightMarkSize)
-            .graphicsLayer {
-                val fit = fitScale.value
-                if (animate) {
-                    val elapsed = SplashTimeline.elapsedMs(progress.value, mode)
-                    val scale = SplashTimeline.markScale(elapsed, mode, fit)
-                    scaleX = scale
-                    scaleY = scale
-                } else {
-                    scaleX = fit
-                    scaleY = fit
-                }
-            }
+        modifier = Modifier.requiredSize(TightMarkSize)
     ) {
-        if (animateCold) {
-            SplashStreaks(progress = progress)
-            SplashRingBuild(progress = progress)
-            SplashHoldShimmer(
+        if (animate) {
+            SplashConstellation(
+                mode = mode,
                 progress = progress,
-                pulse = pulse,
-                shimmer = shimmer
+                fitScale = fitScale,
+                canvasWidth = canvasWidth,
+                canvasHeight = canvasHeight,
+                lockupMetrics = lockupMetrics
             )
+            if (holdMotionEnabled) {
+                SplashHoldShimmer(
+                    mode = mode,
+                    progress = progress,
+                    pulse = pulse,
+                    shimmer = shimmer,
+                    fitScale = fitScale,
+                    canvasWidth = canvasWidth,
+                    canvasHeight = canvasHeight
+                )
+            }
         }
-        Image(
-            painter = painterResource(R.drawable.ic_brand_mark),
-            contentDescription = null,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .requiredSize(TightMarkSize)
                 .graphicsLayer {
-                    alpha = when {
-                        animateCold -> pulse.value * SplashTimeline.markAlpha(
-                            SplashTimeline.elapsedMs(progress.value, mode),
-                            mode
-                        )
-                        animateWarm -> SplashTimeline.markAlpha(
-                            SplashTimeline.elapsedMs(progress.value, mode),
-                            mode
-                        )
-                        else -> 1f
+                    val fit = fitScale.value
+                    if (animate) {
+                        val elapsed = SplashTimeline.elapsedMs(progress.value, mode)
+                        val scale = SplashTimeline.markScale(elapsed, mode, fit)
+                        scaleX = scale
+                        scaleY = scale
+                    } else {
+                        scaleX = fit
+                        scaleY = fit
                     }
                 }
-        )
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_brand_mark),
+                contentDescription = null,
+                modifier = Modifier
+                    .requiredSize(TightMarkSize)
+                    .graphicsLayer {
+                        alpha = if (animate) {
+                            pulse.value * SplashTimeline.markAlpha(
+                                SplashTimeline.elapsedMs(progress.value, mode),
+                                mode
+                            )
+                        } else {
+                            1f
+                        }
+                    }
+            )
+        }
     }
 }
 
 /**
- * Cold-only: up to ten accent streaks sweep in from the void around the mark
- * toward the ring radius, ease out, brighten and merge. All arc specs, strokes
- * and radii are cached; only the progress read and draw run per frame.
+ * The deterministic constellation: 24 cold / 14 warm points converge into the
+ * ring, merge into its stroke, then every third point dissolves outward while
+ * the underline rule draws in the lockup layer. Every point's geometry is from
+ * the fixed table; only the draw lambda reads the clock. No connecting lines,
+ * no orbits, no blur, no per-frame lists.
  */
 @Composable
-private fun SplashStreaks(progress: State<Float>) {
+private fun SplashConstellation(
+    mode: LaunchSplashMode,
+    progress: State<Float>,
+    fitScale: State<Float>,
+    canvasWidth: Dp,
+    canvasHeight: Dp,
+    lockupMetrics: LockupMetrics,
+) {
+    val pointVisuals = remember(mode) {
+        val table = splashPointTable(mode)
+        Array(table.size) { index ->
+            val spec = table[index]
+            val start = splashPointStartPosition(spec)
+            val ring = splashPointRingPosition(spec)
+            SplashPointVisual(
+                startX = start.x,
+                startY = start.y,
+                ringX = ring.x,
+                ringY = ring.y,
+                alphaCap = spec.alphaCap,
+                delayFraction = spec.delayFraction,
+                bowSign = splashPointBowSign(spec.index),
+                dissolve = isSplashDissolvePoint(spec.index)
+            )
+        }
+    }
+    val accent = KBAccent
+    val coreColor = remember(accent) {
+        lerp(accent, Color.White, SPLASH_POINT_CORE_WHITE_MIX)
+    }
+    val density = LocalDensity.current
+    val ringStrokePx = with(density) { SPLASH_RING_STROKE_DP.dp.toPx() }
+    val coreRadiusPx = with(density) { SPLASH_POINT_CORE_RADIUS_DP.dp.toPx() }
+    val haloRadiusPx = with(density) { SPLASH_POINT_HALO_RADIUS_DP.dp.toPx() }
+    val trailWidthPx = with(density) { SPLASH_POINT_TRAIL_WIDTH_DP.dp.toPx() }
+    val bowPx = with(density) { SPLASH_POINT_BOW_DP.dp.toPx() }
+    val dissolvePx = with(density) { SPLASH_DISSOLVE_DISTANCE_DP.dp.toPx() }
+
     Spacer(
         modifier = Modifier
-            .requiredSize(StreakCanvasSize)
+            .requiredSize(canvasWidth, canvasHeight)
             .drawWithCache {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val targetRadius = (
-                    (TightMarkSize + RingSweepOverhang * 2f).toPx() / 2f -
-                        RingSweepStroke.toPx() / 2f
-                    )
-                val reach = StreakReach.toPx()
-                val specs = Array(SPLASH_STREAK_COUNT) { index ->
-                    StreakSpec(
-                        baseAngle = -90f +
-                            index * (360f / SPLASH_STREAK_COUNT) +
-                            (index % 3) * 6f,
-                        sweepAngle = 10f + (index % 4) * 4f,
-                        delayMs = (index * 29L) % StreakDelaySpanMs,
-                        stroke = Stroke(
-                            width = (1.5f + (index % 3) * 0.5f).dp.toPx(),
-                            cap = StrokeCap.Round
-                        ),
-                        alphaScale = 0.38f + (index % 4) * 0.07f
-                    )
-                }
+                val ringStroke = Stroke(width = ringStrokePx)
+                val clampMargin = haloRadiusPx
                 onDrawBehind {
-                    val elapsed = SplashTimeline.elapsedMs(
-                        progress.value,
-                        LaunchSplashMode.ANIMATED_COLD
-                    )
-                    if (elapsed <= SplashTimeline.COLD_STREAK_START_MS) {
-                        return@onDrawBehind
+                    val elapsed = SplashTimeline.elapsedMs(progress.value, mode)
+                    if (elapsed <= 0L) return@onDrawBehind
+                    val ringRadius = SPLASH_RING_RADIUS_FACTOR *
+                        TightMarkSize.toPx() * fitScale.value
+                    if (ringRadius <= 0f) return@onDrawBehind
+
+                    val settle = SplashTimeline.wordSettleFraction(elapsed, mode)
+                    val xShift = lockupMetrics.anchorShiftMaxPx * settle
+                    val minX = clampMargin + xShift
+                    val maxX = size.width + xShift - clampMargin
+                    val minY = clampMargin
+                    val maxY = size.height - clampMargin
+
+                    val ringAlpha = SplashTimeline.ringAlpha(elapsed, mode)
+                    if (ringAlpha > 0f) {
+                        drawCircle(
+                            color = accent,
+                            radius = ringRadius,
+                            center = center,
+                            alpha = ringAlpha,
+                            style = ringStroke
+                        )
                     }
-                    for (spec in specs) {
+
+                    val convergeStart = SplashTimeline.convergeStartMs(mode)
+                    val convergeEnd = SplashTimeline.convergeEndMs(mode)
+                    val merge = SplashTimeline.mergeFraction(elapsed, mode)
+                    val mergeEase = smoothstep(0f, 1f, merge)
+                    val fadeOut = 1f - mergeEase
+                    val radiusScale = 1f - SPLASH_POINT_MERGE_SHRINK * mergeEase
+                    val bowUnits = bowPx / ringRadius
+                    val fadeInMs = SplashTimeline.pointFadeInMs(mode).toFloat()
+
+                    if (elapsed >= convergeStart && fadeOut > 0f) {
+                        var i = 0
+                        while (i < pointVisuals.size) {
+                            val point = pointVisuals[i]
+                            val startMs = SplashTimeline.pointStartMs(point.delayFraction, mode)
+                            if (elapsed > startMs) {
+                                val fadeIn = smoothstep(
+                                    0f,
+                                    fadeInMs,
+                                    (elapsed - startMs).toFloat()
+                                )
+                                val pointAlpha = point.alphaCap * fadeIn * fadeOut
+                                if (pointAlpha > 0f) {
+                                    val local = SplashTimeline.fraction(
+                                        elapsedMs = elapsed,
+                                        startMs = startMs,
+                                        endMs = convergeEnd
+                                    )
+                                    val eased = easeOutCubic(local)
+                                    val startPxX = (center.x + point.startX * ringRadius)
+                                        .coerceIn(minX, maxX)
+                                    val startPxY = (center.y + point.startY * ringRadius)
+                                        .coerceIn(minY, maxY)
+                                    val startNormX = (startPxX - center.x) / ringRadius
+                                    val startNormY = (startPxY - center.y) / ringRadius
+                                    val current = splashPointPathPoint(
+                                        startX = startNormX,
+                                        startY = startNormY,
+                                        endX = point.ringX,
+                                        endY = point.ringY,
+                                        eased = eased,
+                                        bowRingUnits = bowUnits,
+                                        bowSign = point.bowSign
+                                    )
+                                    val px = (center.x + current.x * ringRadius)
+                                        .coerceIn(minX, maxX)
+                                    val py = (center.y + current.y * ringRadius)
+                                        .coerceIn(minY, maxY)
+                                    val position = Offset(px, py)
+                                    drawCircle(
+                                        color = accent,
+                                        radius = haloRadiusPx * radiusScale,
+                                        center = position,
+                                        alpha = SPLASH_POINT_HALO_ALPHA * pointAlpha
+                                    )
+                                    drawCircle(
+                                        color = coreColor,
+                                        radius = coreRadiusPx * radiusScale,
+                                        center = position,
+                                        alpha = pointAlpha
+                                    )
+                                    if (local < 1f) {
+                                        val previousElapsed =
+                                            elapsed - SPLASH_POINT_TRAIL_MS
+                                        val previousEased = if (previousElapsed <= startMs) {
+                                            0f
+                                        } else {
+                                            easeOutCubic(
+                                                SplashTimeline.fraction(
+                                                    previousElapsed,
+                                                    startMs,
+                                                    convergeEnd
+                                                )
+                                            )
+                                        }
+                                        val previous = splashPointPathPoint(
+                                            startX = startNormX,
+                                            startY = startNormY,
+                                            endX = point.ringX,
+                                            endY = point.ringY,
+                                            eased = previousEased,
+                                            bowRingUnits = bowUnits,
+                                            bowSign = point.bowSign
+                                        )
+                                        val previousX =
+                                            (center.x + previous.x * ringRadius)
+                                                .coerceIn(minX, maxX)
+                                        val previousY =
+                                            (center.y + previous.y * ringRadius)
+                                                .coerceIn(minY, maxY)
+                                        drawLine(
+                                            color = accent,
+                                            start = Offset(previousX, previousY),
+                                            end = position,
+                                            strokeWidth = trailWidthPx,
+                                            cap = StrokeCap.Round,
+                                            alpha = pointAlpha *
+                                                SPLASH_POINT_TRAIL_ALPHA_FACTOR
+                                        )
+                                    }
+                                }
+                            }
+                            i++
+                        }
+                    }
+
+                    val dissolveStart = SplashTimeline.dissolveStartMs(mode)
+                    val dissolveEnd = SplashTimeline.dissolveEndMs(mode)
+                    if (elapsed >= dissolveStart && elapsed < dissolveEnd) {
                         val local = SplashTimeline.fraction(
                             elapsedMs = elapsed,
-                            startMs = spec.delayMs,
-                            endMs = SplashTimeline.COLD_STREAK_END_MS
+                            startMs = dissolveStart,
+                            endMs = dissolveEnd
                         )
-                        if (local <= 0f || local >= 1f) continue
-                        val eased = easeOutCubic(local)
-                        val fadeIn = smoothstep(0f, 0.30f, local)
-                        val fadeOut = 1f - smoothstep(0.68f, 1f, local)
-                        val alpha = spec.alphaScale * fadeIn * fadeOut
-                        if (alpha <= 0f) continue
-                        val radius = targetRadius + reach * (1f - eased)
-                        val diameter = radius * 2f
-                        drawArc(
-                            color = KBAccent.copy(alpha = alpha),
-                            startAngle = spec.baseAngle + 54f * (1f - eased),
-                            sweepAngle = spec.sweepAngle,
-                            useCenter = false,
-                            topLeft = Offset(center.x - radius, center.y - radius),
-                            size = Size(diameter, diameter),
-                            style = spec.stroke
-                        )
+                        val fade = 1f - smoothstep(0f, 1f, local)
+                        if (fade > 0f) {
+                            val distance = dissolvePx * easeOutCubic(local)
+                            var i = 0
+                            while (i < pointVisuals.size) {
+                                val point = pointVisuals[i]
+                                if (point.dissolve) {
+                                    val px = (
+                                        center.x + point.ringX * (ringRadius + distance)
+                                        ).coerceIn(minX, maxX)
+                                    val py = (
+                                        center.y + point.ringY * (ringRadius + distance)
+                                        ).coerceIn(minY, maxY)
+                                    val position = Offset(px, py)
+                                    val pointAlpha = point.alphaCap * fade
+                                    drawCircle(
+                                        color = accent,
+                                        radius = haloRadiusPx,
+                                        center = position,
+                                        alpha = SPLASH_POINT_HALO_ALPHA * pointAlpha
+                                    )
+                                    drawCircle(
+                                        color = coreColor,
+                                        radius = coreRadiusPx,
+                                        center = position,
+                                        alpha = pointAlpha
+                                    )
+                                }
+                                i++
+                            }
+                        }
                     }
-                }
-            }
-    )
-}
-
-/** Cold-only: accent arc draws around the mark and fades as the baked ring lands. */
-@Composable
-private fun SplashRingBuild(progress: State<Float>) {
-    Spacer(
-        modifier = Modifier
-            .requiredSize(RingSweepCanvasSize)
-            .drawWithCache {
-                val stroke = Stroke(
-                    width = RingSweepStroke.toPx(),
-                    cap = StrokeCap.Round
-                )
-                val inset = stroke.width / 2f
-                val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
-                onDrawBehind {
-                    val elapsed = SplashTimeline.elapsedMs(
-                        progress.value,
-                        LaunchSplashMode.ANIMATED_COLD
-                    )
-                    val raw = SplashTimeline.ringFraction(elapsed)
-                    if (raw <= 0f || raw >= 1f) return@onDrawBehind
-                    val fade = 1f - smoothstep(0.72f, 1f, raw)
-                    if (fade <= 0f) return@onDrawBehind
-                    drawArc(
-                        color = KBAccent.copy(alpha = 0.9f * fade),
-                        startAngle = -90f,
-                        sweepAngle = 360f * easeOutCubic(raw),
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = stroke
-                    )
                 }
             }
     )
 }
 
 /**
- * Cold-only, during the hold: two faint accent arcs rotate slowly around the
- * ring and brighten with the breathing pulse, so there is always visible
- * motion until readiness dismisses the cover.
+ * After the reveal ends (2,500ms cold / 1,250ms warm): two faint accent arcs
+ * rotate slowly around the ring and brighten with the breathing pulse, so a
+ * genuine loading hold keeps moving until readiness dismisses the cover. They
+ * never paint during a reveal beat.
  */
 @Composable
 private fun SplashHoldShimmer(
+    mode: LaunchSplashMode,
     progress: State<Float>,
     pulse: State<Float>,
     shimmer: State<Float>,
+    fitScale: State<Float>,
+    canvasWidth: Dp,
+    canvasHeight: Dp,
 ) {
+    val accent = KBAccent
+    val density = LocalDensity.current
+    val strokeWidthPx = with(density) { ShimmerStroke.toPx() }
     Spacer(
         modifier = Modifier
-            .requiredSize(RingSweepCanvasSize)
+            .requiredSize(canvasWidth, canvasHeight)
             .drawWithCache {
+                val center = Offset(size.width / 2f, size.height / 2f)
                 val stroke = Stroke(
-                    width = ShimmerStroke.toPx(),
+                    width = strokeWidthPx,
                     cap = StrokeCap.Round
                 )
-                val inset = stroke.width / 2f
-                val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
                 onDrawBehind {
-                    val elapsed = SplashTimeline.elapsedMs(
-                        progress.value,
-                        LaunchSplashMode.ANIMATED_COLD
-                    )
-                    if (elapsed < SplashTimeline.COLD_REVEAL_MS) return@onDrawBehind
+                    val elapsed = SplashTimeline.elapsedMs(progress.value, mode)
+                    if (elapsed < SplashTimeline.revealMs(mode)) return@onDrawBehind
+                    val radius = SPLASH_RING_RADIUS_FACTOR *
+                        TightMarkSize.toPx() * fitScale.value
+                    if (radius <= 0f) return@onDrawBehind
                     val pulseT = (
                         (pulse.value - SPLASH_PULSE_MIN_ALPHA) /
                             (1f - SPLASH_PULSE_MIN_ALPHA)
                         ).coerceIn(0f, 1f)
                     val alpha = 0.05f + 0.11f * pulseT
                     val angle = shimmer.value
+                    val topLeft = Offset(center.x - radius, center.y - radius)
+                    val arcSize = Size(radius * 2f, radius * 2f)
                     drawArc(
-                        color = KBAccent.copy(alpha = alpha),
+                        color = accent,
                         startAngle = angle,
                         sweepAngle = 62f,
                         useCenter = false,
-                        topLeft = Offset(inset, inset),
+                        topLeft = topLeft,
                         size = arcSize,
+                        alpha = alpha,
                         style = stroke
                     )
                     drawArc(
-                        color = KBAccent.copy(alpha = alpha * 0.6f),
+                        color = accent,
                         startAngle = angle + 180f,
                         sweepAngle = 34f,
                         useCenter = false,
-                        topLeft = Offset(inset, inset),
+                        topLeft = topLeft,
                         size = arcSize,
+                        alpha = alpha * 0.6f,
                         style = stroke
                     )
                 }
@@ -681,7 +905,12 @@ private fun SplashHoldShimmer(
     )
 }
 
-/** A low-alpha accent radial glow on the void; alpha follows the gather stage. */
+/**
+ * A low-alpha accent radial glow on the void, behind the mark. The handoff
+ * glow fades in to 0.10; the animated modes add the one soft bloom (peak 0.18)
+ * and decay back to the base by the end of the merge window. Static profile and
+ * reduced motion keep the original settled glow exactly.
+ */
 @Composable
 private fun SplashGlow(
     progress: State<Float>,
@@ -689,23 +918,37 @@ private fun SplashGlow(
 ) {
     val reducedMotion = rememberReducedMotion()
     val animate = mode != LaunchSplashMode.STATIC_PROFILE && !reducedMotion
+    val accent = KBAccent
     Spacer(
         modifier = Modifier
             .fillMaxSize()
             .drawWithCache {
                 val radius = size.minDimension * 0.62f
-                val brush = Brush.radialGradient(
-                    colors = listOf(
-                        KBAccent.copy(alpha = 0.10f),
-                        KBAccent.copy(alpha = 0.03f),
-                        KBAccent.copy(alpha = 0f)
-                    ),
-                    center = Offset(size.width / 2f, size.height / 2f),
-                    radius = radius
-                )
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val brush = if (animate) {
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accent,
+                            accent.copy(alpha = 0.25f),
+                            accent.copy(alpha = 0f)
+                        ),
+                        center = center,
+                        radius = radius
+                    )
+                } else {
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.10f),
+                            accent.copy(alpha = 0.03f),
+                            accent.copy(alpha = 0f)
+                        ),
+                        center = center,
+                        radius = radius
+                    )
+                }
                 onDrawBehind {
                     val alpha = if (animate) {
-                        SplashTimeline.glowFraction(
+                        SplashTimeline.glowAlpha(
                             SplashTimeline.elapsedMs(progress.value, mode),
                             mode
                         )
@@ -749,40 +992,30 @@ private val WordmarkTrackingStart = 14.sp
 /** Small rise of each wordmark letter as it resolves. */
 private val WordmarkRise = 12.dp
 
-/** Extra distance from the mark where the accent ring draws. */
-private val RingSweepOverhang = 6.dp
-
-/** Stroke of the accent ring sweep. */
-private val RingSweepStroke = 4.dp
-
-/** Extra distance from the mark where the cold streaks begin to gather. */
-private val StreakReach = 80.dp
-
-/** Canvas around the mark for the cold streaks (mark + ring gap + reach). */
-private val StreakCanvasSize =
-    TightMarkSize + RingSweepOverhang * 2f + StreakReach * 2f
-
-/** Canvas around the mark for the ring build and hold shimmer. */
-private val RingSweepCanvasSize = TightMarkSize + RingSweepOverhang * 2f
-
 /** Thin stroke of the hold shimmer arcs. */
 private val ShimmerStroke = 2.dp
-
-/** At most twelve streaks; cold uses ten. */
-internal const val SPLASH_STREAK_COUNT = 10
-
-/** Stagger span of the cold streaks inside the gather window. */
-private const val StreakDelaySpanMs = 140L
 
 /** On phones the whole lockup fits inside 80% of the screen width. */
 private const val PhoneLockupWidthFraction = 0.80f
 
-private class StreakSpec(
-    val baseAngle: Float,
-    val sweepAngle: Float,
-    val delayMs: Long,
-    val stroke: Stroke,
-    val alphaScale: Float,
+/** Layout facts the draw-phase constellation and underline need, set during measure. */
+private class LockupMetrics {
+    var anchorShiftMaxPx = 0f
+    var fitScale = 1f
+    var wordmarkLeftPx = 0f
+    var wordmarkWidthPx = 0f
+    var wordmarkBottomPx = 0f
+}
+
+private class SplashPointVisual(
+    val startX: Float,
+    val startY: Float,
+    val ringX: Float,
+    val ringY: Float,
+    val alphaCap: Float,
+    val delayFraction: Float,
+    val bowSign: Float,
+    val dissolve: Boolean,
 )
 
 private fun capsuleFractionAt(
@@ -800,7 +1033,7 @@ private fun capsuleFractionAt(
 }
 
 /**
- * The splash's loading tick: a slim brass capsule under the lockup.
+ * The splash's loading tick: a slim accent capsule under the lockup.
  *
  * Deliberately NOT the big centred spinner this app uses elsewhere. In KBStream
  * that one means "the video is buffering" - the mid-playback rebuffer
@@ -838,8 +1071,10 @@ private fun SplashProgress(modifier: Modifier = Modifier) {
  * The splash's breathing mark, as a State rather than a plain Float.
  *
  * Reads inside `Modifier.graphicsLayer { }` so it animates on the draw path.
- * Enabled when the cold reveal ends, so the hold keeps moving until readiness
- * dismisses the cover; never in static or warm modes and under reduced motion.
+ * Enabled only after the reveal ends (2,500ms cold / 1,250ms warm) and only
+ * while the content is still loading, so the hold keeps moving during a
+ * genuine loading hold; never during a reveal beat, in static mode, or under
+ * reduced motion.
  */
 @Composable
 private fun rememberSplashPulse(enabled: Boolean): State<Float> {
@@ -863,7 +1098,8 @@ private fun rememberSplashPulse(enabled: Boolean): State<Float> {
 
 /**
  * The hold's ring shimmer angle, as a State read only by the draw cache.
- * Disabled in static and warm modes and under reduced motion.
+ * Enabled only after the reveal ends; disabled in static mode and under
+ * reduced motion.
  */
 @Composable
 private fun rememberSplashShimmer(enabled: Boolean): State<Float> {

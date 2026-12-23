@@ -17,6 +17,8 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.data.player.PlayerPanelCrew
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelGuest
+import com.kennyb1201.kbstream.data.player.PlayerPanelMoreFromCredit
+import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
 import com.kennyb1201.kbstream.data.player.buildPlayerPanel
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -452,6 +454,37 @@ class PlayerPanelDepthTest {
             }
             assertFalse(scroller.clipToPadding)
         }
+    }
+
+    @Test
+    fun `more-from heading follows live Emerald accent and empty section paints no heading`() {
+        AppPreferences.setAccentIndex(context, 17)
+        val accent = themeAccentColor(context)
+        val withRow = richPanel().copy(
+            moreFrom = listOf(
+                PlayerPanelRecommendation(
+                    id = 701,
+                    title = "Other Film",
+                    year = 2021,
+                    credits = listOf(PlayerPanelMoreFromCredit(21, "Dir One", isDirector = true))
+                )
+            )
+        )
+        val layer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
+        val chrome = PlayerChrome(layer, host(withRow))
+        chrome.refreshTitle()
+        layoutAt(layer, 1920, 1080)
+        val heading = descendants(panelContent(layer)).filterIsInstance<TextView>()
+            .first { it.text.toString() == context.getString(R.string.panel_more_from_director) }
+        assertEquals(accent, heading.currentTextColor)
+
+        val emptyLayer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
+        val emptyChrome = PlayerChrome(emptyLayer, host(richPanel()))
+        emptyChrome.refreshTitle()
+        val emptyTexts = descendants(panelContent(emptyLayer)).filterIsInstance<TextView>().map { it.text.toString() }
+        assertFalse(emptyTexts.contains(context.getString(R.string.panel_more_from_director)))
+        assertFalse(emptyTexts.contains(context.getString(R.string.panel_more_from_director_writer)))
+        assertFalse(emptyTexts.contains(context.getString(R.string.panel_more_from_writer)))
     }
 
     @Test

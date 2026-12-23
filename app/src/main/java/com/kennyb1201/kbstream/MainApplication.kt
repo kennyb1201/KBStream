@@ -32,6 +32,7 @@ import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
+import com.kennyb1201.kbstream.data.sports.SportsPrewarm
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.reporting.CrashReporter
 import com.kennyb1201.kbstream.data.reporting.CrashReportPrefs
@@ -1239,6 +1240,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             // was wiped mid-scroll" from "the cache was wiped after the viewer
             // left" and the two need opposite fixes (see [ImageLoadTrace]).
             ImageLoadTrace.noteTrim(trimLevelName(level))
+            SportsPrewarm.onTrimMemory()
             // F2: the bitmap cache no longer goes at RUNNING_LOW. On the boxes
             // this is for that level fires during ordinary browsing - it is a
             // hint, not an emergency - and dropping ~40 MB of decoded art there

@@ -838,11 +838,8 @@ internal object SportsChannelMatcher {
         variants: TeamVariants,
         channelIndex: ChannelIndex,
     ): GuideFeeds {
-        val titleHits = guideHits(game, programs, channelById, variants, title = true) { it.title }
-        val descriptionHits =
-            guideHits(game, programs, channelById, variants, title = false) {
-                it.description.orEmpty()
-            }
+        val titleHits = guideHits(game, programs, channelById, variants, title = true)
+        val descriptionHits = guideHits(game, programs, channelById, variants, title = false)
         if (titleHits.isEmpty() && descriptionHits.isEmpty()) return GuideFeeds.EMPTY
 
         val agreement = broadcastAgreement(game, channelIndex)
@@ -1409,12 +1406,16 @@ internal object SportsChannelMatcher {
         channelById: Map<String, IptvChannel>,
         variants: TeamVariants,
         title: Boolean,
-        textOf: (MatcherProgram) -> String,
     ): List<GuideHit> = programs
         .asSequence()
         .filter { overlapsWindow(it, game.dateMs) }
         .mapNotNull { program ->
-            val strength = namesBothTeamsStrength(textOf(program), game.away, game.home, variants)
+            // Read the row's cached tokens rather than re-tokenizing its title
+            // and synopsis for every card on the slate. The cache is NONE: a
+            // pass grades on its one match thread (EPG *lookups* may run in
+            // parallel, grading does not).
+            val tokens = if (title) program.titleTokens else program.descriptionTokens
+            val strength = teamNameStrength(tokens, game.away, game.home, variants)
             if (strength == TeamNameStrength.NONE) return@mapNotNull null
             val channel = channelById[program.channelId] ?: return@mapNotNull null
             GuideHit(
@@ -1567,7 +1568,7 @@ internal object SportsChannelMatcher {
     }
 
     /**
-     * How well [text] names BOTH sides of the game.
+     * How well already-tokenized text names BOTH sides of the game.
      *
      * A side is named STRONGLY by its full name, abbreviation, nickname or a
      * short-form alias, or WEAKLY by its city alone. Both sides must be named,
@@ -1575,23 +1576,8 @@ internal object SportsChannelMatcher {
      * ("Tampa Bay vs Florida", "Tampa Bay vs Panthers") - a lone "Tampa Bay" is
      * a travel show, not a game, so it must never match on its own.
      *
-     * The distinction existed only as a boolean until the field case: "Tampa
-     * Bay" is also the Buccaneers, so a cross-sport row can weakly name a
-     * Lightning game. [guideFeeds] uses the WEAK answer to keep those rows
-     * behind every real hit instead of letting them into the list.
-     */
-    private fun namesBothTeamsStrength(
-        text: String,
-        away: SportsTeam,
-        home: SportsTeam,
-        variants: TeamVariants,
-    ): TeamNameStrength = teamNameStrength(words(text), away, home, variants)
-
-    /**
-     * [namesBothTeamsStrength] on text that is already tokenized.
-     *
-     * Split out for [traceTier1], which needs the grade of a row it has had to
-     * tokenize anyway; the rule itself is unchanged and lives here now.
+     * One definition, shared by [guideHits] and [traceTier1], reading the
+     * program's cached tokens so a card never re-tokenizes a row it already saw.
      */
     private fun teamNameStrength(
         tokens: List<String>,
@@ -1737,6 +1723,8 @@ internal object SportsChannelMatcher {
          * the name when that is blank) exactly as it used to be per comparison.
          */
         private class Fact(
+            /** Position in the playlist; the name tier visits candidates in this order. */
+            val index: Int,
             /** The channel's name through the alias table and the RSN fold. */
             val canonical: String,
             /**
@@ -1885,10 +1873,10 @@ internal object SportsChannelMatcher {
             visit: (nameWords: List<String>, channel: IptvChannel) -> Unit,
         ) {
             if (tokens.isEmpty() || facts.isEmpty()) return
-            val wanted = HashSet<String>()
-            tokens.forEach { token -> byToken[token]?.forEach { wanted.add(it.channel.id) } }
-            if (wanted.isEmpty()) return
-            facts.forEach { if (it.channel.id in wanted) visit(it.nameWords, it.channel) }
+            val candidates = HashSet<Fact>()
+            tokens.forEach { token -> byToken[token]?.let(candidates::addAll) }
+            if (candidates.isEmpty()) return
+            candidates.sortedBy { it.index }.forEach { visit(it.nameWords, it.channel) }
         }
 
         private fun networkResolution(network: String): Resolution {
@@ -1930,10 +1918,11 @@ internal object SportsChannelMatcher {
                     EMPTY
                 } else {
                     ChannelIndex(
-                        channels.map { channel ->
+                        channels.mapIndexed { index, channel ->
                             val name = channel.displayName.ifBlank { channel.name }
                             val nameWords = words(name)
                             Fact(
+                                index = index,
                                 canonical = canonicalNetwork(name),
                                 nameWords = nameWords,
                                 firstWord = nameWords.firstOrNull().orEmpty(),

@@ -120,6 +120,7 @@ import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
+import com.kennyb1201.kbstream.data.player.loadMoreFromCrew
 import com.kennyb1201.kbstream.data.player.loadPlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.resolveColdPanelFill
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
@@ -149,6 +150,7 @@ import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.player.SubtitleBitmapProofs
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import com.kennyb1201.kbstream.data.tmdb.BYW_PICK_COUNT
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownSeason
@@ -1351,6 +1353,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private lateinit var bywUi: BecauseYouWatchedUi
     private var bywDismissed = false
+    private var bywWarmPlan: BywPanelPlan? = null
+    private var bywWarmIdentity: String? = null
+    private var bywWarmStarted = false
 
     // Player
     private var exoPlayer: ExoPlayer? = null
@@ -3264,6 +3269,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var castMembers: List<PlayerCastMember> = emptyList()
     private var panelData: PlayerPanelData = PlayerPanelData()
     private var panelColdFillStarted = false
+    private var panelMoreFromKey: String? = null
+    private var panelMoreFromJob: Job? = null
     /*
      * Episode count of the season being played — the season's FULL list, not
      * just the aired ones, so `nextEpisodeTarget()` (below, past the tooling's
@@ -5118,7 +5125,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         id = obj.optInt("id", 0),
                         name = obj.optString("name", ""),
                         character = obj.optString("character", "").ifBlank { null },
-                        profilePath = obj.optString("profilePath", "").ifBlank { null }
+                        profilePath = obj.optString("profilePath", "").ifBlank { null },
+                        isGuest = obj.optBoolean("isGuest", false)
                     )
                 }.filter { it.name.isNotBlank() }
             } catch (e: Exception) {
@@ -8473,6 +8481,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // source - a repeat READY for the same URL is a cache hit.
                     startChapterRead()
                     startPanelColdFillIfNeeded()
+                    startPanelMoreFromIfNeeded()
                     // A channel change reaches its first READY here: the zap is
                     // over for the viewer. Recorded before the source-ready
                     // block below, which the light path re-anchors per zap (see
@@ -16355,8 +16364,49 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // bad marker sits at 0): leave it to onPlaybackEnded instead of
         // popping the panel the moment playback starts.
         if (triggerAt <= 0L) return
+        maybeWarmBecauseYouWatched(pos, dur, triggerAt)
         if (pos < triggerAt) return
         showEndPanels()
+    }
+
+    /** Once-per-session BYW prefetch, enabled only, in-app engines only. */
+    private fun maybeWarmBecauseYouWatched(pos: Long, dur: Long, triggerAt: Long) {
+        if (bywWarmStarted || bywDismissed || isLiveChannel) return
+        if (!AppPreferences.getBecauseYouWatched(this)) return
+        if (!bywWarmDue(pos, dur, triggerAt)) return
+        bywWarmStarted = true
+        val identity = bywIdentityToken(parentId, parentType, season, episode)
+        PlaybackSessionTrace.note(
+            "byw warm started s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+        )
+        scope?.launch {
+            val plan = withContext(Dispatchers.IO) {
+                val tmdb = resolveParentTmdbId() ?: return@withContext null
+                buildBywPanelPlan(
+                    ctx = this@NativePlayerActivity,
+                    tmdbId = tmdb,
+                    mediaType = bywMediaType(parentType),
+                    title = itemName,
+                    parentId = parentId,
+                    season = season,
+                    episode = episode,
+                    kidsMaxAge = activeKidsMaxAge()
+                )
+            }
+            val current = bywIdentityToken(parentId, parentType, season, episode)
+            if (plan == null || plan.picks.isEmpty() || bywDismissed || endPanelsShown || current != identity) {
+                PlaybackSessionTrace.note(
+                    "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                )
+                return@launch
+            }
+            bywWarmPlan = plan
+            bywWarmIdentity = identity
+            PlaybackSessionTrace.note(
+                "byw warm ready s=${season ?: "-"} e=${episode ?: "-"} " +
+                    "picks=${plan.picks.size} pool=${plan.pool.size}"
+            )
+        }
     }
 
     /**
@@ -16410,6 +16460,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // A listing's own pick is never the invented jump (see
                     // [airedNextEpisodeTarget]).
                     fromListing = it != arithmeticTarget
+                )
+            }
+            if ((target != null || !AppPreferences.getBecauseYouWatched(this@NativePlayerActivity)) &&
+                bywWarmPlan != null
+            ) {
+                bywWarmPlan = null
+                bywWarmIdentity = null
+                PlaybackSessionTrace.note(
+                    "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
                 )
             }
             // The warm belongs to the END OF THE EPISODE, not to the card: it
@@ -17017,6 +17076,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         pendingNextEpisodeName = null
         pendingNextEpisodeRuntime = null
         pendingNextEpisodeOverview = null
+        val warmIdentity = bywIdentityToken(parentId, parentType, season, episode)
+        val warmPlan = bywWarmPlan
+        val warmMatches = warmPlan != null && bywWarmIdentity == warmIdentity
+        if (warmPlan != null && !warmMatches) {
+            PlaybackSessionTrace.note(
+                "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+            )
+        }
+        bywWarmPlan = null
+        bywWarmIdentity = null
         // The picks are fetched BEFORE the panel is raised.
         //
         // It used to open on the spot and fill in a few seconds later, because
@@ -17029,27 +17098,41 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val plan: BywPanelPlan = withContext(Dispatchers.IO) {
                 val tmdbId = resolveParentTmdbId()
                     ?: return@withContext BywPanelPlan(null, emptyList())
-                BywPanelPlan(
-                    // The finished title's identity, resolved with the picks: the
-                    // panel's thumbs write for it, and its IMDB flavor is the one
-                    // lookup this adds (bounded, so a slow TMDB cannot delay the
-                    // raise - see finishedTitleFor).
-                    finished = finishedTitleFor(
-                        this@NativePlayerActivity,
-                        tmdbId,
-                        bywMediaType(parentType),
-                        itemName
-                    ),
-                    picks = buildBecauseYouWatchedPicks(
-                        this@NativePlayerActivity,
-                        tmdbId,
-                        bywMediaType(parentType),
-                        // The profile's own ceiling (null on an ordinary profile):
-                        // a kids profile's credits row is held to it, exactly like
-                        // every rail behind the player.
-                        activeKidsMaxAge()
+                if (warmMatches && warmPlan != null) {
+                    BywPanelPlan(
+                        finished = finishedTitleFor(
+                            this@NativePlayerActivity,
+                            tmdbId,
+                            bywMediaType(parentType),
+                            itemName
+                        ),
+                        picks = warmPlan.picks,
+                        pool = warmPlan.pool
                     )
-                )
+                } else {
+                    val all = buildBecauseYouWatchedPicks(
+                        this@NativePlayerActivity,
+                        tmdbId,
+                        bywMediaType(parentType),
+                        activeKidsMaxAge(),
+                        episodePeople = episodePeopleFor(parentId, season, episode),
+                        takeAll = true
+                    )
+                    BywPanelPlan(
+                        // The finished title's identity, resolved with the picks: the
+                        // panel's thumbs write for it, and its IMDB flavor is the one
+                        // lookup this adds (bounded, so a slow TMDB cannot delay the
+                        // raise - see finishedTitleFor).
+                        finished = finishedTitleFor(
+                            this@NativePlayerActivity,
+                            tmdbId,
+                            bywMediaType(parentType),
+                            itemName
+                        ),
+                        picks = all.take(BYW_PICK_COUNT),
+                        pool = all.drop(BYW_PICK_COUNT)
+                    )
+                }
             }
             val picks = plan.picks
 
@@ -17058,6 +17141,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // left must not raise anything. The panel is no longer shown before
             // the fetch, so there is no on-screen state to put back either.
             if (picks.isEmpty() || bywDismissed || isFinishing || isDestroyed) {
+                if (warmMatches) {
+                    PlaybackSessionTrace.note(
+                        "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                    )
+                }
                 return@launch
             }
 
@@ -17086,6 +17174,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         "byw shown filed=true s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
                     )
                 }
+                if (warmMatches) {
+                    PlaybackSessionTrace.note(
+                        "byw warm consumed s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                    )
+                }
                 bywUi.show(itemName, plan.finished)
                 // Credits are rolling: shrink the video into the corner so the
                 // picks own the screen while the credits keep playing.
@@ -17095,6 +17188,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // panel immediately, like the External engine: build()'s posted
                 // first-card focus can lose the race to overlay/skip-prompt focus
                 // moves, and this is what makes the first OK hit the focused pill.
+                bywUi.setPool(plan.pool)
                 bywUi.build(picks)
                 bywUi.focusFirst()
             }
@@ -17930,7 +18024,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun isAnnouncedSave(reason: String): Boolean =
-        reason == "actor" || reason == "stop" || reason == "exit"
+        reason == "actor" || reason == "stop" || reason == "exit" ||
+            reason == "recommendation"
 
     private fun traceSaveBailed(reason: String, bail: String) {
         if (!isAnnouncedSave(reason)) return
@@ -19608,6 +19703,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // NOT touched here - this is about re-raising panels, nothing else.
         endPanelsShown = false
         bywDismissed = false
+        if (bywWarmPlan != null) {
+            PlaybackSessionTrace.note(
+                "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+            )
+        }
+        bywWarmPlan = null
+        bywWarmIdentity = null
+        bywWarmStarted = false
         nextUpHandoffArmed = false
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         // Auto-skip memories are per source too (spec C22): an intro stamp
@@ -20416,6 +20519,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onChromePanelRecommendationPressed(rec: PlayerPanelRecommendation) {
         val position = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
+        saveProgress(
+            reason = "recommendation",
+            fallbackPositionMs = position,
+            fallbackDurationMs = launchRuntimeMinutes?.let { it * 60_000L }
+        )
         val type = if (rec.mediaType.equals("movie", ignoreCase = true)) "movie" else "series"
         val id = "tmdb:${rec.id}"
         BywHandoff.clear(this)
@@ -20475,6 +20583,62 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             if (result.changed) {
                 panelData = result.panel
+                chrome?.notifyPanelDataUpdated()
+            }
+            startPanelMoreFromIfNeeded()
+        }
+    }
+
+    /**
+     * Runtime More From prefetch after READY / changed cold fill. Identity is
+     * captured and re-checked on landing (same guard as cold fill); an open
+     * panel defers its rebind to the next open through notifyPanelDataUpdated.
+     */
+    private fun startPanelMoreFromIfNeeded() {
+        val requestPanel = panelData
+        val requestUrl = currentUrl
+        val requestSeason = season
+        val requestEpisode = episode
+        if (requestPanel.crew.none { member ->
+                member.jobs.any {
+                    it.trim().equals("Director", ignoreCase = true) ||
+                        it.trim().equals("Writer", ignoreCase = true)
+                }
+            }
+        ) {
+            return
+        }
+        val key = buildString {
+            append(requestPanel.tmdbId ?: 0).append('|')
+            append(requestPanel.type.orEmpty()).append('|')
+            append(requestPanel.title.orEmpty()).append('|')
+            append(requestSeason ?: -1).append('|')
+            append(requestEpisode ?: -1).append('|')
+            append(requestUrl).append('|')
+            requestPanel.crew.forEach { member ->
+                append(member.id).append(':')
+                member.jobs.forEach { job ->
+                    append(job.trim().lowercase()).append(',')
+                }
+                append(';')
+            }
+        }
+        if (key == panelMoreFromKey) return
+        panelMoreFromKey = key
+        panelMoreFromJob?.cancel()
+        panelMoreFromJob = lifecycleScope.launch {
+            val result = loadMoreFromCrew(
+                repository = tmdbRepository,
+                panelData = requestPanel
+            )
+            if (requestPanel !== panelData || requestUrl != currentUrl ||
+                requestSeason != season || requestEpisode != episode
+            ) {
+                if (panelMoreFromKey == key) panelMoreFromKey = null
+                return@launch
+            }
+            if (result != panelData.moreFrom) {
+                panelData = panelData.copy(moreFrom = result)
                 chrome?.notifyPanelDataUpdated()
             }
         }

@@ -71,6 +71,42 @@ class PlayerPanelStringsTest {
     }
 
     @Test
+    fun `more from headings exist translated in every full locale`() {
+        val base = strings("values")
+        val keys = listOf(
+            "panel_more_from_director_writer" to "MORE FROM DIRECTOR & WRITER",
+            "panel_more_from_director" to "MORE FROM DIRECTOR",
+            "panel_more_from_writer" to "MORE FROM WRITER"
+        )
+        keys.forEach { (key, value) ->
+            assertEquals("en $key", value, base[key])
+        }
+        listOf("values-es", "values-de", "values-ja").forEach { locale ->
+            val translated = strings(locale)
+            keys.forEach { (key, english) ->
+                val value = translated[key]
+                assertTrue("$locale is missing $key", !value.isNullOrBlank())
+                assertFalse("$locale must translate $key", value == english)
+            }
+        }
+    }
+
+    @Test
+    fun `overlay guest labels exist in every full locale`() {
+        val expected = mapOf(
+            "values" to ("Guest" to "Guest star"),
+            "values-es" to ("Invitado" to "Estrella invitada"),
+            "values-de" to ("Gast" to "Gaststar"),
+            "values-ja" to ("ゲスト" to "ゲスト出演")
+        )
+        expected.forEach { (locale, labels) ->
+            val table = strings(locale)
+            assertEquals("$locale player_cast_guest", labels.first, table["player_cast_guest"])
+            assertEquals("$locale player_cast_guest_star", labels.second, table["player_cast_guest_star"])
+        }
+    }
+
+    @Test
     fun `panel copy carries no trademark, fictional location or scene-implied claim`() {
         val base = strings("values")
         val panelValues = base.filterKeys { it.startsWith("panel_") }.values

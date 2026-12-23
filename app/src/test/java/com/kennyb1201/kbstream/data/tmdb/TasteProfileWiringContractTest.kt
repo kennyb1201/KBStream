@@ -130,12 +130,25 @@ class TasteProfileWiringContractTest {
         }
         val reason = between(source(BLEND), "internal fun blendReason(", "/**\n * Builds one recommendation rail.")
         assertTrue(
-            "a genre-only affinity keeps the fallback reason",
-            reason.contains("return \"Similar to \$seedName\"")
+            "a genre-only affinity keeps the fallback reason kind",
+            reason.contains("BlendReason(BlendReasonKind.SIMILAR_TO, seedName)")
         )
         assertFalse(
             "and no genre label is invented anywhere in the label code",
             reason.contains("Genre"))
+        val blend = source(BLEND)
+        listOf(
+            "\"Similar to \${seedName}\"",
+            "\"Directed by",
+            "\"Written by",
+            "\"Starring",
+            "\"Similar theme"
+        ).forEach { literal ->
+            assertFalse(
+                "the blend must not bake an English reason literal: $literal",
+                blend.contains(literal)
+            )
+        }
     }
 
     @Test

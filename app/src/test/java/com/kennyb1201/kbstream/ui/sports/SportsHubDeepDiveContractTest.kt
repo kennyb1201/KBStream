@@ -230,14 +230,10 @@ class SportsHubDeepDiveContractTest {
                 "every tournament with no tier-1 question at all",
             viewModel.contains("val gamesBudget = EpgLookups(MAX_EPG_LOOKUPS)") &&
                 viewModel.contains("val tournamentsBudget = EpgLookups(MAX_EPG_LOOKUPS)") &&
-                // The trailing argument is the pass's diagnostics-only tier-1
-                // ledger (2026-10-29); the two ceilings are untouched.
-                viewModel.contains("epgCandidates(games, guideIndex, gamesBudget, tier1)") &&
-                // The tournament lookup takes the same ledger since audit
-                // finding 18 (2026-12-01); the two ceilings are untouched.
-                viewModel.contains(
-                    "epgTournamentCandidates(events, guideIndex, tournamentsBudget, tier1)"
-                )
+                // The deterministic planner claims each ceiling across both phases.
+                viewModel.contains("planEpgQuestions(") &&
+                viewModel.contains("gamesBudget = gamesBudget,") &&
+                viewModel.contains("tournamentsBudget = tournamentsBudget,")
         )
         val candidates = slice(
             viewModel,

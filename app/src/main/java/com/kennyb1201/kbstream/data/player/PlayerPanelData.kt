@@ -47,14 +47,24 @@ data class PlayerPanelReview(
     val rating: Double? = null
 )
 
-/** One More Like This / collection-part tile. */
+/** One director/writer credit line on a More From tile. */
+data class PlayerPanelMoreFromCredit(
+    val personId: Int,
+    val personName: String,
+    val isDirector: Boolean = false,
+    val isWriter: Boolean = false
+)
+
+/** One More Like This / collection-part / More From tile. */
 data class PlayerPanelRecommendation(
     val id: Int,
     val title: String,
     val mediaType: String = "movie",
     val posterUrl: String? = null,
     val year: Int? = null,
-    val rating: Double? = null
+    val rating: Double? = null,
+    /** Runtime-only credit lines for the More From band; never serialized. */
+    val credits: List<PlayerPanelMoreFromCredit> = emptyList()
 )
 
 /** Next episode block (series only). */
@@ -172,7 +182,9 @@ data class PlayerPanelData(
     val recommendations: List<PlayerPanelRecommendation> = emptyList(),
     val collectionParts: List<PlayerPanelRecommendation> = emptyList(),
     val stills: List<String> = emptyList(),
-    val episodesLeftThisSeason: Int? = null
+    val episodesLeftThisSeason: Int? = null,
+    /** Runtime-only More From band, filled after READY; never in launch JSON. */
+    val moreFrom: List<PlayerPanelRecommendation> = emptyList()
 ) {
     fun toJson(): String {
         val o = JSONObject()
@@ -547,7 +559,7 @@ private fun profileUrl(path: String?): String? {
     else "https://image.tmdb.org/t/p/w185/$clean"
 }
 
-private fun posterUrl(path: String?): String? {
+internal fun posterUrl(path: String?): String? {
     val clean = path?.trim()?.takeIf { it.isNotBlank() } ?: return null
     return if (clean.startsWith("http://") || clean.startsWith("https://")) clean
     else if (clean.startsWith("/")) "https://image.tmdb.org/t/p/w342$clean"
@@ -623,7 +635,7 @@ private fun episodeCrew(credit: EpisodeCrewCredit): PlayerPanelCrew {
     )
 }
 
-private fun yearOf(date: String?): Int? =
+internal fun yearOf(date: String?): Int? =
     date?.trim()?.take(4)?.toIntOrNull()?.takeIf { it in 1800..2200 }
 
 private fun isFutureDate(raw: String?, today: LocalDate): Boolean {

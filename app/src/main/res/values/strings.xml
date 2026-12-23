@@ -2329,6 +2329,8 @@
     <string name="player_aspect_fit">Fit</string>
     <string name="player_playback_no_video_frames_message">Playback started but no video frames are rendering%1$s. Both video surfaces (SurfaceView and TextureView) were tried on this TV. %2$sIf Dolby Vision playback is on, try setting it to Off for this file, or choose a different source — a 1080p H.264 release usually plays on any device.</string>
     <string name="player_other_sources_auto_tried">Other sources were also tried automatically.%1$s</string>
+    <string name="player_cast_guest">Guest</string>
+    <string name="player_cast_guest_star">Guest star</string>
     <string name="home_billboard_page_of">Page %1$s of %2$s</string>
     <string name="search_browse_categories_count">%1$s categories</string>
     <string name="detail_couldnt_play_trailer">Couldn\'t play trailer</string>
@@ -2400,6 +2402,9 @@
     <string name="panel_next_episode">NEXT EPISODE</string>
     <string name="panel_full_cast">FULL CAST</string>
     <string name="panel_ratings">RATINGS</string>
+    <string name="panel_more_from_director_writer">MORE FROM DIRECTOR &amp; WRITER</string>
+    <string name="panel_more_from_director">MORE FROM DIRECTOR</string>
+    <string name="panel_more_from_writer">MORE FROM WRITER</string>
     <string name="panel_more_like_this">MORE LIKE THIS</string>
     <string name="panel_collection_parts">COLLECTION</string>
     <string name="panel_stills">STILLS</string>
@@ -2442,4 +2447,24 @@
     <string name="panel_next_tomorrow">Tomorrow</string>
     <string name="panel_next_today">Today</string>
     <string name="panel_person_known_for">Known for %1$s</string>
+    <string name="byw_kicker">Because You Watched</string>
+    <string name="byw_hint">Pick a title · UP to rate · Hold OK for options · BACK to exit</string>
+    <string name="byw_this_title">This title</string>
+    <string name="byw_like">Like this title</string>
+    <string name="byw_liked">Liked — tap to remove your like</string>
+    <string name="byw_dislike">Dislike this title</string>
+    <string name="byw_disliked">Disliked — tap to remove your dislike</string>
+    <string name="byw_reason_same_series">Same series</string>
+    <string name="byw_reason_directed_by">Directed by %1$s</string>
+    <string name="byw_reason_written_by">Written by %1$s</string>
+    <string name="byw_reason_starring">Starring %1$s</string>
+    <string name="byw_reason_guest_starring">Guest starring %1$s</string>
+    <string name="byw_reason_similar_theme">Similar theme: %1$s</string>
+    <string name="byw_reason_similar_to">Similar to %1$s</string>
+    <string name="byw_talkback_play">Play %1$s, %2$s</string>
+    <string name="byw_talkback_details">Details for %1$s, %2$s</string>
+    <string name="byw_talkback_in_list">, in your list</string>
+    <string name="byw_not_interested">Not interested</string>
+    <string name="byw_more_picks">More picks</string>
+    <string name="byw_first_picks">Back to first picks</string>
 </resources>

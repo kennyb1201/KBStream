@@ -275,7 +275,8 @@ internal fun parseCastJson(raw: String?): List<PlayerCastMember> {
                 id = obj.optInt("id", 0),
                 name = obj.optString("name", ""),
                 character = obj.optString("character", "").ifBlank { null },
-                profilePath = obj.optString("profilePath", "").ifBlank { null }
+                profilePath = obj.optString("profilePath", "").ifBlank { null },
+                isGuest = obj.optBoolean("isGuest", false)
             )
         }.filter { it.name.isNotBlank() }
     } catch (e: Exception) {

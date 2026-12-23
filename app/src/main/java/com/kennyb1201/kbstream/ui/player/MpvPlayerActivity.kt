@@ -65,6 +65,7 @@ import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
+import com.kennyb1201.kbstream.data.player.loadMoreFromCrew
 import com.kennyb1201.kbstream.data.player.loadPlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.resolveColdPanelFill
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
@@ -88,6 +89,7 @@ import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import com.kennyb1201.kbstream.data.tmdb.BYW_PICK_COUNT
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownSeason
@@ -656,6 +658,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var castMembers: List<PlayerCastMember> = emptyList()
     private var panelData: PlayerPanelData = PlayerPanelData()
     private var panelColdFillStarted = false
+    private var panelMoreFromKey: String? = null
+    private var panelMoreFromJob: Job? = null
 
     /**
      * Result of a manual handoff back to ExoPlayer (see [switchToExoPlayer]).
@@ -1078,6 +1082,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var bywRow: LinearLayout? = null
     private var bywUi: BecauseYouWatchedUi? = null
     private var bywDismissed = false
+    private var bywWarmPlan: BywPanelPlan? = null
+    private var bywWarmIdentity: String? = null
+    private var bywWarmStarted = false
 
     /** True while the panel is up over a shrunk (corner) video. */
     private var creditsModeActive = false
@@ -5048,6 +5055,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // down for the rest of the session).
         hideEndPanels()
         bywDismissed = false
+        if (bywWarmPlan != null) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+            )
+        }
+        bywWarmPlan = null
+        bywWarmIdentity = null
+        bywWarmStarted = false
         fileLoaded = false
         autoSkippedSegments.clear()
         // The segment the old file's playhead was inside belongs to that file:
@@ -6112,8 +6127,50 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A clip shorter than the point would otherwise pop the panel the moment
         // playback starts: onPlaybackEnded covers that case instead.
         if (triggerAt <= 0L) return
+        maybeWarmBecauseYouWatched(position, duration, triggerAt)
         if (position < triggerAt) return
         showEndPanels()
+    }
+
+    /** Once-per-session BYW prefetch, enabled only, in-app engines only. */
+    private fun maybeWarmBecauseYouWatched(pos: Long, dur: Long, triggerAt: Long) {
+        if (bywWarmStarted || bywDismissed) return
+        if (!AppPreferences.getBecauseYouWatched(this)) return
+        if (!bywWarmDue(pos, dur, triggerAt)) return
+        bywWarmStarted = true
+        val identity = bywIdentityToken(parentId, parentType, season, episode)
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "byw warm started s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+        )
+        lifecycleScope.launch {
+            val plan = withContext(Dispatchers.IO) {
+                val tmdb = runCatchingCancellable { tmdbId() }.getOrNull()
+                    ?: return@withContext null
+                buildBywPanelPlan(
+                    ctx = this@MpvPlayerActivity,
+                    tmdbId = tmdb,
+                    mediaType = bywMediaType(parentType),
+                    title = itemName,
+                    parentId = parentId,
+                    season = season,
+                    episode = episode,
+                    kidsMaxAge = activeKidsMaxAge()
+                )
+            }
+            val current = bywIdentityToken(parentId, parentType, season, episode)
+            if (plan == null || plan.picks.isEmpty() || bywDismissed || endPanelsShown || current != identity) {
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                )
+                return@launch
+            }
+            bywWarmPlan = plan
+            bywWarmIdentity = identity
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "byw warm ready s=${season ?: "-"} e=${episode ?: "-"} " +
+                    "picks=${plan.picks.size} pool=${plan.pool.size}"
+            )
+        }
     }
 
     /**
@@ -6177,6 +6234,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 showId = parentId,
                 sessionSeason = season
             )
+            if ((target != null || !AppPreferences.getBecauseYouWatched(this@MpvPlayerActivity)) &&
+                bywWarmPlan != null
+            ) {
+                bywWarmPlan = null
+                bywWarmIdentity = null
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                )
+            }
             // The warm belongs to the END OF THE EPISODE, not to the card: it
             // runs whether or not the popup is on, so a viewer who turned the
             // card off still gets the next episode ready (and one pressed
@@ -6632,6 +6698,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (ui == null || bywDismissed) return
         // A side panel left up would keep the D-pad (see closePanelsForEndCard).
         closePanelsForEndCard()
+        val warmIdentity = bywIdentityToken(parentId, parentType, season, episode)
+        val warmPlan = bywWarmPlan
+        val warmMatches = warmPlan != null && bywWarmIdentity == warmIdentity
+        if (warmPlan != null && !warmMatches) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+            )
+        }
+        bywWarmPlan = null
+        bywWarmIdentity = null
         // The picks are fetched BEFORE the panel is raised.
         //
         // It used to open on the spot and fill in a few seconds later, because
@@ -6644,30 +6720,51 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             val plan: BywPanelPlan = withContext(Dispatchers.IO) {
                 val tmdb = runCatchingCancellable { tmdbId() }.getOrNull()
                     ?: return@withContext BywPanelPlan(null, emptyList())
-                BywPanelPlan(
-                    // The finished title's identity, resolved with the picks: the
-                    // panel's thumbs write for it, and its IMDB flavor is the one
-                    // lookup this adds (bounded - see finishedTitleFor).
-                    finished = finishedTitleFor(
-                        this@MpvPlayerActivity,
-                        tmdb,
-                        bywMediaType(parentType),
-                        itemName
-                    ),
-                    picks = buildBecauseYouWatchedPicks(
-                        this@MpvPlayerActivity,
-                        tmdb,
-                        bywMediaType(parentType),
-                        // The profile's own ceiling (null on an ordinary profile):
-                        // a kids profile's credits row is held to it, exactly like
-                        // every rail behind the player.
-                        activeKidsMaxAge()
+                if (warmMatches && warmPlan != null) {
+                    BywPanelPlan(
+                        finished = finishedTitleFor(
+                            this@MpvPlayerActivity,
+                            tmdb,
+                            bywMediaType(parentType),
+                            itemName
+                        ),
+                        picks = warmPlan.picks,
+                        pool = warmPlan.pool
                     )
-                )
+                } else {
+                    val all = buildBecauseYouWatchedPicks(
+                        this@MpvPlayerActivity,
+                        tmdb,
+                        bywMediaType(parentType),
+                        activeKidsMaxAge(),
+                        episodePeople = episodePeopleFor(parentId, season, episode),
+                        takeAll = true
+                    )
+                    BywPanelPlan(
+                        // The finished title's identity, resolved with the picks: the
+                        // panel's thumbs write for it, and its IMDB flavor is the one
+                        // lookup this adds (bounded - see finishedTitleFor).
+                        finished = finishedTitleFor(
+                            this@MpvPlayerActivity,
+                            tmdb,
+                            bywMediaType(parentType),
+                            itemName
+                        ),
+                        picks = all.take(BYW_PICK_COUNT),
+                        pool = all.drop(BYW_PICK_COUNT)
+                    )
+                }
             }
             val picks = plan.picks
 
-            if (picks.isEmpty() || bywDismissed) return@launch
+            if (picks.isEmpty() || bywDismissed) {
+                if (warmMatches) {
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "byw warm discarded s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                    )
+                }
+                return@launch
+            }
 
             withContext(Dispatchers.Main) {
                 // The panel is only ever raised for a title the session has
@@ -6694,6 +6791,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         "byw shown filed=true s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
                     )
                 }
+                if (warmMatches) {
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "byw warm consumed s=${season ?: "-"} e=${episode ?: "-"} id=$historyId"
+                    )
+                }
                 ui.show(itemName, plan.finished)
                 // The credits themselves are still rolling: shrink the video
                 // into the corner so the picks get the screen, and take the
@@ -6707,6 +6809,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // panel immediately, like the External engine: build()'s posted
                 // first-card focus can lose the race to overlay/skip-prompt focus
                 // moves, and this is what makes the first OK hit the focused pill.
+                ui.setPool(plan.pool)
                 ui.build(picks)
                 ui.focusFirst()
             }
@@ -7233,6 +7336,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun onFileLoaded(mediaTitle: String?) {
         fileLoaded = true
         startPanelColdFillIfNeeded()
+        startPanelMoreFromIfNeeded()
         // The file opened inside its budget, so the open clock and the walk's
         // patience with this source both end here (F3a).
         handler.removeCallbacks(openBudgetCheck)
@@ -7897,7 +8001,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun isAnnouncedSave(reason: String): Boolean =
-        reason == "actor" || reason == "stop" || reason == "exit"
+        reason == "actor" || reason == "stop" || reason == "exit" ||
+            reason == "recommendation"
 
     private fun traceSaveBailed(reason: String, bail: String) {
         if (!isAnnouncedSave(reason)) return
@@ -10856,6 +10961,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val type = if (rec.mediaType.equals("movie", ignoreCase = true)) "movie" else "series"
         val id = "tmdb:${rec.id}"
         surface?.setPaused(true)
+        saveProgress(
+            reason = "recommendation",
+            fallbackPositionMs = positionMs.coerceAtLeast(0L),
+            fallbackDurationMs = launchRuntimeMinutes?.let { it * 60_000L }
+        )
         BywHandoff.clear(this)
         BywHandoff.persist(
             this,
@@ -10909,6 +11019,62 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             if (result.changed) {
                 panelData = result.panel
+                chrome?.notifyPanelDataUpdated()
+            }
+            startPanelMoreFromIfNeeded()
+        }
+    }
+
+    /**
+     * Runtime More From prefetch after file open / changed cold fill. Identity
+     * is captured and re-checked on landing (same guard as cold fill); an open
+     * panel defers its rebind to the next open through notifyPanelDataUpdated.
+     */
+    private fun startPanelMoreFromIfNeeded() {
+        val requestPanel = panelData
+        val requestUrl = currentUrl
+        val requestSeason = season
+        val requestEpisode = episode
+        if (requestPanel.crew.none { member ->
+                member.jobs.any {
+                    it.trim().equals("Director", ignoreCase = true) ||
+                        it.trim().equals("Writer", ignoreCase = true)
+                }
+            }
+        ) {
+            return
+        }
+        val key = buildString {
+            append(requestPanel.tmdbId ?: 0).append('|')
+            append(requestPanel.type.orEmpty()).append('|')
+            append(requestPanel.title.orEmpty()).append('|')
+            append(requestSeason ?: -1).append('|')
+            append(requestEpisode ?: -1).append('|')
+            append(requestUrl).append('|')
+            requestPanel.crew.forEach { member ->
+                append(member.id).append(':')
+                member.jobs.forEach { job ->
+                    append(job.trim().lowercase()).append(',')
+                }
+                append(';')
+            }
+        }
+        if (key == panelMoreFromKey) return
+        panelMoreFromKey = key
+        panelMoreFromJob?.cancel()
+        panelMoreFromJob = lifecycleScope.launch {
+            val result = loadMoreFromCrew(
+                repository = tmdbRepository,
+                panelData = requestPanel
+            )
+            if (requestPanel !== panelData || requestUrl != currentUrl ||
+                requestSeason != season || requestEpisode != episode
+            ) {
+                if (panelMoreFromKey == key) panelMoreFromKey = null
+                return@launch
+            }
+            if (result != panelData.moreFrom) {
+                panelData = panelData.copy(moreFrom = result)
                 chrome?.notifyPanelDataUpdated()
             }
         }

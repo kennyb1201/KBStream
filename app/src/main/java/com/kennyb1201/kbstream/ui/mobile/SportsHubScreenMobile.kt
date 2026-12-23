@@ -185,6 +185,7 @@ fun SportsHubScreenMobile(
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val matches by viewModel.matches.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val sectionsPending by viewModel.sectionsPending.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteTeamKeys.collectAsStateWithLifecycle()
     val favoritesSection by viewModel.favoritesSection.collectAsStateWithLifecycle()
     val leagueView by viewModel.view.collectAsStateWithLifecycle()
@@ -574,7 +575,7 @@ fun SportsHubScreenMobile(
                         // wait gets its own branch, or it would announce "none
                         // of your teams are playing tomorrow" while loading
                         // (Sports M2).
-                        isLoading && section.games.isEmpty() -> SportsStatusMobile(
+                        (isLoading || sectionsPending) && section.games.isEmpty() -> SportsStatusMobile(
                             title = stringResource(R.string.sports_loading_scores),
                             message = if (selectedDay == SportsDayRules.TODAY) {
                                 stringResource(R.string.sports_fetching_todays_games)

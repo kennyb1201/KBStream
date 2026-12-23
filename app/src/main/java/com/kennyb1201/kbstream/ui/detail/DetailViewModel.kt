@@ -48,12 +48,14 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.tmdbReadParked
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.render
 import com.kennyb1201.kbstream.data.tmdb.WatchProviders
 import com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.tmdb.BlendParams
 import com.kennyb1201.kbstream.data.tmdb.BlendWatchedMode
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendationItem
 import com.kennyb1201.kbstream.ui.screensaver.DETAIL_SCREENSAVER_SIMILAR_PAGES
@@ -3441,6 +3443,7 @@ for ((metaAddon, response, error) in probeResults) {
                                     pickCount = MLT_PICK_COUNT,
                                     includeFranchise = false,
                                     watchedMode = BlendWatchedMode.DEMOTE,
+                                    browseLanguage = AppLanguage.browseFilter(app),
                                     // The profile's taste signals, so a title
                                     // this viewer thumbed down is not served
                                     // back to them on this rail. Local and
@@ -3473,7 +3476,7 @@ for ((metaAddon, response, error) in probeResults) {
                                 firstAirDate = pick.firstAirDate,
                                 voteAverage = pick.voteAverage,
                                 genreIds = pick.genreIds,
-                                reason = pick.reason
+                                reason = pick.reason?.render(app)
                             )
                         }
                         if (tmdbRepository.kidsMaxAge() != null) {

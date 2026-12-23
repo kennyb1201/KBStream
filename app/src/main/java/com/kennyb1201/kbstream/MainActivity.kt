@@ -270,6 +270,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import com.kennyb1201.kbstream.data.sports.SportsPrewarm
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -1114,6 +1115,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var addonManager: com.kennyb1201.kbstream.data.addon.AddonManager
 
+    @Inject
+    lateinit var sportsPrewarm: SportsPrewarm
+
 
     // Kids-time accumulation is driven by KidsTimeGuard's own application-level
     // ActivityLifecycleCallbacks, NOT by this Activity's onStart/onStop. The
@@ -1912,10 +1916,10 @@ fun AppRoot(
     //
     // Armed for the launch and LATCHED off the moment the content it stands in
     // front of is ready. Readiness is the normal exit; the one deliberate timer
-    // exception is the cold-open brand floor (1.6s, animation enabled), so the
+    // exception is the cold-open brand floor (2.65s, animation enabled), so the
     // entrance is actually seen; a plain launcher re-entry into the resident
-    // process gets the shorter warm greeting floor (900ms, one compressed
-    // 800ms reveal plus a brief hold). A profile pick re-arms it, since
+    // process gets the shorter warm greeting floor (1.35s, one compressed
+    // 1.25s reveal plus a brief hold). A profile pick re-arms it, since
     // choosing an identity is an entry into Home.
     val splashReducedMotion = rememberReducedMotion()
     val warmLauncherOnCreate = launcherRelaunch &&
@@ -1990,7 +1994,7 @@ fun AppRoot(
     // The two deadlines. Elapsed time is the one input that changes with no
     // state to observe - a load that never lands is exactly the case that never
     // recomposes - so arm-keyed timers mark the floor and cap rather than a
-    // ticker recomposing the shell every frame. HOME caps at 2.5s; the picker
+    // ticker recomposing the shell every frame. HOME caps at 3.4s; the picker
     // keeps the 8s failsafe.
     val splashCapMs = if (splashTarget == LaunchSplashTarget.HOME) {
         LAUNCH_SPLASH_HOME_CAP_MS
@@ -5131,6 +5135,11 @@ fun AppRoot(
         }
 
         is Screen.Guide -> {
+            // Batch E: warm the hub's local data after the guide has painted.
+            LaunchedEffect(Unit) {
+                delay(1_200L)
+                sportsPrewarm.warmInBackground()
+            }
 
             // Created on demand, like the streams picker below: the IPTV
             // ViewModel's init resolves the cached playlist (a paged read of
@@ -6526,6 +6535,7 @@ fun AppRoot(
                             put("name", member.name)
                             put("character", member.character)
                             put("profilePath", member.profilePath)
+                            put("isGuest", member.isGuest)
                         }
                         castArray.put(obj)
                     }
@@ -7164,7 +7174,7 @@ fun AppRoot(
     ) {
         LaunchSplash(
             mode = splashMode,
-            showCapsule = splashMode != LaunchSplashMode.ANIMATED_WARM || !splashReady,
+            showCapsule = !splashReady,
             onSkip = if (splashSkipInputActive) {
                 {
                     splashSkipPressed = true

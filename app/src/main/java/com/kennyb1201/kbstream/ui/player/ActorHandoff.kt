@@ -248,6 +248,7 @@ object ActorHandoff {
                                 put("name", member.name)
                                 member.character?.let { put("character", it) }
                                 member.profilePath?.let { put("profilePath", it) }
+                                put("isGuest", member.isGuest)
                             }
                         )
                     }
@@ -389,7 +390,8 @@ object ActorHandoff {
                         id = id,
                         name = member.optString("name", ""),
                         character = member.optNullableString("character"),
-                        profilePath = member.optNullableString("profilePath")
+                        profilePath = member.optNullableString("profilePath"),
+                        isGuest = member.optBoolean("isGuest", false)
                     )
                 )
             }
