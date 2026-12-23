@@ -594,10 +594,10 @@ class SportsTier1TraceTest {
     fun `the tournament lookup and the unasked returns are wired`() {
         val viewModel = flat(VIEW_MODEL)
         assertTrue(
-            "the tournament lookup takes the pass's ledger and records each ask",
-            viewModel.contains(
-                "epgTournamentCandidates(events, guideIndex, tournamentsBudget, tier1)"
-            ) && viewModel.contains("ledger.matchup( label = event.name,")
+            "the staged plan reserves an event question, and the canonical pass records its ledger row",
+            viewModel.contains("kind = EpgQuestionKind.TOURNAMENT") &&
+                viewModel.contains("byEventKey[key] = question") &&
+                viewModel.contains("ledger.matchup( label = event.name,")
         )
         assertTrue(
             "and its guide-index gate names the row it dropped, as the games path does",

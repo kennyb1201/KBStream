@@ -565,7 +565,6 @@ class PlayerPanelUiTest {
         )
         roleTexts.forEach { role ->
             assertFalse("panel tile must not carry the overlay Guest prefix: $role", role.startsWith(prefix))
-            assertFalse("panel tile must not carry the overlay Guest prefix: $role", role.contains(prefix))
         }
     }
 

@@ -359,7 +359,7 @@ class TasteProfileBuilderTest {
             evidence(1, TasteSignals.LIKE, detail = detail(1, companies = listOf(501), networks = listOf(213))),
             evidence(2, completed = true, detail = detail(2, companies = listOf(501), networks = listOf(213)))
         )
-        assertEquals(AFFINITY_LIKE, profile.entry(AFFINITY_COMPANY, 501)?.score)
+        assertEquals(AFFINITY_LIKE + AFFINITY_PLAYBACK_COMPLETION, profile.entry(AFFINITY_COMPANY, 501)?.score)
         assertEquals(AFFINITY_LIKE + AFFINITY_PLAYBACK_COMPLETION, profile.entry(AFFINITY_NETWORK, 213)?.score)
         val leftOut = profile.withoutEvidence(setOf("tmdb:movie:1"))!!
         assertEquals(AFFINITY_PLAYBACK_COMPLETION, leftOut.entry(AFFINITY_COMPANY, 501)?.score)

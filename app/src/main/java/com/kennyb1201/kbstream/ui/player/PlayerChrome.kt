@@ -2635,7 +2635,7 @@ class PlayerChrome(
         val tiles = mutableListOf<View>()
         recs.forEach { rec ->
             val creditLine = recommendationCreditLine(rec, ctx, sep)
-            val tile = LinearLayout(ctx).apply {
+            val tile = CastTileLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusable = true
                 isFocusableInTouchMode = true

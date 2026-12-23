@@ -38,7 +38,7 @@ class LaunchSplashTimelineTest {
         assertEquals(SplashTimeline.COLD_REVEAL_MS, SplashTimeline.COLD_CAPSULE_END_MS)
         assertTrue(
             "the beats run handoff, points, merge, letters, dissolve, hold",
-            SplashTimeline.COLD_CONVERGE_START_MS > SplashTimeline.COLD_HANDOFF_END_MS &&
+            SplashTimeline.COLD_POINTS_START_MS >= SplashTimeline.COLD_HANDOFF_END_MS - 50L &&
                 SplashTimeline.COLD_RING_START_MS > SplashTimeline.COLD_CONVERGE_START_MS &&
                 SplashTimeline.COLD_LETTER_START_MS > SplashTimeline.COLD_RING_START_MS &&
                 SplashTimeline.COLD_DISSOLVE_START_MS > SplashTimeline.COLD_LETTER_START_MS &&

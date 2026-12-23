@@ -353,6 +353,7 @@ class PlayerChromeCastThemeTest {
     private fun measureCastBandHeight(cast: List<PlayerCastMember>): Int {
         val layer = LayoutInflater.from(context).inflate(R.layout.player_chrome, null)
         PlayerChrome(layer, CastHost(cast)).refreshTitle()
+        layer.findViewById<View>(R.id.chrome_root).visibility = View.VISIBLE
         val width = context.resources.displayMetrics.widthPixels.coerceAtLeast(640)
         val height = context.resources.displayMetrics.heightPixels.coerceAtLeast(480)
         layer.measure(

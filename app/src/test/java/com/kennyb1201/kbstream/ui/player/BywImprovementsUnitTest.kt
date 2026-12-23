@@ -24,7 +24,7 @@ class BywImprovementsUnitTest {
     @Test
     fun `only-show-language drops known foreign and keeps unknown and matching`() {
         assertTrue(blendLanguageAllowed("en", null))
-        assertTrue(blendLanguageAllowed("es", "en"))
+        assertTrue("matching language passes", blendLanguageAllowed("es", "es"))
         assertTrue("switch off is byte-identical", blendLanguageAllowed("ja", null))
         assertTrue("unknown language passes", blendLanguageAllowed(null, "es"))
         assertTrue(blendLanguageAllowed("  ", "es"))

@@ -2119,9 +2119,8 @@ class SportsHubViewModel @Inject constructor(
         val events = sections.flatMap { it.tournaments }
         val matchKey = matchKeyOf(games, events)
         if (!subsetPass && (games.isNotEmpty() || events.isNotEmpty())) {
-            // Only a completed full pass may skip: the key is filed only by a
-            // pass whose guide stage succeeded (or had none to run); a failed
-            // guide stage FAILED nulls it instead. A cancelled pass never
+            // Only a completed full pass may skip: the key is filed only by a pass whose guide stage succeeded
+            // (or had none to run); a failed guide stage FAILED nulls it instead. A cancelled pass never
             // reaches filing because cancellation rethrows out of the pass.
             // A subset pass never files and must still paint its selected tab.
             if (matchKey == lastMatchKey &&
