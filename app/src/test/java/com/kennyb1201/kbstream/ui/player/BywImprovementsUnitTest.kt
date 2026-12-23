@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.player
 import com.kennyb1201.kbstream.data.tmdb.BlendCandidate
 import com.kennyb1201.kbstream.data.tmdb.BlendCreditRole
 import com.kennyb1201.kbstream.data.tmdb.BlendPerson
+import com.kennyb1201.kbstream.data.tmdb.BlendPick
 import com.kennyb1201.kbstream.data.tmdb.BlendReason
 import com.kennyb1201.kbstream.data.tmdb.BlendReasonKind
 import com.kennyb1201.kbstream.data.tmdb.BlendTier
@@ -36,7 +37,7 @@ class BywImprovementsUnitTest {
         val guest = BlendPerson(3, "Guest Star", BlendCreditRole.GUEST)
         val titleCast = BlendPerson(2, "Title Star", BlendCreditRole.CAST)
         val candidate = BlendCandidate(
-            pick = pick(10),
+            pick = blendPick(10),
             score = 0,
             order = 1,
             tiers = setOf(BlendTier.CREATIVES, BlendTier.KEYWORDS),
@@ -226,6 +227,13 @@ class BywImprovementsUnitTest {
         backdropUrl = null,
         logoUrl = null,
         overview = null
+    )
+
+    private fun blendPick(id: Int) = BlendPick(
+        tmdbId = id,
+        type = "movie",
+        name = "Title $id",
+        posterPath = null
     )
 
     private fun findSourceRoot(): File {
