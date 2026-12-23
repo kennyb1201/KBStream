@@ -2518,7 +2518,6 @@
     <string name="guide_on_now">Ahora</string>
     <string name="guide_ended">Terminó</string>
     <string name="guide_ending">terminando</string>
-    <string name="guide_starting_now">Empieza ahora</string>
     <string name="guide_starts_label">Empieza %1$s</string>
     <string name="guide_today">Hoy</string>
     <string name="guide_yesterday">Ayer</string>

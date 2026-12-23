@@ -2502,7 +2502,6 @@
     <string name="guide_on_now">放送中</string>
     <string name="guide_ended">終了</string>
     <string name="guide_ending">まもなく終了</string>
-    <string name="guide_starting_now">まもなく開始</string>
     <string name="guide_starts_label">%1$s に開始</string>
     <string name="guide_today">今日</string>
     <string name="guide_yesterday">昨日</string>
