@@ -452,6 +452,7 @@ fun SettingsScreenMobile(
                     onOpenBingeCatPublicLists = onOpenBingeCatPublicLists,
                     onOpenPublicLists = onOpenPublicLists,
                     onOpenProfiles = onOpenProfiles,
+                    onOpenGuideSetup = onOpenGuideSetup,
                     onOpenTorBoxFile = onOpenTorBoxFile,
                     onOpenCatalogManager = onOpenCatalogManager,
                     onOpenCatalogBuilder = onOpenCatalogBuilder,

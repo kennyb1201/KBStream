@@ -344,7 +344,7 @@ class M3uParser {
 
     private fun normalizeIdentifier(value: String): String = value.trim()
 
-    private companion object {
+    companion object {
         /** `-1` / `1.5` duration prefix of an #EXTINF body. */
         val DURATION_PREFIX = Regex("""^\s*-?\d+(?:\.\d+)?\s*""")
 
