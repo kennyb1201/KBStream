@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -580,6 +581,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         noteStillThereInteraction(this)
     }
 
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         noteStillThereInteraction(this)
         return super.dispatchKeyEvent(event)

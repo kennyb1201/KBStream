@@ -214,7 +214,7 @@ class PlayerSpecBatchesAuditContractTest {
                 PlayerPanelCast(id = 2, name = "Guest", character = "Visitor", isGuest = true)
             )
         )
-        val existing = listOf(PlayerCastMember(id = 1, name = "Regular", character = "Lead"))
+        val existing = listOf(PlayerCastMember(id = 1, name = "Regular", character = "Lead", profilePath = null))
         val rebuilt = panelBandCast(full, existing)
         assertEquals("guest leads the band", "Guest", rebuilt.first().name)
         assertTrue("guest carries its label flag", rebuilt.first().isGuest)
