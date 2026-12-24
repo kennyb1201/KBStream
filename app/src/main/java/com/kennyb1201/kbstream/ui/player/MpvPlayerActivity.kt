@@ -7371,7 +7371,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * rebuffer-downshift paths use - bounded, so a title whose whole list is
      * like this still lands on the card.
      */
-    private val noVideoCheck = Runnable {
+    private val noVideoCheck: Runnable = Runnable {
         if (!fileLoaded) {
             if (!isFinishing && !isDestroyed) {
                 handler.postDelayed(noVideoCheck, PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS)

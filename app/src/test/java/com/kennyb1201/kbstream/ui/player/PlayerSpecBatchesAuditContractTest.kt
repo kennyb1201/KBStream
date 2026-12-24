@@ -159,7 +159,7 @@ class PlayerSpecBatchesAuditContractTest {
         assertFalse("decoder refusal must not retire the cached link", decoder.contains("invalidateCachedLinkBeforeFirstFrame("))
         assertFalse("decoder refusal must not demote the add-on", decoder.contains("SourceAddonMemory.rememberFailed("))
         assertFalse("decoder refusal must not spend open budget", decoder.contains("openFailureSourcesTried +="))
-        val noVideo = between(mpv, "private val noVideoCheck = Runnable {", "private fun hideSkipPrompt()")
+        val noVideo = between(mpv, "private val noVideoCheck: Runnable = Runnable {", "private fun hideSkipPrompt()")
         assertTrue(
             "slow or paused starts re-arm instead of a one-shot verdict",
             noVideo.contains("if (!progressed) {") &&
