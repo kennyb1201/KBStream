@@ -160,6 +160,9 @@ class BatchO2StringsContractTest {
                 "ui/mobile/SettingsScreenMobile.kt" -> listOf(
                     "text = \"\$label (\$code)\""
                 )
+                "ui/mobile/GuideGridMobileView.kt" -> listOf(
+                    "text = \"★\""
+                )
                 else -> null
             }
             if (allowed != null) {

@@ -2339,15 +2339,12 @@
     <string name="search_sort_oldest">古い順</string>
     <string name="search_hide_watched">視聴済みを非表示</string>
     <plurals name="search_movie_count">
-        <item quantity="one">%1$d 本の映画</item>
         <item quantity="other">%1$d 本の映画</item>
     </plurals>
     <plurals name="search_series_count">
-        <item quantity="one">%1$d 本のシリーズ</item>
         <item quantity="other">%1$d 本のシリーズ</item>
     </plurals>
     <plurals name="search_title_count">
-        <item quantity="one">%1$d 件のタイトル</item>
         <item quantity="other">%1$d 件のタイトル</item>
     </plurals>
     <string name="search_showing_title_count">%1$d / %2$d 件のタイトルを表示</string>
@@ -2355,23 +2352,18 @@
     <string name="search_titles_empty_movies">一致する映画はありません。</string>
     <string name="search_titles_empty_series">一致するシリーズはありません。</string>
     <plurals name="search_addon_count">
-        <item quantity="one">アドオンから %1$d 件</item>
         <item quantity="other">アドオンから %1$d 件</item>
     </plurals>
     <plurals name="search_actor_count">
-        <item quantity="one">%1$d 人の俳優</item>
         <item quantity="other">%1$d 人の俳優</item>
     </plurals>
     <plurals name="search_collection_count">
-        <item quantity="one">%1$d 件のコレクション</item>
         <item quantity="other">%1$d 件のコレクション</item>
     </plurals>
     <plurals name="search_studio_count">
-        <item quantity="one">%1$d 件のスタジオ</item>
         <item quantity="other">%1$d 件のスタジオ</item>
     </plurals>
     <plurals name="search_keyword_count">
-        <item quantity="one">%1$d 件のキーワード</item>
         <item quantity="other">%1$d 件のキーワード</item>
     </plurals>
     <string name="browse_recently_opened">最近開いた項目</string>

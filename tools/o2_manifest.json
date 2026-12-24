@@ -3,12 +3,12 @@
   "detector": "named-text-label-title-placeholder-contentDescription-multilineText-v2",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 99,
+    "candidates": 92,
     "by_category": {
-      "ALLOWLIST": 99
+      "ALLOWLIST": 92
     },
-    "files_with_candidates": 37,
-    "unique_copy_groups": 76,
+    "files_with_candidates": 36,
+    "unique_copy_groups": 69,
     "collapsed_duplicates": 23,
     "duplicate_groups": 0,
     "ambiguous": 0
@@ -30,13 +30,6 @@
       "count": 8,
       "by_category": {
         "ALLOWLIST": 8
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "count": 7,
-      "by_category": {
-        "ALLOWLIST": 7
       }
     },
     {
@@ -65,6 +58,13 @@
       "count": 5,
       "by_category": {
         "ALLOWLIST": 5
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
+      "count": 4,
+      "by_category": {
+        "ALLOWLIST": 4
       }
     },
     {
@@ -114,13 +114,6 @@
       "count": 2,
       "by_category": {
         "ALLOWLIST": 2
-      }
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
-      "count": 4,
-      "by_category": {
-        "ALLOWLIST": 4
       }
     },
     {
@@ -281,7 +274,7 @@
   "sites": [
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/MainActivity.kt",
-      "line": 7375,
+      "line": 7465,
       "shape": "named:placeholder",
       "literal": "••••",
       "category": "ALLOWLIST",
@@ -409,7 +402,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/actor/ActorScreen.kt",
-      "line": 457,
+      "line": 458,
       "shape": "named:label",
       "literal": "actor-glide",
       "category": "ALLOWLIST",
@@ -417,7 +410,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/actor/ActorScreen.kt",
-      "line": 460,
+      "line": 461,
       "shape": "named:label",
       "literal": "actor-glide",
       "category": "ALLOWLIST",
@@ -425,7 +418,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 260,
+      "line": 262,
       "shape": "named:label",
       "literal": "collection-glide",
       "category": "ALLOWLIST",
@@ -433,7 +426,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
-      "line": 263,
+      "line": 265,
       "shape": "named:label",
       "literal": "collection-glide",
       "category": "ALLOWLIST",
@@ -465,7 +458,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/KBChoiceChip.kt",
-      "line": 64,
+      "line": 66,
       "shape": "named:label",
       "literal": "kbChoiceChipScale",
       "category": "ALLOWLIST",
@@ -489,7 +482,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/KBSwitch.kt",
-      "line": 40,
+      "line": 44,
       "shape": "named:label",
       "literal": "kbSwitchThumb",
       "category": "ALLOWLIST",
@@ -497,7 +490,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
-      "line": 823,
+      "line": 1084,
       "shape": "named:label",
       "literal": "launchSplash",
       "category": "ALLOWLIST",
@@ -505,7 +498,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
-      "line": 831,
+      "line": 1095,
       "shape": "named:label",
       "literal": "launchSplashPulse",
       "category": "ALLOWLIST",
@@ -513,7 +506,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
-      "line": 873,
+      "line": 1109,
       "shape": "named:label",
       "literal": "launchSplashShimmer",
       "category": "ALLOWLIST",
@@ -521,7 +514,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/components/LaunchSplash.kt",
-      "line": 884,
+      "line": 1120,
       "shape": "named:label",
       "literal": "launchSplashShimmerAngle",
       "category": "ALLOWLIST",
@@ -537,7 +530,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 322,
+      "line": 329,
       "shape": "named:label",
       "literal": "decade-glide",
       "category": "ALLOWLIST",
@@ -545,71 +538,15 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
-      "line": 325,
+      "line": 332,
       "shape": "named:label",
       "literal": "decade-glide",
       "category": "ALLOWLIST",
       "reason": "internal animation/trace/sync label"
     },
     {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 105,
-      "shape": "named:title",
-      "literal": "Backdrop",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 130,
-      "shape": "named:title",
-      "literal": "Poster",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 145,
-      "shape": "named:title",
-      "literal": "Banner",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 162,
-      "shape": "named:title",
-      "literal": "Thumb",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 172,
-      "shape": "named:title",
-      "literal": "Clearart",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 182,
-      "shape": "named:title",
-      "literal": "Character Art",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
-      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailMediaArt.kt",
-      "line": 192,
-      "shape": "named:title",
-      "literal": "Disc Art",
-      "category": "ALLOWLIST",
-      "reason": "media art card title data"
-    },
-    {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-      "line": 335,
+      "line": 337,
       "shape": "named:title",
       "literal": "$displayName S$season E${episode.episodeNumber}$epSuffix",
       "category": "ALLOWLIST",
@@ -617,7 +554,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-      "line": 2034,
+      "line": 2061,
       "shape": "named:label",
       "literal": "detail",
       "category": "ALLOWLIST",
@@ -625,7 +562,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-      "line": 2036,
+      "line": 2063,
       "shape": "named:label",
       "literal": "detail",
       "category": "ALLOWLIST",
@@ -633,7 +570,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-      "line": 11803,
+      "line": 11876,
       "shape": "named:label",
       "literal": "castImageScale",
       "category": "ALLOWLIST",
@@ -641,7 +578,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-      "line": 13894,
+      "line": 13909,
       "shape": "named:label",
       "literal": "detail-glide",
       "category": "ALLOWLIST",
@@ -649,7 +586,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
-      "line": 13897,
+      "line": 13912,
       "shape": "named:label",
       "literal": "detail-glide",
       "category": "ALLOWLIST",
@@ -657,7 +594,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt",
-      "line": 3592,
+      "line": 3767,
       "shape": "named:label",
       "literal": "detail.load",
       "category": "ALLOWLIST",
@@ -681,7 +618,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 6665,
+      "line": 6700,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -689,7 +626,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
-      "line": 6707,
+      "line": 6742,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -705,7 +642,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 20670,
+      "line": 20987,
       "shape": "named:label",
       "literal": "home.pinnedVerdicts",
       "category": "ALLOWLIST",
@@ -713,7 +650,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21212,
+      "line": 21530,
       "shape": "named:title",
       "literal": "Latest Digital Releases",
       "category": "ALLOWLIST",
@@ -721,7 +658,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21223,
+      "line": 21541,
       "shape": "named:title",
       "literal": "Airing Now",
       "category": "ALLOWLIST",
@@ -729,7 +666,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21230,
+      "line": 21548,
       "shape": "named:title",
       "literal": "Trending This Week",
       "category": "ALLOWLIST",
@@ -737,7 +674,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21237,
+      "line": 21555,
       "shape": "named:title",
       "literal": "Popular Movies",
       "category": "ALLOWLIST",
@@ -745,7 +682,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21245,
+      "line": 21563,
       "shape": "named:title",
       "literal": "Popular Shows",
       "category": "ALLOWLIST",
@@ -753,7 +690,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21253,
+      "line": 21571,
       "shape": "named:title",
       "literal": "Top Rated Movies",
       "category": "ALLOWLIST",
@@ -761,7 +698,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/home/HomeViewModel.kt",
-      "line": 21265,
+      "line": 21583,
       "shape": "named:title",
       "literal": "Top Rated Shows",
       "category": "ALLOWLIST",
@@ -785,7 +722,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt",
-      "line": 499,
+      "line": 513,
       "shape": "named:label",
       "literal": "guide",
       "category": "ALLOWLIST",
@@ -793,7 +730,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt",
-      "line": 500,
+      "line": 514,
       "shape": "named:label",
       "literal": "guide",
       "category": "ALLOWLIST",
@@ -801,7 +738,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt",
-      "line": 2937,
+      "line": 3044,
       "shape": "named:label",
       "literal": "gridCellFill",
       "category": "ALLOWLIST",
@@ -809,7 +746,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt",
-      "line": 308,
+      "line": 321,
       "shape": "named:label",
       "literal": "guide",
       "category": "ALLOWLIST",
@@ -825,7 +762,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1937,
+      "line": 2372,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",
@@ -833,7 +770,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1939,
+      "line": 2374,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",
@@ -841,7 +778,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1953,
+      "line": 2388,
       "shape": "named:label",
       "literal": "library-glide",
       "category": "ALLOWLIST",
@@ -849,7 +786,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 1956,
+      "line": 2391,
       "shape": "named:label",
       "literal": "library-glide",
       "category": "ALLOWLIST",
@@ -857,7 +794,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
-      "line": 2413,
+      "line": 2896,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",
@@ -865,7 +802,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt",
-      "line": 242,
+      "line": 243,
       "shape": "named:label",
       "literal": "catalog",
       "category": "ALLOWLIST",
@@ -873,7 +810,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/GuideScreenMobile.kt",
-      "line": 756,
+      "line": 848,
       "shape": "named:label",
       "literal": "guide",
       "category": "ALLOWLIST",
@@ -881,7 +818,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-      "line": 335,
+      "line": 341,
       "shape": "named:label",
       "literal": "home",
       "category": "ALLOWLIST",
@@ -889,7 +826,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt",
-      "line": 2362,
+      "line": 2556,
       "shape": "named:text",
       "literal": "KBSTREAM",
       "category": "ALLOWLIST",
@@ -897,7 +834,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
-      "line": 209,
+      "line": 222,
       "shape": "named:label",
       "literal": "library",
       "category": "ALLOWLIST",
@@ -937,7 +874,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt",
-      "line": 4925,
+      "line": 4979,
       "shape": "named:label",
       "literal": "-0.5",
       "category": "ALLOWLIST",
@@ -945,7 +882,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt",
-      "line": 4939,
+      "line": 4993,
       "shape": "named:label",
       "literal": "+0.5",
       "category": "ALLOWLIST",
@@ -953,7 +890,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 428,
+      "line": 459,
       "shape": "named:label",
       "literal": "search-glide",
       "category": "ALLOWLIST",
@@ -961,7 +898,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
-      "line": 431,
+      "line": 462,
       "shape": "named:label",
       "literal": "search-glide",
       "category": "ALLOWLIST",
@@ -969,7 +906,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 1250,
+      "line": 1253,
       "shape": "named:label",
       "literal": "settings",
       "category": "ALLOWLIST",
@@ -977,7 +914,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6070,
+      "line": 6092,
       "shape": "named:label",
       "literal": "settings-list-glide",
       "category": "ALLOWLIST",
@@ -985,7 +922,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6073,
+      "line": 6095,
       "shape": "named:label",
       "literal": "settings-list-glide",
       "category": "ALLOWLIST",
@@ -993,7 +930,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6121,
+      "line": 6143,
       "shape": "named:label",
       "literal": "settings",
       "category": "ALLOWLIST",
@@ -1001,7 +938,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6152,
+      "line": 6174,
       "shape": "named:label",
       "literal": "settings-glide",
       "category": "ALLOWLIST",
@@ -1009,7 +946,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
-      "line": 6155,
+      "line": 6177,
       "shape": "named:label",
       "literal": "settings-glide",
       "category": "ALLOWLIST",
@@ -1017,7 +954,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
-      "line": 319,
+      "line": 327,
       "shape": "named:label",
       "literal": "studio-glide",
       "category": "ALLOWLIST",
@@ -1025,7 +962,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
-      "line": 322,
+      "line": 330,
       "shape": "named:label",
       "literal": "studio-glide",
       "category": "ALLOWLIST",
@@ -1033,7 +970,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt",
-      "line": 313,
+      "line": 328,
       "shape": "named:label",
       "literal": "tag-glide",
       "category": "ALLOWLIST",
@@ -1041,7 +978,7 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/tag/TagScreen.kt",
-      "line": 316,
+      "line": 331,
       "shape": "named:label",
       "literal": "tag-glide",
       "category": "ALLOWLIST",

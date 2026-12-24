@@ -5648,7 +5648,7 @@ private fun HiddenMoveButton(
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
                     disabled()
-                    contentDescription = "$spoken · $unavailable"
+                    contentDescription = listOf(spoken, unavailable).joinToString(" · ")
                 }
                 .padding(horizontal = 8.dp, vertical = 7.dp)
         ) {

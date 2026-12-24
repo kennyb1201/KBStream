@@ -211,7 +211,7 @@ internal fun parseSearchQuery(raw: String): ParsedSearchQuery {
 /** Accent-folded, lowercased name so es/de accented titles sort with their letter. */
 internal fun foldSearchName(name: String): String {
     val normalized = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
-    return normalized.replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
+    return normalized.replace(Regex("[\\u0300-\\u036f]+"), "").lowercase(java.util.Locale.ROOT)
 }
 
 /**

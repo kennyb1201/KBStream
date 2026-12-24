@@ -641,7 +641,7 @@ private fun foldDiacritics(value: String): String =
     Normalizer.normalize(value, Normalizer.Form.NFD)
         .replace(COMBINING_MARKS, "")
 
-private val COMBINING_MARKS = Regex("""\p{M}+""")
+private val COMBINING_MARKS = Regex("[\\u0300-\\u036f]+")
 private val CHANNEL_QUALIFIERS = Regex(
     """\b(hd|uhd|fhd|sd|4k|1080p|720p|hevc|h265|h264|hdr|aac|fps|usa|us|uk|ca|au)\b"""
 )
