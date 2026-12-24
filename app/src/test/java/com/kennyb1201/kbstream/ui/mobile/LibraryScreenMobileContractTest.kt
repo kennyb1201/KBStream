@@ -182,7 +182,7 @@ class LibraryScreenMobileContractTest {
             "each filter states its own empty case, and the watchlist's comes " +
                 "from the one shared sentence the TV pane draws (waiting, " +
                 "unreachable, not connected, genuinely empty)",
-            mobile.contains("libraryWatchlistEmptyText(") &&
+            mobile.contains("libraryWatchlistEmptyTextLocalized(") &&
                 mobile.contains("failed = state.failedRemotes")
         )
     }
@@ -236,7 +236,7 @@ class LibraryScreenMobileContractTest {
         assertTrue(
             "the press opens a confirmation, never the delete itself",
             mobile.contains("Dialog(onDismissRequest = { listPendingDelete = null })") &&
-                mobile.contains("title = list.removeConfirmTitle") &&
+                mobile.contains("title = libraryRemoveConfirmTitleLocalized(list)") &&
                 wording.contains("\"Delete list?\"") &&
                 mobile.contains("viewModel.deleteLocalList(list.id)")
         )
@@ -278,7 +278,7 @@ class LibraryScreenMobileContractTest {
         // local list keeps exactly the behaviour it had.
         assertTrue(
             "each chip is named by the same wording the TV rail uses",
-            field.contains("label = ListControlWording.createSourceLabel(source)")
+            field.contains("label = libraryCreateSourceLabelLocalized(source)")
         )
         assertTrue(
             "the chip press moves the choice the field sends",
@@ -430,7 +430,7 @@ class LibraryScreenMobileContractTest {
             "a tracker row can carry only a title and a poster - it has no " +
                 "detail page, and the tap reports that",
             mobile.contains("val navigationId = item.navigationId") &&
-                mobile.contains("notice = \"No details page for") &&
+                mobile.contains("notice = libraryResources.getString(R.string.library_no_details_page,") &&
                 mobile.contains("if (navigationId == null)")
         )
     }

@@ -167,13 +167,9 @@ class LibraryProductionHostWalkTest {
         composeRule.composeProductionHost(state, actions, calendar = calendar)
         composeRule.awaitFocusedTag("library-filter-CALENDAR")
         composeRule.press(Key.DirectionDown)
-        composeRule.awaitFocusedTag("library-sort-${LibrarySort.ADDED.name}")
-        composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-calendar-day-$selectedDay")
         composeRule.press(Key.DirectionUp)
         composeRule.awaitFocusedTag("library-calendar-chip")
-        composeRule.press(Key.DirectionUp)
-        composeRule.awaitFocusedTag("library-sort-${LibrarySort.ADDED.name}")
         composeRule.press(Key.DirectionUp)
         composeRule.awaitFocusedTag("library-filter-CALENDAR")
     }
@@ -666,7 +662,11 @@ class LibraryProductionHostWalkTest {
             val current = state.value
             state.value = current.copy(
                 sort = sort,
-                sortAscending = if (current.sort == sort) !current.sortAscending else false
+                sortAscending = if (current.sort == sort) {
+                    !current.sortAscending
+                } else {
+                    sort == LibrarySort.TITLE
+                }
             )
         }
         override fun selectList(list: LibraryList?) {

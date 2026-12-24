@@ -41,17 +41,21 @@ class BatchDFifthSweepContractTest {
         assertTrue(vm.contains("SearchRunTrace.onTitlesPublished(partialMerged.size)"))
         assertTrue(vm.contains("val personJob = async {"))
         assertTrue(vm.contains("sideRails.joinAll()"))
-        assertTrue(vm.contains("_results.value = emptyList()\n            _actorResults.value = emptyList()"))
-        assertTrue(tv.contains("if (isLoading && totalCount == 0) {"))
+        assertTrue(
+            Regex(
+                "_results\\.value = emptyList\\(\\)[\\s\\S]{0,160}_actorResults\\.value = emptyList\\(\\)"
+            ).containsMatchIn(vm)
+        )
+        assertTrue(tv.contains("if (searching && totalCount == 0) {"))
         assertTrue(tv.contains("if (results.isNotEmpty() || titlesAvailable > 0) {"))
         assertTrue(tv.contains("if (collectionResults.isNotEmpty()) {"))
         assertTrue(tv.contains("if (actorResults.isNotEmpty()) {"))
-        assertTrue(mobile.contains("if (isLoading && totalCount == 0) {"))
+        assertTrue(mobile.contains("if (searching && totalCount == 0) {"))
         assertTrue(mobile.contains("if (results.isNotEmpty() || titlesAvailable > 0) {"))
         assertTrue(mobile.contains("if (collectionResults.isNotEmpty()) {"))
         assertTrue(mobile.contains("if (actorResults.isNotEmpty()) {"))
-        assertTrue(tv.contains("if (!isLoading && searchError == null && query.isNotBlank() && totalCount == 0)"))
-        assertTrue(mobile.contains("if (!isLoading && searchError == null && query.isNotBlank() && totalCount == 0)"))
+        assertTrue(tv.contains("if (!searching && searchError == null && query.isNotBlank() && totalCount == 0)"))
+        assertTrue(mobile.contains("if (!searching && searchError == null && query.isNotBlank() && totalCount == 0)"))
     }
 
     @Test

@@ -226,10 +226,11 @@ internal class LibraryStripFocus(
 /**
  * The painted TV Library strip: filter row, optional type row, sort row.
  *
- * Painted order is the chain order: Down on filter enters type (or sort on
- * CALENDAR), Down on type enters sort, Up reverses it, and Down from sort is
- * handed to the host (which addresses the grid first visible card or the
- * Calendar/Lists pane landing node). Every vertical press is consumed here so
+ * Painted order is the chain order: Down on filter enters type (or the pane
+ * on CALENDAR, which paints no sort row), Down on type enters sort, Up
+ * reverses it, and Down from sort is handed to the host (which addresses the
+ * grid first visible card or the Calendar/Lists pane landing node). Every
+ * vertical press is consumed here so
  * a retrying landing never falls through to geometric search or the root
  * restorer. Chip visuals are [LibraryFilterChip]'s, unchanged; each chip also
  * carries a stable test tag for the D-pad walk test.
@@ -277,7 +278,7 @@ internal fun LibraryFocusStrip(
                     .fillMaxWidth()
                     .focusGroup()
                     .focusRestorer()
-                    // Painted chain filter -> type (CALENDAR: -> sort). The
+                    // Painted chain filter -> type (CALENDAR: -> day). The
                     // press is consumed whether the landing chip is attached
                     // now or still being retried.
                     .onPreviewKeyEvent { event ->
@@ -1247,9 +1248,13 @@ internal fun LibraryScreenContent(
                     focusRequestSignal = calendarFocusSignal,
                     sort = state.sort,
                     focusObservation = focusObservation,
-                    sortRequester = sortLandingRequester,
+                    // CALENDAR paints no sort row (Batch A5), so the pane falls
+                    // back to the filter chip when its day cannot land.
+                    sortRequester = topFocusRequester,
                     landingGeneration = { focusLandingGeneration },
-                    onUpToSort = { moveToSortChip() }
+                    onUpToSort = {
+                        scope.launch { stripFocus.landOnFilterChip(state.filter) }
+                    }
                 )
                 if (calendarPane != null) {
                     calendarPane(slot)

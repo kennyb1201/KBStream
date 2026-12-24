@@ -295,7 +295,7 @@ class LibraryTypeFilterContractTest {
         )
         assertTrue(
             "TV: the open list ranks it below loading and a failed read",
-            tv.indexOf("listLoading -> \"Loading list…\"") in 0 until
+            tv.indexOf("listLoading -> stringResource(R.string.library_loading_list)") in 0 until
                 tv.indexOf("typeEmptyText != null -> typeEmptyText") &&
                 tv.indexOf("listReadFailed ->") in 0 until
                 tv.indexOf("typeEmptyText != null -> typeEmptyText")
@@ -306,7 +306,7 @@ class LibraryTypeFilterContractTest {
             "phone: the same lookup and the same precedence",
             phone.contains("if (state.filter in state.typeFilterEmptied) {") &&
                 phone.contains("typeEmptyText = typeEmptyText") &&
-                phone.indexOf("state.listLoading -> \"Loading list…\"") in 0 until
+                phone.indexOf("state.listLoading -> stringResource(R.string.library_loading_list)") in 0 until
                 phone.indexOf("typeEmptyText != null -> typeEmptyText") &&
                 phone.indexOf("state.listReadFailed ->") in 0 until
                 phone.indexOf("typeEmptyText != null -> typeEmptyText")

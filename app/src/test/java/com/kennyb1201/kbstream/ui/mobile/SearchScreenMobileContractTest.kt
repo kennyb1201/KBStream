@@ -221,8 +221,8 @@ class SearchScreenMobileContractTest {
         assertTrue(
             "while the raw total still decides every match/empty-state gate: the " +
                 "browser, and the no-matches card",
-            mobile.contains("(!isLoading && totalCount == 0 && searchError == null)") &&
-                mobile.contains("query.isNotBlank() && totalCount == 0")
+            mobile.contains("if (searching && totalCount == 0) {") &&
+                mobile.contains("!searching && searchError == null && query.isNotBlank() && totalCount == 0")
         )
     }
 

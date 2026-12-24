@@ -178,8 +178,11 @@ class LibraryHomeRailsContractTest {
         assertTrue(
             "and opening one shows the rows the WATCHLIST filter already merged",
             squash(viewModel).contains(
-                "return canonicalWatchlist.filter { it.source == list.source }"
-            )
+                "canonicalWatchlist.filter { it.source == list.source }"
+            ) &&
+                squash(viewModel).contains(
+                    "it.source == LibrarySource.BINGECAT_WATCHLIST ||"
+                )
         )
     }
 
@@ -195,12 +198,18 @@ class LibraryHomeRailsContractTest {
             // 2026-11-21: the branch serves the STORED snapshot first and only
             // blocks on a read when this device has nothing stored.
             "LibrarySource.BINGECAT_WATCHLIST" to
-                "(repository.cachedSnapshot() ?: repository.snapshot())?.watchlist",
+                "snapshot?.watchlist.orEmpty().map { row ->",
             "LibrarySource.SIMKL_WATCHLIST" to
                 "SimklRepository.getInstance(context).getWatchlistItems()"
         ).forEach { (branch, call) ->
             assertTrue("$branch must load its own rows, found no $call", store.contains(call))
         }
+        assertTrue(
+            "the BingeCat watchlist serves the stored snapshot first, falling back to a read",
+            store.contains("val cached = repository.cachedSnapshot()") &&
+                store.contains("val snapshot = cached?.takeIf { it.listsComplete }") &&
+                store.contains("repository.snapshot()")
+        )
         assertTrue(
             "a Trakt pin is read by the path its id names, not always as the " +
                 "account's own list - a liked PUBLIC list is pinned by its numeric " +

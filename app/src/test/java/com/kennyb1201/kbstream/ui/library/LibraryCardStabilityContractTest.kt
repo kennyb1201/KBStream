@@ -52,7 +52,7 @@ class LibraryCardStabilityContractTest {
         assertTrue(
             "the click is remembered on the item, its card key and its " +
                 "position - the three things the record and the navigation use",
-            grid.contains("val cardClick = remember(item, cardKey, index) {")
+            grid.contains("val cardClick = remember(item, cardKey, index, noDetailsText) {")
         )
         assertTrue(
             "and the handler is read through rememberUpdatedState, because the " +

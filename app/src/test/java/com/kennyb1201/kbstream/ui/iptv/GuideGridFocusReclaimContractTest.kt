@@ -67,9 +67,9 @@ class GuideGridFocusReclaimContractTest {
                 header.contains("onButtonFocusGain()")
         )
         assertTrue(
-            "C1b: and every one of the five buttons carries it, so whichever " +
+            "C1b: and every one of the six buttons carries it, so whichever " +
                 "button takes the D-pad is the one that reports",
-            header.countOccurrences(".then(buttonGain)") == 5
+            header.countOccurrences(".then(buttonGain)") == 6
         )
         assertTrue(
             "C1b2: a walk between two buttons is still not a gain - the row " +

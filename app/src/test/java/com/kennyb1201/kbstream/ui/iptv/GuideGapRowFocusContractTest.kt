@@ -169,7 +169,8 @@ class GuideGapRowFocusContractTest {
         assertTrue(
             "and a source whose guide imported nothing contributes nothing " +
                 "instead of failing the whole lineup - the blank row, not an error",
-            repository.contains("if (snapshot.guideChannels.isEmpty())")
+            repository.contains("!dao.hasChannelsForSource(url)") &&
+                repository.contains("mapsByUrl[url] = buildAliasMaps(rows)")
         )
         assertTrue(
             "a negative match is persisted under the guide-set key, so an " +

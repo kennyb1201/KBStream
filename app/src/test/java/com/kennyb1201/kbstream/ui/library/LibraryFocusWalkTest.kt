@@ -73,7 +73,7 @@ import org.robolectric.annotation.Config
  *
  * Walks cover ALL / MY LIST / WATCHLIST (entry -> type -> sort -> first card ->
  * next row -> back up), LISTS (entry -> type -> sort -> rail -> grid -> back),
- * CALENDAR (entry -> sort -> selected day -> header -> back), and an empty grid
+ * CALENDAR (entry -> selected day -> header -> back), and an empty grid
  * whose sort Down stays on the sort chip even after items arrive.
  */
 @RunWith(AndroidJUnit4::class)
@@ -162,7 +162,7 @@ class LibraryFocusWalkTest {
     }
 
     @Test
-    fun `CALENDAR sort Down enters the pane and Up from the pane top walks back`() {
+    fun `CALENDAR filter Down enters the pane and Up from the pane top walks back`() {
         val month = YearMonth.now()
         // The first of the month is always in the calendar grid's top row, so
         // one Up reaches the header controls above it.
@@ -182,13 +182,9 @@ class LibraryFocusWalkTest {
         }
         composeRule.landInitialFocus(focus, "library-filter-CALENDAR")
         composeRule.press(Key.DirectionDown)
-        composeRule.awaitFocusedTag("library-sort-${LibrarySort.ADDED.name}")
-        composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-calendar-day-$selectedDay")
         composeRule.press(Key.DirectionUp)
         composeRule.awaitFocusedTag("library-calendar-chip")
-        composeRule.press(Key.DirectionUp)
-        composeRule.awaitFocusedTag("library-sort-${LibrarySort.ADDED.name}")
         composeRule.press(Key.DirectionUp)
         composeRule.awaitFocusedTag("library-filter-CALENDAR")
     }
@@ -392,6 +388,9 @@ private fun LibraryWalkHost(
     val returnToSort: () -> Unit = {
         scope.launch { stripFocus.landOnSortChip(state.sort) }
     }
+    val returnToFilter: () -> Unit = {
+        scope.launch { stripFocus.landOnFilterChip(state.filter) }
+    }
     CompositionLocalProvider(
         LocalPosterMenuHost provides rememberPosterMenuHostState()
     ) {
@@ -493,7 +492,7 @@ private fun LibraryWalkHost(
                     .weight(1f)
                     .fillMaxWidth(),
                 focusRequestSignal = calendarFocusSignal,
-                onUpToSort = returnToSort
+                onUpToSort = returnToFilter
             )
             LibraryFilter.LISTS -> Box(
                 modifier = Modifier

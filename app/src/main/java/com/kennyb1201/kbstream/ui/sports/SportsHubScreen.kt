@@ -6580,6 +6580,15 @@ private fun FavoritesManagerDialog(
                     color = KBTextLo
                 )
             } else {
+                val density = LocalDensity.current
+                val favoritesLanding = remember(density) {
+                    SportsCardBringIntoViewSpec(
+                        insetPx = with(density) { KBFocusRowInset.toPx() },
+                        glowPx = with(density) { KBFocusGlow.toPx() },
+                        focusedScale = KBFocusRow
+                    )
+                }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides favoritesLanding) {
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -6611,6 +6620,7 @@ private fun FavoritesManagerDialog(
                         }
                     }
                 }
+                }
             }
             KBButton(label = stringResource(R.string.action_done), onClick = onClose)
         }
@@ -6634,6 +6644,15 @@ private fun RemindersDialog(
                     color = KBTextLo
                 )
             } else {
+                val density = LocalDensity.current
+                val remindersLanding = remember(density) {
+                    SportsCardBringIntoViewSpec(
+                        insetPx = with(density) { KBFocusRowInset.toPx() },
+                        glowPx = with(density) { KBFocusGlow.toPx() },
+                        focusedScale = KBFocusRow
+                    )
+                }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides remindersLanding) {
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -6661,6 +6680,7 @@ private fun RemindersDialog(
                             )
                         }
                     }
+                }
                 }
             }
             KBButton(label = stringResource(R.string.action_done), onClick = onClose)

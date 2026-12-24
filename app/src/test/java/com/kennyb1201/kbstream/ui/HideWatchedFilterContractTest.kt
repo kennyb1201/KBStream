@@ -209,7 +209,9 @@ class HideWatchedFilterContractTest {
             assertTrue(
                 "$path: the hidden-titles pass and the chip's pass have to be separate, " +
                     "or F5 cannot tell which filter emptied the page",
-                screen.contains("val sectionsUnwatched = remember(sectionsCross")
+                Regex(
+                    "val sectionsUnwatched = remember\\(sections(?:Cross|Raw)?[^)]*resolvedIds, hiddenTitleKeys\\)"
+                ).containsMatchIn(screen)
             )
             assertTrue(
                 "$path: the chip's pass has to run over that copy",

@@ -196,8 +196,9 @@ class SearchCollectionsKidsFilterTest {
                 "network/service hits now share that publish, so a network name is not " +
                 "vetted either (it is the same judgement, not a second rule)",
             search.contains("_studioResults.value = mergeStudioHits(") &&
-                search.contains("companies = studioResults,") &&
-                search.contains("max = MAX_STUDIO_RESULTS")
+                search.contains("catalog = networkStudioHits(") &&
+                search.contains("companies = studioCompanyAll,") &&
+                search.contains("max = studioLimit")
         )
     }
 

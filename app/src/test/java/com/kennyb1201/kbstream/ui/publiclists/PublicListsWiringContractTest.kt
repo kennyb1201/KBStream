@@ -332,8 +332,9 @@ class PublicListsWiringContractTest {
         val wording = read(LIST_CONTROL_WORDING)
         assertTrue(
             "the TV confirm must say Remove from <source> for a saved list, from the " +
-                "one wording module both surfaces read",
-            tv.contains("title = list.removeConfirmTitle") &&
+                "shared localized wrappers both surfaces read",
+            tv.contains("title = libraryRemoveConfirmTitleLocalized(list)") &&
+                mobile.contains("title = libraryRemoveConfirmTitleLocalized(list)") &&
                 wording.contains("\"Remove from \$sourceLabel?\"")
         )
         assertTrue(
@@ -357,8 +358,8 @@ class PublicListsWiringContractTest {
         )
         assertTrue(
             "and both surfaces must explain the missing rename, from the one note",
-            tv.contains("list.renameUnavailableNote?.let") &&
-                mobile.contains("list.renameUnavailableNote?.let") &&
+            tv.contains("libraryRenameUnavailableNoteLocalized(list)?.let") &&
+                mobile.contains("libraryRenameUnavailableNoteLocalized(list)?.let") &&
                 wording.contains("fun renameUnavailableNote(")
         )
         assertTrue(

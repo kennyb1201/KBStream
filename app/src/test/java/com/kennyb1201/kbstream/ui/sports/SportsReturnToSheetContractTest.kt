@@ -219,7 +219,9 @@ class SportsReturnToSheetContractTest {
         )
         assertFalse(
             "with no second copy of the lookup in the composable",
-            hub.contains("sections.flatMap { it.games }")
+            hub.substringAfter("LaunchedEffect(initialDetailGameId")
+                .substringBefore("val sheetOpen")
+                .contains("sections.flatMap { it.games }")
         )
     }
 

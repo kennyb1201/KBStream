@@ -161,7 +161,7 @@ class SearchCacheTest {
         val hit = hitPath()
         assertTrue(
             "the cached answer is put back on screen",
-            hit.contains("restoreCachedSearch(normalized, cached)")
+            hit.contains("restoreCachedSearch(searchTerm, cached)")
         )
         assertFalse(
             "and no TMDB wave may be started on that path",

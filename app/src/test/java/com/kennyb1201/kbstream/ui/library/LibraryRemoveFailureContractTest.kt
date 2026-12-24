@@ -87,7 +87,13 @@ class LibraryRemoveFailureContractTest {
         )
         assertTrue(
             "with the copy pattern of those (the title, and the list or its service)",
-            report.contains("Couldn't remove \\\"\${item.title}\\\" from \$from.")
+            report.contains("R.string.library_remove_refused") &&
+                report.contains("item.title") &&
+                report.contains("from")
+        )
+        assertTrue(
+            "the refused-removal copy keeps the title and source placeholders",
+            strings().contains("Couldn\\'t remove \\\"%1\$s\\\" from %2\$s.")
         )
     }
 
@@ -174,6 +180,22 @@ class LibraryRemoveFailureContractTest {
             dir = dir.parentFile
         }
         throw AssertionError("source not found above ${System.getProperty("user.dir")}: $relative")
+    }
+
+    private fun strings(): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("app", "").forEach { prefix ->
+                val candidate = File(
+                    dir,
+                    if (prefix.isEmpty()) "src/main/res/values/strings.xml"
+                    else "app/src/main/res/values/strings.xml"
+                )
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("strings.xml not found above ${System.getProperty("user.dir")}")
     }
 
     private companion object {

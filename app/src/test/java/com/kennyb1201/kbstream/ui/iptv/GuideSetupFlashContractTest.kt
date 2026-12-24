@@ -46,11 +46,11 @@ class GuideSetupFlashContractTest {
         )
         assertTrue(
             "and over a loaded guide it is the viewer's own toggle",
-            flat.contains("onSetupClick = { showSetup = !showSetup }")
+            flat.contains("onSetupClick = { if (!guideSetupLocked) showSetup = !showSetup }")
         )
         assertTrue(
             "the overlay placement still requires both",
-            flat.contains("if (showSetup && playlist != null && !overlayMode) {")
+            flat.contains("if (showSetup && playlist != null && !overlayMode && !guideSetupLocked) {")
         )
     }
 

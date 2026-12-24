@@ -157,7 +157,8 @@ class PartTwoWatchedKeyWiringContractTest {
         )
         assertTrue(
             "and the UNWATCHED filter judges a row by every key it can have",
-            vm.contains("item.watchedKeyCandidates().none { it in watchedKeys }")
+            vm.contains("val candidates = item.watchedKeyCandidates()") &&
+                vm.contains("candidates.any { it in watchedKeys }")
         )
         assertTrue(
             "the screen hands the card the same rule",

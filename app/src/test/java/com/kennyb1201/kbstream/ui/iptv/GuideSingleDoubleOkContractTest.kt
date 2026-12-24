@@ -79,8 +79,11 @@ class GuideSingleDoubleOkContractTest {
 
     @Test
     fun `holding OK ignores key repeats so it cannot double-fire`() {
-        val repeats = Regex("event\\.nativeKeyEvent\\.repeatCount > 0").findAll(grid).count()
-        assertTrue("cell, channel and sidebar wrappers ignore repeatCount > 0", repeats >= 3)
+        val repeats = Regex("event\\.nativeKeyEvent\\.repeatCount").findAll(grid).count()
+        assertTrue(
+            "cell, channel and sidebar wrappers ignore key repeats",
+            repeats >= 3 && grid.contains("repeatCount > 0") && grid.contains("repeats > 0")
+        )
         listOf(
             "onKey(event.key)",
             "onKey(rowIndex, event.key)",

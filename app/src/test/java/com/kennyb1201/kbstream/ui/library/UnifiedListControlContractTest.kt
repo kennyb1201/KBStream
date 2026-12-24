@@ -232,7 +232,7 @@ class UnifiedListControlContractTest {
         assertTrue(
             "the delete names where it happens, so a hide cannot be mistaken for a " +
                 "service delete",
-            screen.contains("title = list.removeConfirmTitle") &&
+            screen.contains("title = libraryRemoveConfirmTitleLocalized(list)") &&
                 wording.contains("\"Delete from \$sourceLabel?\"") &&
                 screen.contains("viewModel.deleteRemoteList(list)")
         )
@@ -240,14 +240,14 @@ class UnifiedListControlContractTest {
             "and a saved community list is REMOVED, never 'deleted from' a service it " +
                 "does not belong to",
             wording.contains("\"Remove from \$sourceLabel?\"") &&
-                screen.contains("text = list.removeActionLabel")
+                screen.contains("libraryRemoveActionLabelLocalized(list)")
         )
         assertTrue(
             "the view model's three verbs are per source, and a refusal says so",
             viewModel.contains("fun createList(source: LibrarySource, name: String)") &&
                 viewModel.contains("fun renameList(list: LibraryList, name: String)") &&
                 viewModel.contains("fun deleteRemoteList(list: LibraryList)") &&
-                viewModel.contains("Couldn't delete")
+                viewModel.contains("library_delete_list_failed")
         )
         assertFalse(
             "Simkl has no custom-list API, so it is never a create or manage source",

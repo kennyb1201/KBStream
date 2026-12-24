@@ -204,7 +204,7 @@ class ModernizeContractTest {
         assertTrue(splash.contains(".clip(KBShapePill)"))
         val detail = source("com/kennyb1201/kbstream/ui/detail/DetailScreen.kt")
         assertTrue(detail.contains("text = playLabel,"))
-        assertTrue(detail.contains("modifier = Modifier.width(136.dp)"))
+        assertTrue(detail.contains("modifier = Modifier.widthIn(min = 136.dp)"))
     }
 
     @Test

@@ -99,7 +99,8 @@ class LibraryMainThreadContractTest {
             "the same raw-text proof the item reader uses covers the lists blob",
             read.contains("lastParsedLists[storeKey]") &&
                 read.contains("?.takeIf { (cachedRaw, _) -> cachedRaw == raw }") &&
-                read.contains("?.let { (_, cached) -> return cached.toMutableList() }")
+                read.contains("?.let { (_, cached) ->") &&
+                read.contains("return cached.map { it.copy(items = it.items.toMutableList()) }.toMutableList()")
         )
         assertTrue(
             "a fresh parse fills it for the next listItems()/recomputeAll pass",
@@ -129,7 +130,8 @@ class LibraryMainThreadContractTest {
         assertTrue(
             "and the default is every section, so a mutation path that changed any " +
                 "row cannot silently publish a stale list",
-            vm.contains("private fun pushDisplay(sections: Set<DisplaySection> = ALL_SECTIONS)")
+            vm.contains("private fun pushDisplay(touched: Set<DisplaySection>? = ALL_SECTIONS)") &&
+                squash(vm).contains("val sections = touched ?: ALL_SECTIONS")
         )
     }
 

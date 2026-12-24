@@ -50,7 +50,7 @@ class PickerFilterGapsContractTest {
         )
         assertTrue(
             "and it is asked on every history update, not only on a library push",
-            viewModel.contains("_continue.value = rows.map(::continueCandidate)") &&
+            viewModel.contains("_continueRaw.value = rows.map(::continueCandidate)") &&
                 viewModel.contains("gateSources()")
         )
     }

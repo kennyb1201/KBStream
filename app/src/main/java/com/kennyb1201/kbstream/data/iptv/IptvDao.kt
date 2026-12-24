@@ -76,10 +76,18 @@ interface IptvDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPrograms(programs: List<EpgProgramEntity>)
 
-    /** I2: drops programmes whose channel has no guide channel row. */
+    /**
+     * I2: drops programmes whose channel has no guide channel row.
+     *
+     * Program rows are stored under [epgProgramChannelKey] (trimmed and
+     * lowercased) while the guide channel row keeps the XMLTV id as spelled,
+     * so the comparison normalizes the channel id the same way. Without this,
+     * every uppercase id (`KGTV`, `BBC One`) lost all of its programmes at the
+     * swap as "orphans".
+     */
     @Query(
         "DELETE FROM epg_programs WHERE sourceId = :sourceId AND channelId NOT IN " +
-            "(SELECT id FROM epg_channels WHERE sourceId = :sourceId)"
+            "(SELECT lower(trim(id)) FROM epg_channels WHERE sourceId = :sourceId)"
     )
     suspend fun deleteOrphanProgramsForSourceId(sourceId: Long)
 

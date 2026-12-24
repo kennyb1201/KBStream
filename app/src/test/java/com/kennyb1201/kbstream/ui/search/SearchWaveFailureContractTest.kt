@@ -81,15 +81,23 @@ class SearchWaveFailureContractTest {
                 "$name must be nullable: an unmakeable request has to be " +
                     "distinguishable from an empty answer",
                 body.contains("suspend fun $name(query: String): List<") &&
-                    body.contains(">? {")
+                    body.contains(">? =")
+            )
+            // The page variant owns the key and failure guards, and the list
+            // variant delegates to it so null still means "not made".
+            val pageName = name.replace("OrNull", "PageOrNull")
+            val pageBody = slice(repo, "suspend fun $pageName(", "\n    }")
+            assertTrue(
+                "$name must delegate to $pageName and keep its null",
+                body.contains("${pageName}(query)?.results")
             )
             assertTrue(
-                "$name must answer null with no TMDB key rather than an empty list",
-                body.contains("if (apiKey.isBlank()) return null")
+                "$pageName must answer null with no TMDB key rather than an empty list",
+                pageBody.contains("if (apiKey.isBlank()) return null")
             )
             assertTrue(
-                "$name must answer null when the call itself fails",
-                body.contains(".getOrNull()")
+                "$pageName must answer null when the call itself fails",
+                pageBody.contains(".getOrNull()")
             )
             assertFalse(
                 "$name must not swallow a failure into emptyList()",

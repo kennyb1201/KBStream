@@ -118,9 +118,9 @@ class EpgImportResumeContractTest {
         assertTrue(
             "the in-flight source and its baseline are cleared with its index, so the " +
                 "next source cannot inherit them",
-            worker.contains(
-                "inFlightIndex = 0\n            inFlightUrl = null\n            inFlightCheckpoint = null"
-            )
+            Regex(
+                "inFlightIndex = 0\\s+inFlightUrl = null\\s+inFlightCheckpoint = null"
+            ).containsMatchIn(worker)
         )
     }
 

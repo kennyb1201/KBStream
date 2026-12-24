@@ -29,16 +29,20 @@ class BrowseHomeShortcutsTest {
     // ── identity ────────────────────────────────────────────────────
 
     @Test
-    fun `a chip is identified by its category, its id and its name`() {
+    fun `a chip is identified by its category and its id, not its display name`() {
         assertEquals(
-            "genres\u000135\u0001Comedy",
+            "genres\u000135",
             BrowseHomeShortcuts.chipKey("genres", 35, "Comedy")
         )
-        // The name is trimmed so the same chip cannot land in the row twice
-        // with different spacing.
+        // The display name is localized, so the same chip must keep its key
+        // when the UI language changes its spelling or spacing.
         assertEquals(
             BrowseHomeShortcuts.chipKey("genres", 35, "Comedy"),
             BrowseHomeShortcuts.chipKey("genres", 35, "  Comedy  ")
+        )
+        assertEquals(
+            BrowseHomeShortcuts.chipKey("genres", 35, "Comedy"),
+            BrowseHomeShortcuts.chipKey("genres", 35, "Comedia")
         )
         // Same name, different category: two chips, not one.
         assertFalse(

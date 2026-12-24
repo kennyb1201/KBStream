@@ -302,7 +302,10 @@ class TraktCollectionFavoritesContractTest {
         listOf(tv, phone).forEach { surface ->
             assertTrue(surface.contains("TRAKT_COLLECTION"))
             assertTrue(surface.contains("TRAKT_FAVORITES"))
-            assertTrue(surface.contains("libraryListEmptyText("))
+            assertTrue(
+                surface.contains("libraryListEmptyText(") ||
+                    surface.contains("libraryListEmptyTextLocalized(")
+            )
         }
 
         val rails = main("com/kennyb1201/kbstream/data/library/LibraryHomeRails.kt")

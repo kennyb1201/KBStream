@@ -45,10 +45,11 @@ class LibraryP2ContractTest {
             } else {
                 "listReadFailed ->"
             }
+            val markerAt = text.indexOf(marker)
+            val emptyAt = text.lastIndexOf("R.string.library_empty_generic")
             assertTrue(
                 "$screen draws the sentence before the empty one",
-                text.contains(marker) &&
-                    text.indexOf(marker) < text.indexOf("R.string.library_empty_generic")
+                markerAt >= 0 && emptyAt > markerAt
             )
             assertTrue(
                 "$screen gets the flag from the ViewModel's state, under one name",

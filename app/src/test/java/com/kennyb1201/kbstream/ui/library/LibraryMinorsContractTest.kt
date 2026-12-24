@@ -80,19 +80,20 @@ class LibraryMinorsContractTest {
     @Test
     fun `selecting a list clears the old rows and raises a loading flag first`() {
         val body = functionBody("fun selectList(")
-        val clear = body.indexOf("canonicalListItems = emptyList()")
-        val flag = body.indexOf("listLoading = true")
-        val publish = body.indexOf("pushDisplay()")
+        val cached = body.indexOf("val cached = listItemsCache[listItemsCacheKey(list)]")
+        val clear = body.indexOf("canonicalListItems = cached.orEmpty()")
+        val flag = body.indexOf("listLoading = cached == null")
+        val publish = body.indexOf("pushDisplay(")
         val load = body.indexOf("loadListItems(list)")
-        assertTrue("F2: the old list's rows are cleared on the switch", clear >= 0)
-        assertTrue("F2: and a loading flag is raised", flag >= 0)
+        assertTrue("F2: the old list's rows are replaced from the cache on the switch", cached >= 0 && clear >= 0)
+        assertTrue("F2: and a loading flag is raised when no cache exists", flag >= 0)
         assertTrue(
             "F2: both happen BEFORE the fetch starts, so nothing stale is on screen " +
                 "during the round trip",
             clear < load && flag < load
         )
         assertTrue(
-            "F2: and the pane is republished, or the cleared rows never reach Compose",
+            "F2: and the pane is republished, or the switched rows never reach Compose",
             publish in clear until load
         )
         assertTrue(
@@ -134,7 +135,7 @@ class LibraryMinorsContractTest {
 
     @Test
     fun `both panes draw the loading line before the empty one`() {
-        val tvPane = screen.substringAfter("private fun ListsPane(")
+        val tvPane = screen.substringAfter("fun ListsPane(")
         val tvLoading = tvPane.indexOf("listLoading ->")
         val tvEmpty = tvPane.indexOf("R.string.library_empty_generic")
         assertTrue("F2: the TV loading branch exists", tvLoading >= 0)
