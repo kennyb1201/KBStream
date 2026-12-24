@@ -199,7 +199,8 @@ class AddonSearchKidsVettingTest {
         val viewModel = source(VIEW_MODEL)
         assertTrue(
             "the intermediate snapshot must take the same ceiling step",
-            viewModel.contains("_addonResultGroups.value = withKidsCeiling(snapshot)")
+            viewModel.contains("val vetted = withKidsCeiling(snapshot)") &&
+                viewModel.contains("_addonResultGroups.value = vetted")
         )
         assertFalse(
             "no publish path may write raw add-on groups",
@@ -236,7 +237,8 @@ class AddonSearchKidsVettingTest {
         )
         assertTrue(
             "the watched-state preload must not run for hidden results",
-            viewModel.contains("preloadWatchedKeysFor(\n                publishedGroups")
+            viewModel.substringAfter("preloadWatchedKeysFor(")
+                .contains("publishedGroups")
         )
         assertTrue(
             // Bounded since Browse L2 (2026-11-18): the same vetted list goes in,

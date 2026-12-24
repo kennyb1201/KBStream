@@ -44,9 +44,9 @@ class PickerFilterGapsContractTest {
         assertTrue(
             "the kids pass vets Library, Watchlist AND Continue Watching - the " +
                 "history was the source no gate had seen",
-            viewModel.contains("private suspend fun gateKids(local: List<PickerCandidate>, " +
-                "cont: List<PickerCandidate>)") &&
-                viewModel.contains("(local + cont).map { MetaPreview(")
+            viewModel.contains("private suspend fun gateRows(") &&
+                viewModel.contains("(localOut + contOut).map { MetaPreview(") &&
+                viewModel.contains("tmdb.kidsFilterMetas(")
         )
         assertTrue(
             "and it is asked on every history update, not only on a library push",
@@ -66,7 +66,8 @@ class PickerFilterGapsContractTest {
         assertTrue(
             "and nothing runs while the switch is off: filter off is unchanged",
             viewModel.contains("val digital = tmdb.isDigitalFilterEnabled()") &&
-                viewModel.contains("if (digital) gateDigital()")
+                viewModel.contains("if (digital) {") &&
+                viewModel.contains("tmdb.filterByHomeAvailabilityById(")
         )
     }
 
@@ -75,8 +76,8 @@ class PickerFilterGapsContractTest {
         assertTrue(
             "the gates write back into the SOURCES, which is what the offer, the " +
                 "shuffle pool and the count are all built from",
-            viewModel.contains("_local.update { rows -> rows.filter { it.key in keep } }") &&
-                viewModel.contains("_continue.update { rows -> rows.filter { it.key in keep } }")
+            viewModel.contains("localOut = localOut.filter {") &&
+                viewModel.contains("contOut = contOut.filter {")
         )
         assertTrue(
             "the offer is still the one place that composes them",
@@ -93,7 +94,7 @@ class PickerFilterGapsContractTest {
         assertTrue(
             "a second push while the gates run must not be left unvetted",
             viewModel.contains("val mark = gateGeneration") &&
-                viewModel.contains("if (gateGeneration == mark) return@launch")
+                viewModel.contains("if (mark != gateGeneration) continue")
         )
     }
 }

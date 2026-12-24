@@ -360,9 +360,12 @@ class AddonPublishTest {
     fun `a superseded wave still publishes nothing`() {
         val publish = snapshotPublish()
         val gate = publish.indexOf("if (generation != addonSearchGeneration) return")
-        val write = publish.indexOf("_addonResultGroups.value = withKidsCeiling(snapshot)")
+        val vetted = publish.indexOf("val vetted = withKidsCeiling(snapshot)")
+        val write = publish.indexOf("_addonResultGroups.value = vetted")
         assertTrue("the snapshot must check the token it captured", gate >= 0)
-        assertTrue("and the write must come after that check", write > gate)
+        assertTrue("the vetting runs after that check", vetted > gate)
+        assertTrue("and the write is re-gated and comes last", write > vetted &&
+            publish.contains("if (generation == addonSearchGeneration) {"))
         assertTrue(
             "the consolidated publish keeps its own gate",
             viewModel().contains("if (generation != addonSearchGeneration) return@launch")

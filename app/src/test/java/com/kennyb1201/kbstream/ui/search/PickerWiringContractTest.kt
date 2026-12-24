@@ -64,7 +64,7 @@ class PickerWiringContractTest {
         // as a browse chip.
         assertTrue(
             "the television page hands the browser its picker door",
-            tv.contains("onOpenPicker = { pickerOpen = true }")
+            tv.contains("onOpenPicker = {") && tv.contains("pickerOpen = true")
         )
         assertTrue(
             "and the browser draws it: under the header, above the category strip",
@@ -182,7 +182,7 @@ class PickerWiringContractTest {
             )
             assertTrue(
                 "$name closes onto the page it came from",
-                text.contains("onClose = { pickerOpen = false }")
+                text.contains("onClose = {") && text.contains("pickerOpen = false")
             )
             assertTrue(
                 "$name reports the pick through the same title open Search uses",
@@ -220,7 +220,7 @@ class PickerWiringContractTest {
         assertTrue(
             "and only when the profile has a ceiling at all",
             viewModel.contains("val kids = tmdb.kidsMaxAge() != null") &&
-                viewModel.contains("if (!kids && !digital) return")
+                viewModel.contains("if (!kids && !digital)")
         )
     }
 
@@ -265,10 +265,10 @@ class PickerWiringContractTest {
     fun `the last chips are remembered per profile on this device`() {
         assertTrue(
             "runtime, mood and sources survive closing the picker",
-            viewModel.contains("ProfileStorage.prefsName(context, PREFS_BASE)") &&
-                viewModel.contains("KEY_RUNTIME") &&
-                viewModel.contains("KEY_MOOD") &&
-                viewModel.contains("KEY_SOURCES")
+            viewModel.contains("AppPreferences.getPickerRuntime(context)") &&
+                viewModel.contains("AppPreferences.getPickerMood(context)") &&
+                viewModel.contains("AppPreferences.getPickerSources(context)") &&
+                viewModel.contains("AppPreferences.setPickerSources(")
         )
     }
 

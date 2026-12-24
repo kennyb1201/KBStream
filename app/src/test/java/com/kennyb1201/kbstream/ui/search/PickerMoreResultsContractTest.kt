@@ -107,7 +107,7 @@ class PickerMoreResultsContractTest {
     fun `a saved source choice survives the default flip`() {
         val loader = viewModel.substringAfter("private fun loadFilters()")
             .substringBefore("private fun saveFilters(")
-        assertTrue("the saved sources are read first", loader.contains("getString(KEY_SOURCES"))
+        assertTrue("the saved sources are read first", loader.contains("AppPreferences.getPickerSources(context)"))
         assertTrue(
             "and the default only answers when there is nothing saved",
             loader.contains("?.takeIf { it.isNotEmpty() }") &&
@@ -115,7 +115,7 @@ class PickerMoreResultsContractTest {
         )
         assertTrue(
             "every toggle is written back, so the next open is the viewer's choice",
-            viewModel.contains(".putString(KEY_SOURCES, filters.sources.joinToString(\",\") { it.name })")
+            viewModel.contains("AppPreferences.setPickerSources(")
         )
     }
 

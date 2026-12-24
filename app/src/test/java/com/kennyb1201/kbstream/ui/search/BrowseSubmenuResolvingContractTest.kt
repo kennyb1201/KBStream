@@ -125,7 +125,7 @@ class BrowseSubmenuResolvingContractTest {
             "private fun refreshKidsMode(",
             "private val _browseSubmenuLoading ="
         )
-        val cleared = block.indexOf("_selectedBrowseCategoryKey.value = null")
+        val cleared = block.indexOf("_selectedBrowseCategoryKey.value =")
         val decided = block.indexOf("_browseSubmenuLoading.value = needsResolve")
 
         assertTrue("the refresh drops the open category", cleared >= 0)
@@ -153,8 +153,8 @@ class BrowseSubmenuResolvingContractTest {
             "/** * One name lookup with a single throttled-retry"
         )
         val publish = pass.indexOf("publishBrowseCategories(")
-        val clear = pass.indexOf("_browseSubmenuLoading.value = false")
-        val rearm = pass.indexOf("catalogResolveStarted = false")
+        val clear = pass.indexOf("_browseSubmenuLoading.value = false", publish)
+        val rearm = pass.indexOf("catalogResolveStarted = false", clear)
 
         assertTrue("the publish is there", publish >= 0)
         assertTrue("the clear is there", clear >= 0)

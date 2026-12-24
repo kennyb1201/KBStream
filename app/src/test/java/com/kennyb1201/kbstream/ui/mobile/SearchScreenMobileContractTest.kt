@@ -206,8 +206,8 @@ class SearchScreenMobileContractTest {
         )
         assertTrue(
             "the headline reads the filtered count",
-            mobile.contains("shownCount == 1 -> \"1 match\"") &&
-                mobile.contains("shownCount > 1 -> \"\$shownCount matches\"")
+            mobile.contains("shownCount == 1 -> stringResource(R.string.search_one_match)") &&
+                mobile.contains("shownCount > 1 -> stringResource(R.string.search_matches, shownCount)")
         )
         assertFalse(
             "and never the raw total any more",

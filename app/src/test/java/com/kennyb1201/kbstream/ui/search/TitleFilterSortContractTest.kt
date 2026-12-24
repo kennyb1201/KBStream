@@ -43,7 +43,7 @@ class TitleFilterSortContractTest {
                 viewModel.contains("filterTitlesByType(titlesPaging.results, _titleTypeFilter.value)")
         )
         listOf(
-            "fun setTitleTypeFilter(" to "fun setTitleSort(",
+            "fun setTitleTypeFilter(" to "private fun resetSideRailPaging(",
             "fun setTitleSort(" to "fun loadMoreTitles("
         ).forEach { (start, end) ->
             val body = viewModel.substringAfter(start).substringBefore(end)
