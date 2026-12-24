@@ -218,7 +218,7 @@ class ChapterParityContractTest {
         )
         assertTrue(
             "and re-offers the ticks on the progress tick once the duration is known",
-            exo.contains("if (chapterMarks.isNotEmpty()) {") &&
+            exo.contains("if (chapterMarks.isNotEmpty() && controlsVisible) {") &&
                 exo.contains("chrome?.setChapters(chapterMarks, chapterDuration)")
         )
         assertTrue(

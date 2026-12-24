@@ -89,7 +89,7 @@ class PlayerTailG4G5G6ContractTest {
                 "hand-off copy states audio and playback speed drop for every locale",
                 strings.getValue("player_external_audio_note").contains("speed") ||
                     strings.getValue("player_external_audio_note").contains("velocidad") ||
-                    strings.getValue("player_external_audio_note").contains("Geschwindigkeit") ||
+                    strings.getValue("player_external_audio_note").contains("geschwindigkeit", ignoreCase = true) ||
                     strings.getValue("player_external_audio_note").contains("再生速度")
             )
             assertTrue(

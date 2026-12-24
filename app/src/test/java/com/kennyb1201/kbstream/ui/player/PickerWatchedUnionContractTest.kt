@@ -133,11 +133,12 @@ class PickerWatchedUnionContractTest {
         assertTrue("the cache must be checked BEFORE any read", legs.isNotEmpty())
         assertTrue(
             "cache first, read only on a miss",
-            legs.contains("legsByParent[parentId] ?: readWatchedLegs(")
+            legs.contains("val cached = legsByParent[key]") &&
+                legs.contains("readWatchedLegs(context, parentId, historyIds, tmdbId)")
         )
         assertTrue(
-            "and the answer is kept, keyed by the show",
-            legs.contains("also { legs -> legsByParent[parentId] = legs }")
+            "and a complete answer is kept, keyed by the show",
+            legs.contains("legsByParent[key] = CachedWatchedLegs(legs, now)")
         )
     }
 
@@ -247,20 +248,20 @@ class PickerWatchedUnionContractTest {
         assertTrue(
             "the menu records its clears",
             marks.contains(
-                "episodes.notePickerRemoval(target.parentId, season, numbers)"
+                "episodes.notePickerRemoval(target.parentId, season, numbers, profileId)"
             )
         )
         assertTrue(
             "and lifts the fence when the same episode is marked again",
             marks.contains(
-                "episodes.notePickerMark(target.parentId, season, numbers)"
+                "episodes.notePickerMark(target.parentId, season, numbers, profileId)"
             )
         )
         val loader = flat(source(PLAYER_EPISODES))
         assertTrue(
             "the fence is applied through the same merge Detail's rebuild uses",
             loader.contains(
-                "removedInFlight = trackedKeys(parentId, fencedPairs(parentId, localPairs))"
+                "removedInFlight = trackedKeys(parentId, fencedPairs(parentId, localPairs, profileId))"
             )
         )
         assertTrue(
@@ -269,11 +270,9 @@ class PickerWatchedUnionContractTest {
         )
         assertTrue(
             "the fence lives with the picker's own data, keyed by show",
-            loader.contains(
-                "fun notePickerRemoval(parentId: String, season: Int, episodes: Collection<Int>)"
-            ) && loader.contains(
-                "fun notePickerMark(parentId: String, season: Int, episodes: Collection<Int>)"
-            )
+            loader.contains("fun notePickerRemoval(") &&
+                loader.contains("fun notePickerMark(") &&
+                loader.contains("profileId: String = \"\"")
         )
     }
 

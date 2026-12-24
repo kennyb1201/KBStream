@@ -270,7 +270,7 @@ class PlayerSpecBatchesAuditContractTest {
         val moreFrom = source("src/main/java/com/kennyb1201/kbstream/data/player/PlayerPanelMoreFrom.kt")
         assertTrue(
             "more-from applies only-show and hidden titles",
-            moreFrom.contains("onlyShowLanguage.isNullOrBlank() || credit.originalLanguage.equals(onlyShowLanguage, ignoreCase = true)") &&
+            moreFrom.contains("if (!onlyShowLanguage.isNullOrBlank() && !credit.originalLanguage.equals(onlyShowLanguage, ignoreCase = true)) continue") &&
                 moreFrom.contains("HiddenTitles.hides(")
         )
         val native = player("NativePlayerActivity.kt")

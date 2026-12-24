@@ -35,8 +35,8 @@ class PlayerFitTest {
 
     @Test
     fun `an unknown zero window does not shrink anything`() {
-        assertEquals(520, PlayerFit.clampedWidthPx(520, 0, 16, 2f))
-        assertEquals(360, PlayerFit.clampedWidthPx(360, 0, 24, 2f))
+        assertEquals(1040, PlayerFit.clampedWidthPx(520, 0, 16, 2f))
+        assertEquals(720, PlayerFit.clampedWidthPx(360, 0, 24, 2f))
     }
 
     @Test

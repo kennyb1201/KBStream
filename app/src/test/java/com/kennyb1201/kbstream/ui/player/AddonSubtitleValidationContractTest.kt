@@ -34,7 +34,7 @@ class AddonSubtitleValidationContractTest {
         )
         assertTrue(
             "and the refusal has to be visible, not silent",
-            body.contains("no readable subtitles")
+            body.contains("R.string.player_toast_subtitle_unusable")
         )
     }
 

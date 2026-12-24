@@ -235,7 +235,7 @@ class PlayerTouchWiringContractTest {
                 src.contains(
                     "override fun onConfigurationChanged(" +
                         "newConfig: android.content.res.Configuration)"
-                ) && src.contains("        applyPlayerPortraitStage()\n    }")
+                ) && src.contains("super.onConfigurationChanged(newConfig)\n        applyPlayerPortraitStage()")
             )
         }
     }

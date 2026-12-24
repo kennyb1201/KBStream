@@ -274,11 +274,11 @@ class ChapterSeekBarWiringContractTest {
         )
         assertTrue(
             "and does nothing at all for a chapterless file",
-            activity.contains("if (chapterMarks.isNotEmpty()) {")
+            activity.contains("if (chapterMarks.isNotEmpty() && controlsVisible) {")
         )
         assertTrue(
             "the marks themselves are never re-fetched for this",
-            !activity.substringAfter("if (chapterMarks.isNotEmpty()) {")
+            !activity.substringAfter("if (chapterMarks.isNotEmpty() && controlsVisible) {")
                 .substringBefore("maybeDetectScheme()")
                 .contains("ContainerChapters.read")
         )

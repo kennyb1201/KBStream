@@ -68,8 +68,8 @@ internal object AutoSubtitleRules {
             .filter { addonSubtitleMatchesLanguage(it.lang, preferredLanguage) }
             .sortedWith(
                 compareBy<SubtitleEntry>(
-                    { offer -> languageRank(offer.lang, target) },
-                    { offer -> offerKindRank(offer) }
+                    { offer -> offerKindRank(offer) },
+                    { offer -> languageRank(offer.lang, target) }
                 )
             )
     }

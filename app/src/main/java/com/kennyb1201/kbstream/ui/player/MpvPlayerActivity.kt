@@ -7440,10 +7440,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // --- Playback callbacks ------------------------------------------------
 
     private fun onFileLoaded(mediaTitle: String?) {
-        // G4: the file is open and mpv can now report the real length.
         fileLoaded = true
         startPanelColdFillIfNeeded()
         startPanelMoreFromIfNeeded()
+        // G4: the file is open and mpv can now report the real length.
         // The file opened inside its budget, so the open clock and the walk's
         // patience with this source both end here (F3a).
         handler.removeCallbacks(openBudgetCheck)

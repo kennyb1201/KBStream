@@ -214,9 +214,9 @@ class ExternalPlayerSleepTimerContractTest {
     fun `the timer is cancelled in exactly one place`() {
         val cancels = Regex("SleepTimer\\.cancel\\(\\)").findAll(activity).count()
         assertEquals(
-            "one cancel, in exitForSleepTimer: an advance-path cancel would " +
-                "silently bless a press beating a timer that cannot be armed here",
-            1,
+            "one cancel in exitForSleepTimer, plus the leaving-player cleanup when " +
+                "this activity finishes",
+            2,
             cancels
         )
         assertTrue(

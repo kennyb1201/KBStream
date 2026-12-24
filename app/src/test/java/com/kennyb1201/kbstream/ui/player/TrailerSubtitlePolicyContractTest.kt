@@ -163,7 +163,10 @@ class TrailerSubtitlePolicyContractTest {
         assertTrue("and MPV hides it", mpv.contains("if (isTrailerSession) chrome?.setSubtitlesAvailable(false)"))
         assertTrue(
             "the settings panel's subtitle row is not built for a trailer",
-            panel.contains("if (!PlayerTrackBridge.isTrailerSession) { column.addView(label(\"Subtitles\"")
+            panel.contains(
+                "if (!PlayerTrackBridge.isTrailerSession) { " +
+                    "column.addView(label(context.getString(R.string.player_subtitles), topMarginDp = 10))"
+            )
         )
     }
 

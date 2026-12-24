@@ -98,7 +98,7 @@ class HeaderClockDateContractTest {
             "the Ends at estimate stays a bare time: it is a duration away from a " +
                 "clock that already names the day",
             body.contains("val endsFormatter = if (use24Hour) clock24Format else clock12Format") &&
-                body.contains("DateFormats.time(System.currentTimeMillis() + remainingMs, endsFormatter)")
+                body.contains("DateFormats.time(endsAtWallMs, endsFormatter)")
         )
     }
 
@@ -111,7 +111,7 @@ class HeaderClockDateContractTest {
             "the chrome is the MPV engine's only clock, so it must be dated too, " +
                 "or the two engines disagree about the same row",
             body.contains("val formatter = if (use24Hour) dayClock24Format else dayClock12Format") &&
-                body.contains("DateFormats.time(System.currentTimeMillis() + remainingMs, endsFormatter)")
+                body.contains("DateFormats.time(endsAtWallMs, endsFormatter)")
         )
     }
 

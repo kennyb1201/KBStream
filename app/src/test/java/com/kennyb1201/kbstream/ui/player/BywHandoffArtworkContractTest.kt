@@ -80,12 +80,12 @@ class BywHandoffArtworkContractTest {
         assertTrue(panel.contains("private val onDetails: (BywPick, String) -> Unit"))
 
         val logo = normalized(functionBody(BYW_UI, CLEAR_LOGO_SIG)).trim()
-        assertEquals("logoCache[pick.tmdbId]", logo)
+        assertEquals("logoCache[pick.key()]", logo)
 
         val backdrop = normalized(functionBody(BYW_UI, BACKDROP_SIG))
         assertTrue(
             "the handoff backdrop is the strip's chain: fetched detail, then the pick's own",
-            backdrop.contains("metaCache[pick.tmdbId]?.backdropUrl ?: pick.backdropUrl")
+            backdrop.contains("metaCache[pick.key()]?.backdropUrl ?: pick.backdropUrl")
         )
         assertFalse(
             "the strip's poster last-resort is not a backdrop: the player already falls " +

@@ -56,9 +56,8 @@ class PlayerEpisodePickerContractTest {
             )
         )
         assertTrue(
-            "F1: MPV is the same rule - it has no isLiveChannel field, so the " +
-                "channel type is read directly",
-            mpv.contains("parentType != \"channel\" && parentType.equals(\"series\", ignoreCase = true)")
+            "F1: MPV uses the live verdict and the series parent type",
+            mpv.contains("!isLiveContent && parentType.equals(\"series\", ignoreCase = true)")
         )
         assertTrue(
             "F1: both engines open it from the chrome",
@@ -124,8 +123,8 @@ class PlayerEpisodePickerContractTest {
         assertTrue(
             "F2: the still is the episode's own thumbnail, with EpisodeCard's " +
                 "title-art fallback",
-            rows.contains("thumbnail = episode.thumbnail") &&
-                rows.contains("fallbackImageUrl = fallbackImageUrl") &&
+            rows.contains("thumbnail = if (hider) null else episode.thumbnail") &&
+                rows.contains("fallbackImageUrl = if (hider) null else fallbackImageUrl") &&
                 adapter.contains("val url = item.thumbnail?.takeIf { it.isNotBlank() }") &&
                 adapter.contains("?: item.fallbackImageUrl?.takeIf { it.isNotBlank() }")
         )
@@ -146,7 +145,7 @@ class PlayerEpisodePickerContractTest {
         )
         assertTrue(
             "F2: the overview is the row's description",
-            rows.contains("description = episode.overview")
+            rows.contains("description = if (hider) SpoilerFree.HIDDEN_SYNOPSIS else episode.overview")
         )
         assertTrue(
             // Three lines, not two: the 2026-11-12 layout spec raises the cap by
