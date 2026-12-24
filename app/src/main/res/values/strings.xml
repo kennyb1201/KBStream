@@ -2401,9 +2401,6 @@
     <string name="player_toast_source_no_picture_next">That source has no picture. Trying the next one…</string>
     <string name="player_toast_sleep_stopped">Sleep timer - playback stopped</string>
     <string name="player_live_badge">LIVE</string>
-    <string name="player_change_source">CHANGE SOURCE</string>
-    <string name="player_switch_player">SWITCH PLAYER</string>
-    <string name="player_playback_settings">PLAYBACK SETTINGS</string>
     <string name="player_section_stream">STREAM</string>
     <string name="player_section_aspect_ratio">ASPECT RATIO</string>
     <string name="player_aspect_zoom">Zoom</string>

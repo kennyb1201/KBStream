@@ -177,6 +177,7 @@
             android:paddingHorizontal="20dp"
             android:paddingVertical="10dp"
             android:text="@string/player_switch_player"
+            android:textAllCaps="true"
             android:textColor="@color/kb_text_hi"
             android:textSize="16sp" />
 
@@ -533,6 +534,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter_medium"
                 android:text="@string/player_playback_settings"
+                android:textAllCaps="true"
                 android:textColor="@color/kb_accent"
                 android:textSize="16sp" />
         </LinearLayout>

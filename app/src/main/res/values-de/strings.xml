@@ -2195,9 +2195,6 @@
     <string name="player_toast_source_no_picture_next">Diese Quelle hat kein Bild. Die nächste wird versucht…</string>
     <string name="player_toast_sleep_stopped">Sleep-Timer – Wiedergabe gestoppt</string>
     <string name="player_live_badge">LIVE</string>
-    <string name="player_change_source">QUELLE WECHSELN</string>
-    <string name="player_switch_player">PLAYER WECHSELN</string>
-    <string name="player_playback_settings">WIEDERGABE-EINSTELLUNGEN</string>
     <string name="player_section_stream">STREAM</string>
     <string name="player_section_aspect_ratio">SEITENVERHÄLTNIS</string>
     <string name="player_aspect_zoom">Zoomen</string>

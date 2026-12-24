@@ -2195,9 +2195,6 @@
     <string name="player_toast_source_no_picture_next">Esa fuente no tiene imagen. Probando la siguiente…</string>
     <string name="player_toast_sleep_stopped">Temporizador de sueño: reproducción detenida</string>
     <string name="player_live_badge">EN VIVO</string>
-    <string name="player_change_source">CAMBIAR FUENTE</string>
-    <string name="player_switch_player">CAMBIAR REPRODUCTOR</string>
-    <string name="player_playback_settings">AJUSTES DE REPRODUCCIÓN</string>
     <string name="player_section_stream">TRANSMISIÓN</string>
     <string name="player_section_aspect_ratio">RELACIÓN DE ASPECTO</string>
     <string name="player_aspect_zoom">Ampliar</string>

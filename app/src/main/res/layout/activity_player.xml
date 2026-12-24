@@ -235,6 +235,7 @@
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
                 android:text="@string/player_change_source"
+                android:textAllCaps="true"
                 android:textColor="@color/kb_void"
                 android:textSize="16sp"
                 android:visibility="gone" />
@@ -259,6 +260,7 @@
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
                 android:text="@string/player_switch_player"
+                android:textAllCaps="true"
                 android:textColor="@color/kb_text_hi"
                 android:textSize="16sp"
                 android:visibility="gone" />
@@ -393,6 +395,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/player_playback_settings"
+                android:textAllCaps="true"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="16sp" />
