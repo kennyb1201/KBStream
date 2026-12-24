@@ -540,7 +540,9 @@ class DetailCrossProfileMarkersContractTest {
         assertTrue(
             "the record half stays, or the TorBox sync loses its evidence",
             apply.contains("TitleProfileOwnership") &&
-                apply.contains("profileId = activeProfileId")
+                apply.contains("val owner = activeProfileId") &&
+                apply.contains(".recordAll(getApplication(), ownersByKey)") &&
+                apply.contains("owner to nowMs")
         )
         assertTrue(
             "and only non-tracker cards are recorded - they are the per-profile ones",

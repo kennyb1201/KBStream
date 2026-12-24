@@ -193,7 +193,8 @@ class BrowseScreensMobileContractTest {
             "a failed load says so instead of reading as an empty page",
             (shared.contains("\"Error: \$error\"") ||
                 shared.contains("R.string.error_with_detail")) &&
-                shared.contains("\"TRY AGAIN\"")
+                (shared.contains("\"TRY AGAIN\"") ||
+                    shared.contains("R.string.action_try_again"))
         )
     }
 
@@ -218,9 +219,15 @@ class BrowseScreensMobileContractTest {
             shared.contains("BrowseRailTitle(")
         )
         assertFalse(
-            "a grid laid ONE rail's posters out as rows, which buried every rail " +
-                "under it - the 'scroll forever to reach the next row' report",
-            shared.contains("LazyVerticalGrid")
+            "the default page must not lay rails out as a grid - that buried every " +
+                "rail under the next, the 'scroll forever to reach the next row' report",
+            shared.substringBefore("sections.firstOrNull { it.title == expandedRailTitle }")
+                .contains("LazyVerticalGrid(")
+        )
+        assertTrue(
+            "SEE ALL expands one rail into a full-screen grid",
+            shared.substringAfter("sections.firstOrNull { it.title == expandedRailTitle }")
+                .contains("LazyVerticalGrid(")
         )
     }
 
@@ -336,8 +343,10 @@ class BrowseScreensMobileContractTest {
     fun `the collection keeps release order, the override chain and its part actions`() {
         val mobile = collectionMobile()
         assertTrue(
-            "the parts are painted in release order, as on TV",
-            mobile.contains(".sortedBy { it.releaseDate ?: \"9999-99-99\" }")
+            "the parts are painted in the shared sort order, release by default as on TV",
+            mobile.contains("sortCollectionParts(collection?.parts.orEmpty(), collectionSort)") &&
+                source("com/kennyb1201/kbstream/ui/collection/CollectionViewModel.kt")
+                    .contains("CollectionSort.RELEASE -> parts.sortedBy { it.releaseDate ?: \"9999-99-99\" }")
         )
         assertTrue(
             "hidden films drop out of the collection",

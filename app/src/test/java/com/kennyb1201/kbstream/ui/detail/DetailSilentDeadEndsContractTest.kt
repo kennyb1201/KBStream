@@ -101,8 +101,9 @@ class DetailSilentDeadEndsContractTest {
                 errorBranch.contains("{ viewModel.loadEpisodesForSeason(season) }")
         )
         assertTrue(
-            "F1: and the branch's message is unchanged, so the retry sits under the same line",
-            errorBranch.contains("\"Couldn't load episodes: \$episodeError\"")
+            "F1: and the branch's message keeps its localized prefix and the episode error",
+            errorBranch.contains("\"\${stringResource(R.string.detail_couldnt_load_episodes)}: \" +") &&
+                errorBranch.contains("episodeError")
         )
         listOf(
             "loading" to loadingBranch,
@@ -216,13 +217,13 @@ class DetailSilentDeadEndsContractTest {
                 "autoplay it also serves promised nothing",
             phoneHeroFailure.contains("if (asked) {") &&
                 phoneHeroFailure.contains("showPillToast(") &&
-                phoneHeroFailure.contains("\"Couldn't play trailer\"")
+                phoneHeroFailure.contains("R.string.detail_couldnt_play_trailer")
         )
         assertEquals(
             "F3: two entry points on the phone - the hero effect and the Media-row cards - " +
                 "and exactly one toast each",
             2,
-            phone.count("\"Couldn't play trailer\"")
+            phone.count("R.string.detail_couldnt_play_trailer")
         )
         assertTrue(
             "F3: the Media-row card goes through the launcher's callback, not a second resolve",

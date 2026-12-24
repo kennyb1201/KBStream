@@ -240,7 +240,8 @@ class DetailStripPressOwnsFocusContractTest {
             "the tab set is still the stable one, so pills are not rebuilt when " +
                 "sections land",
             screen.contains(
-                "availableTabs = remember(isSeriesTitle) { DetailTabChain.stableTabs(isSeriesTitle) }"
+                "availableTabs = remember(isSeriesTitle, kidsCeiling) { " +
+                    "DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null) }"
             )
         )
         assertTrue(

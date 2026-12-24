@@ -93,7 +93,7 @@ class SportsHubPollLeagueSetContractTest {
         assertTrue(
             "nothing in the loop is live-or-armed for a NEW reason - the wait was the only widening",
             body.contains("if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly || liveOnly, keys)) {") &&
-                body.contains("sleepMs = SportsLivePollRules.POLL_INTERVAL_MS\n                    continue")
+                body.contains("sleepMs = SportsLivePollRules.POLL_INTERVAL_MS continue")
         )
     }
 

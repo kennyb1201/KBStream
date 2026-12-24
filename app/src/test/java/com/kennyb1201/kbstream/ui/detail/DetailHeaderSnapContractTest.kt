@@ -123,11 +123,23 @@ class DetailHeaderSnapContractTest {
             Regex("animateScrollToItem\\(0\\)").findAll(source).count()
         )
         assertEquals(
-            "and the ONE jump to a list position that is not a snap stays where it " +
-                "belongs - `focusTopOfPage`, the D-pad chain's last resort, which no " +
-                "menu dismissal can reach",
-            1,
+            "the two jumps outside the snap stay where they belong - the tab-depth " +
+                "Back reset and `focusTopOfPage`, the D-pad chain's last resort, which " +
+                "no menu dismissal can reach",
+            2,
             Regex("scrollToItem\\(0\\)").findAll(source).count()
+        )
+        assertTrue(
+            "Back from depth inside a tab scrolls to the top before focusing its pill",
+            source.contains(
+                "BackHandler(enabled = !tabStripFocused) { scope.launch { " +
+                    "runCatching { detailListState.scrollToItem(0) }"
+            )
+        )
+        assertTrue(
+            "focusTopOfPage still keeps its own jump for the D-pad chain",
+            source.substringAfter("suspend fun focusTopOfPage(")
+                .contains("detailListState.scrollToItem(0)")
         )
         assertTrue(
             "every hand-back in the page (the four header/menus, the overlays, and " +

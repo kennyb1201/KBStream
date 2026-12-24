@@ -110,9 +110,14 @@ class DetailColumnCapContractTest {
 
     @Test
     fun `crossing the breakpoint keeps both lists where they were`() {
-        val hoisted = detail.indexOf("val sectionListState = rememberIdleLazyListState()")
+        val hoisted = detail.indexOf("val leftPaneState = rememberIdleLazyListState()")
+        val sectionStates = detail.indexOf("val sectionListStates = remember(detailKey)")
+        val section = detail.indexOf("val sectionListState = sectionListStates.getOrPut(activeTab)")
         val row = detail.indexOf("Row(\n                modifier = Modifier.fillMaxSize(),")
-        assertTrue("the panes' list states must be hoisted above the branch", row > hoisted && hoisted > 0)
+        assertTrue(
+            "the panes' list states must be hoisted above the branch",
+            row > hoisted && hoisted > 0 && sectionStates > hoisted && section > sectionStates
+        )
         assertTrue(
             "the section list reads the hoisted state in both layouts",
             detail.contains("state = sectionListState,")

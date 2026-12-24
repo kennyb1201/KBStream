@@ -245,7 +245,9 @@ class DetailTabsWiringContractTest {
     fun `the strip is the stable, keyed, title-decided one`() {
         assertTrue(
             "the pills come from the title, not the payload",
-            screen.contains("DetailTabChain.stableTabs(isSeriesTitle)") &&
+            screen.contains(
+                "DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)"
+            ) &&
                 !screen.contains("DetailTabChain.tabs(tabPresence)")
         )
         assertTrue(

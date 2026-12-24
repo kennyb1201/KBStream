@@ -833,10 +833,10 @@ class SportsHubLayoutContractTest {
             ).findAll(src).count()
         )
         assertEquals(
-            "and the spec's own margin is still the row inset, at all five sites: widening " +
+            "and the spec's own margin is still the row inset, at all seven sites: widening " +
                 "it would move every landing in the hub (the fifth is the team schedule " +
-                "sheet's season list, Sports M2)",
-            5,
+                "sheet's season list, Sports M2; the last two are the favorites and reminders dialogs)",
+            7,
             Regex("insetPx = with\\([A-Za-z]+\\) \\{ KBFocusRowInset\\.toPx\\(\\) \\}")
                 .findAll(src).count()
         )
@@ -950,23 +950,24 @@ class SportsHubLayoutContractTest {
 
     @Test
     fun `every scroll body in the hub installs the drawn-rect spec, and no other one exists`() {
-        // Five containers draw focusable KBCards under a clip: the games grid,
-        // the standings list, the detail sheets' body, the league picker and -
-        // since the team schedule sheet (spec audit 2026-11-18, Sports M2) - its
-        // season list. Each hands its scroll the same spec, at the row scale its
-        // cards actually use - and a SIXTH construction somewhere would be a
-        // container measuring a rect the viewer never sees. (That count is the
-        // half this test can see; the census below is the half that catches a
-        // container with no construction at all.)
+        // Seven containers draw focusable KBCards under a clip: the games grid,
+        // the standings list, the detail sheets' body, the league picker, the
+        // team schedule sheet's season list (spec audit 2026-11-18, Sports M2),
+        // and the favorites and reminders dialogs. Each hands its scroll the
+        // same spec, at the row scale its cards actually use - and an EIGHTH
+        // construction somewhere would be a container measuring a rect the
+        // viewer never sees. (That count is the half this test can see; the
+        // census below is the half that catches a container with no
+        // construction at all.)
         val installedIn = source().lineSequence()
             .filter { it.contains("SportsCardBringIntoViewSpec(") }
             // The class's own declaration line, not a construction.
             .filterNot { it.contains("internal class") }
             .count()
         assertEquals(
-            "the grid, the standings list, the sheet body, the league picker and the " +
-                "season list - and nothing else",
-            5,
+            "the grid, the standings list, the sheet body, the league picker, the " +
+                "season list, and the favorites and reminders dialogs - and nothing else",
+            7,
             installedIn
         )
         listOf(
@@ -979,6 +980,20 @@ class SportsHubLayoutContractTest {
             val body = slice(start, end)
             assertTrue(
                 "$start installs the spec with the glow and the row scale",
+                body.contains("SportsCardBringIntoViewSpec(") &&
+                    body.contains("glowPx = with(density) { KBFocusGlow.toPx() }") &&
+                    body.contains("focusedScale = KBFocusRow")
+            )
+        }
+        listOf(
+            "FavoritesManagerDialog" to slice(
+                "private fun FavoritesManagerDialog(",
+                "private fun RemindersDialog("
+            ),
+            "RemindersDialog" to source().substringAfter("private fun RemindersDialog(")
+        ).forEach { (name, body) ->
+            assertTrue(
+                "$name installs the spec with the glow and the row scale",
                 body.contains("SportsCardBringIntoViewSpec(") &&
                     body.contains("glowPx = with(density) { KBFocusGlow.toPx() }") &&
                     body.contains("focusedScale = KBFocusRow")

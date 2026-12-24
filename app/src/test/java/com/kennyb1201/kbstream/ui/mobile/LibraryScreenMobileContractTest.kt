@@ -430,7 +430,8 @@ class LibraryScreenMobileContractTest {
             "a tracker row can carry only a title and a poster - it has no " +
                 "detail page, and the tap reports that",
             mobile.contains("val navigationId = item.navigationId") &&
-                mobile.contains("notice = libraryResources.getString(R.string.library_no_details_page,") &&
+                mobile.contains("notice = libraryResources.getString(") &&
+                mobile.contains("R.string.library_no_details_page,") &&
                 mobile.contains("if (navigationId == null)")
         )
     }

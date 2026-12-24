@@ -83,15 +83,18 @@ class MobileGuideChromeContractTest {
     @Test
     fun `a tapped program still draws its title, channel headline and description`() {
         assertTrue(
-            "the program's own title",
-            detailStrip.contains("cell.title.orEmpty()")
+            "the program's own title, through the kids filter",
+            detailStrip.contains("KidsLiveTvFilter.safeTitle(cell.title)")
         )
         assertTrue(
             "the channel and when it is on (F2b)",
             detailStrip.contains("R.string.guide_grid_channel_line") &&
                 detailStrip.contains("gridCellHeadlineUi(cell, nowMs, use24Hour)")
         )
-        assertTrue("and its description", detailStrip.contains("cell.description"))
+        assertTrue(
+            "and its description, through the kids filter",
+            detailStrip.contains("KidsLiveTvFilter.safeDescription(cell.title, cell.description)")
+        )
     }
 
     @Test
@@ -115,8 +118,8 @@ class MobileGuideChromeContractTest {
             mainScreen.contains("R.string.guide_importing_guide")
         )
         assertTrue(
-            "and an error is never one tap away",
-            mainScreen.contains("MobileGuideErrorLine(message)")
+            "and an error stays on the main screen with retry, never one tap away",
+            mainScreen.contains("MobileGuideErrorLine(message, onRetry = { viewModel.load() })")
         )
     }
 

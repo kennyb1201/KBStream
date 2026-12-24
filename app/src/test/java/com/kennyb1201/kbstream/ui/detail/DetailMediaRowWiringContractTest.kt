@@ -39,7 +39,7 @@ class DetailMediaRowWiringContractTest {
         // The reviews section is painted for every title now - the "Write a
         // review" tile is the reason (spec 2026-11-29, E2/F5) - so the pin is
         // its position, not a review count.
-        val reviews = screen.indexOf("if (activeTab == DetailTab.REVIEWS) {")
+        val reviews = screen.indexOf("if (activeTab == DetailTab.REVIEWS) {", recs)
 
         assertTrue("the collection rail is painted on this page", collection >= 0)
         assertTrue("so is the Media row", media >= 0)

@@ -259,7 +259,11 @@ class DetailRatingsContractTest {
     fun `phone has the same tab strip, grid below panel and tap jump`() {
         val phone = normalized(readMobile("DetailScreenMobile.kt"))
         assertTrue(phone.contains("item(key = \"detailtabs\")"))
-        assertTrue(phone.contains("DetailTabChain.stableTabs(isSeriesTitle)"))
+        assertTrue(
+            phone.contains(
+                "DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)"
+            )
+        )
         assertTrue(phone.contains("DetailTabMemory.record(detailKey, tab)"))
         assertTrue(phone.contains("if (activeTab == DetailTab.RATINGS)"))
         assertTrue(phone.contains("if (activeTab == DetailTab.EPISODES"))
@@ -283,8 +287,9 @@ class DetailRatingsContractTest {
         assertTrue(jump.contains("season = targetSeason"))
         assertTrue(jump.contains("viewModel.loadEpisodesForSeason(targetSeason)"))
         assertTrue(
-            "Go to episode card is the sole phone jump caller",
-            Regex(Regex.escape("jumpToRatingEpisode(")).findAll(phone).count() == 2
+            "the phone jump has one definition and two callers - the ratings grid's callback " +
+                "and the long-press Go to episode card action",
+            Regex(Regex.escape("jumpToRatingEpisode(")).findAll(phone).count() == 3
         )
         assertTrue(phone.contains("R.string.detail_go_to_episode_card"))
         assertTrue(phone.contains("R.string.picker_play"))

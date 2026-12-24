@@ -49,9 +49,23 @@ class DetailUnwatchFenceContractTest {
     @Test
     fun `only a title change drops the fence, never a rebuild`() {
         assertEquals(
-            "one place clears the fence, and it is the title-change reset",
-            1,
+            "the fence is cleared only by the title-change reset and the profile reset",
+            2,
             count(viewModel, "watchedKeyRemovalsInFlight.clear()")
+        )
+        val titleReset = viewModel
+            .substringAfter("val sameTitle = watchedKeysParentId == parentId")
+            .substringBefore("val rebuildComplete")
+        assertTrue(
+            "the title-change reset clears the fence",
+            titleReset.contains("watchedKeyRemovalsInFlight.clear()")
+        )
+        val profileReset = viewModel
+            .substringAfter("private fun resetDetailProfileState()")
+            .substringBefore("private fun noteAddedKeys")
+        assertTrue(
+            "the profile reset clears the fence too, so another profile's stale marks cannot leak",
+            profileReset.contains("watchedKeyRemovalsInFlight.clear()")
         )
         assertTrue(
             "a complete rebuild still takes the ADDS in (they are in `built`)...",

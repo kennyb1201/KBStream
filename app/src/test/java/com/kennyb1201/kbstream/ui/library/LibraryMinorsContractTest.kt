@@ -83,7 +83,7 @@ class LibraryMinorsContractTest {
         val cached = body.indexOf("val cached = listItemsCache[listItemsCacheKey(list)]")
         val clear = body.indexOf("canonicalListItems = cached.orEmpty()")
         val flag = body.indexOf("listLoading = cached == null")
-        val publish = body.indexOf("pushDisplay(")
+        val publish = body.indexOf("pushDisplay(if (cached != null)")
         val load = body.indexOf("loadListItems(list)")
         assertTrue("F2: the old list's rows are replaced from the cache on the switch", cached >= 0 && clear >= 0)
         assertTrue("F2: and a loading flag is raised when no cache exists", flag >= 0)

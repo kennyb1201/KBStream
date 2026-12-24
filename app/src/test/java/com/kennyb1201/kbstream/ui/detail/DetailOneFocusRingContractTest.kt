@@ -197,14 +197,14 @@ class DetailOneFocusRingContractTest {
     @Test
     fun `the strip hoists its focus fact on the container, not per pill`() {
         assertTrue(
-            "the strip owns the state: $strip",
-            strip.contains("var stripFocused by remember { mutableStateOf(false) }")
+            "the screen hoists the strip's focus state: $screen",
+            screen.contains("var tabStripFocused by remember { mutableStateOf(false) }")
         )
         assertTrue(
             "observed with hasFocus on the Row, exactly as the poster row does: $strip",
             strip.contains(
-                "bottom = 8.dp) .focusGroup() " +
-                    ".onFocusChanged { focusState -> stripFocused = focusState.hasFocus }"
+                "bottom = 8.dp) .horizontalScroll(rememberScrollState()) .focusGroup() " +
+                    ".onFocusChanged { focusState -> onStripFocusChanged(focusState.hasFocus) }"
             )
         )
         // A LEFT/RIGHT move keeps hasFocus true, so stepping the strip cannot

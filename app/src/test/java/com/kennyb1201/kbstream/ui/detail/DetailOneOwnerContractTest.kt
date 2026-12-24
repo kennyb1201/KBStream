@@ -54,9 +54,15 @@ class DetailOneOwnerContractTest {
             detail.contains("shouldFocusThisCard")
         )
         assertFalse(
-            "and no effect changes the selected tab when a payload lands",
-            detail.contains("LaunchedEffect(detailKey, availableTabs") ||
-                detail.contains("LaunchedEffect(availableTabs)")
+            "no effect keyed on the detail page's payload ever resets the selected tab",
+            detail.contains("LaunchedEffect(detailKey, availableTabs")
+        )
+        assertTrue(
+            "the only tab repair runs when the title's tabs change and the selection is gone",
+            detail.contains(
+                "LaunchedEffect(availableTabs) { if (activeTab !in availableTabs) { " +
+                    "activeTab = DetailTabChain.stableDefaultTab(isSeriesTitle) } }"
+            )
         )
         assertTrue(
             "the default is applied before the first composition instead",
@@ -78,8 +84,10 @@ class DetailOneOwnerContractTest {
     fun `the strip is title-decided, keyed and never empties itself`() {
         assertTrue(
             "the tab list is the title's answer, read at screen scope",
-            detail.contains("val availableTabs = remember(isSeriesTitle) {") &&
-                detail.contains("DetailTabChain.stableTabs(isSeriesTitle)")
+            detail.contains("val availableTabs = remember(isSeriesTitle, kidsCeiling) {") &&
+                detail.contains(
+                    "DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)"
+                )
         )
         assertTrue(
             "pills are keyed by tab so a recomposition cannot recreate the " +
@@ -385,8 +393,10 @@ class DetailOneOwnerContractTest {
     fun `the strip's pills are keyed and its input list is title-stable`() {
         assertTrue(
             "a series' tab list is read once from the title, not rebuilt with page data",
-            detail.contains("val availableTabs = remember(isSeriesTitle)") &&
-                detail.contains("DetailTabChain.stableTabs(isSeriesTitle)")
+            detail.contains("val availableTabs = remember(isSeriesTitle, kidsCeiling)") &&
+                detail.contains(
+                    "DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)"
+                )
         )
         assertTrue(
             "each pill is keyed by tab, so a recomposition around it cannot recreate its node",

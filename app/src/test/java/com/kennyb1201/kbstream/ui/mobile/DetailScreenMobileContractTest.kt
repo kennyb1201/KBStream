@@ -336,9 +336,9 @@ class DetailScreenMobileContractTest {
                     // instead of showing the bare word (2026-12-07).
                     "titleName = tmdbDetail?.title ?: tmdbDetail?.name,"
             ) &&
-                mobile.contains(
-                    "onFailure = { showPillToast(context, \"Couldn't play trailer\") }"
-                ) &&
+                mobile.contains("onFailure = {") &&
+                mobile.contains("showPillToast(") &&
+                mobile.contains("R.string.detail_couldnt_play_trailer") &&
                 mobile.contains("selectedBackdrop = card.fullImageUrl") &&
                 mobile.contains("ImageViewerDialog(")
         )
@@ -802,14 +802,14 @@ class DetailScreenMobileContractTest {
     }
 
     @Test
-    fun `the play button's hold opens the streams picker for the same episode`() {
+    fun `the play button's hold plays from the beginning and manual pick still opens the picker`() {
         val mobile = mobileDetail()
         assertTrue(
-            "the play CTA must carry the hold",
-            mobile.contains("onLongClick = { openCurrentStreams() }")
+            "the play CTA's hold starts the same play target from the beginning",
+            mobile.contains("onLongClick = { playCurrent(fromStart = true) }")
         )
         assertTrue(
-            "the hold must build the same target a tap would, flagged manual",
+            "manual pick must build the same target a tap would, flagged manual",
             mobile.contains("fun openCurrentStreams()") &&
                 mobile.contains("openMovie(fromStart = false, manual = true)") &&
                 mobile.contains("openEpisode(it, currentSeason, manual = true)")
