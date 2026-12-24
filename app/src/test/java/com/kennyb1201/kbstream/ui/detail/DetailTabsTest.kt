@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -557,18 +558,18 @@ class DetailTabsTest {
     fun `a stable tab with nothing in it says so instead of painting blank`() {
         assertEquals(
             "a tab whose section is still loading names the wait",
-            "Loading episodes…",
-            DetailTabChain.placeholder(DetailTab.EPISODES, loading = true)
+            R.string.detail_placeholder_episodes_loading,
+            DetailTabChain.placeholderRes(DetailTab.EPISODES, loading = true)
         )
         assertEquals(
             "a tab whose section is genuinely absent says so",
-            "No reviews for this title.",
-            DetailTabChain.placeholder(DetailTab.REVIEWS, loading = false)
+            R.string.detail_placeholder_reviews_empty,
+            DetailTabChain.placeholderRes(DetailTab.REVIEWS, loading = false)
         )
         assertNull(
             "Details has no sentence: its leaf rows and the content sink are its " +
                 "empty state (acceptance 6)",
-            DetailTabChain.placeholder(DetailTab.DETAILS, loading = false)
+            DetailTabChain.placeholderRes(DetailTab.DETAILS, loading = false)
         )
     }
 

@@ -2685,7 +2685,7 @@
     <string name="library_delete_list_title_remote">Delete from %1$s?</string>
     <string name="library_delete_list_body_local">The list is removed from this device. Its %1$d titles stay in your Library.</string>
     <string name="library_delete_list_body_liked">The list stays on %1$s, where its author keeps it. Only your like is removed, so it leaves this Library and any Home rail built from it.</string>
-    <string name="library_delete_list_body_remote">The list is deleted from %1$s. Its %1$d titles stay in your Library.</string>
+    <string name="library_delete_list_body_remote">The list is deleted from %1$s. Its %2$d titles stay in your Library.</string>
     <string name="library_remove_action_local">REMOVE FROM THIS DEVICE</string>
     <string name="library_remove_action_liked">REMOVE FROM %1$s</string>
     <string name="library_remove_action_remote">DELETE FROM %1$s</string>

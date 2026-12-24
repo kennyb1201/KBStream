@@ -2464,7 +2464,7 @@
     <string name="library_delete_list_title_remote">%1$sから削除しますか？</string>
     <string name="library_delete_list_body_local">リストはこのデバイスから削除されます。%1$d件のタイトルはライブラリに残ります。</string>
     <string name="library_delete_list_body_liked">リストは作成者が管理する%1$sに残ります。いいねだけが削除されるため、このライブラリと、このリストから作られたホームの行から外れます。</string>
-    <string name="library_delete_list_body_remote">リストは%1$sから削除されます。%1$d件のタイトルはライブラリに残ります。</string>
+    <string name="library_delete_list_body_remote">リストは%1$sから削除されます。%2$d件のタイトルはライブラリに残ります。</string>
     <string name="library_remove_action_local">このデバイスから外す</string>
     <string name="library_remove_action_liked">%1$sから外す</string>
     <string name="library_remove_action_remote">%1$sから削除</string>

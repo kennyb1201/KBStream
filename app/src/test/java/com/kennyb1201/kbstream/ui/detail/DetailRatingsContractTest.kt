@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.R
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,12 +56,12 @@ class DetailRatingsContractTest {
         assertTrue(DetailTabChain.stableTabs(true).contains(DetailTab.RATINGS))
         assertFalse(DetailTabChain.stableTabs(false).contains(DetailTab.RATINGS))
         assertEquals(
-            "Loading ratings…",
-            DetailTabChain.placeholder(DetailTab.RATINGS, loading = true)
+            R.string.detail_placeholder_ratings_loading,
+            DetailTabChain.placeholderRes(DetailTab.RATINGS, loading = true)
         )
         assertEquals(
-            "No episode ratings for this title.",
-            DetailTabChain.placeholder(DetailTab.RATINGS, loading = false)
+            R.string.detail_placeholder_ratings_empty,
+            DetailTabChain.placeholderRes(DetailTab.RATINGS, loading = false)
         )
         assertEquals(
             DetailTab.EPISODES,

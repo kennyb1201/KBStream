@@ -1878,12 +1878,13 @@ fun DetailScreenMobile(
                     id = fanartTwin
                 )
         }
+        val mediaResources = androidx.compose.ui.platform.LocalResources.current
         val mediaBackdrops = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
             DetailMediaArt.backdrops(
                 tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
                 fanart = fanartMediaArt,
                 tvdb = tvdbArt,
-                title = context.getString(R.string.detail_media_backdrop)
+                title = mediaResources.getString(R.string.detail_media_backdrop)
             )
         }
         val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
@@ -1891,39 +1892,39 @@ fun DetailScreenMobile(
                 tmdb = tmdbDetail?.images?.posters.orEmpty(),
                 fanart = fanartMediaArt,
                 tvdb = tvdbArt,
-                title = context.getString(R.string.detail_media_poster)
+                title = mediaResources.getString(R.string.detail_media_poster)
             )
         }
         val mediaBanners = remember(fanartMediaArt) {
             DetailMediaArt.banners(
                 fanartMediaArt,
-                title = context.getString(R.string.detail_media_banner),
-                movieArtReason = context.getString(R.string.detail_media_movie_art_unused)
+                title = mediaResources.getString(R.string.detail_media_banner),
+                movieArtReason = mediaResources.getString(R.string.detail_media_movie_art_unused)
             )
         }
         val mediaThumbs = remember(fanartMediaArt) {
             DetailMediaArt.thumbs(
                 fanartMediaArt,
-                title = context.getString(R.string.detail_media_thumb)
+                title = mediaResources.getString(R.string.detail_media_thumb)
             )
         }
         val mediaClearart = remember(fanartMediaArt) {
             DetailMediaArt.clearart(
                 fanartMediaArt,
-                title = context.getString(R.string.detail_media_clearart)
+                title = mediaResources.getString(R.string.detail_media_clearart)
             )
         }
         val mediaCharacterArt = remember(fanartMediaArt) {
             DetailMediaArt.characterArt(
                 fanartMediaArt,
-                title = context.getString(R.string.detail_media_character_art)
+                title = mediaResources.getString(R.string.detail_media_character_art)
             )
         }
         val mediaDiscArt = remember(fanartMediaArt) {
             DetailMediaArt.discArt(
                 fanartMediaArt,
-                title = context.getString(R.string.detail_media_disc_art),
-                discReason = context.getString(R.string.detail_media_disc_art_unused)
+                title = mediaResources.getString(R.string.detail_media_disc_art),
+                discReason = mediaResources.getString(R.string.detail_media_disc_art_unused)
             )
         }
         // The theme video has no still of its own, so its card draws the

@@ -23,14 +23,14 @@ import com.kennyb1201.kbstream.R
  * everything that is not a series. A series still OPENS on [EPISODES], but the
  * strip itself reads Details first.
  */
-internal enum class DetailTab(val labelRes: Int) {
-    DETAILS(R.string.detail_tab_details),
-    EPISODES(R.string.detail_tab_episodes),
-    RATINGS(R.string.detail_tab_ratings),
-    CAST(R.string.detail_tab_cast),
-    MORE_LIKE_THIS(R.string.detail_tab_more_like_this),
-    REVIEWS(R.string.detail_tab_reviews),
-    MEDIA(R.string.detail_tab_media)
+internal enum class DetailTab(val labelRes: Int, val label: String) {
+    DETAILS(R.string.detail_tab_details, "Details"),
+    EPISODES(R.string.detail_tab_episodes, "Episodes"),
+    RATINGS(R.string.detail_tab_ratings, "Ratings"),
+    CAST(R.string.detail_tab_cast, "Cast"),
+    MORE_LIKE_THIS(R.string.detail_tab_more_like_this, "More Like This"),
+    REVIEWS(R.string.detail_tab_reviews, "Reviews"),
+    MEDIA(R.string.detail_tab_media, "Media")
 }
 
 /**

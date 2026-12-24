@@ -2856,6 +2856,7 @@ fun DetailScreen(
         mutableStateOf<com.kennyb1201.kbstream.data.fanart.FanartArt?>(null)
     }
     val mediaArtContext = androidx.compose.ui.platform.LocalContext.current
+    val mediaResources = androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(tmdbDetail?.id, normalizedType) {
         val artId = tmdbDetail?.id ?: return@LaunchedEffect
         val isMovie = normalizedType == "movie"
@@ -2890,7 +2891,7 @@ fun DetailScreen(
             tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
             fanart = fanartMediaArt,
             tvdb = tvdbArt,
-            title = mediaArtContext.getString(R.string.detail_media_backdrop)
+            title = mediaResources.getString(R.string.detail_media_backdrop)
         )
     }
     val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
@@ -2898,39 +2899,39 @@ fun DetailScreen(
             tmdb = tmdbDetail?.images?.posters.orEmpty(),
             fanart = fanartMediaArt,
             tvdb = tvdbArt,
-            title = mediaArtContext.getString(R.string.detail_media_poster)
+            title = mediaResources.getString(R.string.detail_media_poster)
         )
     }
     val mediaBanners = remember(fanartMediaArt) {
         DetailMediaArt.banners(
             fanartMediaArt,
-            title = mediaArtContext.getString(R.string.detail_media_banner),
-            movieArtReason = mediaArtContext.getString(R.string.detail_media_movie_art_unused)
+            title = mediaResources.getString(R.string.detail_media_banner),
+            movieArtReason = mediaResources.getString(R.string.detail_media_movie_art_unused)
         )
     }
     val mediaThumbs = remember(fanartMediaArt) {
         DetailMediaArt.thumbs(
             fanartMediaArt,
-            title = mediaArtContext.getString(R.string.detail_media_thumb)
+            title = mediaResources.getString(R.string.detail_media_thumb)
         )
     }
     val mediaClearart = remember(fanartMediaArt) {
         DetailMediaArt.clearart(
             fanartMediaArt,
-            title = mediaArtContext.getString(R.string.detail_media_clearart)
+            title = mediaResources.getString(R.string.detail_media_clearart)
         )
     }
     val mediaCharacterArt = remember(fanartMediaArt) {
         DetailMediaArt.characterArt(
             fanartMediaArt,
-            title = mediaArtContext.getString(R.string.detail_media_character_art)
+            title = mediaResources.getString(R.string.detail_media_character_art)
         )
     }
     val mediaDiscArt = remember(fanartMediaArt) {
         DetailMediaArt.discArt(
             fanartMediaArt,
-            title = mediaArtContext.getString(R.string.detail_media_disc_art),
-            discReason = mediaArtContext.getString(R.string.detail_media_disc_art_unused)
+            title = mediaResources.getString(R.string.detail_media_disc_art),
+            discReason = mediaResources.getString(R.string.detail_media_disc_art_unused)
         )
     }
 

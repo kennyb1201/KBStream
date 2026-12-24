@@ -6616,7 +6616,7 @@ fun AppRoot(
                 if (liveOverridesEngine) {
                     android.widget.Toast.makeText(
                         context,
-                        context.getString(R.string.guide_live_forces_exoplayer),
+                        kbResources.getString(R.string.guide_live_forces_exoplayer),
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                 }

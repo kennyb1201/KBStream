@@ -296,6 +296,7 @@ internal object NotificationCenter {
      * launch-intent handler (which reads extras once, at startup) sees this one.
      */
     /** Batch F3: the tournament twin of [gameReminder]. */
+    @SuppressLint("MissingPermission")
     fun tournamentReminder(
         context: Context,
         event: com.kennyb1201.kbstream.data.sports.TournamentEvent

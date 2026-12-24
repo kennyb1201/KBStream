@@ -215,6 +215,7 @@ internal fun CatalogManagerDialog(
     // draws the same rows from the same function, so the two screens cannot
     // disagree about a row, its order, or whether an arrow would move it.
     val managerContext = androidx.compose.ui.platform.LocalContext.current
+    val managerResources = androidx.compose.ui.platform.LocalResources.current
     val rows: List<HomeRailManagerRow> =
         remember(configurations, collectionsState, homeOrderVersion, libraryPins, managerContext) {
             homeRailManagerRows(
@@ -253,7 +254,7 @@ internal fun CatalogManagerDialog(
         }
         runCatching {
             managerView.announceForAccessibility(
-                managerContext.getString(
+                managerResources.getString(
                     R.string.home_manager_moved,
                     row.title,
                     destinationIndex + 1

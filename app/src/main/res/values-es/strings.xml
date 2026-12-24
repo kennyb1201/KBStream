@@ -2480,7 +2480,7 @@
     <string name="library_delete_list_title_remote">¿Eliminar de %1$s?</string>
     <string name="library_delete_list_body_local">La lista se elimina de este dispositivo. Sus %1$d títulos siguen en tu Biblioteca.</string>
     <string name="library_delete_list_body_liked">La lista sigue en %1$s, donde la conserva su autor. Solo se quita tu me gusta, así que sale de esta Biblioteca y de cualquier fila de Inicio creada a partir de ella.</string>
-    <string name="library_delete_list_body_remote">La lista se elimina de %1$s. Sus %1$d títulos siguen en tu Biblioteca.</string>
+    <string name="library_delete_list_body_remote">La lista se elimina de %1$s. Sus %2$d títulos siguen en tu Biblioteca.</string>
     <string name="library_remove_action_local">QUITAR DE ESTE DISPOSITIVO</string>
     <string name="library_remove_action_liked">QUITAR DE %1$s</string>
     <string name="library_remove_action_remote">ELIMINAR DE %1$s</string>

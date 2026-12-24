@@ -164,6 +164,7 @@ fun LibraryScreenMobile(
 ) {
     MobileTheme {
         val context = LocalContext.current
+        val libraryResources = androidx.compose.ui.platform.LocalResources.current
         // This phone's downloads, so a tile can say the title is here offline
         // (spec §4.4: the badge appears where the surface renders badges, and a
         // library tile already renders the watched marker, so it is one of
@@ -315,7 +316,7 @@ fun LibraryScreenMobile(
         fun openItem(item: LibraryItem, index: Int) {
             val navigationId = item.navigationId
             if (navigationId == null) {
-                notice = context.getString(
+                notice = libraryResources.getString(
                     R.string.library_no_details_page,
                     item.title
                 )

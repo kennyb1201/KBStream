@@ -2480,7 +2480,7 @@
     <string name="library_delete_list_title_remote">Von %1$s löschen?</string>
     <string name="library_delete_list_body_local">Die Liste wird von diesem Gerät entfernt. Ihre %1$d Titel bleiben in deiner Bibliothek.</string>
     <string name="library_delete_list_body_liked">Die Liste bleibt auf %1$s, wo ihr Autor sie führt. Nur dein Like wird entfernt, daher verlässt sie diese Bibliothek und jede daraus erstellte Startzeile.</string>
-    <string name="library_delete_list_body_remote">Die Liste wird von %1$s gelöscht. Ihre %1$d Titel bleiben in deiner Bibliothek.</string>
+    <string name="library_delete_list_body_remote">Die Liste wird von %1$s gelöscht. Ihre %2$d Titel bleiben in deiner Bibliothek.</string>
     <string name="library_remove_action_local">VON DIESEM GERÄT ENTFERNEN</string>
     <string name="library_remove_action_liked">VON %1$s ENTFERNEN</string>
     <string name="library_remove_action_remote">VON %1$s LÖSCHEN</string>

@@ -133,6 +133,7 @@ internal fun HomeManagerDialogMobile(
     // leave a newly pinned list invisible until something else rebuilt the
     // dialog.
     val managerContext = LocalContext.current
+    val managerResources = androidx.compose.ui.platform.LocalResources.current
     val rows = remember(configurations, collectionsState, homeOrderVersion, libraryPins, managerContext) {
         homeRailManagerRows(
             configurations = configurations,
@@ -173,7 +174,7 @@ internal fun HomeManagerDialogMobile(
             }
             runCatching {
                 managerView.announceForAccessibility(
-                    managerContext.getString(
+                    managerResources.getString(
                         R.string.home_manager_moved,
                         row.title,
                         destinationIndex + 1
