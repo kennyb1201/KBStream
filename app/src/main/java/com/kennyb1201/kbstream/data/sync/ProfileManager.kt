@@ -483,7 +483,7 @@ object ProfileManager {
 
     /** Current edit stamp for [profileId], for stale-form detection (C5). */
     fun profileStamp(context: Context, profileId: String): Long =
-        prefs(context).getLong(profileEditKey(profileId), 0L)
+        Prefs.file(context, PREFS).getLong(profileEditKey(profileId), 0L)
 
     private fun commitMutation(context: Context, updated: List<Profile>, activateId: String? = null): Boolean {
         val tx = pendingTx.get()

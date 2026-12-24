@@ -915,7 +915,7 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
                     if (depth == 0) return result.toString()
                 }
                 XmlPullParser.TEXT,
-                XmlPullParser.CDATA,
+                XmlPullParser.CDSECT,
                 XmlPullParser.ENTITY_REF -> appendText(parser.text)
             }
         }

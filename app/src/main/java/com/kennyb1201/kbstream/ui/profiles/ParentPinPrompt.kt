@@ -175,23 +175,26 @@ internal fun submitParentPin(
         }
     }
 
-    return when {
-        // B6 weak-PIN floor: new PINs must not be trivial sequences.
-        !ProfileManager.isAcceptableNewPin(newPin) -> ParentPinSubmit.Rejected(PARENT_PIN_INVALID)
-        newPin != confirmPin -> ParentPinSubmit.Rejected(PARENT_PIN_MISMATCH)
-        spec.askCurrentPin -> {
-            when (val attempt = KidsGate.attemptPin(gateTarget, currentPin)) {
-                is KidsGate.PinAttempt.Accepted -> Unit
-                is KidsGate.PinAttempt.Wrong -> return ParentPinSubmit.Rejected(
-                    KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, attempt.delaySeconds)
-                )
-                is KidsGate.PinAttempt.Delayed -> return ParentPinSubmit.Rejected(
-                    KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, attempt.remainingSeconds)
-                )
-            }
+    // B6 weak-PIN floor: new PINs must not be trivial sequences.
+    if (!ProfileManager.isAcceptableNewPin(newPin)) {
+        return ParentPinSubmit.Rejected(PARENT_PIN_INVALID)
+    }
+    if (newPin != confirmPin) return ParentPinSubmit.Rejected(PARENT_PIN_MISMATCH)
+    if (spec.askCurrentPin) {
+        when (val attempt = KidsGate.attemptPin(gateTarget, currentPin)) {
+            is KidsGate.PinAttempt.Accepted -> Unit
+            is KidsGate.PinAttempt.Wrong -> return ParentPinSubmit.Rejected(
+                KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, attempt.delaySeconds)
+            )
+            is KidsGate.PinAttempt.Delayed -> return ParentPinSubmit.Rejected(
+                KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, attempt.remainingSeconds)
+            )
         }
-        !writePin(newPin) -> ParentPinSubmit.Rejected(PARENT_PIN_SAVE_FAILED)
-        else -> ParentPinSubmit.Accepted(wrotePin = true)
+    }
+    return if (!writePin(newPin)) {
+        ParentPinSubmit.Rejected(PARENT_PIN_SAVE_FAILED)
+    } else {
+        ParentPinSubmit.Accepted(wrotePin = true)
     }
 }
 

@@ -469,12 +469,17 @@ private class LazySeed<T>(private val seed: () -> T) {
     private val state: MutableState<T>
         get() = backing ?: mutableStateOf(seed()).also { backing = it }
 
-    operator fun getValue(thisRef: Any?, property: KProperty<*>): T = state.value
+    fun current(): T = state.value
 
-    operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+    fun update(value: T) {
         state.value = value
     }
 }
+
+private operator fun <T> LazySeed<T>.getValue(thisRef: Any?, property: KProperty<*>): T = current()
+
+private operator fun <T> LazySeed<T>.setValue(thisRef: Any?, property: KProperty<*>, value: T) =
+    update(value)
 
 @Composable
 fun SettingsScreen(
@@ -9099,7 +9104,7 @@ private fun isFlashingSetting(entry: SettingSearchEntry?): Boolean {
  * The requester lives on the index entry rather than the row so it survives
  * the pane being closed, which is exactly the case a search jump is in.
  */
-private fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
+internal fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
     if (entry == null) this else this.bringIntoViewRequester(entry.anchor)
 
 /**

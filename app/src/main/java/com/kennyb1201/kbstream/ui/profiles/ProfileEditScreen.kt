@@ -427,7 +427,7 @@ fun ProfileEditScreen(
     // Raising the prompt for a GATED action. The action runs only after the PIN
     // is accepted ([parentPinAfterVerify]), and `why` is what the parent reads.
     val gateWithParentPin: (String, ProfileManager.Profile?, () -> Unit) -> Unit =
-        { why, target, action ->
+        gate@{ why, target, action ->
             // B1: a kids session can never mint the first parent PIN.
             if (!KidsGate.hasCredential(target) &&
                 !KidsGate.mayCreateParentPin(ProfileManager.activeProfile.value)
@@ -436,7 +436,7 @@ fun ProfileEditScreen(
                     text = kbResources.getString(R.string.profile_edit_parent_pin_needed),
                     isError = true
                 )
-                return@gateWithParentPin
+                return@gate
             }
             // Already verified in this sitting: the action runs. Otherwise the
             // prompt is raised for it, and only for it.

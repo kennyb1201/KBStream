@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
@@ -982,6 +984,7 @@ internal fun SettingsToggleMobile(
     onChange: (Boolean) -> Unit
 ) {
     val searchEntry = searchEntryFor(label, searchKey)
+    val kidsGate = LocalSettingsKidsGate.current
     val flash = LocalFlashingSetting.current
     val isFlashing = searchEntry != null && flash === searchEntry
     Row(
@@ -1005,9 +1008,8 @@ internal fun SettingsToggleMobile(
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = { next ->
-                    val gate = LocalSettingsKidsGate.current
-                    if (gate != null) {
-                        gate.gate(searchEntry?.key) { onChange(next) }
+                    if (kidsGate != null) {
+                        kidsGate.gate(searchEntry?.key) { onChange(next) }
                     } else {
                         onChange(next)
                     }

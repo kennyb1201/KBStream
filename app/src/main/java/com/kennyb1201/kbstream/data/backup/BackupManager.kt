@@ -539,7 +539,7 @@ object BackupManager {
         val file = snapshotFile(context)
         if (!file.isFile) return@withContext false
         val text = runCatching { file.readText() }.getOrNull() ?: return@withContext false
-        return try {
+        return@withContext try {
             restoreSnapshot(context, text)
             file.delete()
             true

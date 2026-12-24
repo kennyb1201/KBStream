@@ -134,7 +134,7 @@ object Diagnostics {
         val report = DiagnosticsSections()
         // H4: one section throwing degrades that section only. Cancellation
         // still propagates; anything else becomes an honest line in the paste.
-        fun safe(section: String, block: () -> Unit) {
+        suspend fun safe(section: String, block: suspend () -> Unit) {
             try {
                 block()
             } catch (cancel: kotlinx.coroutines.CancellationException) {

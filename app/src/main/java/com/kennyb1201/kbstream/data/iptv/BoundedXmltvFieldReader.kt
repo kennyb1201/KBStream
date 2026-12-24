@@ -39,7 +39,7 @@ internal class BoundedXmltvFieldReader(
             val raw = nextRaw()
             if (raw < 0) break
             if (!accept(raw)) continue
-            cbuf[off + out] = raw
+            cbuf[off + out] = raw.toChar()
             out++
         }
         return if (out == 0) -1 else out
@@ -96,7 +96,7 @@ internal class BoundedXmltvFieldReader(
                     fieldEmitted = 0
                     fieldTruncated = false
                     fieldName = ""
-                } else if (fieldName.isNotEmpty() && !selfClosingTag) {
+                } else if (fieldName.isNotEmpty() && !wasSelfClosing) {
                     inFieldText = true
                 }
                 return true
