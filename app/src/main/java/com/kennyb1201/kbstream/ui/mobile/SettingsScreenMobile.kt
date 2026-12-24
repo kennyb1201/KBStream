@@ -1888,7 +1888,6 @@ private fun CollectionsPaneMobile(
 @Composable
 private fun HiddenTitlesPaneMobile() {
     val context = LocalContext.current
-    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val entries by HiddenTitles.entries.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -1986,6 +1985,7 @@ private fun HiddenTitlesPaneMobile() {
 @Composable
 private fun RatedTitlesPaneMobile() {
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
     val entries by TasteSignals.entries.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {

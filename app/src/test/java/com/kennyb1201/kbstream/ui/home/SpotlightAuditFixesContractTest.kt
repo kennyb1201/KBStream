@@ -194,23 +194,21 @@ class SpotlightAuditFixesContractTest {
         )
     }
 
-    // ── (d) the panel draws the partial-watch mark ─────────────────────────
+    // ── (d) the panel draws no watch marker (2026-12-24) ───────────────────
 
     @Test
-    fun `a half-watched card's panel shows the mark its card carries`() {
+    fun `the panel carries no watch marker while cards keep theirs`() {
         val p = preview()
-        assertTrue(
-            "the panel reads the partial mark it was already handed",
-            p.contains("else if (snapshot.isPartiallyWatched)")
+        assertFalse(
+            "the panel no longer paints a watched or partial mark",
+            p.contains("snapshot.isPartiallyWatched") ||
+                p.contains("if (snapshot.isWatched)") ||
+                p.contains("Icons.Filled.Visibility")
         )
         assertTrue(
-            "and mirrors the card's own eye, not a second invented mark",
-            p.contains("Icons.Filled.Visibility") &&
+            "the card keeps its own partial-watch flag and eye",
+            posterCard().contains("isPartiallyWatched") &&
                 posterCard().contains("Icons.Filled.Visibility")
-        )
-        assertTrue(
-            "the card reports the flag in the first place",
-            posterCard().contains("isPartiallyWatched = isPartiallyWatched")
         )
     }
 

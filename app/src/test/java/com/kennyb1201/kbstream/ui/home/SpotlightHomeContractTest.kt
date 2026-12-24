@@ -273,9 +273,10 @@ class SpotlightHomeContractTest {
             "the overview is capped at two lines, never a wall of text",
             preview.contains("maxLines = 2")
         )
-        assertTrue(
-            "the watched mark",
-            preview.contains("if (snapshot.isWatched)")
+        assertFalse(
+            "no watched mark on the Spotlight panel (2026-12-24)",
+            preview.contains("if (snapshot.isWatched)") ||
+                preview.contains("snapshot.isPartiallyWatched")
         )
         assertFalse(
             "and NO action row (rework 2026-11-12, F2): the card's own OK opens " +
