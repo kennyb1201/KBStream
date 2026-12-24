@@ -566,6 +566,7 @@ fun SettingsScreen(
     }
 
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
 
     // The account's display prefs, as of the last real change to them.
     //
@@ -1252,7 +1253,7 @@ fun SettingsScreen(
                             plain -> BackupManager.exportPlaintext(context, uri)
                             secret.isNullOrEmpty() -> {
                                 showBackupExportDialog = true
-                                context.getString(R.string.settings_export_cancelled_passphrase_lost)
+                                kbResources.getString(R.string.settings_export_cancelled_passphrase_lost)
                             }
                             else -> BackupManager.export(context, uri, secret)
                         }
@@ -1341,7 +1342,7 @@ fun SettingsScreen(
             try {
                 importGetContentLauncher.launch("*/*")
             } catch (_: ActivityNotFoundException) {
-                backupStatus = context.getString(R.string.settings_no_file_picker_import_hint)
+                backupStatus = kbResources.getString(R.string.settings_no_file_picker_import_hint)
             }
         }
     }
@@ -10002,12 +10003,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         val cleared = TasteSignals.clearAll(context)
                         clearStatus = when {
                             cleared == TasteSignals.CLEAR_ALL_REFUSED ->
-                                context.getString(R.string.settings_ratings_read_failed)
+                                kbResources.getString(R.string.settings_ratings_read_failed)
                             cleared == 0 ->
-                                context.getString(R.string.settings_ratings_nothing_to_clear)
+                                kbResources.getString(R.string.settings_ratings_nothing_to_clear)
                             cleared == 1 ->
-                                context.getString(R.string.settings_ratings_cleared_one)
-                            else -> context.getString(
+                                kbResources.getString(R.string.settings_ratings_cleared_one)
+                            else -> kbResources.getString(
                                 R.string.settings_ratings_cleared_many,
                                 cleared
                             )

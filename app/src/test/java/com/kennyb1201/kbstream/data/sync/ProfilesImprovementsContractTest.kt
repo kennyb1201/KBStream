@@ -329,9 +329,9 @@ class ProfilesImprovementsContractTest {
         assertTrue(sync.contains("PrefsPayloadBuilder.KEY_API_KEYS"))
         assertTrue(sync.contains("PrefsPayloadBuilder.KEY_ADDONS"))
         val diag = source("data/reporting/Diagnostics.kt")
-        assertTrue(diag.contains("\"profiles: count=${profiles.size}"))
-        assertTrue(diag.contains("parentPin=$parent"))
-        assertTrue(diag.contains("lastSyncApply=${ProfileManager.lastSyncApplyResult}"))
-        assertTrue(diag.contains("profile/${index + 1}=${kindOf(p)}(pin=$pin)"))
+        assertTrue(diag.contains("\"profiles: count=\${profiles.size}"))
+        assertTrue(diag.contains("parentPin=\$parent"))
+        assertTrue(diag.contains("lastSyncApply=\${ProfileManager.lastSyncApplyResult}"))
+        assertTrue(diag.contains("profile/\${index + 1}=\${kindOf(p)}(pin=\$pin)"))
     }
 }
