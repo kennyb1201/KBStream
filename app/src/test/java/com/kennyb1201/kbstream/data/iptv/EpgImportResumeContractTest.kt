@@ -111,7 +111,8 @@ class EpgImportResumeContractTest {
         )
         assertTrue(
             "and each source takes that baseline before its own import begins",
-            worker.contains("inFlightIndex = sourceIndex\n            inFlightUrl = url\n") &&
+            worker.contains("inFlightIndex = sourceIndex") &&
+                worker.contains("inFlightUrl = url") &&
                 worker.contains("inFlightCheckpoint = checkpointFor(url)")
         )
         assertTrue(
@@ -191,7 +192,7 @@ class EpgImportResumeContractTest {
         assertTrue(
             "a pass whose whole list was skipped ends as a success rather than " +
                 "asking WorkManager to try the same nothing again",
-            worker.contains("results.all {") &&
+            worker.contains("sortedResults.all {") &&
                 worker.contains("it.outcome == EpgRefreshDiagnostics.SourceOutcome.SKIPPED") &&
                 worker.contains("\"GUIDE REFRESH STOP-RETRY: every source already fresh\"")
         )

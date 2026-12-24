@@ -111,8 +111,10 @@ class MechanismSemanticsTest {
                 score = 7.5,
                 watched = false,
                 selected = false,
-                onClick = { calls += "play" },
-                onLongClick = { calls += "manual" }
+                onPlay = { calls += "play" },
+                onPlayManually = { calls += "manual" },
+                onClick = {},
+                onLongClick = {}
             )
         }
         composeRule.waitForIdle()

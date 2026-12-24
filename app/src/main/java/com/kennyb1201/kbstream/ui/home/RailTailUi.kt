@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 
 /**
  * Batch E2: the visible tail of a paginated catalog rail.
@@ -41,7 +41,7 @@ internal fun RailTailIndicator(
     cardHeight: Dp = 120.dp
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = KBShapeCard
     val base = modifier
         .width(cardWidth)
         .height(cardHeight)

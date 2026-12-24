@@ -271,7 +271,7 @@ class CardClickStabilitySweepContractTest {
             // Only the episode card is remembered here; the page's other cards
             // (cast, crew, the season rail) are not part of this item.
             Site(DETAIL, "posterClick", 1),
-            Site(PHONE_HOME, "cardClick", 10)
+            Site(PHONE_HOME, "cardClick", 11)
         )
     }
 }

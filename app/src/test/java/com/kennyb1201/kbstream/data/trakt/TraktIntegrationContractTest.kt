@@ -136,7 +136,7 @@ class TraktIntegrationContractTest {
             enrichment.contains("fun traktComments(") &&
                 enrichment.contains("vm.traktRepository.commentsFor(")
         )
-        assertTrue("the load calls it", vm.contains("fetchTraktComments(normalizedType)"))
+        assertTrue("the load calls it", vm.contains("DetailRatingEnrichment.traktComments(this, normalizedType)"))
         assertTrue("and merges rather than replaces", vm.contains("internal fun addAllReviews("))
         assertTrue(
             "the episode list unions Trakt's watched state too",

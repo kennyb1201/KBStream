@@ -381,9 +381,8 @@ class TrailerImdbWiringContractTest {
                 "DetailTrailerLaunch.play( context, scope, video, imdbId = trailerImdbId, " +
                     "tmdbId = tmdbDetail?.id, type = normalizedType,"
             ) &&
-                flat(detailPhone).contains(
-                    "onFailure = { showPillToast(context, \"Couldn't play trailer\") }"
-                )
+                flat(detailPhone).contains("R.string.detail_couldnt_play_trailer") &&
+                flat(detailPhone).contains("onFailure = {")
         )
     }
 

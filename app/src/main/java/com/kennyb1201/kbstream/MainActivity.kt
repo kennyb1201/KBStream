@@ -6614,11 +6614,10 @@ fun AppRoot(
                 // system would not open the player". Catch it, report it, and
                 // leave the viewer on the stream list to pick another source.
                 if (liveOverridesEngine) {
-                    android.widget.Toast.makeText(
+                    com.kennyb1201.kbstream.ui.components.showPillToast(
                         context,
-                        kbResources.getString(R.string.guide_live_forces_exoplayer),
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                        kbResources.getString(R.string.guide_live_forces_exoplayer)
+                    )
                 }
                 runCatching { playerResultLauncher.launch(intent) }
                     // One refusal IS the payload's doing, and it is the common

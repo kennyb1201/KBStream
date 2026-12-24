@@ -93,9 +93,10 @@ class TasteWiderConsumersContractTest {
         // that guarantees it: one chain, four callers.
         assertTrue(
             "and every one of the four views sorts with it",
-            push.contains(
-                "sortItems(applyYears(rows, years), sort, ratings, ascending, taste)"
-            ) &&
+            push.contains("sortItems(") &&
+                push.contains("applyYears(applyTitles(mergeById(rows), titles), years)") &&
+                push.contains("ascending,") &&
+                push.contains("taste") &&
                 Regex("rebuild\\(canonical\\w+\\)").findAll(push).count() == 4
         )
         assertTrue(

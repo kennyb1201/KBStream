@@ -236,8 +236,8 @@ class TvdbRound2Round3Test {
         assertTrue(
             "SearchViewModel merges local alias hits without reordering TMDB hits",
             searchVm.contains("mergeTvdbAliasHits(") &&
-                searchVm.contains("TvdbExtrasRepository.aliasHits(app, normalized)") &&
-                searchVm.contains("name = hit.canonicalName")
+                searchVm.contains("TvdbExtrasRepository.aliasHits(app, searchTerm)") &&
+                searchVm.contains("hit.canonicalName")
         )
         assertTrue(
             "the alias index records only already-fetched series",

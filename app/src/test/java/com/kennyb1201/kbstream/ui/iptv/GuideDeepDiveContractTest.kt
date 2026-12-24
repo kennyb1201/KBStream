@@ -184,21 +184,21 @@ class GuideDeepDiveContractTest {
         assertTrue(
             "an empty playlist is not a hidden-channels problem",
             guide.contains("emptyPlaylist -> if (!overlayMode) showSetup = true") &&
-                guide.contains("\"This playlist has no channels. Open \"")
+                guide.contains("R.string.guide_empty_playlist_open_setup")
         )
         assertTrue(
             "and hide-everything opens the manager that can undo it, instead of " +
                 "re-selecting All (already selected)",
-            guide.contains("allHidden -> showHiddenManager = true") &&
-                (guide.contains("\"MANAGE HIDDEN CHANNELS\"") ||
-                    guide.contains("R.string.guide_manage_hidden_channels")) &&
-                guide.contains("\"Every channel in this view is hidden. \"")
+            guide.contains("allHidden -> if (!guideSetupLocked) {") &&
+                guide.contains("showHiddenManager = true") &&
+                guide.contains("R.string.guide_manage_hidden_channels") &&
+                guide.contains("R.string.guide_all_hidden_manage")
         )
         assertTrue(
             "a group with nothing in it still offers All",
-            guide.contains("else -> selectedGroup = \"All\"") &&
-                (guide.contains("\"SHOW ALL CHANNELS\"") ||
-                    guide.contains("R.string.guide_show_all_channels"))
+            (guide.contains("else -> selectedGroup = \"All\"") ||
+                guide.contains("else -> selectedGroup = GRID_GROUP_ALL")) &&
+                guide.contains("R.string.guide_show_all_channels")
         )
     }
 
@@ -231,7 +231,7 @@ class GuideDeepDiveContractTest {
             )
             assertTrue(
                 "$path's dialog prints it instead of the no-history advice",
-                screen.contains("text = error ?: (")
+                screen.contains("text = error ?: stringResource(")
             )
         }
     }

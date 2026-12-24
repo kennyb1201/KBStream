@@ -755,7 +755,7 @@ class ShapeFamilyContractTest {
             sportsTvCards,
             "SportsHub TV league toggle row",
             headerMarker = "onToggle(!checked)",
-            contentMarker = "league.label"
+            contentMarker = "leagueDisplayName"
         )
         requireRowCard(
             sportsTvCards,
@@ -846,7 +846,7 @@ class ShapeFamilyContractTest {
             sportsPhoneCards,
             "SportsHub phone league toggle row",
             headerMarker = "onToggle(!checked)",
-            contentMarker = "league.label"
+            contentMarker = "leagueDisplayName"
         )
         requireRowCard(
             sportsPhoneCards,

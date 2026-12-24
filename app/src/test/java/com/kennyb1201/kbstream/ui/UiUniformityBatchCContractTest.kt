@@ -59,8 +59,8 @@ class UiUniformityBatchCContractTest {
             guide.contains("CenterMessage")
         )
         assertEquals(
-            "and its five status surfaces all go through the shared card",
-            5,
+            "and its status surfaces all go through the shared card",
+            7,
             count(guide, "KBStatusMessage(")
         )
         assertTrue(
@@ -177,9 +177,9 @@ class UiUniformityBatchCContractTest {
         )
         val guide = source("ui/iptv/GuideScreen.kt")
         assertEquals(
-            "the guide's three dialogs all draw it (the reminder BANNER is not a " +
+            "the guide's dialogs all draw it (the reminder BANNER is not a " +
                 "dialog and keeps its own plate)",
-            3,
+            4,
             count(guide, "KBDialogPanel(")
         )
         // Two since the parent-PIN gate: the profile's own PIN prompt, and the
@@ -252,7 +252,7 @@ class UiUniformityBatchCContractTest {
         )
         assertEquals(
             "the guide's channel-options and source rows are buttons, not hand-rolled cards",
-            8,
+            10,
             count(source("ui/iptv/GuideScreen.kt"), "KBButton(")
         )
     }

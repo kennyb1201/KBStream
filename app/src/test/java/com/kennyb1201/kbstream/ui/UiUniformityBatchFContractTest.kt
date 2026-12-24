@@ -235,8 +235,8 @@ class UiUniformityBatchFContractTest {
             guide.contains("else \"No program data\"")
         )
         assertTrue(
-            "and the phrase is the card's",
-            guide.contains("else \"No guide data\"")
+            "and the phrase is the card's localized resource",
+            guide.contains("R.string.guide_grid_no_guide")
         )
     }
 

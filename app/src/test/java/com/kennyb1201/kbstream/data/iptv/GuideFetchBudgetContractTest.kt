@@ -162,7 +162,7 @@ class GuideFetchBudgetContractTest {
                 "feed, a 304 over an empty one): see GuideImportOutcome.landed",
             worker.contains(".onSuccess { outcome ->") &&
                 worker.contains("if (outcome != null && outcome.landed) {") &&
-                worker.contains("imported++")
+                worker.contains("importedCount.incrementAndGet()")
         )
         // And a source that DID import is marked fresh at once, not once after
         // the loop: two slow sources outlast the ~10-minute job window, and a

@@ -179,8 +179,10 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscapeArt
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.rememberTitlePosterArt
+import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
+import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.touch.LandscapeCard
 import com.kennyb1201.kbstream.ui.components.touch.MobileSectionHeader
@@ -2162,28 +2164,31 @@ fun HomeScreenMobile(
             }
 
             pendingBrowseRemoval?.let { shortcut ->
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { pendingBrowseRemoval = null },
-                    title = { Text(stringResource(R.string.library_remove_from_home)) },
-                    text = { Text(shortcut.name) },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(
-                            onClick = {
+                Dialog(onDismissRequest = { pendingBrowseRemoval = null }) {
+                    KBDialogPanel(
+                        title = stringResource(R.string.library_remove_from_home),
+                        subtitle = shortcut.name
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 8.dp)
+                        ) {
+                            KBButton(
+                                label = stringResource(R.string.action_cancel),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                pendingBrowseRemoval = null
+                            }
+                            KBButton(
+                                label = stringResource(R.string.library_remove_from_home),
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 pendingBrowseRemoval = null
                                 kbViewModel.removeBrowseShortcut(shortcut)
                             }
-                        ) {
-                            Text(stringResource(R.string.library_remove_from_home))
-                        }
-                    },
-                    dismissButton = {
-                        androidx.compose.material3.TextButton(
-                            onClick = { pendingBrowseRemoval = null }
-                        ) {
-                            Text(stringResource(R.string.action_cancel))
                         }
                     }
-                )
+                }
             }
         }
     }

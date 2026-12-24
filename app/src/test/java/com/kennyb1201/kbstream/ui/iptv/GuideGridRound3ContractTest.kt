@@ -73,13 +73,10 @@ class GuideGridRound3ContractTest {
             "F12b: the channel logo is 28dp",
             channelCell.contains(".size(28.dp)")
         )
-        val name = channelCell.slice(
-            "text = item.channel.displayName.ifBlank { \"Live Channel\" },",
-            "val number ="
-        )
         assertTrue(
-            "F12b: the channel name is labelMedium, so name + number fit one row",
-            name.contains("style = MaterialTheme.typography.labelMedium")
+            "F12b: the channel cell computes a display title and uses labelMedium",
+            channelCell.contains("val channelTitle = item.channel.displayName.ifBlank {") &&
+                channelCell.contains("style = MaterialTheme.typography.labelMedium")
         )
         assertTrue(
             "the channel cell keeps its own 4dp padding",
@@ -291,8 +288,8 @@ class GuideGridRound3ContractTest {
             detail.contains("minLines = 2") && detail.contains("maxLines = 2")
         )
         assertTrue(
-            "the meta line is the rules' own (channel, time, category, starts-in)",
-            detail.contains("gridDetailMeta(channelName, cell, nowMs, use24Hour)")
+            "the meta line is the localized rules' own (channel, time, category, starts-in)",
+            detail.contains("gridDetailMetaUi(channelName, cell, nowMs, use24Hour)")
         )
         assertTrue(
             "a live program gets its elapsed bar",

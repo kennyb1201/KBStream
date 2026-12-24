@@ -163,7 +163,8 @@ class BrowseFailureSurfacesContractTest {
             "the phone's error branch is keyed on error with nothing drawn, and " +
                 "carries TRY AGAIN",
             phone.contains("error != null && sections.isEmpty() ->") &&
-                phone.contains("action = \"TRY AGAIN\"") &&
+                (phone.contains("action = \"TRY AGAIN\"") ||
+                    phone.contains("R.string.action_try_again")) &&
                 phone.contains("onAction = onRetry")
         )
     }

@@ -44,12 +44,12 @@ class CollectionHeaderBackdropContractTest {
         assertTrue(
             "the TV page's release order must not key on the whole collection",
             normalized("com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt")
-                .contains("val parts = remember(detail?.parts)")
+                .contains("val parts = remember(detail?.parts, collectionSort)")
         )
         assertTrue(
             "the phone page's release order must not key on the whole collection",
             normalized("com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt")
-                .contains("val parts = remember(collection?.parts)")
+                .contains("val parts = remember(collection?.parts, collectionSort)")
         )
     }
 

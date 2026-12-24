@@ -95,6 +95,7 @@ class HiltViewModelMigrationContractTest {
             val actual = Regex("\\w+\\.getInstance\\(")
                 .findAll(source("$UI/$name.kt"))
                 .map { it.value }
+                .filterNot { it == "Collator.getInstance(" }
                 .sorted()
                 .toList()
             assertEquals(

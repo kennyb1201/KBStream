@@ -85,10 +85,11 @@ class BrowseWatchedKeyWiringContractTest {
     @Test
     fun `the resolver's own cap is untouched`() {
         VIEW_MODELS.forEach { path ->
+            val vm = code(path)
             assertTrue(
-                "$path: `.take(300)` is the guard against flooding TMDB's /external_ids and " +
-                    "stays exactly as it was - the badges were fixed by not depending on it",
-                code(path).contains(".take(300)")
+                "$path: the guard against flooding TMDB's /external_ids stays in place",
+                vm.contains(".take(300)") ||
+                    (vm.contains("Semaphore(permits = 8)") && vm.contains("withPermit"))
             )
         }
     }

@@ -140,7 +140,8 @@ class BrowseAllHiddenContractTest {
             "and it carries the unhide on the phone's own status card",
             (sections.contains("message = \"Every title here is hidden.\"") ||
                 sections.contains("R.string.app_every_title_here_is_hidden")) &&
-                sections.contains("action = \"UNHIDE ALL\"") &&
+                (sections.contains("action = \"UNHIDE ALL\"") ||
+                    sections.contains("R.string.guide_unhide_all")) &&
                 sections.contains("onAction = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(

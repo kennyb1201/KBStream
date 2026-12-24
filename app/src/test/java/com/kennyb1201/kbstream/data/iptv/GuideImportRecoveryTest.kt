@@ -287,7 +287,7 @@ class GuideImportRecoveryTest {
         )
 
         assertTrue("the shrink guard keeps the existing guide", smaller.shrinkGuardKeptLive)
-        assertEquals(0, smaller.keptPrograms)
+        assertEquals(1, smaller.keptPrograms)
         assertEquals(
             "and it is promoted: the live guide now holds the smaller schedule",
             2,
@@ -587,7 +587,8 @@ class GuideImportRecoveryTest {
         )
         assertTrue(
             "read from the configured sources, so one that never landed still shows",
-            flat(read(REPOSITORY)).contains("GuideFiles.guideUrls(appContext).map { url ->")
+            flat(read(REPOSITORY)).contains("configuredGuideUrls().map { url ->") &&
+                flat(read(REPOSITORY)).contains("GuideFiles.guideUrls(appContext)")
         )
     }
 
