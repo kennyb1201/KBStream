@@ -219,10 +219,14 @@ private fun TmdbPersonCredit.matchesCurrentTitle(current: MoreFromTitleIdentity)
  */
 suspend fun loadMoreFromCrew(
     repository: TmdbRepository,
-    panelData: PlayerPanelData
+    panelData: PlayerPanelData,
+    onlyShowLanguage: String? = null,
+    hiddenTitleKeys: Set<String> = emptySet()
 ): List<PlayerPanelRecommendation> = loadMoreFromCrew(
     fetchPerson = { personId -> repository.getPerson(personId) },
-    panelData = panelData
+    panelData = panelData,
+    onlyShowLanguage = onlyShowLanguage,
+    hiddenTitleKeys = hiddenTitleKeys
 )
 
 internal suspend fun loadMoreFromCrew(

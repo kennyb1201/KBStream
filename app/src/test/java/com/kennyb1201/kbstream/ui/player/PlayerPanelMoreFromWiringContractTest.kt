@@ -59,7 +59,7 @@ class PlayerPanelMoreFromWiringContractTest {
         val flatMoreFrom = flat(moreFrom)
         assertTrue(
             "$relative must call the shared loader",
-            flatMoreFrom.contains("loadMoreFromCrew( repository = tmdbRepository, panelData = requestPanel )")
+            flatMoreFrom.contains("loadMoreFromCrew( repository = tmdbRepository, panelData = requestPanel,")
         )
         assertTrue(
             "$relative must guard landing by panel/url/season/episode identity",
@@ -124,7 +124,7 @@ class PlayerPanelMoreFromWiringContractTest {
     fun `shared loader uses actor rules and never the person store`() {
         val loader = source("com/kennyb1201/kbstream/data/player/PlayerPanelMoreFrom.kt")
         val flatLoader = flat(loader)
-        assertTrue(flatLoader.contains("suspend fun loadMoreFromCrew( repository: TmdbRepository, panelData: PlayerPanelData )"))
+        assertTrue(flatLoader.contains("suspend fun loadMoreFromCrew( repository: TmdbRepository, panelData: PlayerPanelData, onlyShowLanguage: String? = null, hiddenTitleKeys: Set<String> = emptySet() )"))
         assertTrue(flatLoader.contains("repository.getPerson(personId)"))
         assertTrue(flatLoader.contains("eligibleCredits()"))
         assertTrue(flatLoader.contains("filmographyRanking()"))

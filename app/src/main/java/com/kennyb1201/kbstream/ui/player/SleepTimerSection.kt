@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kennyb1201.kbstream.R
 
 /**
  * The SLEEP TIMER section of both players' settings panels.
