@@ -311,8 +311,8 @@ class UpdateTapPathTest {
         assertTrue(
             "the waiting state says it is ready and offers the press",
             installing.contains("if (s.waitingForIdle)") &&
-                installing.contains("\"UPDATE READY\"") &&
-                installing.contains("\"INSTALL NOW\"")
+                installing.contains("R.string.update_title_ready") &&
+                installing.contains("R.string.update_button_install_now")
         )
         assertTrue(
             "and it is the state a background refusal leaves behind",

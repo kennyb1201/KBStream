@@ -53,7 +53,7 @@ class OmdbKeySettingsContractTest {
 
     @Test
     fun `the field lives in the API Keys section, beside the other credentials`() {
-        val header = source.indexOf("SettingsSectionHeader(\"API Keys\")")
+        val header = source.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))")
         val row = source.indexOf("R.string.settings_omdb_api_key")
         val next = source.indexOf("R.string.settings_opensubtitles_api_key")
 

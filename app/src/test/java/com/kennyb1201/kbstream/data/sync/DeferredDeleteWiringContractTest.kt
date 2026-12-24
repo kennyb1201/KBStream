@@ -216,8 +216,15 @@ class DeferredDeleteWiringContractTest {
         val delete = readSource(PROFILES)
             .substringAfter("fun delete(context: Context, profileId: String) {")
         assertTrue("ProfileManager.delete must still exist", delete.isNotEmpty())
-        val purge = delete.indexOf("launchDeletedProfileRowPurge(context, profileId)")
-        val local = delete.indexOf("wipeLocalProfileData(context, profileId)")
+        assertTrue(
+            "the delete runs the shared purge path (D4) once for local and synced deletes",
+            delete.contains("purgeDeletedProfileData(context, profileId, guideName)")
+        )
+        val helper = readSource(PROFILES)
+            .substringAfter("private fun purgeDeletedProfileData(")
+            .substringBefore("private fun wipeLocalProfileData(")
+        val purge = helper.indexOf("launchDeletedProfileRowPurge(context, profileId)")
+        val local = helper.indexOf("wipeLocalProfileData(context, profileId)")
         assertTrue("the delete must fire the cloud purge", purge >= 0)
         assertTrue(
             "and fire it BEFORE the local wipe: signed out the purge is staged from the local " +

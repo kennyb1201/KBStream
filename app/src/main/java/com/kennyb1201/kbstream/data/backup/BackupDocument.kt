@@ -53,6 +53,98 @@ internal object BackupDocument {
         "anilist_auth"
     )
 
+    /**
+     * Sections this build knows how to apply. Unknown sections are reported
+     * instead of being dropped on the floor, and the whole restore is refused
+     * before anything is written.
+     */
+    val ALLOWED_SECTIONS: Set<String> = setOf(
+        "display_prefs",
+        "library_home_rails",
+        "addons",
+        "simkl_auth",
+        "simkl_link",
+        "trakt_auth",
+        "bingecat_auth",
+        "kitsu_auth",
+        "mal_auth",
+        "anilist_auth",
+        "bingecat_profile_map",
+        "iptv_config",
+        "api_keys",
+        "watched_overrides",
+        "kb_home_order",
+        "kb_browse_shortcuts",
+        "kb_custom_catalogs",
+        "kb_collections",
+        "badge_pack",
+        "library",
+        "library_lists",
+        "dismissals",
+        "taste_signals",
+        "hidden_titles",
+        "picker_not_tonight",
+        "profiles"
+    )
+
+    /**
+     * The complete set of player preference keys a restore may write. A crafted
+     * file cannot inject arbitrary SharedPreferences entries (or nested values)
+     * into the player store.
+     */
+    val ALLOWED_PLAYER_PREFS: Set<String> = setOf(
+        "__api_keys_synced_at__", "__api_keys_synced_kid__",
+        "__torbox_account_for__", "__torbox_account_status__",
+        "__torbox_verified_for__", "__tvdb_rejected_for__",
+        "__tvdb_unreachable_class__", "__tvdb_unreachable_for__", "__tvdb_verified_for__",
+        "accent_index", "allow_metered_updates", "amoled_black", "anilist_username",
+        "anime_skip_client_id", "aniskip_vote_install_id", "app_language",
+        "app_language_defaults_seeded", "app_region", "audio_decoder",
+        "audio_dialogue_boost", "audio_downmix_target", "audio_night_mode",
+        "audio_output_mode", "audio_volume_boost_db", "auto_fetch_subtitles",
+        "auto_play_next", "auto_play_wait_sec", "auto_select_stream", "auto_skip_credits",
+        "auto_skip_intro", "autoplay_addon_keys", "autoplay_addon_mode",
+        "badges_above_file", "because_you_watched_popup", "because_you_watched_popup_percent",
+        "binge_group_fallback", "binge_group_prefer", "binge_group_reuse",
+        "browse_english_only", "cellular_data_saver", "clean_sdh_captions", "collection_sort",
+        "consecutive_autoplays", "custom_accent_color", "custom_external_player_label",
+        "custom_external_player_package", "decoder_mode", "decoder_priority",
+        "default_aspect_ratio", "default_buffer_mode", "default_subtitle_bg",
+        "default_subtitle_position", "default_subtitle_size", "detail_episode_rail",
+        "detail_trailer_autoplay", "detail_trailer_delay_ms", "detail_watch_providers",
+        "dv_compat_mode", "dv_convert_p5_to_81", "dv_convert_p7_to_81", "dv_p5_gles_correction",
+        "dv_passthrough_failed_at", "dynamic_color", "enable_pip", "enable_tunneling",
+        "external_player_ask_each_time", "external_player_label", "external_player_package",
+        "external_player_trust_return", "fanart_client_key", "hdr_chrome_dim",
+        "hero_trailer_autoplay", "hero_trailer_delay_ms", "hero_trailer_muted",
+        "hidden_skip_segments", "hold_to_glide", "home_billboard_cycle_ms",
+        "home_billboard_enabled", "home_billboard_feeds", "home_billboard_trailer_delay_ms",
+        "home_billboard_trailer_mode", "home_billboard_trailer_muted", "home_card_expand_ms",
+        "home_landscape_cards", "home_layout", "home_rail_hide_upcoming",
+        "home_rail_hide_watched", "home_rail_show_addon_name", "home_rail_show_catalog_type",
+        "kb_folder_grid_pin", "kitsu_username", "landscape_posters", "last_settings_pane",
+        "learned_sustainable_mbps", "live_reminder_notifications", "match_frame_rate",
+        "max_auto_play_quality", "mdblist_api_key", "mpv_for_24fps_1080", "mpv_for_anime",
+        "mpv_vo", "new_episode_notifications", "next_episode_popup",
+        "next_episode_popup_percent", "notification_permission_asked", "opensubtitles_api_key",
+        "picker_mood", "picker_runtime", "picker_sources", "player_engine",
+        "player_playback_speed", "poster_border_strength", "poster_caption_rating",
+        "poster_caption_title", "poster_caption_year", "poster_edge",
+        "poster_partial_watch_badge", "poster_size", "prefer_descriptive_audio",
+        "prefer_whole_frame_rate", "preferred_audio_language", "preferred_subtitle_language",
+        "prewarm_next_episode", "pure_black_surface", "resume_authority",
+        "screensaver_backdrops", "screensaver_enabled", "screensaver_genres",
+        "screensaver_shown", "screensaver_timeout", "search_rail_show_addon_name",
+        "search_rail_show_catalog_type", "show_profile_picker", "software_image_bitmaps",
+        "spoiler_free", "sports_enabled_leagues", "sports_favorite_teams",
+        "sports_game_reminders", "sports_hub_place_day", "sports_hub_place_day_stamp",
+        "sports_hub_place_league", "sports_hub_place_view", "sports_league_order",
+        "still_there_episodes", "still_there_prompt", "strip_hdr10_plus", "subtitle_mode",
+        "thesportsdb_api_key", "torbox_api_key", "torbox_cached_only", "torbox_cloud_rows",
+        "torbox_library_sync", "torbox_resolve_create", "tvdb_api_key", "tvdb_pin",
+        "use_24h_clock", "use_stream_ranker", "video_decoder", "youtube_po_token_enabled"
+    )
+
     /** The identity block the document carries. */
     data class ProfileInfo(
         val id: String?,
@@ -72,7 +164,8 @@ internal object BackupDocument {
         val addonsJson: String?,
         val watchedOverrides: List<String>,
         val droppedHistory: Int,
-        val droppedWatched: Int
+        val droppedWatched: Int,
+        val exportedAt: Long = 0L
     )
 
     /** A document this importer refuses, with the sentence the screen shows. */
@@ -180,6 +273,12 @@ internal object BackupDocument {
                             "($key) and was not imported. Nothing changed."
                     )
                 }
+                if (key !in ALLOWED_SECTIONS) {
+                    throw Malformed(
+                        "This backup carries an unknown settings section ($key) and " +
+                            "was not imported. Nothing changed."
+                    )
+                }
                 val payload = entry.optJSONObject("payload")
                     ?: throw Malformed("This backup's settings are unreadable and nothing was imported.")
                 sections += key to payload
@@ -187,10 +286,59 @@ internal object BackupDocument {
         }
 
         val prefs = json.optJSONObject("prefs")
+        val playerPrefs: JSONObject? = prefs?.let { block ->
+            if (!block.has("player")) return@let null
+            val player = block.optJSONObject("player")
+                ?: throw Malformed(
+                    "This backup's player settings are unreadable and nothing was imported."
+                )
+            val keys = player.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key !in ALLOWED_PLAYER_PREFS) {
+                    throw Malformed(
+                        "This backup carries an unknown player setting ($key) and was not " +
+                            "imported. Nothing changed."
+                    )
+                }
+                when (player.get(key)) {
+                    is String, is Boolean, is Int, is Long, is Float, is Double -> Unit
+                    else -> throw Malformed(
+                        "This backup's player settings have the wrong type and nothing " +
+                            "was imported."
+                    )
+                }
+            }
+            player
+        }
+        val addonsJson: String? = prefs?.let { block ->
+            if (!block.has("addons") || block.isNull("addons")) {
+                null
+            } else {
+                val raw = block.opt("addons")
+                if (raw !is String) {
+                    throw Malformed(
+                        "This backup's add-ons are unreadable and nothing was imported."
+                    )
+                }
+                raw
+            }
+        }
         val overrides = ArrayList<String>()
-        prefs?.optJSONArray("watchedOverrides")?.let { arr ->
+        if (prefs?.has("watchedOverrides") == true && !prefs.isNull("watchedOverrides")) {
+            val arr = prefs.optJSONArray("watchedOverrides")
+                ?: throw Malformed(
+                    "This backup's watched overrides are unreadable and nothing was imported."
+                )
             for (index in 0 until arr.length()) {
-                arr.optString(index).takeIf { it.isNotBlank() }?.let { overrides += it }
+                val raw = arr.opt(index)
+                if (raw !is String) {
+                    throw Malformed(
+                        "This backup's watched overrides are unreadable and nothing was " +
+                            "imported."
+                    )
+                }
+                raw.takeIf { it.isNotBlank() }?.let { overrides += it }
             }
         }
 
@@ -201,11 +349,12 @@ internal object BackupDocument {
             historyRows = historyRows,
             watchedRows = watchedRows,
             sections = sections,
-            playerPrefs = prefs?.optJSONObject("player"),
-            addonsJson = prefs?.let { if (it.has("addons")) it.optString("addons") else null },
+            playerPrefs = playerPrefs,
+            addonsJson = addonsJson,
             watchedOverrides = overrides,
             droppedHistory = droppedHistory,
-            droppedWatched = droppedWatched
+            droppedWatched = droppedWatched,
+            exportedAt = json.optLong("exportedAt", 0L)
         )
     }
 

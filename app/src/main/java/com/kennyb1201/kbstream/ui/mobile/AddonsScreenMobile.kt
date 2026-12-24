@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
@@ -69,6 +71,7 @@ import com.kennyb1201.kbstream.ui.addons.distinctAddonRows
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.components.touch.KBPanelHeading
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBModalSheet
@@ -515,7 +518,8 @@ fun AddonsScreenMobile(
                 addonName = addon.displayName,
                 onDismiss = { removeTarget = null },
                 onConfirm = {
-                    viewModel.removeAddon(addon.id)
+                    // B6: duplicate ids must remove only the row's exact manifest.
+                    viewModel.removeAddonAtManifest(addon.manifestUrl)
                     removeTarget = null
                 }
             )
@@ -875,11 +879,7 @@ private fun LazyListScope.addonSheetItems(
         )
     }
     item(key = "manifest-url") {
-        Text(
-            text = addon.manifestUrl,
-            color = KBTextHi,
-            style = MaterialTheme.typography.bodySmall
-        )
+        com.kennyb1201.kbstream.ui.addons.ManifestUrlBlock(url = addon.manifestUrl)
     }
 
     item(key = "move") {
@@ -1102,41 +1102,48 @@ private fun AddAddonDialogMobile(
     onAdd: () -> Unit,
     onAddPreset: (String) -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.addons_add_dialog_title),
             subtitle = stringResource(R.string.addons_add_dialog_body_phone)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                KBTextField(
-                    value = url,
-                    onValueChange = onUrlChange,
-                    placeholder = stringResource(
-                        R.string.addons_manifest_url_placeholder
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                KBPasteChip(onPaste = onUrlChange)
-            }
-
-            Text(
-                text = stringResource(R.string.addons_quick_add),
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                AddonPresets.forEach { (name, presetUrl) ->
-                    KBButton(
-                        label = name.uppercase(),
-                        enabled = !isLoading,
-                        onClick = { onAddPreset(presetUrl) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    KBTextField(
+                        value = url,
+                        onValueChange = onUrlChange,
+                        placeholder = stringResource(
+                            R.string.addons_manifest_url_placeholder
+                        ),
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    KBPasteChip(onPaste = onUrlChange)
+                }
+
+                Text(
+                    text = stringResource(R.string.addons_quick_add),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AddonPresets.forEach { (name, presetUrl) ->
+                        KBButton(
+                            label = name.uppercase(),
+                            enabled = !isLoading,
+                            onClick = { onAddPreset(presetUrl) }
+                        )
+                    }
                 }
             }
 
@@ -1171,16 +1178,23 @@ private fun RenameAddonDialogMobile(
     onDismiss: () -> Unit,
     onSave: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.addons_rename_addon_title),
             subtitle = stringResource(R.string.addons_rename_hint)
         ) {
-            KBTextField(
-                value = currentName,
-                onValueChange = onNameChange,
-                placeholder = stringResource(R.string.addons_name_placeholder)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                KBTextField(
+                    value = currentName,
+                    onValueChange = onNameChange,
+                    placeholder = stringResource(R.string.addons_name_placeholder)
+                )
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 4.dp)
@@ -1207,13 +1221,20 @@ private fun ConfirmRemoveAddonDialogMobile(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(title = stringResource(R.string.addons_remove_title_phone)) {
-            Text(
-                text = stringResource(R.string.addons_remove_body, addonName),
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = stringResource(R.string.addons_remove_body, addonName),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 4.dp)
@@ -1257,11 +1278,13 @@ private fun CopyAddonsDialogMobile(
         mutableStateOf(sourceAddons.map { it.manifestUrl }.toSet())
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.addons_copy_dialog_title),
-            subtitle = stringResource(R.string.addons_copy_dialog_subtitle)
+            subtitle = stringResource(R.string.addons_copy_dialog_subtitle),
+            fillHeight = true
         ) {
+            val listState = rememberLazyListState()
             if (profiles.isEmpty()) {
                 Text(
                     text = stringResource(R.string.addons_copy_no_other_profile),
@@ -1269,31 +1292,37 @@ private fun CopyAddonsDialogMobile(
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 ) {
-                    profiles.forEach { profile ->
-                        MobileFilterChip(
-                            label = profile.name,
-                            selected = profile.id == sourceId,
-                            onClick = { sourceId = profile.id }
-                        )
+                    item(key = "profiles") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            profiles.forEach { profile ->
+                                MobileFilterChip(
+                                    label = profile.name,
+                                    selected = profile.id == sourceId,
+                                    onClick = { sourceId = profile.id }
+                                )
+                            }
+                        }
                     }
-                }
-
-                if (sourceAddons.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.addons_copy_no_addons),
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.heightIn(max = 240.dp)
-                    ) {
+                    if (sourceAddons.isEmpty()) {
+                        item(key = "empty") {
+                            Text(
+                                text = stringResource(R.string.addons_copy_no_addons),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    } else {
                         items(
                             items = sourceAddons,
                             key = { it.manifestUrl },

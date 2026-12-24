@@ -232,8 +232,12 @@ class SetupTransferWiringContractTest {
         )
         assertTrue(
             "and a dead code offers a fresh one, not a retry of the old",
-            dialog.contains("KBButton(label = stringResource(R.string.setup_show_new_code))") &&
-                dialog.contains("KBButton(label = stringResource(R.string.setup_new_code))")
+            (dialog.contains("KBButton(label = stringResource(R.string.setup_show_new_code))") ||
+                dialog.contains(
+                    "label = stringResource(R.string.setup_show_new_code)"
+                )) &&
+                (dialog.contains("KBButton(label = stringResource(R.string.setup_new_code))") ||
+                    dialog.contains("label = stringResource(R.string.setup_new_code)"))
         )
         assertTrue(
             "both settings surfaces can be the new device",

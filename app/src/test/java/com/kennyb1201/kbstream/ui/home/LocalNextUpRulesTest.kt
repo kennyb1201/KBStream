@@ -209,6 +209,34 @@ class LocalNextUpRulesTest {
     }
 
     @Test
+    fun `a same-episode local completion supersedes a stale resume row`() {
+        val superseded = supersededResumeRowIds(
+            resumeRows = listOf(
+                resumeRow("r", "tmdb:123", 2, 9, touchedAt = 10)
+            ),
+            completedRows = listOf(
+                completedRow("c", "tt123", 2, 9, completedAt = 100)
+            )
+        )
+
+        assertEquals(setOf("r"), superseded)
+    }
+
+    @Test
+    fun `a deliberate rewatch after a same-episode completion keeps the resume row`() {
+        val superseded = supersededResumeRowIds(
+            resumeRows = listOf(
+                resumeRow("r", "tt123", 2, 9, touchedAt = 500)
+            ),
+            completedRows = listOf(
+                completedRow("c", "tt123", 2, 9, completedAt = 100)
+            )
+        )
+
+        assertEquals(emptySet<String>(), superseded)
+    }
+
+    @Test
     fun `the furthest in-progress row is kept`() {
         // Paused in the middle of the newest episode -> still the resume point.
         val superseded = supersededResumeRowIds(

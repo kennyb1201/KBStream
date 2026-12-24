@@ -1302,7 +1302,9 @@ object AppPreferences {
      * not flip a Fire TV Stick onto MPV.
      */
     fun getMpvForAnime(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_MPV_FOR_ANIME, false)
+        // G4: ON for profiles that never set it; an explicit OFF is stored and
+        // preserved (defaultValue only applies while the key is absent).
+        prefs(context).getBoolean(KEY_MPV_FOR_ANIME, true)
 
     fun setMpvForAnime(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_MPV_FOR_ANIME, enabled).apply()

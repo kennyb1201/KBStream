@@ -3,6 +3,9 @@ package com.kennyb1201.kbstream.data.settings
 import android.content.Context
 import android.content.res.Configuration
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Whole-app language selector rules.
@@ -26,6 +29,15 @@ object AppLanguage {
 
     @Volatile
     private var pendingFocusKey: String? = null
+
+    private val localeArrival = MutableStateFlow(0L)
+
+    /** E5: ticked when a synced language/region arrives, so the UI repaints live. */
+    val localeArrivals: StateFlow<Long> = localeArrival.asStateFlow()
+
+    fun noteSyncedLocaleChange() {
+        localeArrival.value = localeArrival.value + 1
+    }
 
     /** Configured once by MainApplication for display-format helpers. */
     fun configure(context: Context) {

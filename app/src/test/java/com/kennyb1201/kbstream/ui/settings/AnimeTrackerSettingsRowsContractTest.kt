@@ -160,13 +160,13 @@ class AnimeTrackerSettingsRowsContractTest {
     @Test
     fun `all three rows sit with the other trackers, before the public lists`() {
         val tvHeader = tv.indexOf("AnimeTrackerRows(phone = false)")
-        val tvPublicLists = tv.indexOf("SettingsSectionHeader(\"Public lists\")")
+        val tvPublicLists = tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_public_lists))")
         assertTrue(
             "the TV block sits inside the trackers section, before PUBLIC LISTS",
             tvHeader > 0 && tvPublicLists > tvHeader
         )
         val phoneBlock = phone.indexOf("AnimeTrackerRows(phone = true)")
-        val phonePublicLists = phone.indexOf("SettingsSectionMobile(\"Public lists\")")
+        val phonePublicLists = phone.indexOf("SettingsSectionMobile(stringResource(R.string.settings_section_public_lists))")
         assertTrue(
             "and so does the phone's",
             phoneBlock > 0 && phonePublicLists > phoneBlock

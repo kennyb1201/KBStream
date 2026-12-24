@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
+import com.kennyb1201.kbstream.data.sync.PinAttemptThrottle
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 
 /**
@@ -53,7 +54,7 @@ import com.kennyb1201.kbstream.data.sync.ProfileManager
  * - [ROTATE] - the Parent PIN row itself (SET/CHANGE). The only place a new PIN
  *   is ever demanded.
  */
-internal enum class ParentPinPromptMode { VERIFY, CREATE, ROTATE }
+internal enum class ParentPinPromptMode { VERIFY, CREATE, ROTATE, REMOVE }
 
 /**
  * The fields one prompt shows. [askCurrentPin] is the credential being entered,
@@ -71,8 +72,15 @@ internal data class ParentPinPromptSpec(
  */
 internal fun parentPinPromptSpec(
     gated: Boolean,
-    credentialExists: Boolean
+    credentialExists: Boolean,
+    removing: Boolean = false
 ): ParentPinPromptSpec = when {
+    // B5: explicit removal asks only for the current parent PIN.
+    removing -> ParentPinPromptSpec(
+        mode = ParentPinPromptMode.REMOVE,
+        askCurrentPin = true,
+        askNewPin = false
+    )
     // The Parent PIN row: rotation lives here and only here. `askCurrentPin`
     // follows the credential, so a first SET does not ask for a PIN that does
     // not exist yet.
@@ -132,21 +140,56 @@ internal fun submitParentPin(
     confirmPin: String,
     writePin: (String?) -> Boolean = { KidsTimeGuard.setParentPin(it) }
 ): ParentPinSubmit {
-    if (spec.mode == ParentPinPromptMode.VERIFY) {
-        return if (KidsGate.verifies(gateTarget, currentPin)) {
-            ParentPinSubmit.Accepted(wrotePin = false)
+    val wait = PinAttemptThrottle.remainingSeconds()
+    if (wait > 0) {
+        val base = if (spec.mode == ParentPinPromptMode.VERIFY) {
+            PARENT_PIN_INCORRECT
         } else {
-            ParentPinSubmit.Rejected(PARENT_PIN_INCORRECT)
+            PARENT_PIN_CURRENT_INCORRECT
+        }
+        return ParentPinSubmit.Rejected(KidsGate.wrongPinMessage(base, wait))
+    }
+    if (spec.mode == ParentPinPromptMode.VERIFY) {
+        return when (val attempt = KidsGate.attemptPin(gateTarget, currentPin)) {
+            is KidsGate.PinAttempt.Accepted -> ParentPinSubmit.Accepted(wrotePin = false)
+            is KidsGate.PinAttempt.Wrong -> ParentPinSubmit.Rejected(
+                KidsGate.wrongPinMessage(PARENT_PIN_INCORRECT, attempt.delaySeconds)
+            )
+            is KidsGate.PinAttempt.Delayed -> ParentPinSubmit.Rejected(
+                KidsGate.wrongPinMessage(PARENT_PIN_INCORRECT, attempt.remainingSeconds)
+            )
+        }
+    }
+    if (spec.mode == ParentPinPromptMode.REMOVE) {
+        if (!KidsTimeGuard.verifyParentPin(currentPin)) {
+            val delay = PinAttemptThrottle.recordFailure()
+            return ParentPinSubmit.Rejected(
+                KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, delay)
+            )
+        }
+        PinAttemptThrottle.recordSuccess()
+        return if (writePin(null)) {
+            ParentPinSubmit.Accepted(wrotePin = true)
+        } else {
+            ParentPinSubmit.Rejected(PARENT_PIN_SAVE_FAILED)
         }
     }
 
     return when {
-        // The order the dialog always used, so the message a parent sees for
-        // the same mistake does not change.
-        !ProfileManager.isValidPin(newPin) -> ParentPinSubmit.Rejected(PARENT_PIN_INVALID)
+        // B6 weak-PIN floor: new PINs must not be trivial sequences.
+        !ProfileManager.isAcceptableNewPin(newPin) -> ParentPinSubmit.Rejected(PARENT_PIN_INVALID)
         newPin != confirmPin -> ParentPinSubmit.Rejected(PARENT_PIN_MISMATCH)
-        spec.askCurrentPin && !KidsGate.verifies(gateTarget, currentPin) ->
-            ParentPinSubmit.Rejected(PARENT_PIN_CURRENT_INCORRECT)
+        spec.askCurrentPin -> {
+            when (val attempt = KidsGate.attemptPin(gateTarget, currentPin)) {
+                is KidsGate.PinAttempt.Accepted -> Unit
+                is KidsGate.PinAttempt.Wrong -> return ParentPinSubmit.Rejected(
+                    KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, attempt.delaySeconds)
+                )
+                is KidsGate.PinAttempt.Delayed -> return ParentPinSubmit.Rejected(
+                    KidsGate.wrongPinMessage(PARENT_PIN_CURRENT_INCORRECT, attempt.remainingSeconds)
+                )
+            }
+        }
         !writePin(newPin) -> ParentPinSubmit.Rejected(PARENT_PIN_SAVE_FAILED)
         else -> ParentPinSubmit.Accepted(wrotePin = true)
     }

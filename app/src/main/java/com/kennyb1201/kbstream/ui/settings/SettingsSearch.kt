@@ -2,6 +2,10 @@ package com.kennyb1201.kbstream.ui.settings
 
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.focus.FocusRequester
+import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+import java.util.Locale
 
 /**
  * The settings screen's search index.
@@ -102,6 +106,9 @@ internal class SettingSearchEntry(
     val keywords: String = ""
 ) {
     val anchor: BringIntoViewRequester = BringIntoViewRequester()
+
+    /** C2: the row's own focus target, so a jump lands focus on the row. */
+    val focusRequester: FocusRequester = FocusRequester()
 
     /**
      * True for a pane-level entry (Sync Health, Version and Updates): a label
@@ -318,8 +325,20 @@ internal object SettingsSearchIndex {
             "torbox web download hoster link paste fetch cloud webdl add to torbox"
         ),
         SettingSearchEntry(
+            "language.descriptive-audio",
+            SettingsPane.LANGUAGE,
+            "Descriptive Audio",
+            "descriptive audio description ad track accessibility spoken"
+        ),
+        SettingSearchEntry(
+            "interface.youtube-po-token",
+            SettingsPane.INTERFACE,
+            "YouTube PO Token",
+            "youtube po token botguard trailers resolver switch disable"
+        ),
+        SettingSearchEntry(
             "integrations.badges-above",
-            SettingsPane.INTEGRATIONS,
+            SettingsPane.INTERFACE,
             "Badges above the file name",
             "badge badges position above below source picker file name"
         ),
@@ -943,6 +962,39 @@ internal object SettingsSearchIndex {
     private val byLabel: Map<String, SettingSearchEntry> =
         entries.associateBy { entry -> entry.label }
 
+    /**
+     * E2: a query typed in the viewer's language also matches the English
+     * index. Exact labels use [canonicalEnglishLabel]; partial text is matched
+     * against the cached localized-to-English label map so a German "Wiederg"
+     * still finds the Playback rows.
+     */
+    private fun localizedQueryTerms(query: String): List<String> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        canonicalEnglishLabel(q)
+        val terms = LinkedHashSet<String>()
+        terms.add(q)
+        localizedLabels.forEach { (current, english) ->
+            if (current.contains(q, ignoreCase = true)) {
+                terms.add(english)
+                english.lowercase().split(SEARCH_WORD_SPLIT).forEach { word ->
+                    if (word.length >= 3 && word in searchableWords) terms.add(word)
+                }
+            }
+        }
+        return terms.take(SETTINGS_SEARCH_MAX_TERMS).toList()
+    }
+
+    /** English words that occur in any indexed label or keyword. */
+    private val searchableWords: Set<String> by lazy {
+        entries.flatMap { entry ->
+            (entry.label + " " + entry.keywords)
+                .lowercase()
+                .split(SEARCH_WORD_SPLIT)
+                .filter { word -> word.length >= 3 }
+        }.toSet()
+    }
+
     /** The section entry for [key], or null when the key is not indexed. */
     fun entryFor(key: String): SettingSearchEntry? = byKey[key]
 
@@ -950,7 +1002,48 @@ internal object SettingsSearchIndex {
      * The row entry for a row that calls itself [label], or null when that row
      * is not searchable (diagnostics, sections, one-off cards).
      */
-    fun entryForLabel(label: String): SettingSearchEntry? = byLabel[label]
+    fun entryForLabel(label: String): SettingSearchEntry? {
+        byLabel[label]?.let { return it }
+        // C3: rows already pass stable searchKey where they have one; the label
+        // fallback stays for older call sites, and this maps a localized label
+        // back to its English index label so es/de/ja jumps land identically.
+        val english = canonicalEnglishLabel(label) ?: return null
+        return byLabel[english]
+    }
+
+    @Volatile
+    private var localizedLocale: String? = null
+    @Volatile
+    private var localizedLabels: Map<String, String> = emptyMap()
+
+    private fun canonicalEnglishLabel(label: String): String? {
+        val context = AppLanguage.configuredContext() ?: return null
+        val resources = context.resources
+        val localeKey = resources.configuration.locales[0]?.toLanguageTag() ?: ""
+        if (localeKey != localizedLocale) {
+            val config = android.content.res.Configuration(resources.configuration).apply {
+                setLocale(Locale.ENGLISH)
+            }
+            val english = runCatching {
+                context.createConfigurationContext(config).resources
+            }.getOrNull()
+            if (english != null) {
+                val map = HashMap<String, String>()
+                R.string::class.java.fields.forEach { field ->
+                    if (field.type != Int::class.javaPrimitiveType) return@forEach
+                    val id = runCatching { field.getInt(null) }.getOrNull() ?: return@forEach
+                    val current = runCatching { resources.getString(id) }.getOrNull()
+                        ?: return@forEach
+                    val base = runCatching { english.getString(id) }.getOrNull()
+                        ?: return@forEach
+                    if (current != base) map[current] = base
+                }
+                localizedLabels = map
+            }
+            localizedLocale = localeKey
+        }
+        return localizedLabels[label]
+    }
 
     /**
      * The rows matching [query] (see [filterSettingsSearch]).
@@ -964,10 +1057,13 @@ internal object SettingsSearchIndex {
     fun search(
         query: String,
         kidsAddonLock: Boolean = false,
-        mobile: Boolean = false
+        mobile: Boolean = false,
+        syncKeysAvailable: Boolean = true
     ): List<SettingSearchEntry> {
         var candidates = entries
         if (kidsAddonLock) candidates = candidates.filterNot { it.key == ADDONS_ENTRY_KEY }
+        // C4: "Sync keys" is offered only when the signed-in, non-kids row exists.
+        if (!syncKeysAvailable) candidates = candidates.filterNot { it.key == "sync.keys-ring" }
         // One entry per row, keyed once - so a row that exists on only ONE of
         // the two screens is excluded by surface here rather than by a second
         // entry or a renamed label (settings reorg §15.2.6/§15.2.7). A result
@@ -978,7 +1074,14 @@ internal object SettingsSearchIndex {
         } else {
             candidates.filterNot { it.key in MOBILE_ONLY_SEARCH_KEYS }
         }
-        return filterSettingsSearch(candidates, query)
+        val terms = localizedQueryTerms(query)
+        if (terms.size <= 1) return filterSettingsSearch(candidates, query)
+        return candidates.filter { entry ->
+            terms.any { term ->
+                entry.label.contains(term, ignoreCase = true) ||
+                    entry.keywords.contains(term, ignoreCase = true)
+            }
+        }
     }
 
     /** The search key of the Integrations "Add-ons" row (see [search]). */
@@ -987,6 +1090,9 @@ internal object SettingsSearchIndex {
 
 /** How many rows the rail lists for one query before it stops. */
 internal const val SETTINGS_SEARCH_MAX_RESULTS = 30
+
+private val SEARCH_WORD_SPLIT = Regex("[^\\p{L}\\p{N}+]+")
+private const val SETTINGS_SEARCH_MAX_TERMS = 128
 
 /** How long the jumped-to row stays highlighted after a search jump. */
 internal const val SETTINGS_SEARCH_FLASH_MS = 1_200L
@@ -1001,6 +1107,10 @@ internal const val SETTINGS_SEARCH_FLASH_MS = 1_200L
  * bound - a frame is not a fixed amount of work.
  */
 internal const val SETTINGS_SEARCH_SCROLL_BUDGET_MS = 250L
+
+/** The same budget in the unit [withFrameNanos] returns. Never compare ns to ms. */
+internal const val SETTINGS_SEARCH_SCROLL_BUDGET_NS =
+    SETTINGS_SEARCH_SCROLL_BUDGET_MS * 1_000_000L
 
 /**
  * The entry currently being flashed after a search jump, or null.

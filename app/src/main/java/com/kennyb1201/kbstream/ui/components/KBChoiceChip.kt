@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +85,10 @@ fun KBChoiceChip(
                 Modifier
             }
         )
-        .semantics { this.selected = selected }
+        .semantics {
+            this.selected = selected
+            if (!enabled) disabled()
+        }
         .heightIn(min = 44.dp)
         .clip(shape)
         .background(

@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +43,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +86,11 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Full-screen profile picker shown at launch when profiles exist. D-pad
@@ -111,12 +123,20 @@ fun ProfilePickerScreen(
     // ProfileManager.profilesUnreadable).
     val profilesUnreadable by ProfileManager.profilesUnreadable.collectAsStateWithLifecycle()
 
+    val scope = rememberCoroutineScope()
+    val pinFieldRequester = remember { FocusRequester() }
     // Parental lock: a PIN-protected profile asks for its PIN before it
-    // activates. pinTarget holds the pending profile; pinEntry collects the
-    // digits; pinError explains a wrong guess.
+    // activates, EVEN when it is the active tile on a cold launch (A1).
     var pinTarget by remember { mutableStateOf<ProfileManager.Profile?>(null) }
     var pinEntry by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
+    var pinDelaySeconds by remember { mutableStateOf(0) }
+    var pinBusy by remember { mutableStateOf(false) }
+    // Which tile opened the dialog: Back returns focus there (E2).
+    var gateReturnTile by remember { mutableStateOf(0) }
+    val tileRequesters = remember(profiles.size) {
+        List(profiles.size + 1) { FocusRequester() }
+    }
 
     // Kids Mode exit gate: what to do once the CURRENT profile's credential is
     // verified (switch to a target profile, or open Manage).
@@ -132,6 +152,8 @@ fun ProfilePickerScreen(
     var exitGateNew by remember { mutableStateOf("") }
     var exitGateConfirm by remember { mutableStateOf("") }
     var exitGateCreateError by remember { mutableStateOf<String?>(null) }
+    var exitGateDelaySeconds by remember { mutableStateOf(0) }
+    var exitGateBusy by remember { mutableStateOf(false) }
 
     // ── The landing, driven to observation ────────────────────────────────
     //
@@ -173,9 +195,11 @@ fun ProfilePickerScreen(
     // never fight a viewer whose focus merely moved.
     var pickerHasFocus by remember { mutableStateOf(false) }
 
-    val firstProfile = profiles.firstOrNull()
-    val landingKey = firstProfile?.let { "profile:${it.id}" } ?: MANAGE_TILE_KEY
-    val landingName = firstProfile?.name ?: "MANAGE"
+    // E3: land on the active (last-used) profile, not the first tile.
+    val landingProfile = profiles.firstOrNull { it.id == active?.id } ?: profiles.firstOrNull()
+    val landingKey = landingProfile?.let { "profile:${it.id}" } ?: MANAGE_TILE_KEY
+    val landingName = landingProfile?.name ?: "MANAGE"
+    val landingIndex = landingProfile?.let { profiles.indexOf(it) }?.coerceAtLeast(0) ?: 0
 
     // A dialog that is up owns focus (see the gates below): the watchdog must
     // never land behind it, and never compete with it.
@@ -193,10 +217,17 @@ fun ProfilePickerScreen(
 
     // The ask, as the driver takes it: the requester itself is not part of the
     // loop (see driveProfileLanding), only "ask" and "was it observed".
-    val askFirstTile: () -> Unit = { firstRequester.requestFocus() }
+    val askFirstTile: () -> Unit = {
+        (tileRequesters.getOrNull(landingIndex) ?: firstRequester).requestFocus()
+    }
+
+    fun restoreGateFocus() {
+        val requester = tileRequesters.getOrNull(gateReturnTile) ?: tileRequesters.firstOrNull()
+        if (requester != null) scope.launch { landFocusOn(requester) }
+    }
 
     LaunchedEffect(landingKey) {
-        fun landed(): Boolean = focusedTileNow() == FIRST_TILE
+        fun landed(): Boolean = focusedTileNow() == landingIndex
 
         val frames = driveProfileLanding(ask = askFirstTile, observed = ::landed)
         if (frames > 0) {
@@ -260,6 +291,16 @@ fun ProfilePickerScreen(
     // through.
     val exitGateActive = KidsGate.leavingNeedsPin(active)
     val exitGateHasCredential = KidsGate.hasCredential(active)
+
+    // H1: profile switch IO runs off the UI thread; onSelect resumes on main.
+    fun activateAndContinue(profile: ProfileManager.Profile) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ProfileManager.setActive(pickerContext, profile)
+            }
+            onSelect()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -365,39 +406,44 @@ fun ProfilePickerScreen(
                 // ring grows into scrollable space instead.
                 .padding(top = 40.dp, bottom = 12.dp)
         ) {
-            val tiles = profiles.map { profile ->
+            val tiles = profiles.mapIndexed { profileIndex, profile ->
                 PickerTile(
+                    key = profile.id,
                     name = profile.name,
                     avatarIndex = profile.avatarIndex,
                     customAvatarUrl = profile.customAvatarUrl ?: profile.avatarData,
                     selected = active?.id == profile.id,
+                    kids = profile.kidsMaxAge != null,
+                    pinSet = ProfileManager.hasPin(profile),
+                    guest = profile.guest,
                     onClick = {
+                        gateReturnTile = profileIndex
+                        // One shared ordering helper (A2): exit gate first,
+                        // destination PIN only after it passes.
+                        val steps = KidsGate.selectionSteps(active, profile)
                         when {
-                            // Already-active profile: just enter the app —
-                            // re-running setActive would needlessly rebind
-                            // every singleton mid-session.
-                            active?.id == profile.id -> onSelect()
-                            // Destination PIN gate takes priority (entering
-                            // a PIN'd profile asks for THAT profile's code).
-                            ProfileManager.hasPin(profile) -> {
-                                pinTarget = profile
-                                pinEntry = ""
-                                pinError = false
-                            }
-                            // Leaving a gated kids profile asks for ITS pin,
-                            // or the parent PIN (see the exit dialog).
-                            exitGateActive -> {
+                            steps.contains(KidsGate.SelectionStep.EXIT_GATE) -> {
                                 pinTarget = null
                                 exitGateAction = ExitGateAction.Switch(profile)
                                 exitGateEntry = ""
                                 exitGateError = false
+                                exitGateDelaySeconds = 0
                                 exitGateNew = ""
                                 exitGateConfirm = ""
                                 exitGateCreateError = null
                             }
+                            steps.contains(KidsGate.SelectionStep.DESTINATION_PIN) -> {
+                                pinTarget = profile
+                                pinEntry = ""
+                                pinError = false
+                                pinDelaySeconds = 0
+                            }
                             else -> {
-                                ProfileManager.setActive(pickerContext, profile)
-                                onSelect()
+                                if (active?.id != profile.id) {
+                                    activateAndContinue(profile)
+                                } else {
+                                    onSelect()
+                                }
                             }
                         }
                     }
@@ -406,16 +452,19 @@ fun ProfilePickerScreen(
                 // A control label in the same slot as the names: ALL CAPS is how
                 // every other chip and button in the app is written, so the one
                 // tile that is an action rather than a person reads as one.
+                key = MANAGE_TILE_KEY,
                 name = stringResource(R.string.profile_picker_manage),
                 avatarIndex = -1,
                 customAvatarUrl = null,
                 selected = false,
                 onClick = {
+                    gateReturnTile = profiles.size
                     if (exitGateActive) {
                         pinTarget = null
                         exitGateAction = ExitGateAction.Manage
                         exitGateEntry = ""
                         exitGateError = false
+                        exitGateDelaySeconds = 0
                         exitGateNew = ""
                         exitGateConfirm = ""
                         exitGateCreateError = null
@@ -432,25 +481,49 @@ fun ProfilePickerScreen(
                 ) {
                     rowTiles.forEachIndexed { colIndex, tile ->
                         val tileIndex = rowIndex * PROFILES_PER_ROW + colIndex
-                        ProfileAvatarTile(
-                            name = tile.name,
-                            avatarIndex = tile.avatarIndex,
-                            customAvatarUrl = tile.customAvatarUrl,
-                            selected = tile.selected,
-                            focusRequester = if (rowIndex == 0 && colIndex == 0) firstRequester else null,
-                            // The landing above observes the (0,0) tile through
-                            // this, and the watchdog reads every tile: a
-                            // screen-wide "does anything hold focus" that is
-                            // made of the tiles' own answers.
-                            onFocused = { held ->
-                                if (held) {
-                                    focusedTile = tileIndex
-                                } else if (focusedTile == tileIndex) {
-                                    focusedTile = null
-                                }
-                            },
-                            onClick = tile.onClick
-                        )
+                        key(tile.key) {
+                            ProfileAvatarTile(
+                                name = tile.name,
+                                avatarIndex = tile.avatarIndex,
+                                customAvatarUrl = tile.customAvatarUrl,
+                                selected = tile.selected,
+                                kids = tile.kids,
+                                pinSet = tile.pinSet,
+                                guest = tile.guest,
+                                description = buildString {
+                                    append(tile.name)
+                                    if (tile.selected) {
+                                        append(", ")
+                                        append(stringResource(R.string.profile_badge_selected))
+                                    }
+                                    if (tile.kids) {
+                                        append(", ")
+                                        append(stringResource(R.string.profile_badge_kids))
+                                    }
+                                    if (tile.pinSet) {
+                                        append(", ")
+                                        append(stringResource(R.string.profile_badge_pin))
+                                    }
+                                    if (tile.guest) {
+                                        append(", ")
+                                        append(stringResource(R.string.profile_badge_guest))
+                                    }
+                                },
+                                focusRequester = tileRequesters.getOrNull(tileIndex),
+                                // The landing above observes the aimed tile
+                                // through this, and the watchdog reads every
+                                // tile: a screen-wide "does anything hold
+                                // focus" made of the tiles' own answers.
+                                onFocused = { held ->
+                                    if (held) {
+                                        focusedTile = tileIndex
+                                    } else if (focusedTile == tileIndex) {
+                                        focusedTile = null
+                                    }
+                                },
+                                onClick = tile.onClick
+                            )
+                        }
                     }
                 }
             }
@@ -466,8 +539,12 @@ fun ProfilePickerScreen(
                 pinTarget = null
                 pinEntry = ""
                 pinError = false
+                pinDelaySeconds = 0
+                restoreGateFocus()
             }
         ) {
+            // E2: land focus on the PIN field the first frame it opens.
+            LaunchedEffect(pinProfile) { landFocusOn(pinFieldRequester) }
             // The shared dialog plate: heading, then the profile it is asking
             // about.
             KBDialogPanel(
@@ -478,46 +555,73 @@ fun ProfilePickerScreen(
                 KBTextField(
                     value = pinEntry,
                     onValueChange = {
-                        pinEntry = it.filter(Char::isDigit).take(4)
-                        pinError = false
+                        if (!pinBusy) {
+                            pinEntry = it.filter(Char::isDigit).take(4)
+                            pinError = false
+                        }
                     },
                     placeholder = stringResource(R.string.trakt_pin_placeholder),
+                    modifier = Modifier.fillMaxWidth(),
+                    focusRequester = pinFieldRequester,
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    openKeyboardOnFocus = false
                 )
                 if (pinError) {
                     Text(
-                        text = stringResource(R.string.trakt_wrong_pin),
+                        text = KidsGate.wrongPinMessage(
+                            stringResource(R.string.trakt_wrong_pin),
+                            pinDelaySeconds
+                        ),
                         color = KBDangerHi,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
                 KBButton(
                     label = stringResource(R.string.action_cancel),
+                    enabled = !pinBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     pinTarget = null
                     pinEntry = ""
                     pinError = false
+                    pinDelaySeconds = 0
+                    restoreGateFocus()
                 }
             }
         }
 
-        // Auto-verify the moment four digits are in; a wrong PIN clears the
-        // entry and shows the error instead of kicking the user out.
-        LaunchedEffect(pinEntry, pinProfile) {
-            if (pinEntry.length == 4) {
-                if (ProfileManager.verifyPin(pinProfile, pinEntry)) {
-                    pinTarget = null
-                    pinEntry = ""
-                    pinError = false
-                    // Enter gate verified: activate the destination.
-                    ProfileManager.setActive(pickerContext, pinProfile)
-                    onSelect()
-                } else {
-                    pinError = true
-                    pinEntry = ""
+        // Auto-verify the moment four digits are in; PBKDF2 runs off the
+        // click/UI thread and the result is applied once (B3).
+        LaunchedEffect(pinEntry, pinProfile, pinBusy) {
+            if (pinEntry.length == 4 && !pinBusy) {
+                pinBusy = true
+                val attempt = withContext(Dispatchers.Default) {
+                    KidsGate.attemptProfilePin(pinProfile, pinEntry)
                 }
+                if (pinTarget?.id == pinProfile.id) {
+                    when (attempt) {
+                        KidsGate.PinAttempt.Accepted -> {
+                            pinTarget = null
+                            pinEntry = ""
+                            pinError = false
+                            pinDelaySeconds = 0
+                            activateAndContinue(pinProfile)
+                        }
+                        is KidsGate.PinAttempt.Wrong -> {
+                            pinError = true
+                            pinDelaySeconds = 0
+                            pinEntry = ""
+                        }
+                        is KidsGate.PinAttempt.Delayed -> {
+                            pinError = true
+                            pinDelaySeconds = attempt.remainingSeconds
+                            pinEntry = ""
+                        }
+                    }
+                }
+                pinBusy = false
             }
         }
     }
@@ -528,42 +632,62 @@ fun ProfilePickerScreen(
     // same action, so a gated profile can never be left unauthenticated.
     exitGateAction?.let { action ->
         val gateProfile = active
-        val creating = gateProfile != null && !exitGateHasCredential
-        val runGateAction = {
+        val missingCredential = gateProfile != null && !exitGateHasCredential
+        val creating = missingCredential && KidsGate.mayCreateParentPin(active)
+        val refusedNoParentPin = missingCredential && !creating
+        fun clearExitGateState() {
             exitGateAction = null
             exitGateEntry = ""
             exitGateError = false
+            exitGateDelaySeconds = 0
             exitGateNew = ""
             exitGateConfirm = ""
             exitGateCreateError = null
+            restoreGateFocus()
+        }
+        val runGateAction = {
+            val target = when (action) {
+                is ExitGateAction.Switch -> action.target
+                ExitGateAction.Manage -> null
+            }
+            clearExitGateState()
+            gateProfile?.let { KidsTimeGuard.unlockForSession(it.id) }
             when (action) {
                 is ExitGateAction.Switch -> {
-                    ProfileManager.setActive(pickerContext, action.target)
-                    onSelect()
+                    // A2: destination PIN is asked only after the exit gate.
+                    if (ProfileManager.hasPin(target!!)) {
+                        pinTarget = target
+                        pinEntry = ""
+                        pinError = false
+                        pinDelaySeconds = 0
+                    } else {
+                        if (active?.id != target!!.id) {
+                            activateAndContinue(target)
+                        } else {
+                            onSelect()
+                        }
+                    }
                 }
                 ExitGateAction.Manage -> onManage()
             }
         }
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = {
-                exitGateAction = null
-                exitGateEntry = ""
-                exitGateError = false
-                exitGateNew = ""
-                exitGateConfirm = ""
-                exitGateCreateError = null
-            }
+            onDismissRequest = { clearExitGateState() }
         ) {
+            LaunchedEffect(action) { landFocusOn(pinFieldRequester) }
             KBDialogPanel(
                 title = stringResource(R.string.profile_picker_parent_pin_title),
                 subtitle = gateProfile?.name,
                 width = 460.dp
             ) {
                 Text(
-                    text = if (creating) {
-                        stringResource(R.string.profile_picker_parent_pin_create_body_tv)
-                    } else {
-                        stringResource(R.string.profile_picker_parent_pin_enter_body)
+                    text = when {
+                        refusedNoParentPin ->
+                            stringResource(R.string.profile_edit_parent_pin_needed)
+                        creating ->
+                            stringResource(R.string.profile_picker_parent_pin_create_body_tv)
+                        else ->
+                            stringResource(R.string.profile_picker_parent_pin_enter_body)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
@@ -572,43 +696,54 @@ fun ProfilePickerScreen(
                     KBTextField(
                         value = exitGateNew,
                         onValueChange = {
-                            exitGateNew = it.filter(Char::isDigit).take(4)
-                            exitGateCreateError = null
+                            if (!exitGateBusy) {
+                                exitGateNew = it.filter(Char::isDigit).take(4)
+                                exitGateCreateError = null
+                            }
                         },
                         placeholder = stringResource(
                             R.string.profile_picker_new_pin_placeholder
                         ),
+                        focusRequester = pinFieldRequester,
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                         visualTransformation =
-                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                            androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        openKeyboardOnFocus = false
                     )
                     KBTextField(
                         value = exitGateConfirm,
                         onValueChange = {
-                            exitGateConfirm = it.filter(Char::isDigit).take(4)
-                            exitGateCreateError = null
+                            if (!exitGateBusy) {
+                                exitGateConfirm = it.filter(Char::isDigit).take(4)
+                                exitGateCreateError = null
+                            }
                         },
                         placeholder = stringResource(
                             R.string.trakt_confirm_pin_placeholder
                         ),
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                         visualTransformation =
-                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                            androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        openKeyboardOnFocus = false
                     )
                     exitGateCreateError?.let { message ->
                         Text(
                             text = message,
                             color = KBDangerHi,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        KBButton(label = stringResource(R.string.action_save), enabled = true) {
+                        KBButton(
+                            label = stringResource(R.string.action_save),
+                            enabled = !exitGateBusy
+                        ) {
                             val failure = when {
-                                !ProfileManager.isValidPin(exitGateNew) ->
+                                !ProfileManager.isAcceptableNewPin(exitGateNew) ->
                                     kbResources.getString(
                                         R.string.profile_picker_pin_invalid
                                     )
@@ -616,61 +751,94 @@ fun ProfilePickerScreen(
                                     kbResources.getString(
                                         R.string.profile_picker_pin_mismatch
                                     )
+                                !KidsGate.mayCreateParentPin(active) ->
+                                    kbResources.getString(
+                                        R.string.profile_edit_parent_pin_needed
+                                    )
                                 else -> null
                             }
                             if (failure != null) {
                                 exitGateCreateError = failure
-                            } else {
-                                KidsTimeGuard.setParentPin(exitGateNew)
+                            } else if (KidsTimeGuard.setParentPin(exitGateNew)) {
                                 runGateAction()
+                            } else {
+                                exitGateCreateError =
+                                    kbResources.getString(R.string.profile_picker_pin_invalid)
                             }
                         }
-                        KBButton(label = stringResource(R.string.action_cancel), enabled = true) {
-                            exitGateAction = null
-                            exitGateNew = ""
-                            exitGateConfirm = ""
-                            exitGateCreateError = null
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            enabled = !exitGateBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            clearExitGateState()
                         }
                     }
-                } else {
+                } else if (!refusedNoParentPin) {
                     KBTextField(
                         value = exitGateEntry,
                         onValueChange = {
-                            exitGateEntry = it.filter(Char::isDigit).take(4)
-                            exitGateError = false
+                            if (!exitGateBusy) {
+                                exitGateEntry = it.filter(Char::isDigit).take(4)
+                                exitGateError = false
+                            }
                         },
                         placeholder = stringResource(R.string.trakt_pin_placeholder),
+                        focusRequester = pinFieldRequester,
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                         visualTransformation =
-                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                            androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        openKeyboardOnFocus = false
                     )
                     if (exitGateError) {
                         Text(
-                            text = stringResource(R.string.trakt_wrong_pin),
+                            text = KidsGate.wrongPinMessage(
+                                stringResource(R.string.trakt_wrong_pin),
+                                exitGateDelaySeconds
+                            ),
                             color = KBDangerHi,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
                     KBButton(
                         label = stringResource(R.string.action_cancel),
+                        enabled = !exitGateBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        exitGateAction = null
-                        exitGateEntry = ""
-                        exitGateError = false
+                        clearExitGateState()
+                    }
+                } else {
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        clearExitGateState()
                     }
                 }
             }
         }
 
-        LaunchedEffect(exitGateEntry) {
-            if (!creating && exitGateEntry.length == 4) {
-                if (KidsGate.verifies(gateProfile, exitGateEntry)) {
-                    runGateAction()
-                } else {
-                    exitGateError = true
-                    exitGateEntry = ""
+        LaunchedEffect(exitGateEntry, exitGateBusy) {
+            if (!creating && !refusedNoParentPin && exitGateEntry.length == 4 && !exitGateBusy) {
+                exitGateBusy = true
+                val attempt = withContext(Dispatchers.Default) {
+                    KidsGate.attemptPin(gateProfile, exitGateEntry)
                 }
+                when (attempt) {
+                    KidsGate.PinAttempt.Accepted -> runGateAction()
+                    is KidsGate.PinAttempt.Wrong -> {
+                        exitGateError = true
+                        exitGateDelaySeconds = 0
+                        exitGateEntry = ""
+                    }
+                    is KidsGate.PinAttempt.Delayed -> {
+                        exitGateError = true
+                        exitGateDelaySeconds = attempt.remainingSeconds
+                        exitGateEntry = ""
+                    }
+                }
+                exitGateBusy = false
             }
         }
     }
@@ -697,10 +865,14 @@ private const val MANAGE_TILE_KEY = "manage"
 
 /** Render spec for one picker tile — plain data, invoked inline per row. */
 private data class PickerTile(
+    val key: String,
     val name: String,
     val avatarIndex: Int,
     val customAvatarUrl: String?,
     val selected: Boolean,
+    val kids: Boolean = false,
+    val pinSet: Boolean = false,
+    val guest: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -710,15 +882,26 @@ private fun ProfileAvatarTile(
     avatarIndex: Int,
     customAvatarUrl: String?,
     selected: Boolean,
+    kids: Boolean = false,
+    pinSet: Boolean = false,
+    guest: Boolean = false,
+    description: String = name,
     focusRequester: FocusRequester?,
     /** Reports this tile's own focus state, for the landing and its watchdog. */
     onFocused: (Boolean) -> Unit = {},
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    var avatarFailed by remember(customAvatarUrl) { mutableStateOf(false) }
     val tileContext = androidx.compose.ui.platform.LocalContext.current
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = description
+            this.selected = selected
+        }
+    ) {
         Surface(
             onClick = onClick,
             // The tile IS a circle, so the surface has to SAY so. The focused
@@ -772,7 +955,7 @@ private fun ProfileAvatarTile(
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (customAvatarUrl != null) {
+                if (customAvatarUrl != null && !avatarFailed) {
                     AsyncImage(
                         // Batch E (fifth sweep): remember the avatar request.
                         model = remember(tileContext, customAvatarUrl) {
@@ -782,7 +965,8 @@ private fun ProfileAvatarTile(
                                 .crossfade(false)
                                 .build()
                         },
-                        contentDescription = name,
+                        contentDescription = null,
+                        onError = { avatarFailed = true },
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(84.dp)
@@ -793,7 +977,7 @@ private fun ProfileAvatarTile(
                                 shape = CircleShape
                             )
                     )
-                } else if (avatarIndex >= 0) {
+                } else if (avatarIndex >= 0 || customAvatarUrl != null) {
                     val (bg, fg) = ProfileManager.AVATAR_COLORS[
                         avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
                     ]
@@ -840,7 +1024,32 @@ private fun ProfileAvatarTile(
         }
 
         ProfileNamePill(name = name, selected = selected, focused = focused)
+        if (kids || pinSet || guest) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                if (kids) TileBadge(stringResource(R.string.profile_badge_kids))
+                if (pinSet) TileBadge(stringResource(R.string.profile_badge_pin))
+                if (guest) TileBadge(stringResource(R.string.profile_badge_guest))
+            }
+        }
     }
+}
+
+@Composable
+private fun TileBadge(label: String) {
+    Text(
+        text = label,
+        color = KBTextHi,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        modifier = Modifier
+            .background(KBPillSurface, KBShapePill)
+            .border(1.dp, KBHairline, KBShapePill)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    )
 }
 
 /**
@@ -890,7 +1099,9 @@ internal fun ProfileNamePill(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 108.dp)
         )
     }
 }

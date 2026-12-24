@@ -155,8 +155,6 @@ import com.kennyb1201.kbstream.ui.home.rememberBingeCatRingLocked
 import com.kennyb1201.kbstream.ui.home.libraryRailUnreadableLineLocalized
 import com.kennyb1201.kbstream.ui.home.rememberLibraryHomeRailsState
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
-import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
-import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.CarriedArt
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.armHeroSource
@@ -898,7 +896,7 @@ fun HomeScreenMobile(
                 // it. The TV Home and Detail, and the phone's browse screens,
                 // already carry them.
                 item(key = "topBar", contentType = "topbar") {
-                    MobileTopBar(onManageRails = onManageRails)
+                    MobileTopBar()
                 }
 
                 if (billboardVisible) {
@@ -908,12 +906,6 @@ fun HomeScreenMobile(
                             // of the 16:11 aspect the frame falls back to.
                             heroHeight = billboardHeightDp.takeIf { it > 0 }?.dp,
                             pages = billboardPages,
-                            isWatched = { meta ->
-                                viewModel.watchedKey(meta.id, meta.type) in watchedKeys
-                            },
-                            isPartiallyWatched = { meta ->
-                                viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
-                            },
                             cycleMs = billboardCycleMs,
                             onPrioritizePage = viewModel::prioritizeBillboardPage,
                             trailerMode = billboardTrailerMode,
@@ -2550,7 +2542,7 @@ private fun mobileBlendPickPreview(pick: BlendPick): MetaPreview = MetaPreview(
  * (see [MobileBottomNav]). One switcher, in one place.
  */
 @Composable
-private fun MobileTopBar(onManageRails: (() -> Unit)? = null) {
+private fun MobileTopBar() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2567,19 +2559,6 @@ private fun MobileTopBar(onManageRails: (() -> Unit)? = null) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        if (onManageRails != null) {
-            Text(
-                text = stringResource(R.string.library_manage_rails),
-                color = KBAccent,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(KBShapePill)
-                    .clickable(onClick = onManageRails)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-        }
     }
 }
 
@@ -2606,8 +2585,6 @@ private fun MobileHero(
     statusLabel: String? = null,
     /** False until the page's resolve lands: art/title only, no copy that will replace itself. */
     settled: Boolean = true,
-    isWatched: Boolean = false,
-    isPartiallyWatched: Boolean = false,
     backdropUrl: String?,
     logoUrl: String?,
     /**
@@ -2988,15 +2965,6 @@ private fun MobileHero(
                 }
             }
         }
-        if (isWatched) {
-            WatchedCheckBadge(
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
-            )
-        } else if (isPartiallyWatched) {
-            WatchedEyeBadge(
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
-            )
-        }
     }
 }
 
@@ -3050,8 +3018,6 @@ private fun billboardArtSource(page: BillboardPage?, heroArt: String?): String =
 @Composable
 internal fun MobileBillboard(
     pages: List<BillboardPage>,
-    isWatched: (MetaPreview) -> Boolean = { false },
-    isPartiallyWatched: (MetaPreview) -> Boolean = { false },
     cycleMs: Long,
     trailerMode: BillboardTrailerMode,
     trailerDelayMs: Long,
@@ -4243,8 +4209,6 @@ internal fun MobileBillboard(
                 val sweep = remember(index) { billboardSweep(index) }
                 MobileHero(
                     meta = page.meta,
-                    isWatched = isWatched(page.preview),
-                    isPartiallyWatched = isPartiallyWatched(page.preview),
                     yearRange = page.yearRange,
                     statusLabel = localizedHomeStatus(page.statusLabel),
                     settled = page.settled,

@@ -143,8 +143,8 @@ class UpdateOnePressContractTest {
         )
         assertTrue(
             "a failure still needs an answer: TRY AGAIN and CLOSE",
-            failed.contains("UpdateDialogButton(\"TRY AGAIN\"") &&
-                failed.contains("UpdateDialogButton(\"CLOSE\"")
+            failed.contains("UpdateDialogButton(stringResource(R.string.action_try_again)") &&
+                failed.contains("UpdateDialogButton(stringResource(R.string.action_close)")
         )
     }
 
@@ -153,7 +153,7 @@ class UpdateOnePressContractTest {
         assertEquals(
             "the offer is one press, then Android's own Install",
             1,
-            offer.split("UpdateDialogButton(\"INSTALL NOW\"").size - 1
+            offer.split("UpdateDialogButton(stringResource(R.string.update_button_install_now)").size - 1
         )
         assertTrue(
             "a phone presses it through the shared plate",

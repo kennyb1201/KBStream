@@ -880,6 +880,24 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
     suspend fun completionTimes(): List<Long>
 
     /**
+     * H5: the bounded completion feed the Stats streak reads.
+     *
+     * A streak only needs the newest consecutive days, so the view model passes
+     * a look-back window and a hard row cap. This keeps the screen from loading
+     * every completion a long-lived profile ever recorded.
+     */
+    @Query(
+        """
+        SELECT completedAt FROM watch_history
+        WHERE isCompleted = 1 AND markedWatched = 0 AND completedAt IS NOT NULL
+          AND completedAt >= :sinceMs
+        ORDER BY completedAt DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun completionTimesSince(sinceMs: Long, limit: Int): List<Long>
+
+    /**
      * The ten titles with the most runtime: finished duration for a completed
      * row, the saved position for one still in progress, so a show being watched
      * now still ranks rather than only completed ones.
@@ -979,8 +997,9 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
      * "This show is finished" is a statement about the show's LATEST episode, so
      * the rule needs to see rows outside the year being reviewed: a rewatch of
      * an early episode in 2026 must not claim a show finished in 2026 when its
-     * finale was finished in 2024. Four columns rather than whole rows because
-     * this is the only read that is not bounded by the year.
+     * finale was finished in 2024. Four columns rather than whole rows. H5:
+     * newest-first with a hard cap so one long-lived profile cannot load an
+     * unbounded stamp list on the Year Review screen.
      */
     @Query(
         """
@@ -989,6 +1008,8 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
           AND markedWatched = 0
           AND completedAt IS NOT NULL
           AND lower(type) NOT IN ('movie', 'channel')
+        ORDER BY completedAt DESC
+        LIMIT 50000
         """
     )
     suspend fun completedEpisodeStamps(): List<EpisodeStamp>

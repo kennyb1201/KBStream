@@ -39,7 +39,7 @@ class BadgePackRemovalContractTest {
             )
             assertTrue(
                 "and the removal still reports itself",
-                remove.contains("badgeStatus = \"Badge pack removed\"")
+                remove.contains("badgeStatus = badgeRemovedText")
             )
         }
     }
@@ -157,7 +157,7 @@ class BadgePackRemovalContractTest {
             )
             assertTrue(
                 "and the status line says a removal was a removal",
-                text.contains("StreamBadgeEngine.wasRemoved(context) -> \"Badge pack removed\"")
+                text.contains("StreamBadgeEngine.wasRemoved(context) -> badgeRemovedText")
             )
         }
     }

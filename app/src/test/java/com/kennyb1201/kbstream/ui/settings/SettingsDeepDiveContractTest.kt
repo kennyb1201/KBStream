@@ -608,8 +608,10 @@ class SettingsDeepDiveContractTest {
         )
         val paneScroll = functionBody(source(MOBILE), "private fun PaneScroll(")
         assertTrue(
-            "and the phone's pane scroll is untouched",
-            paneScroll.contains("verticalScroll(rememberScrollState())") &&
+            "F5: the phone pane takes its host's per-pane scroll state, or its own",
+            paneScroll.contains("val scroll = inherited ?: local") &&
+                paneScroll.contains("rememberScrollState()") &&
+                paneScroll.contains("verticalScroll(scroll)") &&
                 paneScroll.contains("Spacer(modifier = Modifier.height(24.dp))")
         )
     }
@@ -658,8 +660,8 @@ class SettingsDeepDiveContractTest {
             "TasteSignals.clearSignal(context, entry.keys)",
             "TasteSignals.clearAll(context)",
             "LibraryFilterChip(",
-            "RATED_EMPTY_TEXT",
-            "RATED_CLEAR_DESCRIPTION"
+            "R.string.settings_ratings_empty",
+            "R.string.settings_ratings_clear_description"
         ).forEach { needle ->
             assertTrue("the TV pane lost $needle", tv.contains(needle))
         }

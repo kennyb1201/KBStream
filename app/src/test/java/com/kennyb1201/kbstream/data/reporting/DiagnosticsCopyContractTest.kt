@@ -202,10 +202,11 @@ class DiagnosticsCopyContractTest {
             val description = src.substringAfter("?\n").substringBefore("COPY DIAGNOSTICS")
             assertTrue(
                 "the row says copied, logcat AND a file",
-                src.contains("copied to the clipboard") &&
-                    src.contains("tag DIAGNOSTICS)") &&
-                    src.contains("saved to a file in") &&
-                    src.contains("diagnostics folder")
+                src.contains("R.string.settings_diagnostics_caption") ||
+                    (src.contains("copied to the clipboard") &&
+                        src.contains("tag DIAGNOSTICS)") &&
+                        src.contains("saved to a file in") &&
+                        src.contains("diagnostics folder"))
             )
             assertFalse("nothing about the old two-channel wording is left", description.isBlank())
         }

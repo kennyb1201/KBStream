@@ -134,7 +134,9 @@ fun AddonsScreen(
         .collectAsStateWithLifecycle()
 
     var urlInput by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    // B6: selection is by manifest URL, the add-on's stable identity; two
+    // add-ons that happen to share a vendor id stay separate rows.
+    var selectedUrl by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     var showAddPanel by remember { mutableStateOf(false) }
     // A3: a press on ADD keeps the sheet up until the add ANSWERS. Closing it
@@ -180,7 +182,7 @@ fun AddonsScreen(
     var renameBuiltinDraft by remember { mutableStateOf("") }
     var renameBuiltinHasOverride by remember { mutableStateOf(false) }
 
-    val selectedAddon = addons.firstOrNull { it.id == selectedId }
+    val selectedAddon = addons.firstOrNull { it.manifestUrl == selectedUrl }
 
     val filteredAddons = remember(addons, filterQuery) {
         val q = filterQuery.trim().lowercase()
@@ -365,7 +367,7 @@ fun AddonsScreen(
                                     AddonListCard(
                                         addon = addon,
                                         health = health[addon.id],
-                                        selected = addon.id == selectedId,
+                                        selected = addon.manifestUrl == selectedUrl,
                                         onRight = {
                                             // Deterministic Right: straight to the
                                             // detail panel's first action button.
@@ -379,7 +381,7 @@ fun AddonsScreen(
                                             }
                                         },
                                         onClick = {
-                                            selectedId = addon.id
+                                            selectedUrl = addon.manifestUrl
                                             renameText = addon.customName ?: addon.name
                                         }
                                     )
@@ -516,8 +518,8 @@ fun AddonsScreen(
             addonName = selectedAddon.displayName,
             onDismiss = { showRemoveConfirm = false },
             onConfirm = {
-                viewModel.removeAddon(selectedAddon.id)
-                selectedId = null
+                viewModel.removeAddonAtManifest(selectedAddon.manifestUrl)
+                selectedUrl = null
                 showRemoveConfirm = false
             }
         )

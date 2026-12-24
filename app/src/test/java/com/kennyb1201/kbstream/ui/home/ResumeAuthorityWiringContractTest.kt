@@ -149,7 +149,7 @@ class ResumeAuthorityWiringContractTest {
         // Trackers (2026-10-20): the picker is the tie-break BETWEEN the
         // trackers, so it belongs beside them, and its old section is gone
         // rather than left behind as an orphaned header.
-        val tvTrackers = tvSettings.indexOf("SettingsSectionHeader(\"Trackers\")")
+        val tvTrackers = tvSettings.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_trackers))")
         val tvRow = tvSettings.indexOf("ResumeAuthorityRow(")
         assertTrue(
             "TV: the Trackers section holds the row",
@@ -161,7 +161,7 @@ class ResumeAuthorityWiringContractTest {
             tvSettings.contains("SettingsSectionHeader(\"Continue Watching\")")
         )
 
-        val mobileTrackers = mobileSettings.indexOf("SettingsSectionMobile(\"Trackers\")")
+        val mobileTrackers = mobileSettings.indexOf("SettingsSectionMobile(stringResource(R.string.settings_section_trackers))")
         val mobileRow = mobileSettings.indexOf("ResumeAuthorityMobile(")
         assertTrue(
             "phone: the same section and choice",

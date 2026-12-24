@@ -96,8 +96,8 @@ class SettingsMinorsContractTest {
     @Test
     fun `the mobile notification toggles run the same sync as the TV rows`() {
         val rows = mobile
-            .substringAfter("SettingsSectionMobile(\"Notifications\", first = true)")
-            .substringBefore("SettingsSectionMobile(\"Theme\")")
+            .substringAfter("SettingsSectionMobile(stringResource(R.string.settings_section_notifications), first = true)")
+            .substringBefore("SettingsSectionMobile(stringResource(R.string.settings_section_theme))")
         assertTrue(
             "F2: the new-episode toggle cancels on off and runs an immediate round on on",
             rows.contains("com.kennyb1201.kbstream.work.NewEpisodeWorker.syncScheduleForPrefs(") &&

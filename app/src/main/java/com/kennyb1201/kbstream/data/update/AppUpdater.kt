@@ -603,8 +603,13 @@ object AppUpdater {
                 val installedCode = installedVersionCode(context)
                 val release = fetchLatestRelease()
                 if (release == null) {
+                    // G7: an unreadable or mid-publish release is not proof that
+                    // this build is current. Say the check failed instead of
+                    // reporting "Up to date".
                     latestChangelog.value = ""
-                    state.value = UpdateState.UpToDate
+                    state.value = UpdateState.Failed(
+                        "Could not read the latest release. Try again."
+                    )
                     return@launch
                 }
                 // Read the changelog before any "nothing to install" exit
@@ -617,11 +622,21 @@ object AppUpdater {
                             it.optString("browser_download_url").isNotBlank()
                     }
                 if (apkAsset == null) {
-                    state.value = UpdateState.UpToDate
+                    // A release can be published before its APK asset exists;
+                    // that is a broken or mid-publish release, not "up to date".
+                    state.value = UpdateState.Failed(
+                        "The latest release is not ready to download. Try again later."
+                    )
                     return@launch
                 }
                 val meta = fetchMetadata(release)
-                if (meta == null || meta.versionCode <= installedCode) {
+                if (meta == null) {
+                    state.value = UpdateState.Failed(
+                        "Could not read the release metadata. Try again."
+                    )
+                    return@launch
+                }
+                if (meta.versionCode <= installedCode) {
                     state.value = UpdateState.UpToDate
                     return@launch
                 }
@@ -757,6 +772,9 @@ object AppUpdater {
         beginDownload(context, dir, available)
     }
 
+    /** The foreground download, so the update popup can cancel it. */
+    private var manualDownloadJob: Job? = null
+
     /** Puts the press's own download on screen (0%) and starts it. */
     private fun beginDownload(context: Context, dir: File, available: UpdateState.Available) {
         state.value = UpdateState.Downloading(
@@ -764,7 +782,23 @@ object AppUpdater {
             versionName = available.versionName,
             versionCode = available.versionCode
         )
-        scope.launch { downloadNow(context, dir, available) }
+        manualDownloadJob?.cancel()
+        manualDownloadJob = scope.launch { downloadNow(context, dir, available) }
+    }
+
+    /**
+     * G7: cancels a download the viewer started, so the TV/phone update popup
+     * can offer CANCEL instead of trapping the viewer until it finishes.
+     */
+    fun cancelDownload(context: Context) {
+        val version = (state.value as? UpdateState.Downloading)?.versionCode ?: 0L
+        cancelBackgroundWork(context, version)
+        manualDownloadJob?.cancel()
+        manualDownloadJob = null
+        backgroundDownload?.finished?.cancel()
+        backgroundDownload = null
+        finishManualInstall()
+        state.value = UpdateState.Idle
     }
 
     /** The press's own download: fetch, verify, hand to the installer. */
@@ -1137,10 +1171,11 @@ object AppUpdater {
         // Re-hash before it is offered as staged - the cost is one file read
         // against an install that fails with a status code nobody can read.
         val offer = persistedOffer(context)
-        if (offer != null && apk.name.endsWith("-build${offer.versionCode}.apk") &&
+        if (offer == null ||
+            !apk.name.endsWith("-build${offer.versionCode}.apk") ||
             !shaMatches(apk, offer.sha256)
         ) {
-            Log.w(TAG, "staged update failed its hash check; deleting so the next check re-downloads")
+            Log.w(TAG, "staged update failed its identity or hash check; deleting so the next check re-downloads")
             apk.delete()
             clearPendingInstall(Prefs.file(context, PREFS))
             return null
@@ -1208,6 +1243,18 @@ object AppUpdater {
         // lack is the switch that lets this app install anything at all.
         if (!ensureInstallPermission(context)) return false
         val apk = stagedApk(context) ?: return false
+        // G7: the staged fallback obeys the same hash/identity guard as the
+        // download path. Without a matching persisted offer the file cannot be
+        // proven to be the offered build, so it is discarded rather than run.
+        val offer = persistedOffer(context)
+        if (offer == null || !apk.name.endsWith("-build${offer.versionCode}.apk")) {
+            Log.w(TAG, "staged update has no matching offer; discarding it")
+            discardStaged(context, "staged file has no matching offer")
+            state.value = UpdateState.Failed(
+                "The downloaded update could not be verified. Press Update to download it again."
+            )
+            return false
+        }
         // Same ownership rule as the download route: no background stage may
         // interrupt the flow this press started.
         manualInstallInFlight = true
@@ -1294,6 +1341,30 @@ object AppUpdater {
          */
         silent: Boolean = false
     ) {
+        // G7: a manual install re-checks the same two guards as the download
+        // and staged routes. The switch may have been revoked since the offer
+        // was accepted, and the file on disk may have changed since its hash
+        // was verified. Refuse both before recording an install that can
+        // never land.
+        if (!silent) {
+            val offer = persistedOffer(context)
+            if (offer == null ||
+                !apk.name.endsWith("-build${offer.versionCode}.apk") ||
+                !shaMatches(apk, offer.sha256)
+            ) {
+                Log.w(TAG, "update APK failed its identity or hash check before install; discarding")
+                discardStaged(context, "identity or hash mismatch before install")
+                state.value = UpdateState.Failed(
+                    "The downloaded update could not be verified. Press Update to download it again."
+                )
+                finishManualInstall()
+                return
+            }
+            if (!ensureInstallPermission(context)) {
+                finishManualInstall()
+                return
+            }
+        }
         // The install kills this process. Persist the CURRENT Supabase
         // refresh token first — a background auto-refresh since the last
         // save would leave the stored token spent, and the post-update cold
@@ -1362,11 +1433,14 @@ object AppUpdater {
         val installed = runCatching { installedVersionCode(context) }.getOrNull() ?: return
         if (installed < pendingCode) return // handed off, not landed yet
         val versionName = prefs.getString(KEY_PENDING_INSTALL_NAME, null).orEmpty()
+        // G7: read the notes BEFORE clearing the marker - clearing removed the
+        // key first, so "Updated to ..." always showed an empty changelog.
+        val notes = prefs.getString(KEY_PENDING_INSTALL_NOTES, null).orEmpty()
         clearPendingInstall(prefs)
         state.value = UpdateState.Updated(
             versionName = versionName.ifBlank { "build $pendingCode" },
             versionCode = installed,
-            notes = prefs.getString(KEY_PENDING_INSTALL_NOTES, null).orEmpty()
+            notes = notes
         )
     }
 

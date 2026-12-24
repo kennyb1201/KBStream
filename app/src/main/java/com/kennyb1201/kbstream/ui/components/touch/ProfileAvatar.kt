@@ -9,6 +9,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,10 +42,12 @@ fun KBProfileAvatar(
     size: Dp,
     ringWidth: Dp = 0.dp
 ) {
+    var avatarFailed by remember(customAvatarUrl) { mutableStateOf(false) }
     when {
-        customAvatarUrl != null -> AsyncImage(
+        customAvatarUrl != null && !avatarFailed -> AsyncImage(
             model = customAvatarUrl,
-            contentDescription = name,
+            contentDescription = null,
+            onError = { avatarFailed = true },
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(size)
@@ -49,7 +55,7 @@ fun KBProfileAvatar(
                 .border(width = ringWidth, color = KBTextHi, shape = CircleShape)
         )
 
-        avatarIndex >= 0 -> {
+        avatarIndex >= 0 || customAvatarUrl != null -> {
             val (bg, fg) = ProfileManager.AVATAR_COLORS[
                 avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
             ]

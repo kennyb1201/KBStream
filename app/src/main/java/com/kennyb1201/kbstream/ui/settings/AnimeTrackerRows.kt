@@ -83,7 +83,7 @@ internal fun AnimeTrackerRows(
     val aniListUsername = remember(profileRowKey, syncedRevision) {
         AppPreferences.getAniListUsername(context)
     }
-    var aniListEditor by remember { mutableStateOf(false) }
+    var aniListEditor by remember(profileRowKey) { mutableStateOf(false) }
     var aniListRevision by remember { mutableStateOf(0) }
     val aniListState = remember(
         profileRowKey,
@@ -182,7 +182,7 @@ internal fun AnimeTrackerRows(
     val kitsuUsername = remember(profileRowKey, syncedRevision) {
         AppPreferences.getKitsuUsername(context)
     }
-    var kitsuEditor by remember { mutableStateOf(false) }
+    var kitsuEditor by remember(profileRowKey) { mutableStateOf(false) }
     var kitsuRevision by remember { mutableStateOf(0) }
     val kitsuState = remember(
         profileRowKey,
@@ -264,7 +264,7 @@ internal fun AnimeTrackerRows(
     }
 
     // ── MyAnimeList ────────────────────────────────────────────────────────
-    var malEditor by remember { mutableStateOf(false) }
+    var malEditor by remember(profileRowKey) { mutableStateOf(false) }
     var malRevision by remember { mutableStateOf(0) }
     val malState = remember(
         profileRowKey,

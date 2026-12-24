@@ -421,42 +421,92 @@ internal fun shouldOmitLocalAdvanceCard(
  * HOLDS the card at the next episode instead of dropping the show.
  */
 internal fun localHistoryProvesCaughtUp(
-    furthestCompleted: Pair<Int, Int>?,
+    completedEpisodes: Set<Pair<Int, Int>>,
     lastAiredSeason: Int?,
     lastAiredEpisode: Int?,
     declaredSeasons: List<CwSeasonDecl>?
 ): Boolean {
-
-    val floor = furthestCompleted ?: return false
+    if (completedEpisodes.isEmpty()) return false
     val lastSeason = lastAiredSeason?.takeIf { it >= 1 } ?: return false
     val lastEpisode = lastAiredEpisode?.takeIf { it >= 1 } ?: return false
 
-    if (
-        lastSeason > floor.first ||
-        (lastSeason == floor.first && lastEpisode > floor.second)
-    ) {
-        return false
-    }
+    val frontierCompleted =
+        completedEpisodes.any { (season, episode) ->
+            season == lastSeason && episode >= lastEpisode
+        }
+    if (!frontierCompleted) return false
 
     val declared = declaredSeasons.orEmpty()
     if (declared.isEmpty()) return false
 
-    // Batch B (spec 2026-12-21): the frontier season's required coverage is
-    // its last AIRED episode, not the declared count (which includes undated
-    // placeholders). Earlier seasons keep the declared-count proof; missing
-    // or unreadable earlier counts still hold. Seasons beyond the frontier
-    // are not part of this proof, and the frontier-watched check above
-    // already rejected a furthest completion before lastEpisodeToAir.
+    // Per-season coverage, never the frontier episode number against earlier
+    // declared counts (Stick S2E9 vs S1's declared 10). Each earlier season
+    // must have every declared episode completed, counted from the distinct
+    // completed episode numbers that season. The frontier season needs only
+    // its last AIRED episode, which the check above proved.
     for (seasonNumber in 1 until lastSeason) {
         val count = declared
             .firstOrNull { season -> season.number == seasonNumber }
             ?.episodeCount
             ?.takeIf { it > 0 }
             ?: return false
-        if (floor.second < count) return false
+        val completedInSeason =
+            completedEpisodes
+                .asSequence()
+                .filter { (season, _) -> season == seasonNumber }
+                .map { (_, episode) -> episode }
+                .distinct()
+                .count()
+        if (completedInSeason < count) return false
     }
     return true
 }
+
+/**
+ * Whether the completed-row floor has reached the positively watched aired
+ * frontier. When it has, an unreadable or empty later-season listing is the
+ * end of the aired show, not a reason to invent the next season's first
+ * episode. Unknown frontier evidence keeps the fallback's hold behavior.
+ */
+internal fun floorReachedWatchedAiredFrontier(
+    floorSeason: Int,
+    floorEpisode: Int,
+    lastAiredSeason: Int?,
+    lastAiredEpisode: Int?,
+    lastAiredWatched: Boolean
+): Boolean {
+    if (!lastAiredWatched) return false
+    val lastSeason = lastAiredSeason?.takeIf { it >= 1 } ?: return false
+    val lastEpisode = lastAiredEpisode?.takeIf { it >= 1 } ?: return false
+    return floorSeason > lastSeason ||
+        (floorSeason == lastSeason && floorEpisode >= lastEpisode)
+}
+
+/** One diagnostics line for a kept or dropped caught-up/frontier card. */
+internal fun stuckCwDiagnosticLine(
+    source: String,
+    cardSeason: Int?,
+    cardEpisode: Int?,
+    furthestCompleted: Pair<Int, Int>?,
+    lastAiredSeason: Int?,
+    lastAiredEpisode: Int?,
+    nextAirSeason: Int?,
+    nextAirEpisode: Int?,
+    episodesWatched: Int?,
+    episodesTotal: Int?,
+    reason: String
+): String {
+    fun pair(season: Int?, episode: Int?): String =
+        if (season != null && episode != null) "S${season}E$episode" else "none"
+    return "cw-card source=$source " +
+        "card=${pair(cardSeason, cardEpisode)} " +
+        "furthest=${pair(furthestCompleted?.first, furthestCompleted?.second)} " +
+        "lastAired=${pair(lastAiredSeason, lastAiredEpisode)} " +
+        "nextAir=${pair(nextAirSeason, nextAirEpisode)} " +
+        "watchedAired=${episodesWatched ?: "?"}/${episodesTotal ?: "?"} " +
+        "reason=$reason"
+}
+
 
 /**
  * Whether an advance card's target sits at or BEFORE the furthest episode this
@@ -646,10 +696,13 @@ internal fun supersededResumeRowIds(
                     ?: return@filter false
             val resumeTouchedAt = row.updatedAt
             completed.any { done ->
-                val isLater =
+                // Same-episode local completion supersedes the leftover
+                // resume row, as well as a later episode. The timestamp guard
+                // keeps a deliberate rewatch started after the completion.
+                val isAtOrLater =
                     done.season > season ||
-                        (done.season == season && done.episode > episode)
-                isLater && done.watchedAt > resumeTouchedAt
+                        (done.season == season && done.episode >= episode)
+                isAtOrLater && done.watchedAt > resumeTouchedAt
             }
         }
         .map { it.id }

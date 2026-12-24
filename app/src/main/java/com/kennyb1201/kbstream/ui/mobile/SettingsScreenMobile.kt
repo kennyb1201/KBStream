@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
@@ -57,14 +59,18 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -124,6 +130,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileEyebrow
@@ -138,13 +145,17 @@ import com.kennyb1201.kbstream.ui.settings.BackupProfileConflictDialog
 import com.kennyb1201.kbstream.ui.settings.SetupFromDeviceDialog
 import com.kennyb1201.kbstream.ui.settings.SettingsGroup
 import com.kennyb1201.kbstream.ui.settings.SettingsPane
+import com.kennyb1201.kbstream.ui.settings.settingsGroupLabel
+import com.kennyb1201.kbstream.ui.settings.settingsPaneBlurb
+import com.kennyb1201.kbstream.ui.settings.settingsPaneLabel
 import com.kennyb1201.kbstream.ui.settings.LocalFlashingSetting
-import com.kennyb1201.kbstream.ui.settings.RATED_CLEAR_DESCRIPTION
-import com.kennyb1201.kbstream.ui.settings.RATED_EMPTY_TEXT
+import com.kennyb1201.kbstream.ui.settings.LocalSettingsKidsGate
+import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
+import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.settings.RatedFilter
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_FLASH_MS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_MAX_RESULTS
-import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_SCROLL_BUDGET_MS
+import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_SCROLL_BUDGET_NS
 import com.kennyb1201.kbstream.ui.settings.TorBoxAccountStatusLine
 import com.kennyb1201.kbstream.ui.settings.TorBoxAddWebDownloadDialog
 import com.kennyb1201.kbstream.ui.settings.TorBoxCloudListDialog
@@ -328,11 +339,12 @@ fun SettingsScreenMobile(
         // Time-budgeted, not frame-counted, for the TV page's reason: the
         // freshly opened pane has not composed yet, and a bring-into-view on a
         // requester whose node is not attached is a no-op.
-        val deadline = System.currentTimeMillis() + SETTINGS_SEARCH_SCROLL_BUDGET_MS
-        while (System.currentTimeMillis() < deadline) {
+        val startedAt = withFrameNanos { it }
+        while (withFrameNanos { it } - startedAt < SETTINGS_SEARCH_SCROLL_BUDGET_NS) {
             runCatching { target.anchor.bringIntoView() }
-            withFrameNanos { }
         }
+        // C2: focus lands on the target row itself; the flash is decoration.
+        runCatching { target.focusRequester.requestFocus() }
         flashingEntry = target
         delay(SETTINGS_SEARCH_FLASH_MS)
         flashingEntry = null
@@ -344,6 +356,7 @@ fun SettingsScreenMobile(
     // Medium keep the push model exactly as it was.
     val widthClass = rememberMobileWindowWidthClass()
     val twoPane = MobileAdaptiveRules.settingsTwoPaneApplies(widthClass)
+    val settingsKidsGate = rememberSettingsKidsGate()
 
     BackHandler {
         when {
@@ -359,6 +372,7 @@ fun SettingsScreenMobile(
     }
 
     MobileTheme {
+        CompositionLocalProvider(LocalSettingsKidsGate provides settingsKidsGate) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -383,9 +397,11 @@ fun SettingsScreenMobile(
                             onOpenDownloads = { downloadsOpen = true },
                             onOpenRemote = onOpenRemote,
                             onSearchJump = { entry ->
-                                searchJump = entry
-                                pane = entry.pane
-                                AppPreferences.setLastSettingsPane(context, entry.pane.name)
+                                settingsKidsGate.gate(entry.key) {
+                                    searchJump = entry
+                                    pane = entry.pane
+                                    AppPreferences.setLastSettingsPane(context, entry.pane.name)
+                                }
                             }
                         )
                     }
@@ -435,9 +451,11 @@ fun SettingsScreenMobile(
                     onOpenDownloads = { downloadsOpen = true },
                     onOpenRemote = onOpenRemote,
                     onSearchJump = { entry ->
-                        searchJump = entry
-                        pane = entry.pane
-                        AppPreferences.setLastSettingsPane(context, entry.pane.name)
+                        settingsKidsGate.gate(entry.key) {
+                            searchJump = entry
+                            pane = entry.pane
+                            AppPreferences.setLastSettingsPane(context, entry.pane.name)
+                        }
                     }
                 )
             } else {
@@ -460,6 +478,8 @@ fun SettingsScreenMobile(
                     onOpenYearReview = onOpenYearReview
                 )
             }
+        }
+        SettingsKidsGateHost(settingsKidsGate)
         }
     }
 }
@@ -505,9 +525,17 @@ private fun SettingsPaneContentMobile(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
+            // F5: each pane keeps its own scroll position while the two-pane
+            // layout switches between panes. The map outlives the branch, so a
+            // pane reopened here returns to where it was left.
+            val paneScrollStates = remember { mutableMapOf<SettingsPane, ScrollState>() }
+            val paneScroll = paneScrollStates.getOrPut(open) { ScrollState(0) }
             // The flash is a screen-level event, exactly as on TV: the row
             // compares this by IDENTITY against its own entry.
-            CompositionLocalProvider(LocalFlashingSetting provides flashingEntry) {
+            CompositionLocalProvider(
+                LocalFlashingSetting provides flashingEntry,
+                LocalPaneScrollState provides paneScroll
+            ) {
                 when (open) {
                     SettingsPane.INTEGRATIONS -> IntegrationsPaneMobile(
                         onOpenAddons = onOpenAddons,
@@ -582,13 +610,23 @@ private fun SettingsHomeMobile(
     // Settings search, ported (settings reorg §15, Q5): the same shared index the
     // TV page searches, filtered to the rows THIS screen draws.
     var query by remember { mutableStateOf("") }
-    val kidsAddonLock = ProfileManager.activeProfile
+    // C5: Back clears the query before leaving Settings.
+    BackHandler(enabled = query.isNotBlank()) { query = "" }
+    val profile = ProfileManager.activeProfile
         .collectAsStateWithLifecycle().value
-        ?.let { profile -> profile.kidsMaxAge != null && profile.kidsHideAddons }
+    val kidsAddonLock = profile
+        ?.let { p -> p.kidsMaxAge != null && p.kidsHideAddons }
         ?: false
-    val results = remember(query, kidsAddonLock) {
-        SettingsSearchIndex.search(query, kidsAddonLock = kidsAddonLock, mobile = true)
-            .take(SETTINGS_SEARCH_MAX_RESULTS)
+    val syncKeysAvailable = profile?.kidsMaxAge == null &&
+        SupabaseSync.authState.collectAsStateWithLifecycle().value is
+        SupabaseSync.AuthState.SignedIn
+    val results = remember(query, kidsAddonLock, syncKeysAvailable) {
+        SettingsSearchIndex.search(
+            query,
+            kidsAddonLock = kidsAddonLock,
+            mobile = true,
+            syncKeysAvailable = syncKeysAvailable
+        ).take(SETTINGS_SEARCH_MAX_RESULTS)
     }
 
     val settingsListState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -621,17 +659,26 @@ private fun SettingsHomeMobile(
         // the count and the storage figure the Downloads page's own header
         // states, from the same source, so the two can never disagree.
         item(key = "search") {
-            KBTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.settings_search_settings),
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column {
+                KBTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.settings_search_settings),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (query.isNotBlank()) {
+                    KBButton(
+                        label = stringResource(R.string.setup_clear),
+                        modifier = Modifier.padding(top = 4.dp),
+                        onClick = { query = "" }
+                    )
+                }
+            }
         }
 
         if (query.isBlank()) {
             item(key = "downloads_section") {
-                MobileEyebrow("Downloads")
+                MobileEyebrow(stringResource(R.string.settings_section_downloads))
             }
             item(key = "downloads_row") {
                 SettingsHomeRowMobile(
@@ -645,12 +692,12 @@ private fun SettingsHomeMobile(
             // the bottom bar - because it is a tool you reach for, not a
             // destination you live in.
             item(key = "remote_section") {
-                MobileEyebrow("Phone Remote")
+                MobileEyebrow(stringResource(R.string.settings_section_phone_remote))
             }
             item(key = "remote_row") {
                 SettingsHomeRowMobile(
                     label = stringResource(R.string.settings_remote),
-                    blurb = "Use this phone as a remote for KBStream on your TV",
+                    blurb = stringResource(R.string.settings_remote_blurb),
                     onClick = onOpenRemote
                 )
             }
@@ -662,7 +709,7 @@ private fun SettingsHomeMobile(
                         Column {
                             Text(
                                 // Title case, matching the TV screen's quiet headings.
-                                text = group.label,
+                                text = settingsGroupLabel(group),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -685,8 +732,8 @@ private fun SettingsHomeMobile(
                                         )
                                     }
                                     SettingsGroupRowMobile(
-                                        label = pane.label,
-                                        blurb = pane.blurb,
+                                        label = settingsPaneLabel(pane),
+                                        blurb = settingsPaneBlurb(pane),
                                         onClick = { onOpen(pane) }
                                     )
                                 }
@@ -697,11 +744,13 @@ private fun SettingsHomeMobile(
             }
         } else {
             item(key = "results_header") {
-                MobileEyebrow("Results")
+                MobileEyebrow(stringResource(R.string.settings_section_results))
             }
             if (results.isEmpty()) {
                 item(key = "results_empty") {
-                    SettingsCaptionMobile("No setting matches \u201c$query\u201d.")
+                    SettingsCaptionMobile(
+                        stringResource(R.string.settings_no_setting_matches_query, query)
+                    )
                 }
             }
             items(items = results, key = { "result_${it.key}" }) { entry ->
@@ -709,7 +758,7 @@ private fun SettingsHomeMobile(
                     label = entry.label,
                     // Where the row lives, so a result is also an answer to
                     // "which page was I thinking of".
-                    blurb = entry.pane.label,
+                    blurb = settingsPaneLabel(entry.pane),
                     onClick = {
                         query = ""
                         onSearchJump(entry)
@@ -727,11 +776,13 @@ private fun SettingsGroupRowMobile(
     blurb: String,
     onClick: () -> Unit
 ) {
+    val kidsGate = LocalSettingsKidsGate.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable { kidsGate?.gate(null) { onClick() } ?: onClick() }
+            .semantics { role = Role.Button }
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -757,8 +808,9 @@ private fun SettingsHomeRowMobile(
     blurb: String,
     onClick: () -> Unit
 ) {
+    val kidsGate = LocalSettingsKidsGate.current
     KBCard(
-        onClick = onClick,
+        onClick = { kidsGate?.gate(null) { onClick() } ?: onClick() },
         shape = KBShapeRow,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -789,7 +841,7 @@ private fun PaneHeaderMobile(pane: SettingsPane, onBack: () -> Unit) {
             MobileBackButton(onBack = onBack)
             Spacer(modifier = Modifier.padding(start = 12.dp))
             Text(
-                text = pane.label,
+                text = settingsPaneLabel(pane),
                 color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
@@ -801,7 +853,7 @@ private fun PaneHeaderMobile(pane: SettingsPane, onBack: () -> Unit) {
             )
         }
         Text(
-            text = pane.blurb,
+            text = settingsPaneBlurb(pane),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp)
@@ -809,12 +861,21 @@ private fun PaneHeaderMobile(pane: SettingsPane, onBack: () -> Unit) {
     }
 }
 
+/**
+ * F5: the pane's own scroll state when the host keeps one per pane; a pane
+ * composed alone (preview, test, Downloads) falls back to its local state.
+ */
+private val LocalPaneScrollState = compositionLocalOf<ScrollState?> { null }
+
 @Composable
 private fun PaneScroll(content: @Composable () -> Unit) {
+    val inherited = LocalPaneScrollState.current
+    val local = rememberScrollState()
+    val scroll = inherited ?: local
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         content()
@@ -828,11 +889,17 @@ private fun PaneScroll(content: @Composable () -> Unit) {
  * "Download Settings" sits on the same beat as every heading in Settings.
  */
 @Composable
-internal fun SettingsSectionMobile(title: String, first: Boolean = false) {
+internal fun SettingsSectionMobile(
+    title: String,
+    first: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     // The shared eyebrow: the builder and the panes were drawing this label
     // with their own top/bottom insets, which is why one group sat 18dp down
     // and another 20dp.
-    MobileEyebrow(title, first = first)
+    Box(modifier = modifier) {
+        MobileEyebrow(title, first = first)
+    }
 }
 
 /**
@@ -882,12 +949,12 @@ private fun AttributionRowMobile(
 }
 
 @Composable
-private fun SettingsCaptionMobile(text: String) {
+private fun SettingsCaptionMobile(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = KBTextLo,
         style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier.padding(vertical = 4.dp)
+        modifier = modifier.padding(vertical = 4.dp)
     )
 }
 
@@ -924,6 +991,7 @@ internal fun SettingsToggleMobile(
             .then(
                 if (searchEntry != null) {
                     Modifier.bringIntoViewRequester(searchEntry.anchor)
+                        .focusRequester(searchEntry.focusRequester)
                 } else {
                     Modifier
                 }
@@ -936,7 +1004,14 @@ internal fun SettingsToggleMobile(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                onValueChange = onChange
+                onValueChange = { next ->
+                    val gate = LocalSettingsKidsGate.current
+                    if (gate != null) {
+                        gate.gate(searchEntry?.key) { onChange(next) }
+                    } else {
+                        onChange(next)
+                    }
+                }
             )
             .padding(vertical = 6.dp)
     ) {
@@ -954,7 +1029,9 @@ internal fun SettingsToggleMobile(
                 text = description,
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .alpha(if (enabled) 1f else 0.6f)
             )
         }
         com.kennyb1201.kbstream.ui.components.KBSwitch(
@@ -991,14 +1068,16 @@ private fun SettingsNavRowMobile(
     val searchEntry = searchEntryFor(label, searchKey)
     val flash = LocalFlashingSetting.current
     val isFlashing = searchEntry != null && flash === searchEntry
+    val kidsGate = LocalSettingsKidsGate.current
     KBCard(
-        onClick = onClick,
+        onClick = { kidsGate?.gate(searchEntry?.key) { onClick() } ?: onClick() },
         shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
             .then(
                 if (searchEntry != null) {
                     Modifier.bringIntoViewRequester(searchEntry.anchor)
+                        .focusRequester(searchEntry.focusRequester)
                 } else {
                     Modifier
                 }
@@ -1110,18 +1189,21 @@ internal fun dvCompatChipLabel(mode: Int): String =
         else -> ""
     }
 
-/** The explanation of the SELECTED mode, exactly as the TV page explains it. */
-internal fun dvCompatDescription(mode: Int): String =
+/** The explanation of the SELECTED mode, matching the TV page's resources. */
+internal fun dvCompatDescription(mode: Int, context: android.content.Context? = null): String =
     when (mode) {
         AppPreferences.DV_COMPAT_AUTO ->
-            "Chooses by your display: Dolby Vision passthrough on DV displays " +
-                "(P7 → 8.1 for compatibility); HDR10 with HDR10+ removed on non-DV " +
-                "displays. P5 follows its toggle below"
+            context?.getString(R.string.settings_chooses_by_your_display_dolby_vision_passthrough)
+                ?: ("Chooses by your display: Dolby Vision passthrough on DV displays " +
+                    "(P7 → 8.1 for compatibility); HDR10 with HDR10+ removed on non-DV " +
+                    "displays. P5 follows its toggle below")
         AppPreferences.DV_COMPAT_OFF ->
-            "Play files exactly as provided (device must handle DV)"
+            context?.getString(R.string.settings_play_files_exactly_as_provided_device_must)
+                ?: "Play files exactly as provided (device must handle DV)"
         AppPreferences.DV_COMPAT_ALL ->
-            "Strips every DV profile (P4/P5/P7/P8) → HDR10/HEVC for non-DV " +
-                "displays. P5 colors are corrected on the GPU automatically"
+            context?.getString(R.string.settings_dv_compat_all_description)
+                ?: ("Strips every DV profile (P4/P5/P7/P8) → HDR10/HEVC for non-DV " +
+                    "displays. P5 colors are corrected on the GPU automatically")
         else -> ""
     }
 
@@ -1158,21 +1240,21 @@ private fun IntegrationsPaneMobile(
     // revision like every other synced row, and the kids-keys rule never
     // touches it.
     val syncedRevision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
-    var resumeAuthority by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getResumeAuthority(context))
-    }
     // Device-local, so not keyed on the sync revision: whether a launch opens on
     // Who's Watching is about how this phone is shared, not the account (see
     // PrefsPayloadBuilder.EXCLUDED_PREF_KEYS). It IS keyed on the profile, like
     // every other device-local row here (see rememberProfileRowKey): the store it
     // mirrors is per profile, so a switch with this pane open must re-seed it.
     val profileRowKey = rememberProfileRowKey()
+    var resumeAuthority by remember(profileRowKey, syncedRevision) {
+        mutableStateOf(AppPreferences.getResumeAuthority(context))
+    }
     var showProfilePickerOnLaunch by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getShowProfilePicker(context))
     }
 
     PaneScroll {
-        SettingsSectionMobile("Profiles & Accounts", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_profiles_accounts), first = true)
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_profiles),
             description = stringResource(R.string.settings_create_rename_and_switch_viewing_profiles),
@@ -1193,11 +1275,11 @@ private fun IntegrationsPaneMobile(
         // PIN-protected profile still gets the picker either way.
         SettingsToggleMobile(
             label = stringResource(R.string.settings_whos_watching_on_launch),
-            description = if (showProfilePickerOnLaunch) {
+            description = (if (showProfilePickerOnLaunch) {
                 stringResource(R.string.settings_open_whos_watching_every_time_the_app)
             } else {
                 stringResource(R.string.settings_start_in_the_last_used_profile_instead)
-            },
+            }) + " " + stringResource(R.string.settings_whos_watching_scope),
             checked = showProfilePickerOnLaunch,
             onChange = { enabled ->
                 showProfilePickerOnLaunch = enabled
@@ -1218,7 +1300,7 @@ private fun IntegrationsPaneMobile(
         // ── Trackers ─────────────────────────────────────────────
         // The three services that hold this account's viewing state, plus the
         // resume tie-break they feed - the TV pane's section, in the same order.
-        SettingsSectionMobile("Trackers")
+        SettingsSectionMobile(stringResource(R.string.settings_section_trackers))
         // Both rows name the account they are connected to (spec 2026-11-14,
         // F1/F3), from the session's own cached read - the TV pane's rows,
         // verbatim, so the two surfaces cannot describe the same account
@@ -1258,7 +1340,7 @@ private fun IntegrationsPaneMobile(
                 simklLinkedElsewhere != null ->
                     com.kennyb1201.kbstream.ui.simkl.SimklLinkOfferCopy
                         .line(simklLinkedElsewhere)
-                else -> "Connect your Simkl account for scrobbling"
+                else -> stringResource(R.string.settings_connect_simkl_scrobbling)
             },
             onClick = onOpenSimkl
         )
@@ -1281,8 +1363,16 @@ private fun IntegrationsPaneMobile(
         // it used to sit AFTER the MDBList key card, which put it on the far side
         // of a different concern. A behaviour preference, not a secret, so it
         // re-seeds on the sync revision and the kids-keys rule never touches it.
+        val mdblistConnected = remember(profileRowKey, syncedRevision) {
+            AppPreferences.getMdbListApiKey(context).isNotBlank()
+        }
         ResumeAuthorityMobile(
             selected = resumeAuthority,
+            connected = buildSet {
+                if (simklConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.SIMKL)
+                if (traktConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.TRAKT)
+                if (mdblistConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.MDBLIST)
+            },
             onPick = { authority ->
                 resumeAuthority = authority
                 AppPreferences.setResumeAuthority(context, authority)
@@ -1335,7 +1425,7 @@ private fun IntegrationsPaneMobile(
         // patterns: Trakt's row ended the Trackers section, MDBList's sat under
         // its key card in API Keys, and BingeCat's was a button in its connect
         // page.
-        SettingsSectionMobile("Public lists")
+        SettingsSectionMobile(stringResource(R.string.settings_section_public_lists))
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_trakt_public_lists),
             description = stringResource(R.string.settings_browse_popular_trakt_community_lists_and_save),
@@ -1380,7 +1470,7 @@ private fun IntegrationsPaneMobile(
         // do I paste a key" had three answers. The MDBList card leads, then
         // OMDb, OpenSubtitles and the TorBox field; what a TorBox key enables
         // has its own section below.
-        SettingsSectionMobile("API Keys")
+        SettingsSectionMobile(stringResource(R.string.settings_section_api_keys))
         // m11 as amended (2026-10-22): every key card is COMPOSED on a kids
         // profile so a key can be entered or replaced there. Nothing on them can
         // be read: the phone's field is masked on every profile - there is no
@@ -1390,8 +1480,7 @@ private fun IntegrationsPaneMobile(
         // a new one can be pasted over it.
         if (keysHidden) {
             SettingsCaptionMobile(
-                "Keys are masked on a kids profile: a saved key still works, and " +
-                    "a new one can be pasted here."
+                stringResource(R.string.settings_keys_are_masked_on_a_kids_profile)
             )
         }
         KeyCardMobile(
@@ -1401,8 +1490,7 @@ private fun IntegrationsPaneMobile(
             loadedValue = AppPreferences.getMdbListApiKey(context),
             onSave = { key -> MdbListClient.saveApiKey(context, key) },
             verify = { MdbListClient.verifyKey(context) },
-            savedHint = "Connected as",
-            savedDescription = "Key saved — ratings appear on the next title you open."
+            savedDescription = stringResource(R.string.settings_key_saved_ratings_appear)
         )
         // The MDBList browse row left this block for the Public lists section
         // above; the key CARD stays with the other key surfaces.
@@ -1412,7 +1500,7 @@ private fun IntegrationsPaneMobile(
             placeholder = stringResource(R.string.settings_paste_key),
             loadedValue = AppPreferences.getOmdbApiKey(context),
             onSave = { key -> AppPreferences.setOmdbApiKey(context, key) },
-            savedDescription = "Saved — the AWARDS fact appears on the next title you open."
+            savedDescription = stringResource(R.string.settings_saved_the_awards_fact_appears_on_the)
         )
         // The fifth skip source's credential. Like every other key card it is
         // optional; blank just means the Anime Skip leg never runs.
@@ -1422,8 +1510,7 @@ private fun IntegrationsPaneMobile(
             placeholder = stringResource(R.string.settings_paste_client_id),
             loadedValue = AppPreferences.getAnimeSkipClientId(context),
             onSave = { id -> AppPreferences.setAnimeSkipClientId(context, id) },
-            savedDescription = "Saved — anime episodes can now use Anime Skip " +
-                "(button only, never auto-skip)."
+            savedDescription = stringResource(R.string.settings_saved_anime_episodes_can_now_use_anime)
         )
         // TheSportsDB's key is OPTIONAL in the opposite direction to the rest of
         // this block: the Hub ships the service's public free key, so blank is a
@@ -1434,7 +1521,7 @@ private fun IntegrationsPaneMobile(
             placeholder = stringResource(R.string.settings_paste_key),
             loadedValue = AppPreferences.getTheSportsDbKey(context),
             onSave = { key -> AppPreferences.setTheSportsDbKey(context, key) },
-            savedDescription = "Saved — the Hub now reads TheSportsDB with your key."
+            savedDescription = stringResource(R.string.settings_saved_the_hub_now_reads_thesportsdb_with)
         )
         // The artwork key. Optional, and the app's own project key ships in the
         // build - this is the viewer's own fanart.tv key, which only shortens the
@@ -1448,7 +1535,7 @@ private fun IntegrationsPaneMobile(
             placeholder = stringResource(R.string.settings_paste_key),
             loadedValue = AppPreferences.getFanartClientKey(context),
             onSave = { key -> AppPreferences.setFanartClientKey(context, key) },
-            savedDescription = "Saved — artwork now arrives on the 2-day tier."
+            savedDescription = stringResource(R.string.settings_saved_artwork_now_arrives_on_the_2)
         )
         KeyCardMobile(
             title = stringResource(R.string.settings_opensubtitles_api_key),
@@ -1456,9 +1543,9 @@ private fun IntegrationsPaneMobile(
             placeholder = stringResource(R.string.settings_paste_key),
             loadedValue = AppPreferences.getOpensubtitlesApiKey(context),
             onSave = { key -> AppPreferences.setOpensubtitlesApiKey(context, key) },
-            savedDescription = "Saved — subtitle search is available in the player."
+            savedDescription = stringResource(R.string.settings_key_saved_subtitle_search)
         )
-        var torboxKeyPresent by remember(profileRowKey) {
+        var torboxKeyPresent by remember(profileRowKey, syncedRevision) {
             mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
         }
         KeyCardMobile(
@@ -1486,7 +1573,7 @@ private fun IntegrationsPaneMobile(
             // answers with what it holds (or why it said no).
             verify = { TorBoxClient.verifyKey(context) },
             savedHint = "Connected —",
-            savedDescription = "Saved — cached sources are badged, and the library sync uses this key.",
+            savedDescription = stringResource(R.string.settings_key_saved_cached_sources),
             alreadyVerified = AppPreferences.isTorboxVerified(context),
             onVerifyFinished = { accepted ->
                 if (accepted) {
@@ -1513,7 +1600,7 @@ private fun IntegrationsPaneMobile(
         // that turns the round on, what the last round did plus the manual
         // resync, the rows no rule can attribute, then the one switch that lets
         // the app WRITE to the account.
-        SettingsSectionMobile("TorBox & Library")
+        SettingsSectionMobile(stringResource(R.string.settings_section_torbox_library))
         // Turning the sync OFF is the only moment its own writes can honestly
         // be taken back: it adds titles to THIS profile's My List, and
         // untoggling used to leave every one of them behind with nothing saying
@@ -1595,9 +1682,10 @@ private fun IntegrationsPaneMobile(
         // store's own "a round filed" signal and refreshed on resume instead of
         // only on a synced-prefs revision.
         val torboxRoundRevision by TorBoxSyncStatus.revision.collectAsStateWithLifecycle()
-        var torboxResumeTick by remember { mutableIntStateOf(0) }
+        var torboxResumeTick by remember(profileRowKey) { mutableIntStateOf(0) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { torboxResumeTick++ }
         val torboxLastRound = remember(
+            profileRowKey,
             syncedRevision,
             torboxRoundRevision,
             torboxResumeTick
@@ -1607,6 +1695,7 @@ private fun IntegrationsPaneMobile(
         // The rows no rule can attribute, resolved against My List as it stands
         // now (see TorBoxReview) - the phone's half of the review queue.
         val torboxReviewRows = remember(
+            profileRowKey,
             syncedRevision,
             torboxRoundRevision,
             torboxResumeTick
@@ -1617,13 +1706,14 @@ private fun IntegrationsPaneMobile(
         // filed anything, and the dialog reconciles that count with the rows
         // that still resolve, so nothing is silently missing from the list.
         val torboxReviewFiled = remember(
+            profileRowKey,
             syncedRevision,
             torboxRoundRevision,
             torboxResumeTick
         ) {
             TorBoxReview.filedCount(context)
         }
-        var torboxReviewOpen by remember { mutableStateOf(false) }
+        var torboxReviewOpen by remember(profileRowKey) { mutableStateOf(false) }
         var torboxReviewRemoved by remember { mutableIntStateOf(0) }
         // The row's gate is the WORKER's gate (switch on AND a key present), so
         // a press can never fire a round the worker would refuse.
@@ -1641,8 +1731,7 @@ private fun IntegrationsPaneMobile(
             onClick = { TorBoxLibraryWorker.resyncNow(context) }
         )
         SettingsCaptionMobile(
-            "Forgets what this device has already checked and looks at the whole " +
-                "TorBox cloud again. Titles already in My List are not added twice."
+            stringResource(R.string.settings_forgets_what_this_device_has_already_checked)
         )
         // The field case in one row: cloud titles in this profile's list that no
         // profile has watched and no sibling lists. Nothing in the stored data
@@ -1660,17 +1749,16 @@ private fun IntegrationsPaneMobile(
                 onClick = { torboxReviewOpen = true }
             )
             SettingsCaptionMobile(
-                "In your cloud and in My List, with no owner recorded and no copy in " +
-                    "another profile's list. The ones the sync added are already ticked."
+                stringResource(R.string.settings_in_your_torbox_cloud_and_in_my)
             )
         }
         if (torboxReviewRemoved > 0) {
             SettingsCaptionMobile(
-                if (torboxReviewRemoved == 1) {
-                    "Removed 1 title"
-                } else {
-                    "Removed $torboxReviewRemoved titles"
-                }
+                pluralStringResource(
+                    R.plurals.settings_torbox_review_removed,
+                    torboxReviewRemoved,
+                    torboxReviewRemoved
+                )
             )
         }
         if (torboxReviewOpen) {
@@ -1725,10 +1813,9 @@ private fun IntegrationsPaneMobile(
         )
         SettingsCaptionMobile(
             if (torboxKeyPresent) {
-                "See everything in your TorBox cloud, play finished files, and delete " +
-                    "what you don't need."
+                stringResource(R.string.settings_see_everything_in_your_torbox_cloud_play)
             } else {
-                "Add a TorBox API key first."
+                stringResource(R.string.settings_add_a_torbox_api_key_first)
             }
         )
         if (torboxCloudOpen) {
@@ -1749,9 +1836,9 @@ private fun IntegrationsPaneMobile(
         )
         SettingsCaptionMobile(
             if (torboxKeyPresent) {
-                "Paste a file-host link and TorBox will fetch it to your cloud."
+                stringResource(R.string.settings_paste_a_file_host_link_and_torbox)
             } else {
-                "Add a TorBox API key first."
+                stringResource(R.string.settings_add_a_torbox_api_key_first)
             }
         )
         if (torboxWebOpen) {
@@ -1781,13 +1868,13 @@ private fun CollectionsPaneMobile(
     onOpenCatalogBuilder: () -> Unit
 ) {
     PaneScroll {
-        SettingsSectionMobile("Collections", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_collections), first = true)
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_home_collections),
             description = stringResource(R.string.settings_import_a_collections_profile_and_arrange_pin),
             onClick = onOpenCatalogManager
         )
-        SettingsSectionMobile("Rule-based Catalogs")
+        SettingsSectionMobile(stringResource(R.string.settings_section_rule_based_catalogs))
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_catalogs),
             description = stringResource(R.string.settings_build_a_catalog_from_filters_and_sort),
@@ -1813,8 +1900,7 @@ private fun HiddenTitlesPaneMobile() {
         if (entries.isEmpty()) {
             item(key = "empty") {
                 SettingsCaptionMobile(
-                    "Nothing is hidden. Long-press any poster and choose HIDE to take " +
-                        "that title off every screen."
+                    stringResource(R.string.settings_nothing_is_hidden_long_press_any_poster)
                 )
             }
         } else {
@@ -1949,7 +2035,7 @@ private fun RatedTitlesPaneMobile() {
 
         if (shown.isEmpty()) {
             item(key = "empty") {
-                SettingsCaptionMobile(RATED_EMPTY_TEXT)
+                SettingsCaptionMobile(stringResource(R.string.settings_ratings_empty))
             }
         } else {
             items(
@@ -1958,6 +2044,8 @@ private fun RatedTitlesPaneMobile() {
                     entry.updatedAt.toString() + "\u0001" + entry.keys.joinToString("\u0001")
                 }
             ) { entry ->
+                val ratingRemovedText = stringResource(R.string.settings_rating_removed, entry.title)
+                val ratingFailedText = stringResource(R.string.settings_couldnt_save_your_rating)
                 KBCard(
                     onClick = {
                         // The row's OWN key set, so the press removes the row it
@@ -1965,7 +2053,11 @@ private fun RatedTitlesPaneMobile() {
                         val removed = TasteSignals.clearSignal(context, entry.keys)
                         showPillToast(
                             context,
-                            if (removed) "Rating removed" else "Couldn't save your rating"
+                            if (removed) {
+                                ratingRemovedText
+                            } else {
+                                ratingFailedText
+                            }
                         )
                     },
                     shape = KBShapeRow,
@@ -2028,11 +2120,11 @@ private fun RatedTitlesPaneMobile() {
                 SettingsNavRowMobile(
                     label = if (armed) stringResource(R.string.settings_tap_again_to_confirm) else stringResource(R.string.settings_clear_all_ratings),
                     description = if (armed) {
-                        RATED_CLEAR_DESCRIPTION
+                        stringResource(R.string.settings_ratings_clear_description)
                     } else {
                         clearStatus?.let { outcome ->
                             stringResource(R.string.settings_last_run, outcome)
-                        } ?: RATED_CLEAR_DESCRIPTION
+                        } ?: stringResource(R.string.settings_ratings_clear_description)
                     },
                     danger = armed,
                     onClick = {
@@ -2041,10 +2133,15 @@ private fun RatedTitlesPaneMobile() {
                             val cleared = TasteSignals.clearAll(context)
                             clearStatus = when {
                                 cleared == TasteSignals.CLEAR_ALL_REFUSED ->
-                                    "couldn't read the stored ratings - nothing was cleared"
-                                cleared == 0 -> "nothing to clear"
-                                cleared == 1 -> "cleared 1 rating"
-                                else -> "cleared $cleared ratings"
+                                    context.getString(R.string.settings_ratings_read_failed)
+                                cleared == 0 ->
+                                    context.getString(R.string.settings_ratings_nothing_to_clear)
+                                cleared == 1 ->
+                                    context.getString(R.string.settings_ratings_cleared_one)
+                                else -> context.getString(
+                                    R.string.settings_ratings_cleared_many,
+                                    cleared
+                                )
                             }
                         } else {
                             armed = true
@@ -2137,6 +2234,10 @@ private fun PlaybackPaneMobile() {
     var hiddenSkipCount by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHiddenSkipSegments(context).size)
     }
+    // B5: clearing the hidden list is destructive, so it takes two presses.
+    var confirmClearHiddenSkip by remember(profileRowKey, syncedRevision) {
+        mutableStateOf(false)
+    }
     var autoSelectStream by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getAutoSelectStream(context))
     }
@@ -2219,7 +2320,7 @@ private fun PlaybackPaneMobile() {
     }
 
     PaneScroll {
-        SettingsSectionMobile("Player Engine", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_player_engine), first = true)
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_engine),
             searchKey = "playback.engine",
@@ -2255,33 +2356,31 @@ private fun PlaybackPaneMobile() {
             CastSectionMobile()
         }
 
-        SettingsToggleMobile(
-            label = stringResource(R.string.settings_open_anime_in_mpv),
-            description = stringResource(R.string.settings_use_mpv_for_anime_even_when_the),
-            // This screen's wording for the TV page's "Play Anime in MPV" row:
-            // one index entry, found here by key (settings reorg §15.2.5).
-            searchKey = "playback.anime-mpv",
-            checked = mpvForAnime,
-            onChange = {
-                mpvForAnime = it
-                AppPreferences.setMpvForAnime(context, it)
-            }
-        )
-        // Directly under the anime row on purpose: both describe which engine
-        // opens a title on THIS box. Unlike the TV page this row is not inside
-        // the isMpvAvailable() gate, because the anime row above it is not
-        // either - the engine choice is written wherever the pane is drawn, and
-        // PlayerEngine ignores it on a device without libmpv.
-        SettingsToggleMobile(
-            label = stringResource(R.string.settings_open_24_fps_titles_in_mpv),
-            description = stringResource(R.string.settings_play_24_fps_titles_in_mpv_for),
-            searchKey = "playback.24fps-mpv",
-            checked = mpvFor24Fps1080,
-            onChange = {
-                mpvFor24Fps1080 = it
-                AppPreferences.setMpvFor24Fps1080(context, it)
-            }
-        )
+        // G4: phone MPV rows gate on libmpv presence like TV.
+        if (PlayerEngine.isMpvAvailable()) {
+            SettingsToggleMobile(
+                label = stringResource(R.string.settings_open_anime_in_mpv),
+                description = stringResource(R.string.settings_use_mpv_for_anime_even_when_the),
+                // This screen's wording for the TV page's "Play Anime in MPV" row:
+                // one index entry, found here by key (settings reorg §15.2.5).
+                searchKey = "playback.anime-mpv",
+                checked = mpvForAnime,
+                onChange = {
+                    mpvForAnime = it
+                    AppPreferences.setMpvForAnime(context, it)
+                }
+            )
+            SettingsToggleMobile(
+                label = stringResource(R.string.settings_open_24_fps_titles_in_mpv),
+                description = stringResource(R.string.settings_play_24_fps_titles_in_mpv_for),
+                searchKey = "playback.24fps-mpv",
+                checked = mpvFor24Fps1080,
+                onChange = {
+                    mpvFor24Fps1080 = it
+                    AppPreferences.setMpvFor24Fps1080(context, it)
+                }
+            )
+        }
         // Only meaningful where libmpv exists; on an older device the TV page's
         // own gate keeps the row off, and the preference is left untouched.
         if (PlayerEngine.isMpvAvailable()) {
@@ -2317,7 +2416,7 @@ private fun PlaybackPaneMobile() {
                 customExternalPackage != null ||
                 playerEngine == AppPreferences.PLAYER_ENGINE_EXTERNAL)
         ) {
-            SettingsSectionMobile("External player")
+            SettingsSectionMobile(stringResource(R.string.settings_section_external_player))
             Text(
                 text = stringResource(R.string.settings_which_app_plays_a_title_when_the_2),
                 color = KBTextLo,
@@ -2352,7 +2451,7 @@ private fun PlaybackPaneMobile() {
                     )
                 }
                 SettingsPillMobile(
-                    label = customExternalLabel ?: "Choose custom app…",
+                                                    label = customExternalLabel ?: stringResource(R.string.settings_choose_custom_app_2),
                     selected = customExternalPackage != null,
                     onClick = {
                         showCustomPlayerPicker = true
@@ -2407,7 +2506,7 @@ private fun PlaybackPaneMobile() {
             }
         }
 
-        SettingsSectionMobile("Dolby Vision & HDR")
+        SettingsSectionMobile(stringResource(R.string.settings_section_dolby_vision_hdr))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_dolby_vision_compatibility),
             options = listOf(
@@ -2422,7 +2521,7 @@ private fun PlaybackPaneMobile() {
             },
             // Per-mode, like the TV page: one static sentence could only ever
             // describe some of the three modes, and described Auto wrongly.
-            description = dvCompatDescription(dvMode)
+            description = dvCompatDescription(dvMode, context)
         )
         // The phone's P5 row is the TV page's row, wiring included. The
         // getter is the EFFECTIVE conversion: it already reports "this session
@@ -2441,11 +2540,9 @@ private fun PlaybackPaneMobile() {
                 dvMode == AppPreferences.DV_COMPAT_OFF ->
                     stringResource(R.string.settings_ignored_in_none_mode_files_play_exactly)
                 dvMode != AppPreferences.DV_COMPAT_AUTO ->
-                    "Ignored in Strip All: every Dolby Vision profile is already " +
-                        "stripped, and P5 colors are corrected on the GPU"
+                    stringResource(R.string.settings_dv_p5_ignored_in_strip_all)
                 else ->
-                    "Strips Profile 5 (ICtCp) to HDR10 and converts the colors on " +
-                        "the GPU. Off leaves P5 playing as native Dolby Vision"
+                    stringResource(R.string.settings_dv_p5_conversion_desc)
             },
             checked = convertP5,
             enabled = dvMode == AppPreferences.DV_COMPAT_AUTO && !p5ConversionRequired,
@@ -2481,7 +2578,7 @@ private fun PlaybackPaneMobile() {
         // TV keeps the rate matching its TV had; there is simply no row here
         // that could only ever be a no-op.
 
-        SettingsSectionMobile("Stream Picks & Auto-play")
+        SettingsSectionMobile(stringResource(R.string.settings_section_stream_picks_autoplay))
         // The master first (settings reorg §4.3.1, O5): auto-play is what this
         // section is about, and it used to sit five rows below its own
         // qualifiers. The rows under it are deliberately NOT gated on it - they
@@ -2562,9 +2659,14 @@ private fun PlaybackPaneMobile() {
         ) {
             val waitRange = AppPreferences.AUTO_PLAY_WAIT_SEC_MIN..
                 AppPreferences.AUTO_PLAY_WAIT_SEC_MAX
+            val waitAtMin = stringResource(R.string.settings_stepper_at_minimum)
+            val waitAtMax = stringResource(R.string.settings_stepper_at_maximum)
             val nudgeWait: (Int) -> Unit = { delta ->
-                autoPlayWaitSec = (autoPlayWaitSec + delta).coerceIn(waitRange)
-                AppPreferences.setAutoPlayWaitSec(context, autoPlayWaitSec)
+                val next = (autoPlayWaitSec + delta).coerceIn(waitRange)
+                if (next != autoPlayWaitSec) {
+                    autoPlayWaitSec = next
+                    AppPreferences.setAutoPlayWaitSec(context, next)
+                }
             }
             SettingsPillMobile(label = stringResource(R.string.settings_copy), selected = false) { nudgeWait(-1) }
             Text(
@@ -2574,6 +2676,14 @@ private fun PlaybackPaneMobile() {
                 modifier = Modifier
                     .background(KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .semantics {
+                        liveRegion = LiveRegionMode.Polite
+                        if (autoPlayWaitSec <= waitRange.first) {
+                            stateDescription = waitAtMin
+                        } else if (autoPlayWaitSec >= waitRange.last) {
+                            stateDescription = waitAtMax
+                        }
+                    }
             )
             SettingsPillMobile(label = "+", selected = false) { nudgeWait(1) }
             AppPreferences.AUTO_PLAY_WAIT_SEC_QUICK_PICKS.forEach { seconds ->
@@ -2734,14 +2844,13 @@ private fun PlaybackPaneMobile() {
             }
         }
         SettingsCaptionMobile(
-            "How many back-to-back auto-played episodes may run before the prompt " +
-                "asks whether anyone is still there."
+            stringResource(R.string.settings_still_there_caption)
         )
 
         // Skipping is its own concern (settings reorg §4.4), not a continuation of
         // auto-play: these two rows answer "what do I skip", not "what plays
         // next".
-        SettingsSectionMobile("Skipping & Frame Rate")
+        SettingsSectionMobile(stringResource(R.string.settings_section_skipping_frame_rate))
         SettingsToggleMobile(
             label = stringResource(R.string.settings_auto_skip_intros_2),
             description = stringResource(R.string.settings_skip_intro_segments_when_a_matching_marker),
@@ -2763,7 +2872,11 @@ private fun PlaybackPaneMobile() {
         // F4: per-profile wrong-timing suppressions; Clear restores every
         // hidden segment on this profile (synced like the toggles above).
         SettingsNavRowMobile(
-            label = stringResource(R.string.settings_hidden_skip_segments_clear, hiddenSkipCount),
+            label = if (confirmClearHiddenSkip) {
+                stringResource(R.string.settings_tap_again_to_confirm)
+            } else {
+                stringResource(R.string.settings_hidden_skip_segments_clear, hiddenSkipCount)
+            },
             description = if (hiddenSkipCount > 0) {
                 stringResource(R.string.settings_restore_segments_hidden_with_wrong_timing)
             } else {
@@ -2772,8 +2885,13 @@ private fun PlaybackPaneMobile() {
             searchKey = stringResource(R.string.settings_playback_hidden_skip_segments),
             onClick = {
                 if (hiddenSkipCount > 0) {
-                    AppPreferences.clearHiddenSkipSegments(context)
-                    hiddenSkipCount = 0
+                    if (confirmClearHiddenSkip) {
+                        confirmClearHiddenSkip = false
+                        AppPreferences.clearHiddenSkipSegments(context)
+                        hiddenSkipCount = 0
+                    } else {
+                        confirmClearHiddenSkip = true
+                    }
                 }
             }
         )
@@ -2787,7 +2905,7 @@ private fun PlaybackPaneMobile() {
         // The same pack URL field and import/remove calls the TV pane uses; the
         // only change is that the field sits beside the keyboard here, so it
         // does not need the TV's tap-the-card-to-focus dance.
-        SettingsSectionMobile("Stream Badges")
+        SettingsSectionMobile(stringResource(R.string.settings_section_stream_badges))
         // Per profile, like every device-local row (see rememberProfileRowKey):
         // the pack URL another profile imported is not this one's.
         // The pack's OWN revision (see the TV pane): the field is typed into, so
@@ -2809,18 +2927,22 @@ private fun PlaybackPaneMobile() {
         var badgeStatus by remember(profileRowKey, badgePackRevision) {
             mutableStateOf<String?>(null)
         }
+        val badgeRemovedText = stringResource(R.string.settings_badge_pack_removed)
         // Import errors win; otherwise the seeded line reads the store.
         val badgeStatusLine = badgeStatus ?: when {
             StreamBadgeEngine.hasPack(context) ->
                 // A cold count is 0, not a pack with no filters: the warm
                 // below adds the count to the line.
                 if (badgeFilterCount > 0) {
-                    "Badge pack imported — $badgeFilterCount filters active"
+                    stringResource(
+                        R.string.settings_badge_pack_imported_filters,
+                        badgeFilterCount
+                    )
                 } else {
-                    "Badge pack imported"
+                    stringResource(R.string.settings_badge_pack_imported)
                 }
             // A recorded removal, not a device that never had a pack.
-            StreamBadgeEngine.wasRemoved(context) -> "Badge pack removed"
+            StreamBadgeEngine.wasRemoved(context) -> badgeRemovedText
             else -> null
         }
         var badgeImporting by remember { mutableStateOf(false) }
@@ -2844,8 +2966,7 @@ private fun PlaybackPaneMobile() {
             style = MaterialTheme.typography.bodyMedium
         )
         SettingsCaptionMobile(
-            "Import a KB-compatible badge pack JSON — matched badges show on " +
-                "sources and in the player overlay."
+            stringResource(R.string.settings_import_a_kb_compatible_badge_pack_json)
         )
         KBTextField(
             value = badgePackInput,
@@ -2879,7 +3000,7 @@ private fun PlaybackPaneMobile() {
                         // move the text field, so the URL has to be cleared here
                         // or it stays on screen until Settings is re-entered.
                         badgePackInput = ""
-                        badgeStatus = "Badge pack removed"
+                        badgeStatus = badgeRemovedText
                     }
                 )
             }
@@ -2888,7 +3009,8 @@ private fun PlaybackPaneMobile() {
             Text(
                 text = text,
                 color = if (text.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccent else KBTextLo,
-                style = MaterialTheme.typography.labelSmall
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
         SyncedToggleMobile(
@@ -3008,11 +3130,12 @@ private fun PlaybackPaneMobile() {
  * settings list's own Downloads section, which is where the feature lives now
  * (it used to be the last block of the Playback pane).
  */
+@Composable
 private fun downloadsSummary(context: android.content.Context): String {
     val complete = DownloadsStore.records(context).count { it.state.isComplete }
-    if (complete == 0) return "Nothing downloaded yet."
+    if (complete == 0) return stringResource(R.string.downloads_empty_badge)
     val size = formatDownloadBytes(DownloadsManager.totalBytes(context))
-    return "$complete on this phone · $size"
+    return stringResource(R.string.downloads_count_on_phone, complete, size)
 }
 
 @Composable
@@ -3060,7 +3183,7 @@ private fun VideoPaneMobile() {
     PaneScroll {
         // Audio leads (settings reorg §5.1): the pane is called "Video & Audio",
         // and half of that name used to be a promise about a different pane.
-        SettingsSectionMobile("Audio", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_audio), first = true)
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_decoder_priority),
             // This screen's wording for the TV page's "Audio Decoder" row: one
@@ -3135,7 +3258,7 @@ private fun VideoPaneMobile() {
         // point at (that toggle is TV-only), so the audio-tuning note stays on
         // the TV page where the interaction actually exists.
 
-        SettingsSectionMobile("Buffering & Playback")
+        SettingsSectionMobile(stringResource(R.string.settings_section_buffering_playback))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_network_buffer_2),
             searchKey = "video.network-buffer",
@@ -3165,7 +3288,7 @@ private fun VideoPaneMobile() {
             }
         )
 
-        SettingsSectionMobile("Picture")
+        SettingsSectionMobile(stringResource(R.string.settings_section_picture))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_default_aspect_ratio_2),
             searchKey = "video.aspect-ratio",
@@ -3200,9 +3323,12 @@ private fun LanguagePaneMobile() {
     var audioLang by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPreferredAudioLanguage(context))
     }
+    var preferDescriptiveAudio by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getPreferDescriptiveAudio(context))
+    }
 
     PaneScroll {
-        SettingsSectionMobile("App Language", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_app_language), first = true)
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_app_language),
             description = AppLanguage.label(appLanguage) + " · " +
@@ -3223,7 +3349,7 @@ private fun LanguagePaneMobile() {
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
         )
-        SettingsSectionMobile("Region")
+        SettingsSectionMobile(stringResource(R.string.settings_section_region))
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_region),
             description = AppRegion.label(appRegion) + " · " +
@@ -3237,7 +3363,7 @@ private fun LanguagePaneMobile() {
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
         )
-        SettingsSectionMobile("Audio Language")
+        SettingsSectionMobile(stringResource(R.string.settings_section_audio_language))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_preferred_audio_language_2),
             searchKey = "language.audio",
@@ -3248,13 +3374,22 @@ private fun LanguagePaneMobile() {
                 AppPreferences.setPreferredAudioLanguage(context, code)
             }
         )
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_prefer_descriptive_audio),
+            description = stringResource(R.string.settings_prefer_descriptive_audio_desc),
+            checked = preferDescriptiveAudio,
+            onChange = {
+                preferDescriptiveAudio = it
+                AppPreferences.setPreferDescriptiveAudio(context, it)
+            }
+        )
         // The subtitle language left this pane (settings reorg §7.1, M1): it is
         // a subtitle setting, and it now opens the Subtitles pane. The pane
         // keeps its name and its rail position, and is audio-only now.
     }
 
     if (showAppRegionPicker) {
-        Dialog(onDismissRequest = { showAppRegionPicker = false }) {
+        TouchDialogHost(onDismissRequest = { showAppRegionPicker = false }) {
             AppRegionPickerPanelMobile(
                 selected = appRegion,
                 onSelect = { code ->
@@ -3262,13 +3397,14 @@ private fun LanguagePaneMobile() {
                     AppPreferences.setAppRegion(context, code)
                     showAppRegionPicker = false
                 },
-                onDismiss = { showAppRegionPicker = false }
+                onDismiss = { showAppRegionPicker = false },
+                fillHeight = true
             )
         }
     }
 
     if (showAppLanguagePicker) {
-        Dialog(onDismissRequest = { showAppLanguagePicker = false }) {
+        TouchDialogHost(onDismissRequest = { showAppLanguagePicker = false }) {
             AppLanguagePickerPanelMobile(
                 selected = appLanguage,
                 onSelect = { code ->
@@ -3281,8 +3417,10 @@ private fun LanguagePaneMobile() {
                         (context as? Activity)?.recreate()
                     }
                 },
-                onDismiss = { showAppLanguagePicker = false }
+                                onDismiss = { showAppLanguagePicker = false },
+                fillHeight = true
             )
+
         }
     }
 }
@@ -3291,14 +3429,15 @@ private fun LanguagePaneMobile() {
 internal fun AppRegionPickerPanelMobile(
     selected: String,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    fillHeight: Boolean = false
 ) {
-    KBDialogPanel(title = stringResource(R.string.settings_region)) {
+    KBDialogPanel(title = stringResource(R.string.settings_region), fillHeight = fillHeight) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .heightIn(max = 420.dp)
+                .then(if (fillHeight) Modifier else Modifier.heightIn(max = 420.dp))
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -3360,14 +3499,15 @@ internal fun AppRegionPickerPanelMobile(
 internal fun AppLanguagePickerPanelMobile(
     selected: String,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    fillHeight: Boolean = false
 ) {
-    KBDialogPanel(title = stringResource(R.string.settings_app_language)) {
+    KBDialogPanel(title = stringResource(R.string.settings_app_language), fillHeight = fillHeight) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .heightIn(max = 420.dp)
+                .then(if (fillHeight) Modifier else Modifier.heightIn(max = 420.dp))
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -3402,6 +3542,17 @@ internal fun AppLanguagePickerPanelMobile(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (AppLanguage.uiCoverage(code) == AppLanguage.UiCoverage.FULL) {
+                                    R.string.settings_app_language_coverage_full
+                                } else {
+                                    R.string.settings_app_language_coverage_fallback
+                                }
+                            ),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
                 }
@@ -3459,7 +3610,7 @@ private fun SubtitlesPaneMobile() {
         // Language and fetching lead (settings reorg §7.1): both rows answer "which
         // subtitles, and where do they come from", which the pane's own rows
         // below then style and gate.
-        SettingsSectionMobile("Language & Fetching", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_language_fetching), first = true)
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_preferred_subtitle_language_2),
             searchKey = "subtitles.language",
@@ -3480,7 +3631,7 @@ private fun SubtitlesPaneMobile() {
             set = AppPreferences::setAutoFetchSubtitles
         )
 
-        SettingsSectionMobile("Behavior")
+        SettingsSectionMobile(stringResource(R.string.settings_section_behavior))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_mode),
             options = SubtitleModeRules.OPTIONS,
@@ -3506,7 +3657,7 @@ private fun SubtitlesPaneMobile() {
             }
         )
 
-        SettingsSectionMobile("Appearance")
+        SettingsSectionMobile(stringResource(R.string.settings_section_appearance))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_default_size_2),
             searchKey = "subtitles.size",
@@ -3553,6 +3704,9 @@ private fun InterfacePaneMobile() {
     }
     var liveReminders by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getLiveReminderNotifications(context))
+    }
+    var youtubePoToken by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getYouTubePoTokenEnabled(context))
     }
     var amoled by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAmoledBlack(context))
@@ -3648,7 +3802,16 @@ private fun InterfacePaneMobile() {
     }
 
     PaneScroll {
-        SettingsSectionMobile("Notifications", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_notifications), first = true)
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_youtube_po_token),
+            description = stringResource(R.string.settings_youtube_po_token_desc),
+            checked = youtubePoToken,
+            onChange = {
+                youtubePoToken = it
+                AppPreferences.setYouTubePoTokenEnabled(context, it)
+            }
+        )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_new_episode_notifications_2),
             description = stringResource(R.string.settings_tell_me_when_a_followed_show_has),
@@ -3690,7 +3853,7 @@ private fun InterfacePaneMobile() {
             }
         )
 
-        SettingsSectionMobile("Theme")
+        SettingsSectionMobile(stringResource(R.string.settings_section_theme))
         // The accent leads the section, as it does on the TV pane.
         AccentColorPickerMobile()
         // Part A (spec 2026-11-16): beside the accent picker it overrides, which
@@ -3760,7 +3923,7 @@ private fun InterfacePaneMobile() {
         // No source row (spec 2026-11-12): every trailer resolves IMDb's own MP4
         // first and falls back to YouTube, unconditionally - there is no switch
         // on this surface either.
-        SettingsSectionMobile("Detail Trailers")
+        SettingsSectionMobile(stringResource(R.string.settings_section_detail_trailers))
         SettingsToggleMobile(
             label = stringResource(R.string.settings_detail_trailer_autoplay),
             description = stringResource(R.string.settings_play_a_trailer_in_a_titles_page),
@@ -3787,7 +3950,7 @@ private fun InterfacePaneMobile() {
                 AppPreferences.setHeroTrailerMuted(context, it)
             }
         )
-        SettingsSectionMobile("Home Rails")
+        SettingsSectionMobile(stringResource(R.string.settings_section_home_rails))
         SettingsToggleMobile(
             label = stringResource(R.string.settings_home_rail_type),
             description = stringResource(R.string.settings_show_each_rails_catalog_type_after_its),
@@ -3844,7 +4007,7 @@ private fun InterfacePaneMobile() {
         // Search has its own rails, so it has its own section (settings reorg
         // §8.5, M7): these two rows used to hang under the Home Rails header,
         // which named a screen they do not touch.
-        SettingsSectionMobile("Search Rails")
+        SettingsSectionMobile(stringResource(R.string.settings_section_search_rails))
         SettingsToggleMobile(
             label = stringResource(R.string.settings_search_rail_type),
             description = stringResource(R.string.settings_show_each_search_rails_catalog_type_after),
@@ -3866,7 +4029,7 @@ private fun InterfacePaneMobile() {
 
         // Renamed from "Posters & Browsing" (settings reorg §8.6): the browsing
         // rows have their own section below, so this one names what is left.
-        SettingsSectionMobile("Posters")
+        SettingsSectionMobile(stringResource(R.string.settings_section_posters))
         // The TV row's twin (F6 experiment, 2026-11-20): software bitmaps off by
         // default. Read when the image loader is built, so it applies from the
         // next launch.
@@ -3977,7 +4140,7 @@ private fun InterfacePaneMobile() {
         // The browsing/content half of the old panel, in one place (settings
         // reorg §8.7): none of these rows describes a poster, and the eye badge
         // above closes Posters where it belongs - it decorates posters.
-        SettingsSectionMobile("Detail, Episodes & Browse")
+        SettingsSectionMobile(stringResource(R.string.settings_section_detail_episodes_browse))
         SettingsToggleMobile(
             label = stringResource(R.string.settings_where_to_watch),
             description = stringResource(R.string.settings_show_where_this_title_is_available_on),
@@ -4057,6 +4220,7 @@ private fun DataPaneMobile(
     // or the explicit unencrypted choice, and nothing here can skip it.
     var exportPassphrase by remember { mutableStateOf<String?>(null) }
     var exportPlaintextChoice by remember { mutableStateOf(false) }
+    var backupBusy by remember { mutableStateOf(false) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
     var importPassphraseUri by remember { mutableStateOf<Uri?>(null) }
     var importPassphraseWrong by remember { mutableStateOf(false) }
@@ -4064,6 +4228,8 @@ private fun DataPaneMobile(
     var importConflict by remember { mutableStateOf<Pair<Uri, String>?>(null) }
 
     fun applyImport(uri: Uri, passphrase: String? = null, acceptMismatch: Boolean = false) {
+        if (backupBusy) return
+        backupBusy = true
         scope.launch {
             try {
                 status = BackupManager.import(context, uri, passphrase, acceptMismatch)
@@ -4087,6 +4253,8 @@ private fun DataPaneMobile(
                     R.string.settings_import_failed,
                     error.message ?: ""
                 )
+            } finally {
+                backupBusy = false
             }
         }
     }
@@ -4100,10 +4268,14 @@ private fun DataPaneMobile(
                 val plain = exportPlaintextChoice
                 try {
                     status = runCatching {
-                        if (plain || secret == null) {
-                            BackupManager.exportPlaintext(context, uri)
-                        } else {
-                            BackupManager.export(context, uri, secret)
+                        // A1: encrypted intent never degrades to plaintext.
+                        when {
+                            plain -> BackupManager.exportPlaintext(context, uri)
+                            secret.isNullOrEmpty() -> {
+                                showBackupExportDialog = true
+                                context.getString(R.string.settings_export_cancelled_passphrase_lost)
+                            }
+                            else -> BackupManager.export(context, uri, secret)
                         }
                     }.getOrElse { "Export failed: ${it.message}" }
                 } finally {
@@ -4142,7 +4314,7 @@ private fun DataPaneMobile(
     }
 
     PaneScroll {
-        SettingsSectionMobile("Backup & Restore", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_backup_restore), first = true)
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_export_backup_2),
             description = stringResource(R.string.settings_save_this_profile_to_an_encrypted_file),
@@ -4198,13 +4370,15 @@ private fun DataPaneMobile(
                     else -> KBTextLo
                 },
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 6.dp)
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
         // Its own section (settings reorg §9.2, M10): a read-only screen does
         // not belong under a header that also holds a destructive row.
-        SettingsSectionMobile("Viewing Stats")
+        SettingsSectionMobile(stringResource(R.string.settings_section_viewing_stats))
         SettingsNavRowMobile(
             label = stringResource(R.string.settings_viewing_stats),
             description = stringResource(R.string.settings_finished_episodes_movies_runtime_and_your_streak),
@@ -4216,7 +4390,7 @@ private fun DataPaneMobile(
             onClick = { onOpenYearReview(null) }
         )
 
-        SettingsSectionMobile("History")
+        SettingsSectionMobile(stringResource(R.string.settings_section_history))
         SettingsNavRowMobile(
             label = if (clearing) stringResource(R.string.settings_clearing) else stringResource(R.string.settings_clear_continue_watching),
             description = stringResource(R.string.settings_reset_all_resume_positions_and_watched_markers_2),
@@ -4364,7 +4538,8 @@ private fun DataPaneMobile(
             onSubmit = { passphrase ->
                 val uri = importPassphraseUri
                 if (uri != null) applyImport(uri, passphrase)
-            }
+            },
+            busy = backupBusy
         )
     }
 
@@ -4382,7 +4557,8 @@ private fun DataPaneMobile(
                 importConflict = null
                 importPassphraseUsed = null
                 if (uri != null) applyImport(uri, passphrase, acceptMismatch = true)
-            }
+            },
+            busy = backupBusy
         )
     }
 }
@@ -4449,8 +4625,7 @@ private fun AccentColorPickerMobile() {
         modifier = Modifier.padding(top = 10.dp)
     )
     SettingsCaptionMobile(
-        "The highlight used across the whole app - buttons, badges, progress bars " +
-            "and focus rings. Applies instantly."
+        stringResource(R.string.settings_the_highlight_used_across_the_whole_app)
     )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -4469,7 +4644,7 @@ private fun AccentColorPickerMobile() {
             )
         }
         AccentSwatchMobile(
-            name = "Custom",
+            name = stringResource(R.string.settings_accent_custom),
             color = if (selectedIndex == CUSTOM_ACCENT_INDEX) {
                 mixed
             } else {
@@ -4494,10 +4669,11 @@ private fun AccentColorPickerMobile() {
     val pickedContrast = minContrastAgainstSurfaces(mixed.toArgb())
     if (pickedContrast < KB_ACCENT_TEXT_MIN_CONTRAST) {
         SettingsCaptionMobile(
-            "Low contrast (${(pickedContrast * 10).roundToInt() / 10f}:1). " +
-                "Text and focus use the nearest readable shade " +
-                "${customAccentHexText(readableAccentShade(mixed.toArgb()))}; " +
-                "your chosen color still fills and glows."
+            stringResource(
+                R.string.settings_low_contrast_warning,
+                (pickedContrast * 10).roundToInt() / 10f,
+                customAccentHexText(readableAccentShade(mixed.toArgb()))
+            )
         )
     }
 
@@ -4703,11 +4879,7 @@ private fun DialogueBoostMobile(level: Int, onLevelChange: (Int) -> Unit) {
             }
         )
     }
-    SettingsCaptionMobile(
-        "Each step lifts voices over score and effects, and trims the surrounds to " +
-            "match. Off is the untouched mix; a title can override this from the " +
-            "player's own panel."
-    )
+    SettingsCaptionMobile(stringResource(R.string.dialogue_boost_caption))
 }
 
 /** Which installed video app receives a title when the engine is External. */
@@ -4738,7 +4910,7 @@ private fun CastSectionMobile() {
     LaunchedEffect(Unit) { CastSender.start(context) }
     DisposableEffect(Unit) { onDispose { CastSender.stop(context) } }
 
-    SettingsSectionMobile("Cast")
+    SettingsSectionMobile(stringResource(R.string.settings_section_cast))
     SettingsNavRowMobile(
         label = if (connected) {
             stringResource(
@@ -4827,37 +4999,55 @@ private fun ExternalPlayerPickerMobile(
     onChooseCustom: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = stringResource(R.string.settings_play_titles_in_which_app)) {
-            Text(
-                text = stringResource(R.string.settings_every_video_player_detected_on_this_device),
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            players.forEach { player ->
-                KBButton(
-                    label = player.label,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onPick(player) }
-                )
+    TouchDialogHost(onDismissRequest = onDismiss) {
+        KBDialogPanel(
+            title = stringResource(R.string.settings_play_titles_in_which_app),
+            fillHeight = true
+        ) {
+            val listState = rememberLazyListState()
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                item(key = "description") {
+                    Text(
+                        text = stringResource(R.string.settings_every_video_player_detected_on_this_device),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                items(players, key = { it.packageName }) { player ->
+                    KBButton(
+                        label = player.label,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onPick(player) }
+                    )
+                }
+                item(key = "custom") {
+                    KBButton(
+                        // Caps like every other button label; this one was the only
+                        // button in the app drawn in sentence case.
+                        label = stringResource(R.string.settings_choose_custom_app),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onChooseCustom
+                    )
+                }
+                item(key = "ask") {
+                    KBButton(
+                        label = if (askEachTime) {
+                            stringResource(R.string.settings_ask_every_time_on)
+                        } else {
+                            stringResource(R.string.settings_ask_every_time_system_chooser)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onAskEachTime
+                    )
+                }
             }
-            KBButton(
-                // Caps like every other button label; this one was the only
-                // button in the app drawn in sentence case.
-                label = stringResource(R.string.settings_choose_custom_app),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onChooseCustom
-            )
-            KBButton(
-                label = if (askEachTime) {
-                    stringResource(R.string.settings_ask_every_time_on)
-                } else {
-                    stringResource(R.string.settings_ask_every_time_system_chooser)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onAskEachTime
-            )
             KBButton(
                 label = stringResource(R.string.action_done),
                 modifier = Modifier.fillMaxWidth(),
@@ -4881,19 +5071,24 @@ private fun CustomPlayerPickerMobile(
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = stringResource(R.string.settings_pick_the_app_by_hand)) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
+        KBDialogPanel(
+            title = stringResource(R.string.settings_pick_the_app_by_hand),
+            fillHeight = true
+        ) {
             Text(
                 text = stringResource(R.string.settings_every_app_installed_on_this_device_including_2),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .heightIn(max = 360.dp)
+                    .weight(1f)
                     .padding(top = 10.dp)
             ) {
                 if (selectedPackage != null) {
@@ -5045,7 +5240,8 @@ private fun DetailTrailerDelayMobile(
 @Composable
 private fun ResumeAuthorityMobile(
     selected: ResumeAuthority,
-    onPick: (ResumeAuthority) -> Unit
+    onPick: (ResumeAuthority) -> Unit,
+    connected: Set<ResumeAuthority> = ResumeAuthority.entries.toSet()
 ) {
     Text(
         text = stringResource(R.string.settings_resume_source),
@@ -5057,7 +5253,9 @@ private fun ResumeAuthorityMobile(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ResumeAuthority.entries.forEach { authority ->
+        ResumeAuthority.entries.filter {
+            it == ResumeAuthority.LOCAL || it in connected || it == selected
+        }.forEach { authority ->
             SettingsPillMobile(
                 label = authority.label,
                 selected = authority == selected,
@@ -5115,14 +5313,21 @@ private fun SyncPaneMobile() {
 
     val account = when (val state = authState) {
         is SupabaseSync.AuthState.SignedIn -> state.email
-        is SupabaseSync.AuthState.SigningIn -> "signing in…"
+        is SupabaseSync.AuthState.SigningIn -> stringResource(R.string.settings_sync_signing_in)
         is SupabaseSync.AuthState.Error -> state.message
-        else -> "signed out"
+        else -> stringResource(R.string.settings_sync_signed_out)
+    }
+    val syncProfileName = activeProfile?.name ?: stringResource(R.string.settings_sync_no_profile)
+    val syncProfileLine = if (profiles.size > 1) {
+        stringResource(R.string.settings_sync_profile_with_count, syncProfileName, profiles.size)
+    } else {
+        syncProfileName
     }
 
     var confirmClearBadges by remember { mutableStateOf(false) }
     var clearBadgesStatus by remember { mutableStateOf<String?>(null) }
     var diagnosticsStatus by remember { mutableStateOf<String?>(null) }
+    var diagnosticsBusy by remember { mutableStateOf(false) }
     // What the last FORCE FULL RESYNC press did. The button had busy feedback and
     // then nothing: a failed run was recorded as a non-fatal, logged, and the
     // label returned to idle, so a completed resync and a failed one looked the
@@ -5137,6 +5342,7 @@ private fun SyncPaneMobile() {
     var deleteBusy by remember { mutableStateOf(false) }
     var deleteAlsoLocal by remember { mutableStateOf(false) }
     var deleteMessage by remember { mutableStateOf<String?>(null) }
+    val accountDeletedText = stringResource(R.string.sync_account_deleted)
     var deleteFailed by remember { mutableStateOf(false) }
     val deleteScope = rememberCoroutineScope()
 
@@ -5145,10 +5351,16 @@ private fun SyncPaneMobile() {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var signingIn by remember { mutableStateOf(false) }
+    var confirmSignOut by remember(activeProfile?.id) { mutableStateOf(false) }
     var linkMessage by remember { mutableStateOf<String?>(null) }
     var linkFailed by remember { mutableStateOf(false) }
     LaunchedEffect(authState) {
         signingIn = authState is SupabaseSync.AuthState.SigningIn
+        if (authState is SupabaseSync.AuthState.SignedIn) password = ""
+    }
+    LaunchedEffect(activeProfile?.id) {
+        password = ""
+        confirmSignOut = false
     }
     val credentialsValid = email.isNotBlank() && password.length >= 6
     val kidsProfile = activeProfile?.kidsMaxAge != null
@@ -5157,7 +5369,7 @@ private fun SyncPaneMobile() {
         // An account belongs beside sync health, not above Profiles (settings
         // reorg §10.1, Q1): the phone had no account surface in Settings at all,
         // so the pane that explains sync had nothing to sign in with.
-        SettingsSectionMobile("Account", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_account), first = true)
         // Outside the signed-in branch on purpose: a finished deletion signs the
         // device out, and the sentence that says so has to outlive the branch.
         deleteMessage?.let { line ->
@@ -5171,8 +5383,7 @@ private fun SyncPaneMobile() {
             // Kids-lock masking, unchanged (§1.5): the account controls - and
             // signing the household out of that account - are the parent's.
             SettingsCaptionMobile(
-                "Account controls are hidden on a kids profile. Sync keeps running " +
-                    "for the account a parent set up."
+                stringResource(R.string.settings_account_controls_hidden_kids)
             )
         } else {
             when (val state = authState) {
@@ -5189,9 +5400,12 @@ private fun SyncPaneMobile() {
                     )
                     SettingsCaptionMobile(
                         if (lastPull > 0L || lastPush > 0L) {
-                            "Last sync: " + syncRelativeTime(maxOf(lastPull, lastPush))
+                            stringResource(
+                                R.string.sync_last_sync,
+                                syncRelativeTime(maxOf(lastPull, lastPush))
+                            )
                         } else {
-                            "Syncing…"
+                            stringResource(R.string.sync_syncing)
                         }
                     )
                     KBButton(
@@ -5204,14 +5418,33 @@ private fun SyncPaneMobile() {
                     KBButton(
                         label = stringResource(R.string.sync_sign_out),
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { SupabaseSync.signOut(context) }
+                        onClick = {
+                            if (confirmSignOut) {
+                                password = ""
+                                confirmSignOut = false
+                                SupabaseSync.signOut(context)
+                            } else {
+                                confirmSignOut = true
+                            }
+                        }
                     )
+                    if (confirmSignOut) {
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { confirmSignOut = false }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
                         modifier = Modifier.fillMaxWidth()
                     )
                     com.kennyb1201.kbstream.ui.sync.SyncKeyRingSettingsRow(
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(
+                                SettingsSearchIndex.entryFor("sync.keys-ring")!!.anchor
+                            )
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
@@ -5268,8 +5501,7 @@ private fun SyncPaneMobile() {
                     // deliberate act cannot be a stray tap.
                     if (!deleteOpen) {
                         SettingsCaptionMobile(
-                            "Delete account and synced data - erases the account and " +
-                                "everything synced to it, on every device. Cannot be undone."
+                            stringResource(R.string.settings_delete_account_caption)
                         )
                         KBButton(
                             label = stringResource(R.string.sync_delete_account_button),
@@ -5285,9 +5517,10 @@ private fun SyncPaneMobile() {
                         )
                     } else {
                         SettingsCaptionMobile(
-                            "Type ${state.email} to confirm, then your password. History, " +
-                                "settings, profiles, tracker sign-ins and saved keys are " +
-                                "deleted on every device; the others sign out."
+                            stringResource(
+                                R.string.settings_delete_account_type_confirm,
+                                state.email
+                            )
                         )
                         KBTextField(
                             value = deleteEmail,
@@ -5337,8 +5570,7 @@ private fun SyncPaneMobile() {
                                         )
                                     ) {
                                         is SupabaseSync.DeleteAccountResult.Deleted -> {
-                                            deleteMessage =
-                                                "Account deleted. This device is signed out."
+                                            deleteMessage = accountDeletedText
                                             deleteFailed = false
                                             deleteOpen = false
                                         }
@@ -5417,14 +5649,18 @@ private fun SyncPaneMobile() {
                         modifier = Modifier.fillMaxWidth()
                     )
                     SettingsCaptionMobile(
-                        "One account keeps every device in step. New here? Create an " +
-                            "account with any email + password (6+ chars)."
+                        stringResource(R.string.sync_account_footer)
                     )
                 }
             }
         }
 
-        SettingsSectionMobile("Sync health")
+        SettingsSectionMobile(
+            stringResource(R.string.settings_sync_health),
+            modifier = Modifier.bringIntoViewRequester(
+                SettingsSearchIndex.entryFor("section.sync-health")!!.anchor
+            )
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -5433,30 +5669,48 @@ private fun SyncPaneMobile() {
                 .border(1.dp, KBHairline, KBShapePanel)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-        SyncStatRowMobile("ACCOUNT", account)
+        SyncStatRowMobile(stringResource(R.string.settings_sync_account), account)
         SyncStatRowMobile(
-            "PROFILE",
-            (activeProfile?.name ?: "none") +
-                (if (profiles.size > 1) " (${profiles.size} profiles)" else "")
+            stringResource(R.string.settings_sync_profile),
+            syncProfileLine
         )
-        SyncStatRowMobile("LAST PULL", syncRelativeTime(lastPull))
-        SyncStatRowMobile("LAST PUSH", syncRelativeTime(lastPush))
+        SyncStatRowMobile(stringResource(R.string.settings_sync_last_pull), syncRelativeTime(lastPull))
+        SyncStatRowMobile(stringResource(R.string.settings_sync_last_push), syncRelativeTime(lastPush))
         // The automatic push's two halves, under the number that says it never
         // happened (spec 2026-11-14, F3). Both are durable: after a force-stop
         // and reopen they still answer, which is when a viewer looks.
-        SyncStatRowMobile("BACKFILL", SupabaseSync.backfillDiagnostics(context))
-        SyncStatRowMobile("FLUSH LOOP", SupabaseSync.flushLoopDiagnostics(context))
         SyncStatRowMobile(
-            "PENDING UPLOADS",
-            if (pendingUploads == 0) "none — everything uploaded" else "$pendingUploads row(s)"
+            stringResource(R.string.settings_sync_backfill),
+            SupabaseSync.backfillDiagnostics(context)
         )
-        SyncStatRowMobile("REALTIME", "$realtime ($channels channel(s))")
-        SyncStatRowMobile("LOCAL DATA", localRows ?: "reading…")
-        SyncStatRowMobile("CLEANUP", SupabaseSync.poisonSweepStatus(context))
+        SyncStatRowMobile(
+            stringResource(R.string.settings_sync_flush_loop),
+            SupabaseSync.flushLoopDiagnostics(context)
+        )
+        SyncStatRowMobile(
+            stringResource(R.string.settings_sync_pending_uploads),
+            if (pendingUploads == 0) {
+                stringResource(R.string.settings_sync_none_everything_uploaded)
+            } else {
+                stringResource(R.string.settings_sync_pending_rows, pendingUploads)
+            }
+        )
+        SyncStatRowMobile(
+            stringResource(R.string.settings_sync_realtime),
+            stringResource(R.string.settings_sync_realtime_status, realtime, channels)
+        )
+        SyncStatRowMobile(
+            stringResource(R.string.settings_sync_local_data),
+            localRows ?: stringResource(R.string.settings_sync_reading)
+        )
+        SyncStatRowMobile(
+            stringResource(R.string.settings_sync_cleanup),
+            SupabaseSync.poisonSweepStatus(context)
+        )
         // F9: the encryption the saved sign-ins actually got, and the warning
         // when it was not the encrypted store.
         SyncStatRowMobile(
-            "TOKEN STORE",
+            stringResource(R.string.settings_sync_token_store),
             com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
         )
         if (com.kennyb1201.kbstream.data.security.SecureTokenStore.isFallingBack()) {
@@ -5466,18 +5720,15 @@ private fun SyncPaneMobile() {
                 .startsWith("session-only")
             SettingsCaptionMobile(
                 if (plain) {
-                    "This device couldn't build the token key, so sign-ins are kept " +
-                        "in the app's private storage and encryption is retried on " +
-                        "each start."
+                    stringResource(R.string.settings_this_device_couldnt_build_the_token_key)
                 } else {
-                    "This device couldn't build the token key. Trackers stay signed " +
-                        "in for this session and need reconnecting after the app restarts."
+                    stringResource(R.string.settings_this_device_couldnt_build_the_token_key_2)
                 }
             )
         }
         }
 
-        SettingsSectionMobile("Actions")
+        SettingsSectionMobile(stringResource(R.string.settings_section_actions))
         KBButton(
             label = if (syncing) stringResource(R.string.settings_syncing) else stringResource(R.string.settings_force_full_resync),
             enabled = !syncing,
@@ -5488,8 +5739,7 @@ private fun SyncPaneMobile() {
             }
         )
         SettingsCaptionMobile(
-            "Uploads pending changes, then pulls the account's history, watched " +
-                "marks and settings for this profile."
+            stringResource(R.string.settings_uploads_pending_changes_then_pulls_the_accounts)
         )
         resyncStatus?.let { outcome ->
             Text(
@@ -5500,7 +5750,9 @@ private fun SyncPaneMobile() {
                     else -> KBAccent
                 },
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                modifier = Modifier
+                    .padding(top = 4.dp, start = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -5530,11 +5782,8 @@ private fun SyncPaneMobile() {
             }
         )
         SettingsCaptionMobile(
-            clearBadgesStatus?.let { "Last run: $it" }
-                ?: "Removes the started-but-unfinished (eye) badges for this profile " +
-                "only, here and on the other devices. Completed history and " +
-                "checkmarks are kept. Use this when a badge survives the cleanup. " +
-                "The name above says which profile it clears."
+            clearBadgesStatus?.let { stringResource(R.string.settings_last_run, it) }
+                ?: stringResource(R.string.settings_removes_the_started_but_unfinished_eye_badges)
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -5542,6 +5791,8 @@ private fun SyncPaneMobile() {
             label = stringResource(R.string.settings_copy_diagnostics),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
+                if (diagnosticsBusy) return@KBButton
+                diagnosticsBusy = true
                 scope.launch {
                     runCatchingCancellable {
                         // The same one press path as the TV page, so neither can
@@ -5551,15 +5802,14 @@ private fun SyncPaneMobile() {
                     }.onFailure {
                         diagnosticsStatus = "failed: ${it.message}"
                     }
+                    diagnosticsBusy = false
                 }
             }
         )
         SettingsCaptionMobile(
             diagnosticsStatus
-                ?: "Build, device, account, sync health, pending uploads and this " +
-                "session's caught errors — copied to the clipboard, written to " +
-                "logcat (tag DIAGNOSTICS), and saved to a file in this app's " +
-                "diagnostics folder."
+                ?: stringResource(R.string.settings_diagnostics_caption),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -5583,9 +5833,7 @@ private fun SyncPaneMobile() {
             }
         )
         SettingsCaptionMobile(
-            "Crash reports and a 10% sample of performance timings, with URLs " +
-                "reduced to their host and credentials masked. Changing this takes " +
-                "effect the next time the app starts."
+            stringResource(R.string.settings_crash_reports_and_a_10_sample_of)
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -5671,7 +5919,7 @@ private fun AboutPaneMobile() {
     }
 
     PaneScroll {
-        SettingsSectionMobile("Version", first = true)
+        SettingsSectionMobile(stringResource(R.string.settings_section_version), first = true)
         // A plain plate, not a card: this is read, never pressed (the TV About
         // pane makes the same choice for the same reason).
         Column(
@@ -5774,11 +6022,11 @@ private fun AboutPaneMobile() {
         }
 
         if (changelog.isNotBlank()) {
-            SettingsSectionMobile("What changed")
+            SettingsSectionMobile(stringResource(R.string.settings_section_what_changed))
             SettingsCaptionMobile(changelog)
         }
 
-        SettingsSectionMobile("Data sources")
+        SettingsSectionMobile(stringResource(R.string.settings_section_data_sources))
         // The same two marks the TV's About plate draws, from the shared res
         // tree: TMDB's terms require its logo beside the notice, and the phone
         // pane carried the sentences alone until the credits audit
@@ -5857,9 +6105,9 @@ private fun PlayUpdateCardMobile() {
         is PlayUpdater.UpdateState.Downloading ->
             stringResource(R.string.settings_play_is_fetching_the_new_build_it)
         is PlayUpdater.UpdateState.ReadyToInstall ->
-            "Tap to install it — Play restarts into the new version"
+            stringResource(R.string.settings_play_update_tap_install)
         is PlayUpdater.UpdateState.Failed -> s.message
-        else -> "Updates on this install come from the Play Store"
+        else -> stringResource(R.string.settings_play_update_store_only)
     }
 
     KBCard(
@@ -5956,7 +6204,7 @@ private fun KeyCardMobile(
     onSave: (String) -> Unit,
     savedDescription: String,
     verify: (suspend () -> Pair<String?, String?>)? = null,
-    savedHint: String = "Connected as",
+    savedHint: String? = null,
     // Whether THIS device already verified the key it is showing. The answer
     // used to live only in this card's own state, so leaving Settings put the
     // row back to "Not verified yet." (see AppPreferences.isTorboxVerified).
@@ -6120,15 +6368,17 @@ private fun KeyCardMobile(
                                 stringResource(R.string.settings_verified_this_device_checked_this_key)
                             verifyResult?.first != null -> stringResource(
                                 R.string.settings_status_with_result,
-                                savedHint,
+                                savedHint ?: stringResource(R.string.settings_connected_as),
                                 verifyResult?.first.orEmpty()
                             )
                             verifyResult?.second != null -> verifyResult?.second ?: ""
-                            else -> "Not verified yet."
+                            else -> stringResource(R.string.settings_not_verified_yet)
                         },
                         color = if (verifyResult?.second != null) KBTextLo else KBAccent,
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     )
                     Spacer(modifier = Modifier.padding(start = 8.dp))
                     KBButton(
@@ -6348,17 +6598,18 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         }
         val statusLine = when {
             checking -> stringResource(R.string.settings_checking)
-            status == TvdbVerifyStatus.WORKING -> "Working — TVDB accepted this key."
+            status == TvdbVerifyStatus.WORKING ->
+                stringResource(R.string.settings_working_tvdb_accepted_this_key)
             status == TvdbVerifyStatus.REJECTED ->
-                "Rejected — TVDB refused it; orders use the app's key."
+                stringResource(R.string.settings_rejected_tvdb_refused_it_orders_use_the)
             status == TvdbVerifyStatus.UNCHECKED && unreachableReason != null ->
                 tvdbUnreachableLine(unreachableReason)
             else -> null
         }
         val savedNote = if (pin) {
-            "Saved — the next TVDB read logs in with this PIN."
+            stringResource(R.string.settings_saved_the_next_tvdb_read_logs_in)
         } else {
-            "Saved — TVDB now uses your key."
+            stringResource(R.string.settings_saved_tvdb_now_uses_your_key)
         }
         if (statusLine != null) {
             Text(
@@ -6367,7 +6618,9 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
                         (status == TvdbVerifyStatus.UNCHECKED && unreachableReason != null)))
                     KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         } else if (saved) {
             Text(

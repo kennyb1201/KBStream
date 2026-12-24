@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -260,7 +261,8 @@ private fun ReviewBody(
             Surface(
                 shape = KBShapePanel,
                 colors = SurfaceDefaults.colors(containerColor = KBPlateSurface),
-                border = Border(border = BorderStroke(1.dp, KBHairline), shape = KBShapePanel)
+                border = Border(border = BorderStroke(1.dp, KBHairline), shape = KBShapePanel),
+                modifier = Modifier.focusable()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
@@ -425,7 +427,7 @@ private fun ReviewTile(label: String, value: String, modifier: Modifier = Modifi
         shape = KBShapePanel,
         colors = SurfaceDefaults.colors(containerColor = KBPlateSurface),
         border = Border(border = BorderStroke(1.dp, KBHairline), shape = KBShapePanel),
-        modifier = modifier
+        modifier = modifier.focusable()
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
@@ -457,6 +459,7 @@ private fun TitleRow(show: YearTitle, suffix: String) {
             .clip(KBShapePanel)
             .background(KBPlateSurface, KBShapePanel)
             .border(1.dp, KBHairline, KBShapePanel)
+            .focusable()
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Box(

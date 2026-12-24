@@ -57,13 +57,15 @@ fun SyncSection() {
 
     // Read once for the row below (and stable across the section's
     // recompositions): a kids profile does not get the account controls.
-    val kidsProfile = com.kennyb1201.kbstream.data.sync.ProfileManager
+    val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager
         .activeProfile.collectAsStateWithLifecycle().value
-        ?.kidsMaxAge != null
+    val kidsProfile = activeProfile?.kidsMaxAge != null
 
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // B5: sign-out asks first, and the armed confirmation dies on profile switch.
+    var confirmSignOut by remember(activeProfile?.id) { mutableStateOf(false) }
 
     // Account deletion (release blocker spec 2026-12-11, F6). Its own state so
     // the form survives a sync refresh: the press is deliberate, and losing a
@@ -82,6 +84,12 @@ fun SyncSection() {
 
     LaunchedEffect(authState) {
         busy = authState is SupabaseSync.AuthState.SigningIn
+        // B3: a password never survives sign-in, sign-out or a profile switch.
+        if (authState is SupabaseSync.AuthState.SignedIn) password = ""
+    }
+    LaunchedEffect(activeProfile?.id) {
+        password = ""
+        confirmSignOut = false
     }
 
     // The pane above this section already draws its "SYNC (BETA)" heading (see
@@ -152,8 +160,22 @@ fun SyncSection() {
                 if (!kidsProfile) {
                     KBButton(
                         label = stringResource(R.string.sync_sign_out),
-                        onClick = { SupabaseSync.signOut(context) }
+                        onClick = {
+                            if (confirmSignOut) {
+                                password = ""
+                                confirmSignOut = false
+                                SupabaseSync.signOut(context)
+                            } else {
+                                confirmSignOut = true
+                            }
+                        }
                     )
+                    if (confirmSignOut) {
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            onClick = { confirmSignOut = false }
+                        )
+                    }
                 }
             }
 
@@ -166,7 +188,10 @@ fun SyncSection() {
 
             if (!kidsProfile) {
                 com.kennyb1201.kbstream.ui.sync.SyncKeyRingSettingsRow(
-                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .fillMaxWidth()
+                        .searchAnchor(SettingsSearchIndex.entryFor("sync.keys-ring")),
                     openKeyboardOnFocus = false
                 )
                 Text(

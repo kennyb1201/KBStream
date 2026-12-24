@@ -26,6 +26,7 @@ import com.kennyb1201.kbstream.data.iptv.EpgWindow
 import com.kennyb1201.kbstream.data.iptv.FreeLineup
 import com.kennyb1201.kbstream.data.iptv.XumoGuide
 import com.kennyb1201.kbstream.data.iptv.GuideImportOutcome
+import com.kennyb1201.kbstream.data.iptv.GuideStorageException
 import com.kennyb1201.kbstream.data.iptv.GuideImportProgress
 import com.kennyb1201.kbstream.data.iptv.GuideRefreshPolicy
 import com.kennyb1201.kbstream.data.iptv.GuideRefreshStatus
@@ -3428,8 +3429,11 @@ class IptvViewModel @Inject constructor(
      */
     private fun guideFailureLabel(error: Throwable): String {
         val message = error.message.orEmpty()
+        val storageFailure = generateSequence(error as Throwable?) { it.cause }
+            .any { it is GuideStorageException }
         val httpCode = Regex("HTTP (\\d{3})").find(message)?.value
         return when {
+            storageFailure -> "Guide storage failed: " + message.ifBlank { "storage full" }.take(120)
             httpCode != null -> "Guide download failed: $httpCode"
             message.isNotBlank() -> "Guide download failed: " + message.take(120)
             else -> "Guide download failed: " + error.javaClass.simpleName

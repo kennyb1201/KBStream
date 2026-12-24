@@ -89,10 +89,16 @@ class BedtimeChipDomainTest {
     }
 
     @Test
-    fun `noon - the one unrepresentable PM value - resolves to a selectable chip`() {
-        // A stored noon cutoff would lock noon-4 AM (most of the day) and the
-        // row cannot express it. It must still land on a real chip, and the
-        // one that shows the lock as off is the honest answer.
-        assertEquals(BEDTIME_CHIP_OFF, bedtimeChipFor(12 * 60))
+    fun `noon round-trips as noon instead of being rewritten to 9 PM`() {
+        // G5: midnight is 24:00, so noon has its own chip (24) and a stored
+        // noon cutoff loads and saves back as noon.
+        assertEquals(BEDTIME_CHIP_NOON, bedtimeChipFor(12 * 60))
+        assertEquals("Noon", bedtimeChipLabel(BEDTIME_CHIP_NOON))
+        assertEquals(12 * 60, bedtimeMinutesFor(BEDTIME_CHIP_NOON, 0))
+        assertEquals(
+            BEDTIME_CHIP_NOON,
+            bedtimeChipFor(bedtimeMinutesFor(BEDTIME_CHIP_NOON, 45))
+        )
+        assertEquals(12 * 60 + 45, bedtimeMinutesFor(BEDTIME_CHIP_NOON, 45))
     }
 }

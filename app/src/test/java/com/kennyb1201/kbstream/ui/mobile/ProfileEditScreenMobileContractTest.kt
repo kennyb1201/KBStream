@@ -106,12 +106,12 @@ class ProfileEditScreenMobileContractTest {
         }
         assertTrue(
             "a new profile's PIN is written to the row that now exists",
-            mobile.contains("pinTargetId = created.id")
+            mobile.contains("targetId = created.id")
         )
         assertTrue(
             "the PIN fields validate the current, new and confirm entries",
-            mobile.contains("ProfileManager.verifyPin(requireNotNull(editing), currentPinInput)") &&
-                mobile.contains("newPinInput.length == 4 && newPinInput == confirmPinInput") &&
+            mobile.contains("ProfileManager.verifyPin(requireNotNull(existingProfile), currentPinNow)") &&
+                mobile.contains("ProfileManager.isAcceptableNewPin(newPinInput) && newPinInput == confirmPinInput") &&
                 mobile.contains("R.string.profile_edit_current_pin_incorrect") &&
                 mobile.contains("R.string.profile_edit_pins_mismatch")
         )
@@ -149,7 +149,7 @@ class ProfileEditScreenMobileContractTest {
         assertTrue(
             "the prompt accepts the profile's PIN or the parent PIN, through the " +
                 "one rule both editors share (verify vs create vs rotate)",
-            mobile.contains("KidsGate.hasCredential(gateTarget)") &&
+            mobile.contains("KidsGate.hasCredential(target)") &&
                 mobile.contains("parentPinPromptSpec(") &&
                 mobile.contains("submitParentPin(")
         )
@@ -178,15 +178,16 @@ class ProfileEditScreenMobileContractTest {
     fun `the mobile editor keeps the avatar and manage-mode surfaces`() {
         val mobile = editorMobile()
         assertTrue(
-            "an uploaded photo and a typed URL both reach finalizeAvatar",
+            "an uploaded photo and a typed https URL both reach finalizeAvatar",
             mobile.contains("imagePicker.launch(\"image/*\")") &&
                 mobile.contains("ProfileManager.importAvatarImage(context, uri)") &&
-                mobile.contains("startsWith(\"http\")")
+                mobile.contains("startsWith(\"https://\")")
         )
         assertTrue(
-            "REMOVE PHOTO clears the custom image",
+            "REMOVE PHOTO confirms inside the form and clears on save (G5)",
             mobile.contains("R.string.profile_edit_remove_photo") &&
-                mobile.contains("ProfileManager.setCustomAvatar(context, it.id, null)")
+                mobile.contains("R.string.profile_edit_remove_photo_confirm") &&
+                mobile.contains("ProfileManager.setCustomAvatar(context, id, null)")
         )
         assertTrue(
             "the generic avatar colours are offered",

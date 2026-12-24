@@ -181,11 +181,11 @@ class CaughtUpContinueWatchingTest {
     }
 
     @Test
-    fun `local history measures the frontier season to last aired not declared placeholders`() {
+    fun `local history measures per-season coverage and the frontier to last aired`() {
         assertTrue(
-            "Ted: furthest S1E8, frontier S1E8, declared S1=16",
+            "Ted: S1E8 complete, frontier S1E8, declared S1=16",
             localHistoryProvesCaughtUp(
-                furthestCompleted = 1 to 8,
+                completedEpisodes = setOf(1 to 8),
                 lastAiredSeason = 1,
                 lastAiredEpisode = 8,
                 declaredSeasons = listOf(CwSeasonDecl(1, 16))
@@ -194,7 +194,7 @@ class CaughtUpContinueWatchingTest {
         assertTrue(
             "declared seasons beyond the frontier are ignored",
             localHistoryProvesCaughtUp(
-                furthestCompleted = 1 to 8,
+                completedEpisodes = setOf(1 to 8),
                 lastAiredSeason = 1,
                 lastAiredEpisode = 8,
                 declaredSeasons = listOf(CwSeasonDecl(1, 16), CwSeasonDecl(2, 10))
@@ -203,7 +203,7 @@ class CaughtUpContinueWatchingTest {
         assertFalse(
             "earlier-season gap is not weakened",
             localHistoryProvesCaughtUp(
-                furthestCompleted = 2 to 3,
+                completedEpisodes = setOf(2 to 3),
                 lastAiredSeason = 2,
                 lastAiredEpisode = 3,
                 declaredSeasons = listOf(CwSeasonDecl(1, 10), CwSeasonDecl(2, 3))
@@ -212,7 +212,7 @@ class CaughtUpContinueWatchingTest {
         assertFalse(
             "frontier episode still unwatched holds",
             localHistoryProvesCaughtUp(
-                furthestCompleted = 1 to 7,
+                completedEpisodes = setOf(1 to 7),
                 lastAiredSeason = 1,
                 lastAiredEpisode = 8,
                 declaredSeasons = listOf(CwSeasonDecl(1, 16))
@@ -221,12 +221,43 @@ class CaughtUpContinueWatchingTest {
         assertFalse(
             "missing declared earlier season holds",
             localHistoryProvesCaughtUp(
-                furthestCompleted = 2 to 3,
+                completedEpisodes = setOf(2 to 3),
                 lastAiredSeason = 2,
                 lastAiredEpisode = 3,
                 declaredSeasons = listOf(CwSeasonDecl(2, 3))
             )
         )
+    }
+
+    @Test
+    fun `Stick S2E9 with all of S1 complete proves caught up`() {
+        val fullS1 = (1..10).map { 1 to it }.toSet()
+        assertTrue(
+            "Stick: S1 10/10, S2E9 complete, last aired S2E9",
+            localHistoryProvesCaughtUp(
+                completedEpisodes = fullS1 + (2 to 9),
+                lastAiredSeason = 2,
+                lastAiredEpisode = 9,
+                declaredSeasons = listOf(CwSeasonDecl(1, 10), CwSeasonDecl(2, 10))
+            )
+        )
+        assertFalse(
+            "missing one S1 episode holds the show",
+            localHistoryProvesCaughtUp(
+                completedEpisodes = fullS1 - (1 to 10) + (2 to 9),
+                lastAiredSeason = 2,
+                lastAiredEpisode = 9,
+                declaredSeasons = listOf(CwSeasonDecl(1, 10), CwSeasonDecl(2, 10))
+            )
+        )
+    }
+
+    @Test
+    fun `fallback floor at watched aired frontier completes the show`() {
+        assertTrue(floorReachedWatchedAiredFrontier(2, 9, 2, 9, lastAiredWatched = true))
+        assertTrue(floorReachedWatchedAiredFrontier(3, 0, 2, 9, lastAiredWatched = true))
+        assertFalse(floorReachedWatchedAiredFrontier(2, 8, 2, 9, lastAiredWatched = true))
+        assertFalse(floorReachedWatchedAiredFrontier(2, 9, 2, 9, lastAiredWatched = false))
     }
 
     @Test

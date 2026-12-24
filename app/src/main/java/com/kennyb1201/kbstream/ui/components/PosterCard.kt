@@ -277,8 +277,6 @@ fun PosterCard(
                             id = spotlightId,
                             type = spotlightType,
                             stillUrl = posterUrl,
-                            isWatched = isWatched,
-                            isPartiallyWatched = isPartiallyWatched,
                             airDate = airDate,
                             bounds = spotlightBounds.rect
                         )

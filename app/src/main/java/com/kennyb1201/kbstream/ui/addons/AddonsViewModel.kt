@@ -829,6 +829,13 @@ class AddonsViewModel @Inject constructor(
         checkHealth()
     }
 
+    fun removeAddonAtManifest(manifestUrl: String) {
+        addonManager.removeAddonAtManifest(manifestUrl)
+        refresh()
+        _status.value = "Add-on removed"
+        checkHealth()
+    }
+
     fun renameAddon(id: String, newName: String) {
         addonManager.renameAddon(id, newName)
         refresh()

@@ -38,6 +38,13 @@ internal object BackupEncryption {
     const val KDF = "PBKDF2WithHmacSHA256"
     const val ITERATIONS = 600_000
 
+    /**
+     * A crafted header must not be able to make restore spin for minutes.
+     * Restore accepts the legacy 600k and the older 100k envelope, and refuses
+     * anything above this ceiling before running the KDF.
+     */
+    const val MAX_ITERATIONS = 1_000_000
+
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val KEY_BITS = 256
@@ -104,8 +111,13 @@ internal object BackupEncryption {
         if (salt.size != SALT_BYTES || iv.size != IV_BYTES) {
             throw Malformed("This backup's header is unreadable")
         }
-        val iterations = header.optInt("iterations", ITERATIONS)
-        if (iterations < 100_000) throw Malformed("This backup's header is unreadable")
+        if (!header.has("iterations")) {
+            throw Malformed("This backup's header is unreadable")
+        }
+        val iterations = header.optInt("iterations", -1)
+        if (iterations < 100_000 || iterations > MAX_ITERATIONS) {
+            throw Malformed("This backup's header is unreadable")
+        }
         val body = runCatching { Base64.getDecoder().decode(bodyLine) }
             .getOrElse { throw Malformed("This backup's body is unreadable") }
         return try {

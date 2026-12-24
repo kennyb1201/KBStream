@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +71,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlin.reflect.KProperty
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,6 +107,16 @@ import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.data.update.AppUpdater
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
@@ -237,11 +249,20 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
  * between two unrelated ones. These headings are drawn between the clusters
  * on the rail, in this order.
  */
-internal enum class SettingsGroup(val label: String) {
-    LIBRARY("Library & Sources"),
-    PLAYBACK("Playback & Picture"),
-    APP("App")
+internal enum class SettingsGroup(val label: String, val labelRes: Int) {
+    LIBRARY("Library & Sources", R.string.settings_group_library),
+    PLAYBACK("Playback & Picture", R.string.settings_group_playback),
+    APP("App", R.string.settings_group_app)
 }
+
+@Composable
+internal fun settingsGroupLabel(group: SettingsGroup): String = stringResource(group.labelRes)
+
+@Composable
+internal fun settingsPaneLabel(pane: SettingsPane): String = stringResource(pane.labelRes)
+
+@Composable
+internal fun settingsPaneBlurb(pane: SettingsPane): String = stringResource(pane.blurbRes)
 
 /**
  * One settings pane: its rail label, the group it sits under, and a one-line
@@ -257,6 +278,8 @@ internal enum class SettingsPane(
     val label: String,
     val group: SettingsGroup,
     val blurb: String,
+    val labelRes: Int,
+    val blurbRes: Int,
     /** The rail's leading glyph: a scan target, not decoration. */
     val icon: ImageVector
 ) {
@@ -264,18 +287,24 @@ internal enum class SettingsPane(
         "Integrations",
         SettingsGroup.LIBRARY,
         "Profiles, add-ons, accounts and API keys",
+        R.string.settings_pane_integrations_label,
+        R.string.settings_pane_integrations_blurb,
         Icons.Filled.Extension
     ),
     COLLECTIONS(
         "Collections & Catalogs",
         SettingsGroup.LIBRARY,
         "Import collections and build your own catalog rails",
+        R.string.settings_pane_collections_label,
+        R.string.settings_pane_collections_blurb,
         Icons.AutoMirrored.Filled.List
     ),
     HIDDEN(
         "Hidden Titles",
         SettingsGroup.LIBRARY,
         "Titles you hid from every screen",
+        R.string.settings_pane_hidden_label,
+        R.string.settings_pane_hidden_blurb,
         Icons.Filled.VisibilityOff
     ),
     // The other per-profile title list, declared beside the first one so the
@@ -287,6 +316,8 @@ internal enum class SettingsPane(
         "Rated Titles",
         SettingsGroup.LIBRARY,
         "Titles you liked or disliked",
+        R.string.settings_pane_rated_label,
+        R.string.settings_pane_rated_blurb,
         Icons.Filled.ThumbUp
     ),
     PLAYBACK(
@@ -297,6 +328,8 @@ internal enum class SettingsPane(
         // stream-badge section moved in. Kept to the rail's one-line budget (see
         // SettingsPaneTest).
         "Auto-play, skipping, engine, Dolby Vision and stream badges",
+        R.string.settings_pane_playback_label,
+        R.string.settings_pane_playback_blurb,
         Icons.Filled.PlayArrow
     ),
     VIDEO(
@@ -308,6 +341,8 @@ internal enum class SettingsPane(
         // here. Mobile renders this same blurb, so the tunneling promise goes with
         // this one change.
         "Audio tuning, buffer, aspect ratio and picture-in-picture",
+        R.string.settings_pane_video_audio_label,
+        R.string.settings_pane_video_audio_blurb,
         Icons.Filled.OndemandVideo
     ),
     LANGUAGE(
@@ -316,6 +351,8 @@ internal enum class SettingsPane(
         // The subtitle language row moved to the Subtitles pane (settings reorg
         // §2.2), so this pane is audio only now.
         "Preferred audio language",
+        R.string.settings_pane_language_label,
+        R.string.settings_pane_language_blurb,
         Icons.Filled.Language
     ),
     SUBTITLES(
@@ -324,18 +361,24 @@ internal enum class SettingsPane(
         // The pane gained the language row, auto-fetch and the behaviour rows it
         // used to only gesture at (settings reorg §2.3).
         "Subtitle language, fetching, mode and appearance",
+        R.string.settings_pane_subtitles_label,
+        R.string.settings_pane_subtitles_blurb,
         Icons.Filled.ClosedCaption
     ),
     INTERFACE(
         "Interface",
         SettingsGroup.APP,
         "Navigation, home rails, posters, theme and notifications",
+        R.string.settings_pane_interface_label,
+        R.string.settings_pane_interface_blurb,
         Icons.Filled.Palette
     ),
     DATA(
         "Data & Backup",
         SettingsGroup.APP,
         "Backup, restore, caches and clearing history",
+        R.string.settings_pane_data_label,
+        R.string.settings_pane_data_blurb,
         Icons.Filled.Storage
     ),
     SYNC(
@@ -344,12 +387,16 @@ internal enum class SettingsPane(
         // The Account section and the destructive actions moved in (settings
         // reorg §2.4, Q1), which the old health-only blurb did not mention.
         "Account, sync health, resync and diagnostics",
+        R.string.settings_pane_sync_label,
+        R.string.settings_pane_sync_blurb,
         Icons.Filled.Sync
     ),
     ABOUT(
         "About",
         SettingsGroup.APP,
         "Version, build and the in-app updater",
+        R.string.settings_pane_about_label,
+        R.string.settings_pane_about_blurb,
         Icons.Filled.Info
     );
 
@@ -363,6 +410,69 @@ internal enum class SettingsPane(
          */
         internal fun fromStored(raw: String?): SettingsPane =
             entries.firstOrNull { it.name == raw?.trim() } ?: entries.first()
+    }
+}
+
+/**
+ * F1: per-profile session memory for the TV Settings page. Leaving Settings
+ * for Home and coming back restores the focused row on the pane the viewer
+ * left, instead of always dropping them on the rail's first item. A profile
+ * switch must never restore another profile's row, so the store is keyed by
+ * the profile id and clears when the profile changes.
+ */
+internal object SettingsPlaceMemory {
+    @Volatile
+    private var pageProfile: String? = null
+
+    @Volatile
+    private var pagePane: String? = null
+
+    /** F2: true while a pane row holds focus, so Back walks to the rail first. */
+    @Volatile
+    var focusInPane: Boolean = false
+
+    private val lastFocused = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun enter(profile: String?, pane: String) {
+        if (pageProfile != null && pageProfile != profile) lastFocused.clear()
+        pageProfile = profile
+        pagePane = pane
+    }
+
+    fun noteFocus(rowKey: String?) {
+        focusInPane = true
+        if (rowKey.isNullOrBlank()) return
+        val pane = pagePane ?: return
+        lastFocused["${pageProfile ?: ""}|$pane"] = rowKey
+    }
+
+    fun lastFocus(profile: String?, pane: String): String? =
+        lastFocused["${profile ?: ""}|$pane"]
+
+    fun clear() {
+        lastFocused.clear()
+        pageProfile = null
+        pagePane = null
+        focusInPane = false
+    }
+}
+
+/**
+ * H1: a Settings preference mirror that reads the store only when the row that
+ * needs it is first composed. The Settings screen owns over a hundred of these
+ * mirrors; seeding them all in the screen's own composition read every
+ * preference on entry, including the panes the viewer never opened. This
+ * delegate keeps the same remember key and the same snapshot state once read.
+ */
+private class LazySeed<T>(private val seed: () -> T) {
+    private var backing: MutableState<T>? = null
+    private val state: MutableState<T>
+        get() = backing ?: mutableStateOf(seed()).also { backing = it }
+
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): T = state.value
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        state.value = value
     }
 }
 
@@ -480,83 +590,88 @@ fun SettingsScreen(
     val profileRowKey = rememberProfileRowKey()
 
     var bufferMode by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getDefaultBufferMode(context))
+        LazySeed { AppPreferences.getDefaultBufferMode(context) }
     }
     // Device-local, and keyed only on the profile for that reason: whether a
     // launch opens on Who's Watching describes how this screen is shared, not
     // the account (see PrefsPayloadBuilder.EXCLUDED_PREF_KEYS).
     var showProfilePickerOnLaunch by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getShowProfilePicker(context))
+        LazySeed { AppPreferences.getShowProfilePicker(context) }
     }
     var subtitleSize by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getDefaultSubtitleSize(context))
+        LazySeed { AppPreferences.getDefaultSubtitleSize(context) }
     }
     var subtitleBg by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getDefaultSubtitleBackground(context))
+        LazySeed { AppPreferences.getDefaultSubtitleBackground(context) }
     }
     var cleanSdh by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getCleanSdhCaptions(context))
+        LazySeed { AppPreferences.getCleanSdhCaptions(context) }
     }
     var subtitlePosition by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getDefaultSubtitlePosition(context))
+        LazySeed { AppPreferences.getDefaultSubtitlePosition(context) }
     }
     var autoPlayNext by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAutoPlayNext(context))
+        LazySeed { AppPreferences.getAutoPlayNext(context) }
     }
     // Device-local and per profile (see [AppPreferences.getPrewarmNextEpisode]):
     // seeded on the profile, like the glide switch, so a profile switch cannot
     // leave the previous profile's answer on screen.
     var prewarmNext by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getPrewarmNextEpisode(context))
+        LazySeed { AppPreferences.getPrewarmNextEpisode(context) }
     }
     var nextEpisodePopup by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getNextEpisodePopup(context))
+        LazySeed { AppPreferences.getNextEpisodePopup(context) }
     }
     // Tenths of a percent: the point moves in 0.5 steps.
     var nextEpisodePopupPoint by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getNextEpisodePopupPointTenths(context))
+        LazySeed { AppPreferences.getNextEpisodePopupPointTenths(context) }
     }
     var becauseYouWatched by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getBecauseYouWatched(context))
+        LazySeed { AppPreferences.getBecauseYouWatched(context) }
     }
     var becauseYouWatchedPoint by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getBecauseYouWatchedPointTenths(context))
+        LazySeed { AppPreferences.getBecauseYouWatchedPointTenths(context) }
     }
     var autoSkipIntro by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAutoSkipIntro(context))
+        LazySeed { AppPreferences.getAutoSkipIntro(context) }
     }
     var autoSkipCredits by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAutoSkipCredits(context))
+        LazySeed { AppPreferences.getAutoSkipCredits(context) }
     }
     var hiddenSkipCount by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHiddenSkipSegments(context).size)
+        LazySeed { AppPreferences.getHiddenSkipSegments(context).size }
+    }
+    // B5: clearing the hidden list is destructive, so it takes two presses
+    // (like Clear eye badges); the first arm explains what the second clears.
+    var confirmClearHiddenSkip by remember(profileRowKey, syncedRevision) {
+        mutableStateOf(false)
     }
     var matchFrameRate by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getMatchFrameRate(context))
+        LazySeed { AppPreferences.getMatchFrameRate(context) }
     }
     var preferWholeFrameRate by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getPreferWholeFrameRate(context))
+        LazySeed { AppPreferences.getPreferWholeFrameRate(context) }
     }
     var bingeGroupPrefer by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getBingeGroupPrefer(context))
+        LazySeed { AppPreferences.getBingeGroupPrefer(context) }
     }
     var bingeGroupReuse by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getBingeGroupReuse(context))
+        LazySeed { AppPreferences.getBingeGroupReuse(context) }
     }
     var bingeGroupFallback by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getBingeGroupFallback(context))
+        LazySeed { AppPreferences.getBingeGroupFallback(context) }
     }
     var stillTherePrompt by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getStillTherePrompt(context))
+        LazySeed { AppPreferences.getStillTherePrompt(context) }
     }
     var stillThereEpisodes by remember(syncedRevision) {
-        mutableLongStateOf(AppPreferences.getStillThereEpisodes(context))
+        LazySeed { AppPreferences.getStillThereEpisodes(context) }
     }
     var newEpisodeNotifications by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getNewEpisodeNotifications(context))
+        LazySeed { AppPreferences.getNewEpisodeNotifications(context) }
     }
     var liveReminderNotifications by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getLiveReminderNotifications(context))
+        LazySeed { AppPreferences.getLiveReminderNotifications(context) }
     }
     // Whether the OS will actually deliver an alert. Separate from the toggle:
     // the pref can be ON while the app's notifications are revoked in system
@@ -609,10 +724,10 @@ fun SettingsScreen(
         }
     }
     var autoSelectStream by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getAutoSelectStream(context))
+        LazySeed { AppPreferences.getAutoSelectStream(context) }
     }
     var useStreamRanker by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getUseStreamRanker(context))
+        LazySeed { AppPreferences.getUseStreamRanker(context) }
     }
     // F1 (spec 2026-12-14): which add-ons auto-play may ask, and the row's own
     // value. Read from the pref on every open of the checklist, so a change made
@@ -624,68 +739,68 @@ fun SettingsScreen(
     // dismissal happens to hand it.
     val autoplayAddonsRowFocus = remember { FocusRequester() }
     var autoplayAddonsValue by remember(profileRowKey, syncedRevision) {
-        mutableStateOf(
+        LazySeed {
             com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
                 AppPreferences.autoplayAddonSelection(context)
             )
-        )
+        }
     }
     var maxAutoPlayQuality by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getMaxAutoPlayQuality(context))
+        LazySeed { AppPreferences.getMaxAutoPlayQuality(context) }
     }
     // Device-local, like the ceiling below it: the wait is about this box's
     // add-ons and this viewer's patience, not the account's
     // (see PrefsPayloadBuilder.EXCLUDED_PREF_KEYS).
     var autoPlayWaitSec by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getAutoPlayWaitSec(context))
+        LazySeed { AppPreferences.getAutoPlayWaitSec(context) }
     }
     var enableTunneling by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getEnableTunneling(context))
+        LazySeed { AppPreferences.getEnableTunneling(context) }
     }
     var enablePip by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getEnablePip(context))
+        LazySeed { AppPreferences.getEnablePip(context) }
     }
     // Fire TV OS doesn't support PiP for third-party apps; hide the toggle there.
     val isFireTv = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
     var audioDecoder by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getAudioDecoder(context))
+        LazySeed { AppPreferences.getAudioDecoder(context) }
     }
     // Audio downmix / dialogue / volume: the global defaults the player's own
     // panel offers to override per show (see PlayerAudioTuning).
     var audioDownmix by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getAudioDownmix(context))
+        LazySeed { AppPreferences.getAudioDownmix(context) }
     }
     var audioDialogueBoost by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getAudioDialogueBoost(context))
+        LazySeed { AppPreferences.getAudioDialogueBoost(context) }
     }
     var audioVolumeBoostDb by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getAudioVolumeBoostDb(context))
+        LazySeed { AppPreferences.getAudioVolumeBoostDb(context) }
     }
     // Night Mode is the one audio tuning key that SYNCS (see
     // PrefsPayloadBuilder.SYNCED_PREF_KEYS), so its read is keyed on the sync
     // revision: flipping it on the phone has to move this row while the pane is
     // open.
     var audioNightMode by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAudioNightMode(context))
+        LazySeed { AppPreferences.getAudioNightMode(context) }
     }
     // Decode vs passthrough (device-level, like the audio decoder above).
     var audioOutput by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getAudioOutput(context))
+        LazySeed { AppPreferences.getAudioOutput(context) }
     }
     var heroTrailerAutoplay by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHeroTrailerAutoplay(context))
+        LazySeed { AppPreferences.getHeroTrailerAutoplay(context) }
     }
     var heroTrailerMuted by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHeroTrailerMuted(context))
+        LazySeed { AppPreferences.getHeroTrailerMuted(context) }
     }
     var heroTrailerDelay by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHeroTrailerDelayMs(context))
+        LazySeed { AppPreferences.getHeroTrailerDelayMs(context) }
     }
     var use24hClock by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getUse24HourClock(context))
+        LazySeed { AppPreferences.getUse24HourClock(context) }
     }
-    var resumeAuthority by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getResumeAuthority(context))
+    var resumeAuthority by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getResumeAuthority(context) }
     }
     // The pack's OWN revision, not the broad synced one: this field is typed
     // into, and re-seeding it on every unrelated synced pref would erase a
@@ -698,10 +813,10 @@ fun SettingsScreen(
         mutableStateOf(StreamBadgeEngine.getPackUrl(context))
     }
     var railShowType by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHomeRailShowCatalogType(context))
+        LazySeed { AppPreferences.getHomeRailShowCatalogType(context) }
     }
     var railShowAddon by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHomeRailShowAddonName(context))
+        LazySeed { AppPreferences.getHomeRailShowAddonName(context) }
     }
     // Device-local in the SYNC sense, per profile in fact (see
     // [rememberProfileRowKey]): the store behind it is the active profile's, so
@@ -710,19 +825,19 @@ fun SettingsScreen(
         mutableStateOf(AppPreferences.getHoldToGlide(context))
     }
     var searchRailShowType by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getSearchRailShowCatalogType(context))
+        LazySeed { AppPreferences.getSearchRailShowCatalogType(context) }
     }
     var searchRailShowAddon by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getSearchRailShowAddonName(context))
+        LazySeed { AppPreferences.getSearchRailShowAddonName(context) }
     }
     var captionTitle by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPosterCaptionTitle(context))
+        LazySeed { AppPreferences.getPosterCaptionTitle(context) }
     }
     var captionYear by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPosterCaptionYear(context))
+        LazySeed { AppPreferences.getPosterCaptionYear(context) }
     }
     var captionRating by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPosterCaptionRating(context))
+        LazySeed { AppPreferences.getPosterCaptionRating(context) }
     }
     // O6 (settings reorg §11.3, §13.3): the four device-local display rows below
     // key on the PROFILE, not on the sync revision. Keyed on the revision they
@@ -730,60 +845,60 @@ fun SettingsScreen(
     // open left the previous profile's poster size and landscape answers on
     // screen - and the next press wrote them to the profile just entered.
     var posterSizeIdx by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getPosterSize(context).toInt())
+        LazySeed { AppPreferences.getPosterSize(context).toInt() }
     }
     var railHideUpcoming by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHomeRailHideUpcoming(context))
+        LazySeed { AppPreferences.getHomeRailHideUpcoming(context) }
     }
     var railHideWatched by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHomeRailHideWatched(context))
+        LazySeed { AppPreferences.getHomeRailHideWatched(context) }
     }
     var browseEnglishOnly by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getBrowseEnglishOnly(context))
+        LazySeed { AppPreferences.getBrowseEnglishOnly(context) }
     }
     var landscapeCards by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getHomeLandscapeCards(context))
+        LazySeed { AppPreferences.getHomeLandscapeCards(context) }
     }
     var landscapePosters by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getLandscapePosters(context))
+        LazySeed { AppPreferences.getLandscapePosters(context) }
     }
     var partialWatchBadge by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPosterPartialWatchBadge(context))
+        LazySeed { AppPreferences.getPosterPartialWatchBadge(context) }
     }
     var posterBorderIdx by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getPosterBorderStrength(context))
+        LazySeed { AppPreferences.getPosterBorderStrength(context) }
     }
     var posterEdgeIdx by remember(syncedRevision) {
-        mutableIntStateOf(AppPreferences.getPosterEdge(context))
+        LazySeed { AppPreferences.getPosterEdge(context) }
     }
     var amoledBlack by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAmoledBlack(context))
+        LazySeed { AppPreferences.getAmoledBlack(context) }
     }
     var pureBlackSurface by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPureBlackSurface(context))
+        LazySeed { AppPreferences.getPureBlackSurface(context) }
     }
     var clearingHistory by remember { mutableStateOf(false) }
     var historyClearedAt by remember { mutableStateOf<Long?>(null) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var dvCompatMode by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getDvCompatMode(context))
+        LazySeed { AppPreferences.getDvCompatMode(context) }
     }
     var convertP5To81 by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getConvertP5To81(context))
+        LazySeed { AppPreferences.getConvertP5To81(context) }
     }
     // Coerced read: a stored "MPV" on a device without libmpv reports as
     // ExoPlayer, which is what this row then shows and highlights.
     var playerEngine by remember(profileRowKey) {
-        mutableIntStateOf(PlayerEngine.selected(context))
+        LazySeed { PlayerEngine.selected(context) }
     }
     var mpvForAnime by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getMpvForAnime(context))
+        LazySeed { AppPreferences.getMpvForAnime(context) }
     }
     var mpvFor24Fps1080 by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getMpvFor24Fps1080(context))
+        LazySeed { AppPreferences.getMpvFor24Fps1080(context) }
     }
     var mpvVoMode by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getMpvVoMode(context))
+        LazySeed { AppPreferences.getMpvVoMode(context) }
     }
     // External engine, device-local like the engine itself: which video apps
     // are installed is a property of this box, not of the account.
@@ -797,7 +912,7 @@ fun SettingsScreen(
     }
     val externalPlayers = scannedPlayers.orEmpty()
     var externalPackage by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getExternalPlayerPackage(context))
+        LazySeed { AppPreferences.getExternalPlayerPackage(context) }
     }
     LaunchedEffect(scannedPlayers) {
         val loaded = scannedPlayers ?: return@LaunchedEffect
@@ -808,16 +923,16 @@ fun SettingsScreen(
     // their player at all (a TV build whose manifest declares no video handler).
     // Null - the default - means the probe decides.
     var customExternalPackage by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getCustomExternalPlayerPackage(context))
+        LazySeed { AppPreferences.getCustomExternalPlayerPackage(context) }
     }
     var customExternalLabel by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getCustomExternalPlayerLabel(context))
+        LazySeed { AppPreferences.getCustomExternalPlayerLabel(context) }
     }
     var externalAsk by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getExternalPlayerAsk(context))
+        LazySeed { AppPreferences.getExternalPlayerAsk(context) }
     }
     var externalTrustReturn by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getExternalTrustReturn(context))
+        LazySeed { AppPreferences.getExternalTrustReturn(context) }
     }
     // Set when the engine pill below is picked and there is more than one
     // installed player to hand a title to.
@@ -838,29 +953,35 @@ fun SettingsScreen(
     // color path) is then not a choice, it is the only correct picture.
     val p5ConversionRequired = AppPreferences.isP5ConversionRequired(context)
     var stripHdr10Plus by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getStripHdr10Plus(context))
+        LazySeed { AppPreferences.getStripHdr10Plus(context) }
     }
     // Synced like the rest of player chrome, so a pull can change it under us.
     var hdrChromeDim by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHdrChromeDim(context))
+        LazySeed { AppPreferences.getHdrChromeDim(context) }
     }
     var aspectRatio by remember(profileRowKey) {
-        mutableIntStateOf(AppPreferences.getDefaultAspectRatio(context))
+        LazySeed { AppPreferences.getDefaultAspectRatio(context) }
     }
     var appLanguage by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAppLanguage(context))
+        LazySeed { AppPreferences.getAppLanguage(context) }
     }
     var appRegion by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAppRegion(context))
+        LazySeed { AppPreferences.getAppRegion(context) }
     }
     var preferredAudioLang by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPreferredAudioLanguage(context))
+        LazySeed { AppPreferences.getPreferredAudioLanguage(context) }
     }
     var preferredSubtitleLang by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getPreferredSubtitleLanguage(context))
+        LazySeed { AppPreferences.getPreferredSubtitleLanguage(context) }
+    }
+    var preferDescriptiveAudio by remember(syncedRevision) {
+        LazySeed { AppPreferences.getPreferDescriptiveAudio(context) }
+    }
+    var youtubePoToken by remember(syncedRevision) {
+        LazySeed { AppPreferences.getYouTubePoTokenEnabled(context) }
     }
     var subtitleMode by remember(syncedRevision) {
-        mutableIntStateOf(SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(context)))
+        LazySeed { SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(context)) }
     }
     var backupStatus by remember { mutableStateOf<String?>(null) }
     // The QR setup transfer (spec 2026-12-08): its own sheet, because it is a
@@ -874,10 +995,10 @@ fun SettingsScreen(
     // press could correct it (reported 2026-10-22). The getters are the same
     // chain ratings, Verify and the sync blob read, so the card cannot disagree
     // with what the app actually uses.
-    var mdbListKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getMdbListApiKey(context))
+    var mdbListKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getMdbListApiKey(context) }
     }
-    var mdbListKeySaved by remember(profileRowKey) {
+    var mdbListKeySaved by remember(profileRowKey, syncedRevision) {
         mutableStateOf(AppPreferences.getMdbListApiKey(context).isNotBlank())
     }
     // Why the last save was refused (follow-up 4, 2026-12-15), or null. Drawn
@@ -893,48 +1014,48 @@ fun SettingsScreen(
     // TorBox's probe is not a nicety: both of its features fail soft, so a key
     // it rejects produced no chip and no library rows with nothing said. See
     // TorBoxClient.verifyKey.
-    var subsKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getOpensubtitlesApiKey(context))
+    var subsKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getOpensubtitlesApiKey(context) }
     }
-    var subsKeySaved by remember(profileRowKey) {
+    var subsKeySaved by remember(profileRowKey, syncedRevision) {
         mutableStateOf(AppPreferences.getOpensubtitlesApiKey(context).isNotBlank())
     }
     var subsKeyRefused by remember { mutableStateOf<String?>(null) }
-    var torboxKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTorboxApiKey(context))
+    var torboxKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTorboxApiKey(context) }
     }
-    var torboxKeySaved by remember(profileRowKey) {
+    var torboxKeySaved by remember(profileRowKey, syncedRevision) {
         mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
     }
     var torboxKeyRefused by remember { mutableStateOf<String?>(null) }
     // OMDb key: awards text on the detail screen. Saved-only feedback like the
     // OpenSubtitles/TorBox fields — OMDb has no cheap verification endpoint, so
     // this does not claim a connection it has not tested.
-    var omdbKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getOmdbApiKey(context))
+    var omdbKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getOmdbApiKey(context) }
     }
-    var omdbKeySaved by remember(profileRowKey) {
+    var omdbKeySaved by remember(profileRowKey, syncedRevision) {
         mutableStateOf(AppPreferences.getOmdbApiKey(context).isNotBlank())
     }
     var omdbKeyRefused by remember { mutableStateOf<String?>(null) }
     // Anime Skip client id: not a key this app ships, and blank is the normal
     // state. A blank field means the fifth skip source never runs, which is not
     // an error - so the card says "Not set" rather than anything alarming.
-    var animeSkipKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getAnimeSkipClientId(context))
+    var animeSkipKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getAnimeSkipClientId(context) }
     }
-    var animeSkipKeySaved by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getAnimeSkipClientId(context).isNotBlank())
+    var animeSkipKeySaved by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getAnimeSkipClientId(context).isNotBlank() }
     }
     var animeSkipKeyRefused by remember { mutableStateOf<String?>(null) }
     // TheSportsDB's OPTIONAL personal key. Blank is the normal state: the Hub
     // ships the published free test key, and the field only buys a viewer's own
     // rate limit (and more of each league's table) from a paid key.
-    var theSportsDbKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTheSportsDbKey(context))
+    var theSportsDbKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTheSportsDbKey(context) }
     }
-    var theSportsDbKeySaved by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTheSportsDbKey(context).isNotBlank())
+    var theSportsDbKeySaved by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTheSportsDbKey(context).isNotBlank() }
     }
     var theSportsDbKeyRefused by remember { mutableStateOf<String?>(null) }
     // TheTVDB key and PIN (audit 2026-12-15). Both read sides were wired and
@@ -942,40 +1063,40 @@ fun SettingsScreen(
     // setters had no caller and no row. Blank is the normal state for both - a
     // blank key means the build's own project key is used, and that key needs
     // no PIN.
-    var tvdbKeyInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTvdbApiKey(context))
+    var tvdbKeyInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTvdbApiKey(context) }
     }
-    var tvdbKeySaved by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTvdbApiKey(context).isNotBlank())
+    var tvdbKeySaved by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTvdbApiKey(context).isNotBlank() }
     }
-    var tvdbPinInput by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTvdbPin(context))
+    var tvdbPinInput by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTvdbPin(context) }
     }
-    var tvdbPinSaved by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getTvdbPin(context).isNotBlank())
+    var tvdbPinSaved by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getTvdbPin(context).isNotBlank() }
     }
     // The remembered probe verdict for the credentials now stored (spec
     // 2026-12-14, F1), and whether a check is in flight. Seeded from the store,
     // so a pair this device already tested says Working / Rejected as soon as
     // the row appears; a replaced key no longer matches its digest, which is
     // how it reads as unchecked until its own probe passes.
-    var tvdbStatus by remember(profileRowKey) {
-        mutableStateOf(
+    var tvdbStatus by remember(profileRowKey, syncedRevision) {
+        LazySeed {
             TvdbConfig.credentials(context).let { creds ->
                 if (creds.isUser) AppPreferences.tvdbVerifyStatus(context, creds.fingerprint)
                 else TvdbVerifyStatus.UNCHECKED
             }
-        )
+        }
     }
     // Last transport failure class for the user pair (F3, 2026-12-15): shown
     // as TVDB unreachable, distinct from Rejected and from "Not checked yet".
-    var tvdbUnreachableReason by remember(profileRowKey) {
-        mutableStateOf(
+    var tvdbUnreachableReason by remember(profileRowKey, syncedRevision) {
+        LazySeed {
             TvdbConfig.credentials(context).let { creds ->
                 if (creds.isUser) AppPreferences.tvdbUnreachableClass(context, creds.fingerprint)
                 else null
             }
-        )
+        }
     }
     var tvdbChecking by remember { mutableStateOf(false) }
     val tvdbVerifyScope = rememberCoroutineScope()
@@ -984,25 +1105,25 @@ fun SettingsScreen(
     // owns the lazy probe, so both surfaces read one cached answer.
     val tvdbAppKey = rememberTvdbAppKeyVerdict()
     var autoFetchSubtitles by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getAutoFetchSubtitles(context))
+        LazySeed { AppPreferences.getAutoFetchSubtitles(context) }
     }
     var spoilerFree by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getSpoilerFree(context))
+        LazySeed { AppPreferences.getSpoilerFree(context) }
     }
     var watchProviders by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getWatchProvidersEnabled(context))
+        LazySeed { AppPreferences.getWatchProvidersEnabled(context) }
     }
     var torboxLibrarySync by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getTorboxLibrarySync(context))
+        LazySeed { AppPreferences.getTorboxLibrarySync(context) }
     }
     var torboxResolveCreate by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getTorboxResolveCreate(context))
+        LazySeed { AppPreferences.getTorboxResolveCreate(context) }
     }
     var torboxCachedOnly by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getTorboxCachedOnly(context))
+        LazySeed { AppPreferences.getTorboxCachedOnly(context) }
     }
     var torboxCloudRows by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getTorboxCloudRows(context))
+        LazySeed { AppPreferences.getTorboxCloudRows(context) }
     }
     // The cloud list itself: loaded only while it is open, so a Settings page
     // that never asks for it makes no `mylist` call.
@@ -1015,10 +1136,10 @@ fun SettingsScreen(
     // payload (see PrefsPayloadBuilder.EXCLUDED_PREF_KEYS), never shared between
     // boxes. Hence the same profile key as the rows above.
     var screensaverEnabled by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getScreensaverEnabled(context))
+        LazySeed { AppPreferences.getScreensaverEnabled(context) }
     }
     var screensaverTimeoutMinutes by remember(profileRowKey) {
-        mutableStateOf(AppPreferences.getScreensaverTimeoutMinutes(context))
+        LazySeed { AppPreferences.getScreensaverTimeoutMinutes(context) }
     }
 
     // Reopen on the pane last read (device-local, deliberately not synced):
@@ -1029,6 +1150,22 @@ fun SettingsScreen(
         mutableStateOf(SettingsPane.fromStored(AppPreferences.getLastSettingsPane(context)))
     }
 
+    SettingsPlaceMemory.enter(profileRowKey, selectedPane.name)
+    var placeRestored by remember(profileRowKey) { mutableStateOf(false) }
+    LaunchedEffect(profileRowKey) {
+        if (placeRestored) return@LaunchedEffect
+        placeRestored = true
+        val remembered = SettingsPlaceMemory.lastFocus(profileRowKey, selectedPane.name)
+            ?: return@LaunchedEffect
+        val entry = SettingsSearchIndex.entryFor(remembered) ?: return@LaunchedEffect
+        if (entry.pane != selectedPane) return@LaunchedEffect
+        val startedAt = withFrameNanos { it }
+        while (true) {
+            if (runCatching { entry.focusRequester.requestFocus() }.isSuccess) break
+            if (withFrameNanos { it } - startedAt >= SETTINGS_SEARCH_SCROLL_BUDGET_NS) break
+        }
+    }
+
     val backupScope = rememberCoroutineScope()
 
     // ── Settings search ───────────────────────────────────────────────
@@ -1037,37 +1174,47 @@ fun SettingsScreen(
     // for a moment. Nothing here can change a setting.
     var settingsSearchQuery by remember { mutableStateOf("") }
     var flashingSetting by remember { mutableStateOf<SettingSearchEntry?>(null) }
+    var jumpedSetting by remember { mutableStateOf<SettingSearchEntry?>(null) }
     val settingsSearchScope = rememberCoroutineScope()
     // Focus is parked on this field while a query is up, and the picked result
     // card is what unmounts when the query clears - so this is the one node the
     // jump can hand focus back to deterministically.
     val settingsSearchFocus = remember { FocusRequester() }
+    val railEntryFocus = remember { FocusRequester() }
+    val settingsKidsGate = rememberSettingsKidsGate()
     val jumpToSetting: (SettingSearchEntry) -> Unit = { entry ->
-        selectedPane = entry.pane
-        AppPreferences.setLastSettingsPane(context, entry.pane.name)
-        settingsSearchQuery = ""
-        // Clear the query FIRST, then catch focus, or the card that just
-        // vanished takes the D-pad down with it: on a remote there is no
-        // pointer to press from, and focus left nowhere is an app the viewer
-        // cannot steer. Asking the field explicitly is what makes it
-        // deterministic instead of "whatever Compose picks next".
-        runCatching { settingsSearchFocus.requestFocus() }
-        settingsSearchScope.launch {
-            // BringIntoViewRequester is a no-op until its node is attached, and
-            // the freshly selected pane has not composed yet when this runs, so
-            // the earliest asks land on nothing rather than failing. Ask once
-            // per frame until a time budget is spent - a frame count is not a
-            // bound on anything (see SETTINGS_SEARCH_SCROLL_BUDGET_MS).
-            val startedAt = withFrameNanos { it }
-            while (true) {
-                runCatching { entry.anchor.bringIntoView() }
-                if (withFrameNanos { it } - startedAt >= SETTINGS_SEARCH_SCROLL_BUDGET_MS) {
-                    break
+        // B2/C5: a search jump on a kids profile asks the shared parent PIN
+        // first; it never lands a kid on a locked row unlocked.
+        settingsKidsGate.gate(entry.key) {
+            selectedPane = entry.pane
+            AppPreferences.setLastSettingsPane(context, entry.pane.name)
+            settingsSearchQuery = ""
+            // Clear the query FIRST, then catch focus, or the card that just
+            // vanished takes the D-pad down with it: on a remote there is no
+            // pointer to press from, and focus left nowhere is an app the viewer
+            // cannot steer. Asking the field explicitly is what makes it
+            // deterministic instead of "whatever Compose picks next".
+            runCatching { settingsSearchFocus.requestFocus() }
+            settingsSearchScope.launch {
+                // BringIntoViewRequester is a no-op until its node is attached, and
+                // the freshly selected pane has not composed yet when this runs, so
+                // the earliest asks land on nothing rather than failing. Ask once
+                // per frame until a time budget is spent - a frame count is not a
+                // bound on anything (see SETTINGS_SEARCH_SCROLL_BUDGET_NS).
+                val startedAt = withFrameNanos { it }
+                while (true) {
+                    runCatching { entry.anchor.bringIntoView() }
+                    if (withFrameNanos { it } - startedAt >= SETTINGS_SEARCH_SCROLL_BUDGET_NS) {
+                        break
+                    }
                 }
+                // C2: focus lands on the target row itself; the flash is decoration.
+                runCatching { entry.focusRequester.requestFocus() }
+                jumpedSetting = entry
+                flashingSetting = entry
+                delay(SETTINGS_SEARCH_FLASH_MS)
+                if (flashingSetting === entry) flashingSetting = null
             }
-            flashingSetting = entry
-            delay(SETTINGS_SEARCH_FLASH_MS)
-            if (flashingSetting === entry) flashingSetting = null
         }
     }
 
@@ -1077,6 +1224,7 @@ fun SettingsScreen(
     // without that tap.
     var exportPassphrase by remember { mutableStateOf<String?>(null) }
     var exportPlaintextChoice by remember { mutableStateOf(false) }
+    var backupBusy by remember { mutableStateOf(false) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
     var importPassphraseUri by remember { mutableStateOf<Uri?>(null) }
     var importPassphraseWrong by remember { mutableStateOf(false) }
@@ -1092,10 +1240,16 @@ fun SettingsScreen(
                 val plain = exportPlaintextChoice
                 try {
                     backupStatus = runCatchingCancellable {
-                        if (plain || secret == null) {
-                            BackupManager.exportPlaintext(context, uri)
-                        } else {
-                            BackupManager.export(context, uri, secret)
+                        // A1: encrypted intent never degrades to plaintext. If the
+                        // passphrase was lost across process death or the picker,
+                        // abort before any byte is written and reopen the dialog.
+                        when {
+                            plain -> BackupManager.exportPlaintext(context, uri)
+                            secret.isNullOrEmpty() -> {
+                                showBackupExportDialog = true
+                                context.getString(R.string.settings_export_cancelled_passphrase_lost)
+                            }
+                            else -> BackupManager.export(context, uri, secret)
                         }
                     }.getOrElse { "Export failed: ${it.message}" }
                 } finally {
@@ -1134,6 +1288,8 @@ fun SettingsScreen(
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
 
     fun applyImport(uri: Uri, passphrase: String? = null, acceptMismatch: Boolean = false) {
+        if (backupBusy) return
+        backupBusy = true
         backupScope.launch {
             try {
                 backupStatus = BackupManager.import(context, uri, passphrase, acceptMismatch)
@@ -1154,6 +1310,8 @@ fun SettingsScreen(
                 importConflict = null
                 importPassphraseUsed = null
                 backupStatus = "Import failed: ${error.message}"
+            } finally {
+                backupBusy = false
             }
         }
     }
@@ -1178,9 +1336,7 @@ fun SettingsScreen(
             try {
                 importGetContentLauncher.launch("*/*")
             } catch (_: ActivityNotFoundException) {
-                backupStatus =
-                    "No file picker on this device — import your backup on a " +
-                        "phone/tablet, or move the file to a cloud URL"
+                backupStatus = context.getString(R.string.settings_no_file_picker_import_hint)
             }
         }
     }
@@ -1195,11 +1351,22 @@ fun SettingsScreen(
     // feed. [screensaverPoolForSettings] puts it through the active profile's
     // ceiling, the same rule the billboard pool uses.
     val screensaverHomeViewModel: HomeViewModel = hiltViewModel()
-    val screensaverRails by screensaverHomeViewModel.rails.collectAsStateWithLifecycle()
+    // H3: the Home rails flow is collected for Settings' screensaver pool ONLY
+    // while the screensaver setting is actually on; a disabled screensaver
+    // costs no rail collection in Settings.
+    val screensaverRails by if (screensaverEnabled) {
+        screensaverHomeViewModel.rails.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptyList<MetaPreview>()) }
+    }
     val screensaverProfileId = com.kennyb1201.kbstream.data.sync.ProfileManager
         .activeProfile.collectAsStateWithLifecycle().value?.id
     var screensaverPool by remember { mutableStateOf(emptyList<MetaPreview>()) }
-    LaunchedEffect(screensaverRails, screensaverProfileId) {
+    LaunchedEffect(screensaverRails, screensaverProfileId, screensaverEnabled) {
+        if (!screensaverEnabled) {
+            screensaverPool = emptyList()
+            return@LaunchedEffect
+        }
         screensaverPool = screensaverHomeViewModel.screensaverPoolForSettings()
     }
     // Every dialog, picker and focused text field on this page announces
@@ -1268,8 +1435,26 @@ fun SettingsScreen(
         }
     }
 
-    CompositionLocalProvider(LocalSettingsModalGate provides settingsModalGate) {
-    BackHandler { onBack() }
+    CompositionLocalProvider(
+        LocalSettingsModalGate provides settingsModalGate,
+        LocalSettingsKidsGate provides settingsKidsGate
+    ) {
+    BackHandler {
+        when {
+            settingsSearchQuery.isNotBlank() -> settingsSearchQuery = ""
+            jumpedSetting != null -> {
+                // C2: Back from a jumped-to row returns to the search field.
+                jumpedSetting = null
+                runCatching { settingsSearchFocus.requestFocus() }
+            }
+            // F2: Back deep in a pane returns to the rail; Back on the rail exits.
+            SettingsPlaceMemory.focusInPane -> {
+                SettingsPlaceMemory.focusInPane = false
+                runCatching { railEntryFocus.requestFocus() }
+            }
+            else -> onBack()
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -1323,9 +1508,15 @@ fun SettingsScreen(
         ) {
             SettingsNavRail(
                 selected = selectedPane,
+                entryFocus = railEntryFocus,
                 onSelect = { pane ->
-                    selectedPane = pane
-                    AppPreferences.setLastSettingsPane(context, pane.name)
+                    // B2: on a kids profile every pane opens behind the shared
+                    // parent PIN, so account/cloud/remote actions cannot be
+                    // reached without the gate.
+                    settingsKidsGate.gate("pane.${pane.name}") {
+                        selectedPane = pane
+                        AppPreferences.setLastSettingsPane(context, pane.name)
+                    }
                 },
                 searchQuery = settingsSearchQuery,
                 onSearchQueryChange = { settingsSearchQuery = it },
@@ -1365,10 +1556,15 @@ fun SettingsScreen(
             }
         }
         SettingsContentHost(
-            title = selectedPane.label,
-            blurb = selectedPane.blurb,
+            title = settingsPaneLabel(selectedPane),
+            blurb = settingsPaneBlurb(selectedPane),
             scrollable = selectedPane != SettingsPane.HIDDEN &&
                 selectedPane != SettingsPane.RATED &&
+                selectedPane != SettingsPane.DATA &&
+                selectedPane != SettingsPane.PLAYBACK &&
+                selectedPane != SettingsPane.INTERFACE &&
+                selectedPane != SettingsPane.VIDEO &&
+                selectedPane != SettingsPane.SUBTITLES &&
                 selectedPane != SettingsPane.INTEGRATIONS,
             flashing = flashingSetting,
             modifier = Modifier.graphicsLayer {
@@ -1429,7 +1625,7 @@ fun SettingsScreen(
                     // an account belongs beside sync health, not above Profiles.
                     // The "(Beta)" caption went with that header; the new Account
                     // section is not a beta label.
-                    SettingsSectionHeader("Profiles & Accounts", first = true)
+                    SettingsSectionHeader(stringResource(R.string.settings_section_profiles_accounts), first = true)
 
                     NavigationRow(
                         label = stringResource(R.string.settings_profiles),
@@ -1454,11 +1650,11 @@ fun SettingsScreen(
                     // PIN-protected profile still gets the picker either way.
                     ToggleRow(
                         label = stringResource(R.string.settings_whos_watching_on_launch),
-                        description = if (showProfilePickerOnLaunch) {
+                        description = (if (showProfilePickerOnLaunch) {
                             stringResource(R.string.settings_open_whos_watching_every_time_the_app)
                         } else {
                             stringResource(R.string.settings_start_in_the_last_used_profile_instead)
-                        },
+                        }) + " " + stringResource(R.string.settings_whos_watching_scope),
                         checked = showProfilePickerOnLaunch,
                         onToggle = { enabled ->
                             showProfilePickerOnLaunch = enabled
@@ -1498,7 +1694,7 @@ fun SettingsScreen(
                     // "where do I connect/settle my tracking", instead of two
                     // rows here, a key card under API Keys and the resume
                     // picker in a section of its own.
-                    SettingsSectionHeader("Trackers")
+                    SettingsSectionHeader(stringResource(R.string.settings_section_trackers))
 
                     // Both rows name the account they are connected to (spec
                     // 2026-11-14, F1/F3): "connected as <name>" from the
@@ -1542,7 +1738,7 @@ fun SettingsScreen(
                             simklLinkedElsewhere != null ->
                                 com.kennyb1201.kbstream.ui.simkl.SimklLinkOfferCopy
                                     .line(simklLinkedElsewhere)
-                            else -> "Connect your Simkl account for scrobbling"
+                            else -> stringResource(R.string.settings_connect_simkl_scrobbling)
                         },
                         onClick = onOpenSimkl
                     )
@@ -1575,9 +1771,16 @@ fun SettingsScreen(
                     // treatment.
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    val mdblistConnected = mdbListKeySaved ||
+                        AppPreferences.getMdbListApiKey(context).isNotBlank()
                     ResumeAuthorityRow(
                         selected = resumeAuthority,
                         chip = { text, isSelected -> PillChip(text, isSelected) },
+                        connected = buildSet {
+                            if (simklConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.SIMKL)
+                            if (traktConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.TRAKT)
+                            if (mdblistConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.MDBLIST)
+                        },
                         onPick = { authority ->
                             resumeAuthority = authority
                             AppPreferences.setResumeAuthority(context, authority)
@@ -1659,7 +1862,7 @@ fun SettingsScreen(
                 //
                 // Simkl has no public-list discovery in its API, so there is
                 // no row (and no placeholder row) for it.
-                SettingsSectionHeader("Public lists")
+                SettingsSectionHeader(stringResource(R.string.settings_section_public_lists))
 
                 // Trakt's directories: saved by LIKING a list, and the saved
                 // list then appears in Library beside the account's own lists -
@@ -1738,7 +1941,7 @@ fun SettingsScreen(
                 // three answers. The MDBList card leads, then OMDb,
                 // OpenSubtitles and the TorBox field; what a TorBox key enables
                 // has its own section below.
-                SettingsSectionHeader("API Keys")
+                SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))
                 if (kidsKeysHidden) {
                     Text(
                         text = stringResource(R.string.settings_keys_are_masked_on_a_kids_profile),
@@ -2378,11 +2581,14 @@ fun SettingsScreen(
                 // screen: the API-key store is per profile (see
                 // AppPreferences.apiKeyPrefs), even though the key itself
                 // travels with the account's key blob.
-                var fanartKeyInput by remember(profileRowKey) {
+                var fanartKeyInput by remember(profileRowKey, syncedRevision) {
                     mutableStateOf(AppPreferences.getFanartClientKey(context))
                 }
-                var fanartKeySaved by remember { mutableStateOf(false) }
-                var fanartKeyRefused by remember { mutableStateOf<String?>(null) }
+                // B4: saved status reads the real stored state, not always false.
+                var fanartKeySaved by remember(profileRowKey, syncedRevision) {
+                    mutableStateOf(AppPreferences.getFanartClientKey(context).isNotBlank())
+                }
+                var fanartKeyRefused by remember(profileRowKey) { mutableStateOf<String?>(null) }
                 val commitFanartKey: (String) -> Unit = { value ->
                     val refusal = apiKeyValueRejection(value)
                     if (refusal != null) {
@@ -2554,7 +2760,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_thetvdb_api_key),
                     description = stringResource(R.string.settings_use_your_own_thetvdb_com_key_for),
                     placeholder = stringResource(R.string.settings_paste_key),
-                    savedNote = "Saved — TVDB now uses your key.",
+                    savedNote = stringResource(R.string.settings_saved_tvdb_now_uses_your_key),
                     status = when {
                         tvdbChecking -> stringResource(R.string.settings_checking)
                         tvdbStatus == TvdbVerifyStatus.WORKING ->
@@ -2615,7 +2821,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_thetvdb_subscriber_pin),
                         description = stringResource(R.string.settings_needed_only_with_a_user_supported_tvdb),
                         placeholder = stringResource(R.string.settings_paste_pin),
-                        savedNote = "Saved — the next TVDB read logs in with this PIN.",
+                        savedNote = stringResource(R.string.settings_saved_the_next_tvdb_read_logs_in),
                         input = tvdbPinInput,
                         saved = tvdbPinSaved,
                         revealable = !kidsKeysHidden,
@@ -2817,7 +3023,7 @@ fun SettingsScreen(
                 // turns the round on, what the last round did plus the manual
                 // resync, the rows no rule can attribute, then the one switch
                 // that lets the app WRITE to the account.
-                SettingsSectionHeader("TorBox & Library")
+                SettingsSectionHeader(stringResource(R.string.settings_section_torbox_library))
                 Spacer(modifier = Modifier.height(12.dp))
                 // Turning the sync OFF is the only moment its own writes can
                 // honestly be taken back - it adds titles to THIS profile's My
@@ -2873,9 +3079,10 @@ fun SettingsScreen(
                 // round until the viewer left Settings and came back.
                 val torboxRoundRevision by TorBoxSyncStatus.revision
                     .collectAsStateWithLifecycle()
-                var torboxResumeTick by remember { mutableIntStateOf(0) }
+                var torboxResumeTick by remember(profileRowKey) { mutableIntStateOf(0) }
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { torboxResumeTick++ }
                 val torboxLastRound = remember(
+                    profileRowKey,
                     syncedRevision,
                     torboxRoundRevision,
                     torboxResumeTick
@@ -2885,6 +3092,7 @@ fun SettingsScreen(
                 // The rows the rule refuses to guess about, resolved against the
                 // list as it stands now (see TorBoxReview).
                 val torboxReviewRows = remember(
+                    profileRowKey,
                     syncedRevision,
                     torboxRoundRevision,
                     torboxResumeTick
@@ -2895,13 +3103,14 @@ fun SettingsScreen(
                 // row offers the review whenever the record is non-empty, and
                 // the dialog reconciles it with the rows that still resolve.
                 val torboxReviewFiled = remember(
+                    profileRowKey,
                     syncedRevision,
                     torboxRoundRevision,
                     torboxResumeTick
                 ) {
                     TorBoxReview.filedCount(context)
                 }
-                var torboxReviewOpen by remember { mutableStateOf(false) }
+                var torboxReviewOpen by remember(profileRowKey) { mutableStateOf(false) }
                 var torboxReviewRemoved by remember { mutableIntStateOf(0) }
                 // The row's gate is the WORKER's gate (switch on AND a key
                 // present), so a press can never fire a round the worker would
@@ -3146,7 +3355,7 @@ fun SettingsScreen(
                     // connected to this app, and the code has to be readable on
                     // the TV to be usable at all.
                     Spacer(modifier = Modifier.height(12.dp))
-                    SettingsSectionHeader("Phone Remote")
+                    SettingsSectionHeader(stringResource(R.string.settings_section_phone_remote))
                     RemoteSection()
                             }
                         }
@@ -3154,7 +3363,7 @@ fun SettingsScreen(
                 }
 
                 if (selectedPane == SettingsPane.COLLECTIONS) {
-                SettingsSectionHeader("Collections", first = true)
+                SettingsSectionHeader(stringResource(R.string.settings_section_collections), first = true)
 
                 NavigationRow(
                     label = stringResource(R.string.settings_home_collections),
@@ -3162,7 +3371,7 @@ fun SettingsScreen(
                     onClick = onOpenCatalogManager
                 )
 
-                SettingsSectionHeader("Rule-based Catalogs")
+                SettingsSectionHeader(stringResource(R.string.settings_section_rule_based_catalogs))
 
                 NavigationRow(
                     label = stringResource(R.string.settings_catalogs),
@@ -3172,7 +3381,23 @@ fun SettingsScreen(
                 }
 
                 if (selectedPane == SettingsPane.DATA) {
-                SettingsSectionHeader("Backup & Restore", first = true)
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            rememberSettingsListGlide(
+                                state = listState,
+                                rows = LocalGlideRowRegistry.current
+                            )
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "data-backup") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_backup_restore), first = true)
 
                 NavigationRow(
                     label = stringResource(R.string.settings_export_backup),
@@ -3220,14 +3445,20 @@ fun SettingsScreen(
                             else -> KBTextLo
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                        modifier = Modifier
+                            .padding(top = 4.dp, bottom = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
 
-                // Its own section (settings reorg §9.2, M10): a read-only screen
-                // does not belong under a header that also holds the destructive
-                // row.
-                SettingsSectionHeader("Viewing Stats")
+                        }
+                    }
+                    // Its own section (settings reorg §9.2, M10): a read-only screen
+                    // does not belong under a header that also holds the destructive
+                    // row.
+                    item(key = "data-stats") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_viewing_stats))
 
                 NavigationRow(
                     label = stringResource(R.string.settings_viewing_stats),
@@ -3244,7 +3475,11 @@ fun SettingsScreen(
                     onClick = { onOpenYearReview(null) }
                 )
 
-                SettingsSectionHeader("History")
+                        }
+                    }
+                    item(key = "data-history") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_history))
 
                 NavigationRow(
                     label = if (clearingHistory) stringResource(R.string.settings_clearing) else stringResource(R.string.settings_clear_continue_watching),
@@ -3266,12 +3501,31 @@ fun SettingsScreen(
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                     )
                 }
+                        }
+                    }
+                }
                 }
 
                 if (selectedPane == SettingsPane.PLAYBACK) {
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            rememberSettingsListGlide(
+                                state = listState,
+                                rows = LocalGlideRowRegistry.current
+                            )
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "playback-engine") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // First section of the pane (settings reorg §4): the engine gates
                 // the MPV video-output and Dolby Vision rows below it, so it leads.
-                SettingsSectionHeader("Player Engine", first = true)
+                SettingsSectionHeader(stringResource(R.string.settings_section_player_engine), first = true)
 
                 // C8 (audit): the External engine is not offered on a kids
                 // profile, because our time locks run inside the app's own player
@@ -3342,19 +3596,9 @@ fun SettingsScreen(
                         AppPreferences.PLAYER_ENGINE_EXO_ONLY ->
                             stringResource(R.string.settings_exoplayer_only_a_stream_it_cannot_decode)
                         AppPreferences.PLAYER_ENGINE_EXTERNAL ->
-                            "Hands the title to any video app installed on this device - you " +
-                                "pick which one below. Everything around playback stays here: " +
-                                "watch history, Continue Watching, scrobbling and the Up Next / " +
-                                "because-you-watched cards. Intros, recaps and credits are " +
-                                "skipped before the hand-off when Auto-skip below is on (another " +
-                                "app owns the screen, so there is nowhere to draw the SKIP " +
-                                "button). Request headers and DRM cannot travel to another app, " +
-                                "so a source that needs them plays in-app."
+                            stringResource(R.string.settings_player_external_description)
                         else ->
-                            "MPV (libmpv) plays anything: its decoders fall back to software when the " +
-                                "hardware ones refuse, so \"no decoder resources\" and unsupported codecs " +
-                                "still play. The in-player panel (sources, Dolby Vision, audio tuning, " +
-                                "remembered tracks) is ExoPlayer-only and is not available here."
+                            stringResource(R.string.settings_player_mpv_description)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
@@ -3557,7 +3801,7 @@ fun SettingsScreen(
                         // able to see what to do about it.
                         SettingsPillCard(onClick = { showCustomPlayerPicker = true }) {
                             PillChip(
-                                label = customExternalLabel ?: "Choose custom app…",
+                                label = customExternalLabel ?: stringResource(R.string.settings_choose_custom_app_2),
                                 selected = customExternalPackage != null
                             )
                         }
@@ -3582,8 +3826,7 @@ fun SettingsScreen(
                                 rememberedName
                             )
                             else ->
-                                "Nothing picked yet: the first title opens the system chooser, " +
-                                    "and whatever you pick there is remembered."
+                                stringResource(R.string.settings_nothing_picked_yet_the_first_title_opens)
                         },
                         color = if (externalAsk) KBTextLo else KBAccent,
                         style = MaterialTheme.typography.labelSmall
@@ -3621,7 +3864,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                SettingsSectionHeader("Dolby Vision & HDR")
+                        }
+                    }
+                    item(key = "playback-dv") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_dolby_vision_hdr))
 
                 Text(
                     text = stringResource(R.string.settings_dolby_vision),
@@ -3654,7 +3901,8 @@ fun SettingsScreen(
                     text = when (dvCompatMode) {
                         AppPreferences.DV_COMPAT_AUTO -> stringResource(R.string.settings_chooses_by_your_display_dolby_vision_passthrough)
                         AppPreferences.DV_COMPAT_OFF -> stringResource(R.string.settings_play_files_exactly_as_provided_device_must)
-                        AppPreferences.DV_COMPAT_ALL -> "Strips every DV profile (P4/P5/P7/P8) \u2192 HDR10/HEVC for non-DV TVs. P5 colors are corrected on the GPU automatically"
+                        AppPreferences.DV_COMPAT_ALL ->
+                            stringResource(R.string.settings_dv_compat_all_description)
                         else -> ""
                     },
                     color = KBTextLo,
@@ -3739,7 +3987,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                SettingsSectionHeader("Stream Picks & Auto-play")
+                        }
+                    }
+                    item(key = "playback-autoplay") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_stream_picks_autoplay))
 
                 // The master of this section leads it (settings reorg §4.3.1,
                 // O5). It is NOT used to gate the rows below: they also feed the
@@ -3881,10 +4133,14 @@ fun SettingsScreen(
                 ) {
                     val waitRange = AppPreferences.AUTO_PLAY_WAIT_SEC_MIN..
                         AppPreferences.AUTO_PLAY_WAIT_SEC_MAX
+                    val waitAtMin = stringResource(R.string.settings_stepper_at_minimum)
+                    val waitAtMax = stringResource(R.string.settings_stepper_at_maximum)
                     val nudgeWait: (Int) -> Unit = { delta ->
-                        autoPlayWaitSec =
-                            (autoPlayWaitSec + delta).coerceIn(waitRange)
-                        AppPreferences.setAutoPlayWaitSec(context, autoPlayWaitSec)
+                        val next = (autoPlayWaitSec + delta).coerceIn(waitRange)
+                        if (next != autoPlayWaitSec) {
+                            autoPlayWaitSec = next
+                            AppPreferences.setAutoPlayWaitSec(context, next)
+                        }
                     }
                     SettingsPillCard(onClick = { nudgeWait(-1) }) { PillChip("\u2212", false) }
                     Text(
@@ -3898,6 +4154,14 @@ fun SettingsScreen(
                         modifier = Modifier
                             .background(KBSurfaceRaised, KBShapeSmall)
                             .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                if (autoPlayWaitSec <= waitRange.first) {
+                                    stateDescription = waitAtMin
+                                } else if (autoPlayWaitSec >= waitRange.last) {
+                                    stateDescription = waitAtMax
+                                }
+                            }
                     )
                     SettingsPillCard(onClick = { nudgeWait(1) }) { PillChip("+", false) }
                     AppPreferences.AUTO_PLAY_WAIT_SEC_QUICK_PICKS.forEach { seconds ->
@@ -3905,7 +4169,7 @@ fun SettingsScreen(
                             autoPlayWaitSec = seconds
                             AppPreferences.setAutoPlayWaitSec(context, seconds)
                         }) {
-                            PillChip("${seconds}s", autoPlayWaitSec == seconds)
+                            PillChip(stringResource(R.string.settings_seconds_short, seconds), autoPlayWaitSec == seconds)
                         }
                     }
                 }
@@ -3961,9 +4225,9 @@ fun SettingsScreen(
                         AutoPlayQuality.CAP_1080 ->
                             stringResource(R.string.settings_auto_play_never_starts_above_1080p_a)
                         AutoPlayQuality.CAP_720 ->
-                            "Auto-play never starts above 720p: the automatic pick takes the best 720p or lower copy, and the picker opens instead when every copy is taller. A taller copy can still be chosen by hand."
+                            stringResource(R.string.settings_auto_play_never_starts_above_720p_a)
                         else ->
-                            "Auto-play takes whatever the ranker puts first, including 4K - handy to lift when the network is busy."
+                            stringResource(R.string.settings_auto_play_takes_whatever_the_ranker_puts_first)
                     },
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
@@ -4100,13 +4364,17 @@ fun SettingsScreen(
                                 AppPreferences.setStillThereEpisodes(context, count)
                             }
                         ) {
-                            PillChip("$count eps", stillThereEpisodes == count)
+                            PillChip(stringResource(R.string.settings_eps_count, count), stillThereEpisodes == count)
                         }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
-                SettingsSectionHeader("Skipping & Frame Rate")
+                        }
+                    }
+                    item(key = "playback-skipping") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_skipping_frame_rate))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_auto_skip_intros),
@@ -4135,10 +4403,14 @@ fun SettingsScreen(
                 // F4: per-profile wrong-timing suppressions; Clear restores
                 // every hidden segment on this profile (synced like the toggles).
                 NavigationRow(
-                    label = stringResource(
-                        R.string.settings_hidden_skip_segments_clear,
-                        hiddenSkipCount
-                    ),
+                    label = if (confirmClearHiddenSkip) {
+                        stringResource(R.string.settings_tap_again_to_confirm)
+                    } else {
+                        stringResource(
+                            R.string.settings_hidden_skip_segments_clear,
+                            hiddenSkipCount
+                        )
+                    },
                     description = if (hiddenSkipCount > 0) {
                         stringResource(R.string.settings_restore_segments_hidden_with_wrong_timing)
                     } else {
@@ -4147,8 +4419,13 @@ fun SettingsScreen(
                     searchLabel = stringResource(R.string.settings_hidden_skip_segments),
                     onClick = {
                         if (hiddenSkipCount > 0) {
-                            AppPreferences.clearHiddenSkipSegments(context)
-                            hiddenSkipCount = 0
+                            if (confirmClearHiddenSkip) {
+                                confirmClearHiddenSkip = false
+                                AppPreferences.clearHiddenSkipSegments(context)
+                                hiddenSkipCount = 0
+                            } else {
+                                confirmClearHiddenSkip = true
+                            }
                         }
                     }
                 )
@@ -4187,7 +4464,11 @@ fun SettingsScreen(
                 // are found by a viewer in playback, not in accounts. The eye
                 // badge went the other way - it decorates posters, so it lives
                 // in Interface's Posters section.
-                SettingsSectionHeader("Stream Badges")
+                        }
+                    }
+                    item(key = "playback-badges") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_stream_badges))
 
                 val badgeFocusRequester = remember { FocusRequester() }
                 var badgesAboveFile by remember(syncedRevision) {
@@ -4238,6 +4519,7 @@ fun SettingsScreen(
                         var badgeStatus by remember(profileRowKey, badgePackRevision) {
                             mutableStateOf<String?>(null)
                         }
+                        val badgeRemovedText = stringResource(R.string.settings_badge_pack_removed)
                         // Import errors win; otherwise the seeded line comes
                         // from the store, with the count the warm above knows.
                         val badgeStatusLine = badgeStatus ?: when {
@@ -4246,17 +4528,18 @@ fun SettingsScreen(
                                 // (an empty pack is refused at import): say the
                                 // pack is there and let the warm add the count.
                                 if (badgeFilterCount > 0) {
-                                    "Badge pack imported — " +
-                                        "$badgeFilterCount filters active"
+                                    stringResource(
+                                        R.string.settings_badge_pack_imported_filters,
+                                        badgeFilterCount
+                                    )
                                 } else {
-                                    "Badge pack imported"
+                                    stringResource(R.string.settings_badge_pack_imported)
                                 }
                             // The store says this was a REMOVAL, not a device
                             // that never had a pack, so the line survives
                             // leaving Settings - and reads the same when
                             // the removal arrived from the other device.
-                            StreamBadgeEngine.wasRemoved(context) ->
-                                "Badge pack removed"
+                            StreamBadgeEngine.wasRemoved(context) -> badgeRemovedText
                             else -> null
                         }
                         var badgeImporting by remember { mutableStateOf(false) }
@@ -4329,7 +4612,7 @@ fun SettingsScreen(
                                         // URL on screen until Settings was left and
                                         // re-entered.
                                         badgePackInput = ""
-                                        badgeStatus = "Badge pack removed"
+                                        badgeStatus = badgeRemovedText
                                     },
                                     modifier = Modifier
                                         .padding(start = 8.dp)
@@ -4350,7 +4633,9 @@ fun SettingsScreen(
                                 text = it,
                                 color = if (it.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccent else KBTextLo,
                                 style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(top = 5.dp)
+                                modifier = Modifier
+                                    .padding(top = 5.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
                             )
                         }
                     }
@@ -4372,11 +4657,39 @@ fun SettingsScreen(
                         AppPreferences.setBadgesAboveFile(context, it)
                     }
                 )
-
+                        }
+                    }
+                }
                 }
 
                 if (selectedPane == SettingsPane.INTERFACE) {
-                SettingsSectionHeader("Notifications", first = true)
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            rememberSettingsListGlide(
+                                state = listState,
+                                rows = LocalGlideRowRegistry.current
+                            )
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "interface-notifications") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_notifications), first = true)
+                ToggleRow(
+                    label = stringResource(R.string.settings_youtube_po_token),
+                    description = stringResource(R.string.settings_youtube_po_token_desc),
+                    checked = youtubePoToken,
+                    onToggle = {
+                        youtubePoToken = it
+                        AppPreferences.setYouTubePoTokenEnabled(context, it)
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_new_episode_notifications),
@@ -4445,7 +4758,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                SettingsSectionHeader("Theme")
+                        }
+                    }
+                    item(key = "interface-theme") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_theme))
 
                 AccentColorPicker()
 
@@ -4497,7 +4814,11 @@ fun SettingsScreen(
                 // own MP4 first and falls back to YouTube, unconditionally. The
                 // toggle only ever made trailers worse with no upside, so the
                 // behaviour is the rule and there is nothing here to turn off.
-                SettingsSectionHeader("Hero Trailers")
+                        }
+                    }
+                    item(key = "interface-hero-trailers") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_hero_trailers))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_hero_trailer_autoplay),
@@ -4542,7 +4863,11 @@ fun SettingsScreen(
                 // screen timeout owns that surface). It covers Home and a
                 // title's page. Device-local, like the panel geometry prefs:
                 // this TV's wait applies to whoever is watching it.
-                SettingsSectionHeader("Screensaver")
+                        }
+                    }
+                    item(key = "interface-screensaver") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_screensaver))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_tv_screensaver),
@@ -4579,7 +4904,11 @@ fun SettingsScreen(
                 // rememberHoldToGlide at each host), so it is no longer a
                 // Home rail switch: it is the input behaviour of every
                 // scrolling surface, and it says so from its own section.
-                SettingsSectionHeader("Navigation")
+                        }
+                    }
+                    item(key = "interface-navigation") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_navigation))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_hold_to_glide),
@@ -4593,7 +4922,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                SettingsSectionHeader("Home Rails")
+                        }
+                    }
+                    item(key = "interface-home-rails") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_home_rails))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_show_catalog_type_on_home_rails),
@@ -4655,7 +4988,11 @@ fun SettingsScreen(
 
                 // Their own section (settings reorg §8.5, M7): these two shape
                 // add-on SEARCH rails, which is a different surface from Home.
-                SettingsSectionHeader("Search Rails")
+                        }
+                    }
+                    item(key = "interface-search-rails") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_search_rails))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_show_catalog_type_on_search_rails),
@@ -4683,7 +5020,11 @@ fun SettingsScreen(
 
                 // Renamed with the split (settings reorg §8.6): the browsing rows
                 // that gave it half its name left for their own section below.
-                SettingsSectionHeader("Posters")
+                        }
+                    }
+                    item(key = "interface-posters") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_posters))
 
                 // F6 experiment (2026-11-20), rescoped 2026-11-21: the switch
                 // now covers the two full-bleed heroes only. A global one was
@@ -4944,7 +5285,11 @@ fun SettingsScreen(
                 // behaviour, grouped separately from how a poster is drawn. TV
                 // carries no episode-layout row here - TV Detail does not read
                 // that key, and a row that changes nothing is worse than none.
-                SettingsSectionHeader("Detail, Episodes & Browse")
+                        }
+                    }
+                    item(key = "interface-detail") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_detail_episodes_browse))
 
                 ToggleRow(
                     label = stringResource(R.string.settings_where_to_watch),
@@ -4986,6 +5331,9 @@ fun SettingsScreen(
                         AppPreferences.setBrowseEnglishOnly(context, it)
                     }
                 )
+                        }
+                    }
+                }
                 }
 
                 if (selectedPane == SettingsPane.HIDDEN) {
@@ -4997,11 +5345,27 @@ fun SettingsScreen(
                 }
 
                 if (selectedPane == SettingsPane.VIDEO) {
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            rememberSettingsListGlide(
+                                state = listState,
+                                rows = LocalGlideRowRegistry.current
+                            )
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "video-audio") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The audio section moved here from Playback (settings reorg §5,
                 // M3): the pane is called "Video & Audio", and the tuning lived in
                 // the pane that plays the title rather than the one that configures
                 // it. Rows and their order are unchanged.
-                SettingsSectionHeader("Audio", first = true)
+                SettingsSectionHeader(stringResource(R.string.settings_section_audio), first = true)
 
                 Text(
                     text = stringResource(R.string.settings_audio_decoder),
@@ -5013,9 +5377,9 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        "Device decoders only",
-                        "Prefer device decoders",
-                        "Prefer app decoders (FFmpeg)"
+                        stringResource(R.string.settings_audio_decoder_device_only),
+                        stringResource(R.string.settings_audio_decoder_prefer_device),
+                        stringResource(R.string.settings_audio_decoder_prefer_app)
                     ).forEachIndexed { index, label ->
                         SettingsPillCard(onClick = {
                             audioDecoder = index
@@ -5033,7 +5397,7 @@ fun SettingsScreen(
                         AppPreferences.AUDIO_DECODER_PREFER_DEVICE ->
                             stringResource(R.string.settings_hardware_when_available_falls_back_to_ffmpeg)
                         AppPreferences.AUDIO_DECODER_PREFER_APP ->
-                            "FFmpeg audio first — decodes DTS/TrueHD to PCM. Best format support but higher CPU usage."
+                            stringResource(R.string.settings_audio_ffmpeg_first_desc)
                         else -> ""
                     },
                     color = KBTextLo,
@@ -5050,9 +5414,7 @@ fun SettingsScreen(
                         PlayerAudioTuning.AUDIO_OUTPUT_DECODE ->
                             stringResource(R.string.settings_always_decode_in_the_app_to_pcm)
                         else ->
-                            "Decode automatically when Downmix, Dialogue boost or Volume boost " +
-                                "is in use (so they apply), otherwise pass the original format " +
-                                "to your receiver. Recommended."
+                            stringResource(R.string.settings_audio_output_auto_desc)
                     },
                     options = PlayerAudioTuning.AUDIO_OUTPUT_OPTIONS,
                     selected = audioOutput,
@@ -5072,9 +5434,7 @@ fun SettingsScreen(
                         PlayerAudioTuning.DOWNMIX_SURROUND ->
                             stringResource(R.string.settings_keep_5_1_7_1_folds_into)
                         else ->
-                            "Fold multichannel down to what this device can carry — stereo on a TV's " +
-                                "own speakers, 5.1 kept on an AVR — lifting the center channel as it " +
-                                "folds."
+                            stringResource(R.string.settings_audio_downmix_auto_desc)
                     },
                     options = PlayerAudioTuning.DOWNMIX_OPTIONS,
                     selected = audioDownmix,
@@ -5138,9 +5498,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall
                 )
 
+                        }
+                    }
+                    item(key = "video-buffering") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Spacer(modifier = Modifier.height(14.dp))
 
-                SettingsSectionHeader("Buffering & Playback")
+                SettingsSectionHeader(stringResource(R.string.settings_section_buffering_playback))
 
                 Text(
                     text = stringResource(R.string.settings_network_buffer),
@@ -5272,9 +5636,13 @@ fun SettingsScreen(
                     }
                 }
 
+                        }
+                    }
+                    item(key = "video-picture") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Spacer(modifier = Modifier.height(if (isFireTv) 0.dp else 10.dp))
 
-                SettingsSectionHeader("Picture")
+                SettingsSectionHeader(stringResource(R.string.settings_section_picture))
 
                 Text(
                     text = stringResource(R.string.settings_default_aspect_ratio),
@@ -5294,10 +5662,13 @@ fun SettingsScreen(
                         }
                     }
                 }
+                        }
+                    }
+                }
                 }
 
                 if (selectedPane == SettingsPane.LANGUAGE) {
-                SettingsSectionHeader("App Language", first = true)
+                SettingsSectionHeader(stringResource(R.string.settings_section_app_language), first = true)
                 NavigationRow(
                     label = stringResource(R.string.settings_app_language),
                     description = AppLanguage.label(appLanguage) + " · " +
@@ -5320,7 +5691,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                SettingsSectionHeader("Region")
+                SettingsSectionHeader(stringResource(R.string.settings_section_region))
                 NavigationRow(
                     label = stringResource(R.string.settings_region),
                     description = AppRegion.label(appRegion) + " · " +
@@ -5340,7 +5711,7 @@ fun SettingsScreen(
                 // section headed AUDIO (decoder, output, downmix, boost), and two
                 // identically-headed sections in different panes is a search
                 // result that cannot be told apart from the heading alone.
-                SettingsSectionHeader("Audio Language")
+                SettingsSectionHeader(stringResource(R.string.settings_section_audio_language))
 
                 Text(
                     text = stringResource(R.string.settings_preferred_audio_language),
@@ -5359,6 +5730,16 @@ fun SettingsScreen(
                         AppPreferences.setPreferredAudioLanguage(context, code)
                     }
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                ToggleRow(
+                    label = stringResource(R.string.settings_prefer_descriptive_audio),
+                    description = stringResource(R.string.settings_prefer_descriptive_audio_desc),
+                    checked = preferDescriptiveAudio,
+                    onToggle = {
+                        preferDescriptiveAudio = it
+                        AppPreferences.setPreferDescriptiveAudio(context, it)
+                    }
+                )
 
                 // The subtitle language row left this pane for Subtitles
                 // (settings reorg §6.1, §7.1, M1): this pane is audio only now,
@@ -5366,10 +5747,26 @@ fun SettingsScreen(
                 }
 
                 if (selectedPane == SettingsPane.SUBTITLES) {
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            rememberSettingsListGlide(
+                                state = listState,
+                                rows = LocalGlideRowRegistry.current
+                            )
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "subtitles-language") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // New first section (settings reorg §7.1): the language came over
                 // from Language and auto-fetch from Integrations, so the pane opens
                 // with "what to show and where to get it" before how it is drawn.
-                SettingsSectionHeader("Language & Fetching", first = true)
+                SettingsSectionHeader(stringResource(R.string.settings_section_language_fetching), first = true)
 
                 Text(
                     text = stringResource(R.string.settings_preferred_subtitle_language),
@@ -5404,7 +5801,11 @@ fun SettingsScreen(
                     }
                 )
 
-                SettingsSectionHeader("Behavior")
+                        }
+                    }
+                    item(key = "subtitles-behavior") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSectionHeader(stringResource(R.string.settings_section_behavior))
 
                 Text(
                     text = stringResource(R.string.settings_mode),
@@ -5461,9 +5862,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall
                 )
 
+                        }
+                    }
+                    item(key = "subtitles-appearance") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Spacer(modifier = Modifier.height(8.dp))
 
-                SettingsSectionHeader("Appearance")
+                SettingsSectionHeader(stringResource(R.string.settings_section_appearance))
 
                 Text(
                     text = stringResource(R.string.settings_default_size),
@@ -5532,7 +5937,9 @@ fun SettingsScreen(
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
-
+                        }
+                    }
+                }
                 }
 
                 if (selectedPane == SettingsPane.SYNC) {
@@ -5541,7 +5948,7 @@ fun SettingsScreen(
                     // CALL moved: SyncSection's fields, credentialsValid rule,
                     // busy/error state, signed-in block and kids-profile hiding are
                     // unchanged.
-                    SettingsSectionHeader("Account", first = true)
+                    SettingsSectionHeader(stringResource(R.string.settings_section_account), first = true)
 
                     com.kennyb1201.kbstream.ui.settings.SyncSection()
 
@@ -5728,6 +6135,8 @@ fun SettingsScreen(
         SetupFromDeviceDialog(onDismiss = { showSetupTransfer = false })
     }
 
+    SettingsKidsGateHost(settingsKidsGate)
+
     if (showBackupExportDialog) {
         BackupExportDialog(
             onDismiss = { showBackupExportDialog = false },
@@ -5757,7 +6166,8 @@ fun SettingsScreen(
             onSubmit = { passphrase ->
                 val uri = importPassphraseUri
                 if (uri != null) applyImport(uri, passphrase)
-            }
+            },
+            busy = backupBusy
         )
     }
 
@@ -5775,7 +6185,8 @@ fun SettingsScreen(
                 importConflict = null
                 importPassphraseUsed = null
                 if (uri != null) applyImport(uri, passphrase, acceptMismatch = true)
-            }
+            },
+            busy = backupBusy
         )
     }
 
@@ -5867,12 +6278,13 @@ private fun SettingsNavRail(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     searchFocus: FocusRequester,
+    entryFocus: FocusRequester,
     onPickResult: (SettingSearchEntry) -> Unit,
     onEnterPane: (SettingsPane) -> Boolean
 ) {
     // TV entry point: focus lands on the first rail item once. Selecting a
     // pane must NOT move focus — the user stays on the rail to keep browsing.
-    val firstItemFocus = remember { FocusRequester() }
+    val firstItemFocus = entryFocus
     LaunchedEffect(Unit) {
         firstItemFocus.requestFocus()
     }
@@ -5927,12 +6339,19 @@ private fun SettingsNavRail(
             // Kids Mode's "Lock add-ons" removes the Integrations pane's Add-ons
             // row (the same lock the pane checks), so the index has to be asked
             // with it in hand rather than returning a result that jumps nowhere.
-            val kidsAddonLock = com.kennyb1201.kbstream.data.sync.ProfileManager
+            val profile = com.kennyb1201.kbstream.data.sync.ProfileManager
                 .activeProfile.collectAsStateWithLifecycle().value
-                ?.let { it.kidsMaxAge != null && it.kidsHideAddons } == true
+            val kidsAddonLock = profile?.let { it.kidsMaxAge != null && it.kidsHideAddons } == true
+            val syncKeysAvailable = profile?.kidsMaxAge == null &&
+                SupabaseSync.authState.collectAsStateWithLifecycle().value is
+                SupabaseSync.AuthState.SignedIn
             SettingsSearchResults(
-                results = remember(searchQuery, kidsAddonLock) {
-                    SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock)
+                results = remember(searchQuery, kidsAddonLock, syncKeysAvailable) {
+                    SettingsSearchIndex.search(
+                        searchQuery,
+                        kidsAddonLock = kidsAddonLock,
+                        syncKeysAvailable = syncKeysAvailable
+                    )
                 },
                 onPick = onPickResult
             )
@@ -5952,7 +6371,7 @@ private fun SettingsNavRail(
                     // Title case, not tracked capitals: a group heading is a
                     // quiet caption over its rows, and shouting it was half of
                     // what made this screen read as not-a-real-settings screen.
-                    text = pane.group.label,
+                    text = settingsGroupLabel(pane.group),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 2.dp)
@@ -5964,6 +6383,10 @@ private fun SettingsNavRail(
                 shape = KBShapeRow,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused) SettingsPlaceMemory.focusInPane = false
+                    }
+                    .semantics { this.selected = selectedHere }
                     .then(
                         // The top row is where the TV entry focus lands; every
                         // other row is one D-pad press away.
@@ -6033,7 +6456,7 @@ private fun SettingsNavRail(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = pane.label,
+                            text = settingsPaneLabel(pane),
                             color = if (selectedHere) KBAccent else KBTextHi,
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.padding(start = 12.dp)
@@ -6125,10 +6548,11 @@ private fun SettingsContentHost(
     // What the pane holds, in the same words the rail used to sell it: the
     // pane then reads as a continuation of the rail rather than a new page.
     blurb: String,
-    // False for the one pane that is itself a lazy scroll container (Hidden
-    // Titles). A verticalScroll hands its content an unbounded height, and a
-    // LazyColumn measured against that throws, so that pane scrolls itself
-    // and this host only lays it out.
+    // False for panes that are themselves lazy scroll containers (for example
+    // Hidden Titles, Integrations, Playback, Interface, Data, Video and
+    // Subtitles). A verticalScroll hands its content an unbounded height, and a
+    // LazyColumn measured against that throws, so those panes scroll themselves
+    // and this host only lays them out.
     scrollable: Boolean = true,
     // The row a search jump is flashing, so the pane's rows can highlight it
     // without every call site being handed the state (see LocalFlashingSetting).
@@ -6137,9 +6561,9 @@ private fun SettingsContentHost(
 ) {
     // No focus stealing here: switching panes keeps focus on the rail.
     val scroll = rememberScrollState()
-    // The pane's own scroll (F6, 2026-12-04). On the lazy panes (Integrations,
-    // Hidden, Rated) this state never moves, so the meter simply opens no
-    // session there; on the column panes it is the whole gesture.
+    // The pane's own scroll (F6, 2026-12-04). On the lazy panes this state
+    // never moves, so the meter simply opens no session there; on the column
+    // panes it is the whole gesture.
     TrackScrollFrames(label = "settings", state = scroll)
     LaunchedEffect(title) {
         scroll.scrollTo(0)
@@ -6264,7 +6688,7 @@ private fun SettingsSearchResults(
         if (entry.pane != drawnPane) {
             drawnPane = entry.pane
             Text(
-                text = entry.pane.label,
+                text = settingsPaneLabel(entry.pane),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 2.dp)
@@ -6292,7 +6716,7 @@ private fun SettingsSearchResults(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = entry.pane.label,
+                    text = settingsPaneLabel(entry.pane),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 8.dp)
@@ -6559,9 +6983,7 @@ private fun AboutSection(
                 com.kennyb1201.kbstream.BuildConfig.DEBUG ->
                     stringResource(R.string.settings_this_is_a_debug_build_installed_alongside)
                 else ->
-                    "Updates are published with every build. Check manually above — " +
-                        "KBStream also checks on launch every 12 hours and installs " +
-                        "without leaving the app."
+                    stringResource(R.string.settings_about_updates_build_footnote)
             },
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
@@ -6772,9 +7194,16 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
 
     val account = when (val state = authState) {
         is com.kennyb1201.kbstream.data.sync.SupabaseSync.AuthState.SignedIn -> state.email
-        is com.kennyb1201.kbstream.data.sync.SupabaseSync.AuthState.SigningIn -> "signing in…"
+        is com.kennyb1201.kbstream.data.sync.SupabaseSync.AuthState.SigningIn ->
+            stringResource(R.string.settings_sync_signing_in)
         is com.kennyb1201.kbstream.data.sync.SupabaseSync.AuthState.Error -> state.message
-        else -> "signed out"
+        else -> stringResource(R.string.settings_sync_signed_out)
+    }
+    val profileName = activeProfile?.name ?: stringResource(R.string.settings_sync_no_profile)
+    val profileLine = if (profiles.size > 1) {
+        stringResource(R.string.settings_sync_profile_with_count, profileName, profiles.size)
+    } else {
+        profileName
     }
 
     Column(modifier = modifier) {
@@ -6792,35 +7221,41 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                 .border(1.dp, KBHairline, KBShapePanel)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-        SyncStatRow("ACCOUNT", account)
+        SyncStatRow(stringResource(R.string.settings_sync_account), account)
         SyncStatRow(
-            "PROFILE",
-            (activeProfile?.name ?: "none") +
-                (if (profiles.size > 1) " (${profiles.size} profiles)" else "")
+            stringResource(R.string.settings_sync_profile),
+            profileLine
         )
-        SyncStatRow("LAST PULL", syncRelativeTime(lastPull))
-        SyncStatRow("LAST PUSH", syncRelativeTime(lastPush))
+        SyncStatRow(stringResource(R.string.settings_sync_last_pull), syncRelativeTime(lastPull))
+        SyncStatRow(stringResource(R.string.settings_sync_last_push), syncRelativeTime(lastPush))
         // The automatic push's two halves, under the number that says it never
         // happened (spec 2026-11-14, F3). Both are durable: after a force-stop
         // and reopen they still answer, which is when a viewer looks.
-        SyncStatRow("BACKFILL", sync.backfillDiagnostics(context))
-        SyncStatRow("FLUSH LOOP", sync.flushLoopDiagnostics(context))
+        SyncStatRow(stringResource(R.string.settings_sync_backfill), sync.backfillDiagnostics(context))
+        SyncStatRow(stringResource(R.string.settings_sync_flush_loop), sync.flushLoopDiagnostics(context))
         SyncStatRow(
-            "PENDING UPLOADS",
-            if (pendingUploads == 0) "none — everything uploaded" else "$pendingUploads row(s)"
+            stringResource(R.string.settings_sync_pending_uploads),
+            if (pendingUploads == 0) {
+                stringResource(R.string.settings_sync_none_everything_uploaded)
+            } else {
+                stringResource(R.string.settings_sync_pending_rows, pendingUploads)
+            }
         )
-        SyncStatRow("REALTIME", "$realtime ($channels channel(s))")
-        SyncStatRow("LOCAL DATA", localRows ?: "reading…")
-        SyncStatRow("CLEANUP", sync.poisonSweepStatus(context))
         SyncStatRow(
-            "TOKEN STORE",
-            com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
+            stringResource(R.string.settings_sync_realtime),
+            stringResource(R.string.settings_sync_realtime_status, realtime, channels)
         )
-        // F9: which encryption the saved sign-ins actually got. "encrypted" is
+        SyncStatRow(
+            stringResource(R.string.settings_sync_local_data),
+            localRows ?: stringResource(R.string.settings_sync_reading)
+        )
+        SyncStatRow(stringResource(R.string.settings_sync_cleanup), sync.poisonSweepStatus(context))
+        // F9: which encryption the saved sign-ins actually got; one TOKEN STORE
+        // door, not two rows carrying the same answer. "encrypted" is
         // the normal answer; anything else is said out loud here and below, not
         // just in a log line nobody reads.
         val tokenStore = com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
-        SyncStatRow("TOKEN STORE", tokenStore)
+        SyncStatRow(stringResource(R.string.settings_sync_token_store), tokenStore)
         if (com.kennyb1201.kbstream.data.security.SecureTokenStore.isFallingBack()) {
             // The two fallbacks are not the same promise any more (2026-12-12):
             // the plain file keeps the sign-in across a restart, memory only does
@@ -6882,7 +7317,9 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                             else -> KBAccent
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
             }
@@ -6893,8 +7330,11 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
         // not sit behind a two-tap row that deletes progress.
         val diagnosticsScope = rememberCoroutineScope()
         var diagnosticsStatus by remember { mutableStateOf<String?>(null) }
+        var diagnosticsBusy by remember { mutableStateOf(false) }
         KBCard(
             onClick = {
+                if (diagnosticsBusy) return@KBCard
+                diagnosticsBusy = true
                 diagnosticsScope.launch {
                     runCatchingCancellable {
                         // One press, one path (spec 2026-11-12): build, write the
@@ -6906,6 +7346,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                     }.onFailure {
                         diagnosticsStatus = "failed: ${it.message}"
                     }
+                    diagnosticsBusy = false
                 }
             },
             shape = KBShapeRow,
@@ -6924,12 +7365,10 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                 )
                 Text(
                     text = diagnosticsStatus
-                        ?: "Build, device, account, sync health, pending uploads " +
-                        "and this session's caught errors — copied to the clipboard, " +
-                        "written to logcat (tag DIAGNOSTICS), and saved to a file in " +
-                        "this app's diagnostics folder.",
+                        ?: stringResource(R.string.settings_diagnostics_caption),
                     color = KBTextLo,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
         }
@@ -7026,7 +7465,8 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                             ?: stringResource(R.string.settings_removes_the_started_but_unfinished_eye_badges)
                     },
                     color = KBTextLo,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
         }
@@ -8138,12 +8578,30 @@ internal fun AppLanguagePickerPanel(
                             else Modifier
                         )
                 ) {
-                    KBChoiceChip(
-                        label = label,
-                        selected = code == selected,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = KBShapeRow
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        KBChoiceChip(
+                            label = label,
+                            selected = code == selected,
+                            modifier = Modifier.weight(1f),
+                            shape = KBShapeRow
+                        )
+                        Text(
+                            text = stringResource(
+                                if (AppLanguage.uiCoverage(code) == AppLanguage.UiCoverage.FULL) {
+                                    R.string.settings_app_language_coverage_full
+                                } else {
+                                    R.string.settings_app_language_coverage_fallback
+                                }
+                            ),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
                 }
             }
         }
@@ -8584,7 +9042,7 @@ private fun AccentColorGrid(
         // neutral one until the viewer types a value.
         KBCard(onClick = { onSelect(CUSTOM_ACCENT_INDEX) }) {
             AccentSwatch(
-                name = "Custom",
+                name = stringResource(R.string.settings_accent_custom),
                 color = customColor ?: KBTextLo,
                 selected = selectedIndex == CUSTOM_ACCENT_INDEX
             )
@@ -8689,7 +9147,8 @@ private fun SettingsRowContent(
             Text(
                 text = description,
                 color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.6f)
             )
         }
         trailing()
@@ -8711,7 +9170,9 @@ private fun KeyRefusalLine(refusal: String?) {
             text = refusal,
             color = KBDangerHi,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 5.dp)
+            modifier = Modifier
+                .padding(top = 5.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
     }
 }
@@ -8810,7 +9271,9 @@ internal fun TvdbKeyFieldCard(
                     text = note,
                     color = if (statusWarning) KBTextLo else KBAccent,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 5.dp)
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             if (appKeyLine != null) {
@@ -8818,7 +9281,9 @@ internal fun TvdbKeyFieldCard(
                     text = appKeyLine,
                     color = if (appKeyWorking) KBAccent else KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 5.dp)
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             if (refusal != null) {
@@ -8826,7 +9291,9 @@ internal fun TvdbKeyFieldCard(
                     text = refusal,
                     color = KBDangerHi,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 5.dp)
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
         }
@@ -8862,21 +9329,45 @@ private fun ToggleRow(
      * bound by its own [label], so every existing call site became searchable
      * without being touched.
      */
-    searchLabel: String? = null
+    searchLabel: String? = null,
+    /** C3: stable row key; preferred over the displayed label when supplied. */
+    searchKey: String? = null
 ) {
     val displayChecked = checkedOverride ?: checked
-    val searchEntry = if (searchLabel != null) {
+    val searchEntry = if (searchKey != null) {
+        SettingsSearchIndex.entryFor(searchKey)
+    } else if (searchLabel != null) {
         SettingsSearchIndex.entryForLabel(searchLabel)
     } else {
         SettingsSearchIndex.entryForLabel(label)
     }
     val flashing = isFlashingSetting(searchEntry)
+    val kidsGate = LocalSettingsKidsGate.current
     KBCard(
-        onClick = { if (enabled) onToggle(!checked) },
+        onClick = {
+            if (enabled) {
+                kidsGate?.gate(searchEntry?.key) { onToggle(!checked) } ?: onToggle(!checked)
+            }
+        },
         shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
             .searchAnchor(searchEntry)
+            .then(
+                if (searchEntry != null) {
+                    Modifier.focusRequester(searchEntry.focusRequester)
+                } else {
+                    Modifier
+                }
+            )
+            .onFocusChanged { state ->
+                if (state.isFocused) SettingsPlaceMemory.noteFocus(searchEntry?.key ?: searchKey)
+            }
+            .semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(displayChecked)
+                if (!enabled) disabled()
+            }
     ) {
         SettingsRowContent(
             label = label,
@@ -9008,17 +9499,26 @@ private fun NavigationRow(
      * without being touched.
      */
     searchLabel: String? = null,
+    /** C3: stable row key; preferred over the displayed label when supplied. */
+    searchKey: String? = null,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null
 ) {
-    val searchEntry = if (searchLabel != null) {
+    val searchEntry = if (searchKey != null) {
+        SettingsSearchIndex.entryFor(searchKey)
+    } else if (searchLabel != null) {
         SettingsSearchIndex.entryForLabel(searchLabel)
     } else {
         SettingsSearchIndex.entryForLabel(label)
     }
     val flashing = isFlashingSetting(searchEntry)
+    val kidsGate = LocalSettingsKidsGate.current
     KBCard(
-        onClick = { if (enabled) onClick() },
+        onClick = {
+            if (enabled) {
+                kidsGate?.gate(searchEntry?.key) { onClick() } ?: onClick()
+            }
+        },
         shape = KBShapeRow,
         modifier = Modifier
             .fillMaxWidth()
@@ -9027,6 +9527,17 @@ private fun NavigationRow(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             .searchAnchor(searchEntry)
+            .then(
+                if (searchEntry != null) {
+                    Modifier.focusRequester(searchEntry.focusRequester)
+                } else {
+                    Modifier
+                }
+            )
+            .onFocusChanged { state ->
+                if (state.isFocused) SettingsPlaceMemory.noteFocus(searchEntry?.key ?: searchKey)
+            }
+            .semantics { if (!enabled) disabled() }
     ) {
         // Same rhythm as ToggleRow: one row primitive, one shape, one padding.
         // It used to sit at 16/14 on KBShapeChip, which made the two halves of
@@ -9220,23 +9731,6 @@ internal enum class RatedFilter(val label: String) {
  * which is the same fact as an empty list, and it names the two places a signal
  * is made (a title's page, and a poster menu) rather than inventing a third.
  */
-internal const val RATED_EMPTY_TEXT =
-    "Nothing rated yet. Like or dislike a title from its page or a poster menu " +
-        "and it shows up here."
-
-/**
- * What clear-all destroys, stated before the press that does it - the row's
- * description while the footer is armed.
- *
- * It names the two things the viewer cannot see from here: the scope (this
- * profile, this device) and the cost (the steering the blend derived from these
- * signals goes with them, until they are rated again).
- */
-internal const val RATED_CLEAR_DESCRIPTION =
-    "Removes every like and dislike for this profile, on this device only. " +
-        "Re-rating is one press per title, and anything the recommendations " +
-        "learned from these ratings is lost until then."
-
 /**
  * A rated row's one meta line: type, verdict, and when it was signalled.
  *
@@ -9246,16 +9740,19 @@ internal const val RATED_CLEAR_DESCRIPTION =
  * viewer never pressed - and the row then draws no thumb glyph at all, exactly
  * as Detail draws none for a rating that is neither a like nor a dislike.
  */
+@Composable
 internal fun ratedMetaLine(entry: TasteSignals.Entry): String {
     val type = if (HiddenTitles.normalizedType(entry.mediaType) == "series") {
-        "Series"
+        stringResource(R.string.settings_series_2)
     } else {
-        "Movie"
+        stringResource(R.string.settings_movie)
     }
     val verdict = when (TasteSignals.effectiveSignal(entry)) {
-        TasteSignals.LIKE -> "Liked"
-        TasteSignals.DISLIKE -> "Disliked"
-        else -> entry.rating?.let { rating -> "Rated $rating/10" } ?: "Rated"
+        TasteSignals.LIKE -> stringResource(R.string.rating_caption_liked)
+        TasteSignals.DISLIKE -> stringResource(R.string.rating_caption_disliked)
+        else -> entry.rating?.let { rating ->
+            stringResource(R.string.poster_rated_score, rating.toInt())
+        } ?: stringResource(R.string.rating_caption_rated)
     }
     return "$type · $verdict · ${syncRelativeTime(entry.updatedAt)}"
 }
@@ -9379,7 +9876,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
 
     if (shown.isEmpty()) {
         Text(
-            text = RATED_EMPTY_TEXT,
+            text = stringResource(R.string.settings_ratings_empty),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -9500,10 +9997,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         val cleared = TasteSignals.clearAll(context)
                         clearStatus = when {
                             cleared == TasteSignals.CLEAR_ALL_REFUSED ->
-                                "couldn't read the stored ratings - nothing was cleared"
-                            cleared == 0 -> "nothing to clear"
-                            cleared == 1 -> "cleared 1 rating"
-                            else -> "cleared $cleared ratings"
+                                context.getString(R.string.settings_ratings_read_failed)
+                            cleared == 0 ->
+                                context.getString(R.string.settings_ratings_nothing_to_clear)
+                            cleared == 1 ->
+                                context.getString(R.string.settings_ratings_cleared_one)
+                            else -> context.getString(
+                                R.string.settings_ratings_cleared_many,
+                                cleared
+                            )
                         }
                     } else {
                         armed = true
@@ -9530,11 +10032,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                     )
                     Text(
                         text = if (armed) {
-                            RATED_CLEAR_DESCRIPTION
+                            stringResource(R.string.settings_ratings_clear_description)
                         } else {
                             clearStatus?.let { outcome ->
                                 stringResource(R.string.settings_last_run, outcome)
-                            } ?: RATED_CLEAR_DESCRIPTION
+                            } ?: stringResource(R.string.settings_ratings_clear_description)
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall

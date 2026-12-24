@@ -218,8 +218,8 @@ class AddonsScreenMobileContractTest {
         assertTrue("remove must raise a confirmation", confirm >= 0)
         val block = mobile.substring(confirm, mobile.length.coerceAtMost(confirm + 500))
         assertTrue(
-            "the confirmation is what calls removeAddon",
-            block.contains("viewModel.removeAddon(addon.id)")
+            "the confirmation removes by exact manifest URL",
+            block.contains("viewModel.removeAddonAtManifest(addon.manifestUrl)")
         )
         assertTrue(
             "the sheet's REMOVE opens the confirmation instead of deleting",

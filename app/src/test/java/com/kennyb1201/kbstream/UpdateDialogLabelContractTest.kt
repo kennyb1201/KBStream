@@ -118,11 +118,11 @@ class UpdateDialogLabelContractTest {
         // The point of F1a: one change covers both buttons.
         assertTrue(
             "INSTALL NOW: $offer",
-            offer.contains("UpdateDialogButton(\"INSTALL NOW\", KBAccent, bold = true)")
+            offer.contains("UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccent, bold = true)")
         )
         assertTrue(
             "LATER: $offer",
-            offer.contains("UpdateDialogButton(\"LATER\", KBTextHi)")
+            offer.contains("UpdateDialogButton(stringResource(R.string.update_button_later), KBTextHi)")
         )
         assertEquals(
             "and nothing in the offer draws a label outside that composable",
@@ -191,8 +191,8 @@ class UpdateDialogLabelContractTest {
         )
         assertTrue(
             "INSTALL NOW and LATER are the two plates in both form factors: $row",
-            row.contains("UpdateDialogButton(\"INSTALL NOW\"") &&
-                row.contains("UpdateDialogButton(\"LATER\"")
+            row.contains("UpdateDialogButton(stringResource(R.string.update_button_install_now)") &&
+                row.contains("UpdateDialogButton(stringResource(R.string.update_button_later)")
         )
     }
 
@@ -215,7 +215,7 @@ class UpdateDialogLabelContractTest {
         // LATER's plate and find its dismissPopup.
         val installPlate = row.substring(
             row.indexOf("DialogPlate("),
-            row.indexOf("UpdateDialogButton(\"INSTALL NOW\"")
+            row.indexOf("UpdateDialogButton(stringResource(R.string.update_button_install_now)")
         )
         assertTrue(
             "and still declines to record a dismissal, so a failed install " +
@@ -225,24 +225,21 @@ class UpdateDialogLabelContractTest {
     }
 
     @Test
-    fun `the downloading phase is untouched`() {
-        // F3a: the progress phase has one button and no row to split.
+    fun `the downloading phase offers cancel without trapping the viewer`() {
+        // G7: the phase keeps its progress bar and footnote, and gains one
+        // CANCEL plate so a slow download is never a dead end.
         assertTrue(
             "Downloading still shows its progress bar: $downloading",
             downloading.contains("UpdateProgressBar(")
         )
         assertTrue(
-            "and still offers no button of its own - the plates this request " +
-                "touched belong to the Offer phase: $downloading",
+            "and still keeps its footnote: $downloading",
             downloading.contains("UpdateDialogFootnote(")
         )
-        assertFalse(
-            "no weights or width claims leaked into it: $downloading",
-            downloading.contains("weight(1f)") || downloading.contains("fillMaxWidth()")
-        )
-        assertFalse(
-            "and no plate either: $downloading",
-            downloading.contains("DialogPlate(")
+        assertTrue(
+            "and offers CANCEL during the download: $downloading",
+            downloading.contains("AppUpdater.cancelDownload(context)") &&
+                downloading.contains("DialogPlate(")
         )
     }
 

@@ -243,8 +243,6 @@ fun LandscapeCard(
                             id = spotlightId,
                             type = spotlightType,
                             stillUrl = backdropUrl,
-                            isWatched = isWatched,
-                            isPartiallyWatched = isPartiallyWatched,
                             airDate = airDate,
                             bounds = spotlightBounds.rect
                         )

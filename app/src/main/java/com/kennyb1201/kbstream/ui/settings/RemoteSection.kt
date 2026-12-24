@@ -11,10 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,7 +24,6 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.remote.RemoteControlRuntime
 import com.kennyb1201.kbstream.data.remote.RemotePairings
-import com.kennyb1201.kbstream.data.remote.RemotePhone
 import com.kennyb1201.kbstream.data.remote.RemoteRules
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -50,22 +48,20 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun RemoteSection() {
     val context = LocalContext.current
-    var pin by remember { mutableStateOf<String?>(null) }
-    var phones by remember { mutableStateOf<List<RemotePhone>>(emptyList()) }
+    // H6: event/flow-driven instead of a 2s main-thread poll. The PIN flow
+    // fires when a phone consumes a code; a single delay fires at its expiry.
+    val currentPin by RemotePairings.pinFlow.collectAsState()
+    val phoneRevision by RemotePairings.phonesRevisionFlow.collectAsState()
+    val serving by RemoteControlRuntime.serving.collectAsState()
+    val pin = currentPin?.value
+    val phones = remember(phoneRevision, context) { RemotePairings.phones(context) }
 
-    // The PIN is minted when this row is looked at (five minutes from then), and
-    // refreshed as it expires, so a code on screen is always one that works. A
-    // phone asking to pair while the row is closed mints one too - this ticker
-    // then picks it up on the next look.
-    LaunchedEffect(context) {
-        while (true) {
-            pin = RemotePairings.livePin() ?: RemotePairings.ensurePin()
-            // phones() builds a fresh list every tick. Assigning it regardless
-            // recomposed the section every 2s even when the pairing set had not
-            // changed; State's structural equality now skips that no-op write.
-            val freshPhones = RemotePairings.phones(context)
-            if (phones != freshPhones) phones = freshPhones
-            delay(2_000)
+    LaunchedEffect(context, currentPin) {
+        if (currentPin == null) {
+            RemotePairings.ensurePin()
+        } else {
+            delay(RemotePairings.pinRemainingMs())
+            RemotePairings.ensurePin()
         }
     }
 
@@ -86,7 +82,7 @@ internal fun RemoteSection() {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = if (RemoteControlRuntime.isServing) {
+                    text = if (serving) {
                         stringResource(R.string.remote_tv_discoverable)
                     } else {
                         stringResource(R.string.remote_tv_no_network)

@@ -19,7 +19,7 @@ internal data class GuideCacheValidators(
 /**
  * Remembers, per guide URL, what the server said the file was last time.
  *
- * A guide is 10-100 MB and a refresh runs every 6h whether or not anything
+ * A guide routinely runs to a few hundred MB decompressed and a refresh runs every 6h whether or not anything
  * changed, so the download is the expensive half of the refresh. These two
  * strings are what turn that into a `304 Not Modified` with no body at all.
  *

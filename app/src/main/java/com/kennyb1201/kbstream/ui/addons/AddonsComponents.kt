@@ -544,14 +544,38 @@ internal fun AddonDetails(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold
         )
-        Text(
-            text = addon.manifestUrl,
-            color = KBTextHi,
-            style = MaterialTheme.typography.bodySmall,
+        ManifestUrlBlock(
+            url = addon.manifestUrl,
             modifier = Modifier.padding(top = 4.dp)
         )
     }
 }
+}
+
+/**
+ * B6: a manifest URL can embed credentials, so it is masked until the viewer
+ * explicitly reveals it.
+ */
+internal fun maskManifestUrl(url: String): String {
+    val scheme = url.substringBefore("://", "")
+    return if (scheme.isNotEmpty()) "$scheme://••••••••" else "••••••••"
+}
+
+@Composable
+internal fun ManifestUrlBlock(url: String, modifier: Modifier = Modifier) {
+    var revealed by remember { mutableStateOf(false) }
+    Column(modifier = modifier) {
+        Text(
+            text = if (revealed) url else maskManifestUrl(url),
+            color = KBTextHi,
+            style = MaterialTheme.typography.bodySmall
+        )
+        KBButton(
+            label = stringResource(if (revealed) R.string.guide_hide else R.string.settings_show),
+            modifier = Modifier.padding(top = 4.dp),
+            onClick = { revealed = !revealed }
+        )
+    }
 }
 
 @Composable

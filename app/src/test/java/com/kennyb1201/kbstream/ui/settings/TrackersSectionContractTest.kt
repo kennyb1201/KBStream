@@ -32,9 +32,9 @@ class TrackersSectionContractTest {
     @Test
     fun `the tv pane puts Trackers between Profiles & Accounts and API Keys`() {
         // No closing paren on the first one: that section carries `first = true`.
-        val profiles = tv.indexOf("SettingsSectionHeader(\"Profiles & Accounts\"")
-        val trackers = tv.indexOf("SettingsSectionHeader(\"Trackers\")")
-        val keys = tv.indexOf("SettingsSectionHeader(\"API Keys\")")
+        val profiles = tv.indexOf("R.string.settings_section_profiles_accounts")
+        val trackers = tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_trackers))")
+        val keys = tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))")
 
         assertTrue("all three sections must exist", profiles >= 0 && trackers >= 0 && keys >= 0)
         assertTrue("Trackers follows Profiles & Accounts", trackers > profiles)
@@ -43,8 +43,8 @@ class TrackersSectionContractTest {
 
     @Test
     fun `the tv Trackers section holds Simkl, Trakt and Resume Source in order`() {
-        val trackers = tv.indexOf("SettingsSectionHeader(\"Trackers\")")
-        val keys = tv.indexOf("SettingsSectionHeader(\"API Keys\")")
+        val trackers = tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_trackers))")
+        val keys = tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))")
         // The two labels name the connected account since spec 2026-11-14 (F1),
         // so the anchor is the label builder, not a bare string literal.
         val simkl = tv.indexOf("connectedAsLabel(\"Simkl\", simklAccount)")
@@ -73,7 +73,7 @@ class TrackersSectionContractTest {
 
     @Test
     fun `the tv MDBList card moved into API Keys intact, focus hook and kids rule included`() {
-        val keys = tv.indexOf("SettingsSectionHeader(\"API Keys\")")
+        val keys = tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))")
         val cardStart = tv.indexOf("// MDBList API key: mdblist.com key enables the critic ratings")
         val cardEnd = tv.indexOf("// ── OMDB KEY (awards on the detail screen)")
         assertTrue("the card and the OMDb block must both exist", cardStart > keys && cardEnd > cardStart)
@@ -115,14 +115,14 @@ class TrackersSectionContractTest {
         // a kids profile, so nothing between the row and the next section may
         // be a kidsKeysHidden/keysHidden wrapper.
         val tvRow = tv.indexOf("ResumeAuthorityRow(")
-        val tvAfter = tv.substring(tvRow, tv.indexOf("SettingsSectionHeader(\"API Keys\")", tvRow))
+        val tvAfter = tv.substring(tvRow, tv.indexOf("SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))", tvRow))
         assertFalse(
             "TV: the resume row must not sit behind the API Keys kids guard: $tvAfter",
             tvAfter.contains("kidsKeysHidden")
         )
 
-        val trackers = mobile.indexOf("SettingsSectionMobile(\"Trackers\")")
-        val keys = mobile.indexOf("SettingsSectionMobile(\"API Keys\")")
+        val trackers = mobile.indexOf("SettingsSectionMobile(stringResource(R.string.settings_section_trackers))")
+        val keys = mobile.indexOf("SettingsSectionMobile(stringResource(R.string.settings_section_api_keys))")
         val mobileTail = mobile.substring(trackers, keys)
         assertFalse(
             "phone: the resume row must not sit behind a keys-hidden branch: $mobileTail",
@@ -139,9 +139,9 @@ class TrackersSectionContractTest {
     @Test
     fun `the mobile pane mirrors the structure`() {
         // No closing paren: the first section carries `first = true`.
-        val profiles = mobile.indexOf("SettingsSectionMobile(\"Profiles & Accounts\"")
-        val trackers = mobile.indexOf("SettingsSectionMobile(\"Trackers\")")
-        val keys = mobile.indexOf("SettingsSectionMobile(\"API Keys\")")
+        val profiles = mobile.indexOf("R.string.settings_section_profiles_accounts")
+        val trackers = mobile.indexOf("SettingsSectionMobile(stringResource(R.string.settings_section_trackers))")
+        val keys = mobile.indexOf("SettingsSectionMobile(stringResource(R.string.settings_section_api_keys))")
 
         assertTrue("all three sections must exist", profiles >= 0 && trackers >= 0 && keys >= 0)
         assertTrue("Trackers follows Profiles & Accounts", trackers > profiles)

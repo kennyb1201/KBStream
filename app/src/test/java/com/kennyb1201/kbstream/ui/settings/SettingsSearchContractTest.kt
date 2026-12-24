@@ -230,7 +230,7 @@ class SettingsSearchContractTest {
             "the results are filtered from the declared index, and asked with the " +
                 "kids add-on lock in hand so the row it hides is not returned as a " +
                 "result that jumps nowhere",
-            rail.contains("SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock)")
+            squash(rail).contains("SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock, syncKeysAvailable = syncKeysAvailable)")
         )
         assertTrue(
             "the grouped pane list must not render underneath the results",
@@ -246,7 +246,7 @@ class SettingsSearchContractTest {
         val results = between(screen(), "private fun SettingsSearchResults(", "private fun SettingsRailBadge(")
         assertTrue(
             "a result has to say which pane it switches to",
-            results.contains("entry.pane.label")
+            results.contains("settingsPaneLabel(entry.pane)")
         )
         assertTrue(
             "the flat list is capped so a one-letter query cannot fill the rail",
@@ -472,7 +472,7 @@ class SettingsSearchContractTest {
             "the loop has to be bounded by time - the EXPRESSION, not a mention " +
                 "of the constant in a comment",
             squash(block).contains(
-                "if (withFrameNanos { it } - startedAt >= SETTINGS_SEARCH_SCROLL_BUDGET_MS) {"
+                "if (withFrameNanos { it } - startedAt >= SETTINGS_SEARCH_SCROLL_BUDGET_NS) {"
             )
         )
         assertTrue(
@@ -481,7 +481,10 @@ class SettingsSearchContractTest {
         )
         assertTrue(
             "the budget is declared once, next to the flash window",
-            source(SEARCH).contains("internal const val SETTINGS_SEARCH_SCROLL_BUDGET_MS = 250L")
+            source(SEARCH).contains("internal const val SETTINGS_SEARCH_SCROLL_BUDGET_MS = 250L") &&
+                source(SEARCH).contains(
+                    "SETTINGS_SEARCH_SCROLL_BUDGET_NS =\n    SETTINGS_SEARCH_SCROLL_BUDGET_MS * 1_000_000L"
+                )
         )
     }
 

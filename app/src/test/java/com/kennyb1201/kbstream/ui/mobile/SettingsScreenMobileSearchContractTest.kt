@@ -76,7 +76,7 @@ class SettingsScreenMobileSearchContractTest {
         // not draw.
         assertTrue(
             "the mobile search call must pass mobile = true",
-            text.contains("SettingsSearchIndex.search(query, kidsAddonLock = kidsAddonLock, mobile = true)")
+            text.contains("SettingsSearchIndex.search(query, kidsAddonLock = kidsAddonLock, mobile = true, syncKeysAvailable = syncKeysAvailable)")
         )
         assertTrue(
             "the kids add-on lock still drops the Add-ons result",
@@ -122,7 +122,7 @@ class SettingsScreenMobileSearchContractTest {
         )
         assertTrue(
             "the jump must keep asking for a while - a cold pane has not composed",
-            text.contains("SETTINGS_SEARCH_SCROLL_BUDGET_MS")
+            text.contains("SETTINGS_SEARCH_SCROLL_BUDGET_NS")
         )
         assertTrue(
             "the flash is the TV page's own window",
@@ -215,7 +215,7 @@ class SettingsScreenMobileSearchContractTest {
         )
         assertTrue(
             "the account opens the pane, as it does on TV",
-            pane.contains("SettingsSectionMobile(\"Account\", first = true)")
+            pane.contains("SettingsSectionMobile(stringResource(R.string.settings_section_account), first = true)")
         )
     }
 }

@@ -7,10 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -39,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kennyb1201.kbstream.ui.components.DIALOG_PANEL_TEST_TAG
 import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.kbPaneTitle
@@ -81,27 +87,62 @@ import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
  * region must give it `Modifier.weight(1f, fill = false)` so the list absorbs
  * the cap and the header and footer stay pinned and visible.
  */
+/**
+ * Full-screen dialog host for tall touch dialogs: the panel gets the whole
+ * safe area minus the 12dp edge gutter, and the IME shrinks it instead of
+ * covering the footer.
+ */
+@Composable
+fun TouchDialogHost(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding()
+                .padding(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+    }
+}
+
 @Composable
 fun KBDialogPanel(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     width: Dp = 560.dp,
+    fillHeight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val enter = rememberEntranceProgress()
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val configuration = LocalConfiguration.current
+    val screenHeightDp = configuration.screenHeightDp
+    val screenWidthDp = configuration.screenWidthDp
     val maxHeight = if (screenHeightDp <= 0) {
         500.dp
     } else {
         minOf(500.dp, (screenHeightDp * 0.92f).dp)
     }
+    val panelWidth = if (screenWidthDp > 0) {
+        minOf(width, (screenWidthDp - 24).coerceAtLeast(0).dp)
+    } else {
+        width
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = width)
+            .widthIn(max = panelWidth)
             .testTag(DIALOG_PANEL_TEST_TAG)
-            .heightIn(max = maxHeight)
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))
             .graphicsLayer {
                 alpha = enter.value
                 val scale = 0.96f + 0.04f * enter.value
@@ -116,7 +157,9 @@ fun KBDialogPanel(
         border = null
     ) {
         Column(
-            modifier = Modifier.padding(22.dp),
+            modifier = Modifier
+                .padding(22.dp)
+                .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             KBPanelHeading(title = title, subtitle = subtitle)

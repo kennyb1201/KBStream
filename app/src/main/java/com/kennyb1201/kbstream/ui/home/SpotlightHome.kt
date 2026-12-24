@@ -269,8 +269,6 @@ internal fun SpotlightHeroSection(
     }
 
     val pages by viewModel.billboardPages.collectAsStateWithLifecycle()
-    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
-    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     LaunchedEffect(billboardEnabled, feed, tmdbOnlyIds) {
         if (billboardEnabled) {
             viewModel.resolveBillboard(feed, tmdbOnlyIds)
@@ -368,10 +366,6 @@ internal fun SpotlightHeroSection(
         scrollHeld = scrollHeld,
         firstPillFocusRequester = firstPillFocus,
         pages = pages,
-        isWatched = { meta -> viewModel.watchedKey(meta.id, meta.type) in watchedKeys },
-        isPartiallyWatched = { meta ->
-            viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
-        },
         cycleMs = billboardCycleMs,
         onPrioritizePage = viewModel::prioritizeBillboardPage,
         // 2026-11-30 (Kenny): the TV cycles under its pills, as the phone has

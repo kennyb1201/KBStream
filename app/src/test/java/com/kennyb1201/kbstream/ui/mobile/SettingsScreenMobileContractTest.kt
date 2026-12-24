@@ -148,7 +148,7 @@ class SettingsScreenMobileContractTest {
         val mobile = mobileSettings()
         assertTrue(
             "the settings list must draw a Downloads section of its own, above the panes",
-            mobile.contains("MobileEyebrow(\"Downloads\")") &&
+            mobile.contains("MobileEyebrow(stringResource(R.string.settings_section_downloads))") &&
                 mobile.contains("SettingsHomeRowMobile(") &&
                 mobile.contains("blurb = downloadsSummary(context)") &&
                 mobile.contains("onClick = onOpenDownloads")
@@ -194,14 +194,14 @@ class SettingsScreenMobileContractTest {
             assertTrue("the sync pane must read $read", mobile.contains(read))
         }
         listOf(
-            "\"ACCOUNT\"",
-            "\"PROFILE\"",
-            "\"LAST PULL\"",
-            "\"LAST PUSH\"",
-            "\"PENDING UPLOADS\"",
-            "\"REALTIME\"",
-            "\"LOCAL DATA\"",
-            "\"CLEANUP\""
+            "R.string.settings_sync_account",
+            "R.string.settings_sync_profile",
+            "R.string.settings_sync_last_pull",
+            "R.string.settings_sync_last_push",
+            "R.string.settings_sync_pending_uploads",
+            "R.string.settings_sync_realtime",
+            "R.string.settings_sync_local_data",
+            "R.string.settings_sync_cleanup"
         ).forEach { row ->
             assertTrue("the phone must keep the TV's sync row $row", mobile.contains(row))
         }
@@ -685,7 +685,7 @@ class SettingsScreenMobileContractTest {
     fun `phone Settings shows Detail trailer rows instead of hero rows`() {
         val mobile = mobileSettings()
         listOf(
-            "Detail Trailers",
+            "R.string.settings_section_detail_trailers",
             "R.string.settings_detail_trailer_autoplay",
             "R.string.settings_detail_trailer_delay",
             "R.string.settings_mute_detail_trailers",
@@ -697,7 +697,7 @@ class SettingsScreenMobileContractTest {
             assertTrue("phone Settings must contain $text", mobile.contains(text))
         }
         listOf(
-            "Hero Trailers",
+            "R.string.settings_section_hero_trailers",
             "Hero trailer autoplay",
             "Hero trailer delay",
             "Mute hero trailers",

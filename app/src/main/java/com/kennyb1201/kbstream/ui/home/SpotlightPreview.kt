@@ -24,8 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,13 +31,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
@@ -49,7 +44,6 @@ import com.kennyb1201.kbstream.ui.components.KB_SCREEN_TRANSITION_MS
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -82,8 +76,6 @@ internal data class SpotlightCardSnapshot(
     val id: String? = null,
     val type: String? = null,
     val stillUrl: String?,
-    val isWatched: Boolean,
-    val isPartiallyWatched: Boolean,
     val airDate: String? = null,
     val bounds: Rect
 ) {
@@ -352,7 +344,6 @@ internal fun SpotlightPreviewPanel(
     // cannot poke past the curve. The shape object is the whole contract - no
     // radius is copied here and no edge is special-cased.
     val panelShape = posterEdgeShape()
-    val watchedGlyph = "\u2713"
 
     // ── Which picture draws, and at what size (F1/F2/F3, 2026-11-13) ───────
     //
@@ -459,24 +450,6 @@ internal fun SpotlightPreviewPanel(
                 title = snapshot.title,
                 onPlayingChange = onTrailerPlayingChange
             )
-            if (snapshot.isWatched) {
-                Text(
-                    text = watchedGlyph,
-                    color = KBAccent,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-                )
-            } else if (snapshot.isPartiallyWatched) {
-                // The card's own started-not-finished mark, mirrored here (audit
-                // a3): a half-watched title looked untouched in the panel while
-                // its card carried the eye.
-                Icon(
-                    imageVector = Icons.Filled.Visibility,
-                    contentDescription = stringResource(R.string.badge_started),
-                    tint = KBAccent,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-                )
-            }
         }
         // ── The title box: the wordmark over the title text ──
         //

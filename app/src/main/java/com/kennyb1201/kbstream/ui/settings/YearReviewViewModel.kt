@@ -75,9 +75,15 @@ class YearReviewViewModel @Inject constructor(
     /** (profileId, year) -> the numbers and the history token they were read at. */
     private val cache = HashMap<String, CacheEntry>()
 
+    /** H5: a profile switch or newer load retires an older in-flight read. */
+    private var generation = 0L
+
     /** Reads [year] for the profile that is active NOW. */
     fun load(year: Int? = null) {
         val wanted = year ?: _state.value.year
+        val myGeneration = ++generation
+        val app = getApplication<Application>()
+        val profileId = ProfileStorage.activeProfileId(app) ?: "default"
         _state.value = _state.value.copy(
             loading = true,
             error = null,
@@ -89,13 +95,15 @@ class YearReviewViewModel @Inject constructor(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val dao = WatchHistoryDatabase
-                        .getInstanceScoped(getApplication())
+                        .getInstanceScoped(app)
                         .watchHistoryDao()
-                    val profileId = ProfileStorage.activeProfileId(getApplication()) ?: "default"
                     val zone = ZoneId.systemDefault()
                     val currentYear = LocalDate.now().year
+                    // H5: a bounded feed for the year picker. A profile with
+                    // many years of history still gets its recent years without
+                    // loading every completion row on this screen.
                     val years = YearInReview.yearsWithHistory(
-                        dao.completionTimes(),
+                        dao.completionTimesSince(0L, YEAR_LIST_LIMIT),
                         currentYear,
                         zone
                     )
@@ -124,6 +132,9 @@ class YearReviewViewModel @Inject constructor(
                     )
                 }
             }
+            if (myGeneration != generation) return@launch
+            val nowProfile = ProfileStorage.activeProfileId(app) ?: "default"
+            if (nowProfile != profileId) return@launch
             _state.value = result.getOrElse { failure ->
                 Log.w(TAG, "year review read failed for $wanted", failure)
                 UiState(
@@ -153,5 +164,8 @@ class YearReviewViewModel @Inject constructor(
 
         /** What the screen shows in place of the numbers when a read threw. */
         const val READ_FAILED = "Could not read this profile's watch history."
+
+        /** H5: hard cap on the completion rows read to build the year picker. */
+        private const val YEAR_LIST_LIMIT = 10_000
     }
 }

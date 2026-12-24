@@ -1,18 +1,48 @@
 package com.kennyb1201.kbstream.data.iptv
 
+import java.io.BufferedReader
+import java.io.InputStream
+import java.io.InputStreamReader
 import java.util.Locale
 import java.util.UUID
 
 class M3uParser {
 
+    /** Whether the last parse saw an M3U marker line (#EXTM3U or #EXTINF). */
+    var sawM3uMarker: Boolean = false
+        private set
+
     fun parse(
         content: String,
         sourceUrl: String? = null,
         playlistName: String? = null
+    ): IptvPlaylist = parseLines(
+        lines = content.lines().asSequence().map { it.trim() }.filter { it.isNotEmpty() },
+        sourceUrl = sourceUrl,
+        playlistName = playlistName
+    )
+
+    /**
+     * C1: parse an M3U body incrementally line by line. No total body size cap
+     * and no whole-body String materialization: each line is bounded to
+     * [MAX_LINE_CHARS] and the rest is consumed without allocating it.
+     */
+    fun parse(
+        input: InputStream,
+        sourceUrl: String? = null,
+        playlistName: String? = null
+    ): IptvPlaylist = parseLines(
+        lines = boundedLines(input),
+        sourceUrl = sourceUrl,
+        playlistName = playlistName
+    )
+
+    private fun parseLines(
+        lines: Sequence<String>,
+        sourceUrl: String?,
+        playlistName: String?
     ): IptvPlaylist {
-        val lines = content.lines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        sawM3uMarker = false
 
         var headerAttrs: Map<String, String> = emptyMap()
         val channels = mutableListOf<IptvChannel>()
@@ -35,6 +65,7 @@ class M3uParser {
         lines.forEach { line ->
             when {
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                    sawM3uMarker = true
                     headerAttrs = parseAttributes(
                         line.substringAfter("#EXTM3U", missingDelimiterValue = "").trim()
                     )
@@ -45,6 +76,7 @@ class M3uParser {
                 }
 
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
+                    sawM3uMarker = true
                     // A new entry starts here. If an EXTINF already began one
                     // and no URL line ever followed, the #EXTVLCOPT lines that
                     // accumulated for it belong to a channel that does not
@@ -191,6 +223,48 @@ class M3uParser {
             epgUrl = headerAttrs["url-tvg"] ?: headerAttrs["x-tvg-url"],
             channels = channels
         )
+    }
+
+    private fun boundedLines(input: InputStream): Sequence<String> = sequence {
+        val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8), 64 * 1024)
+        val chunk = CharArray(8192)
+        val line = StringBuilder(1024)
+        var truncated = false
+        var skipLf = false
+        var firstChar = true
+        while (true) {
+            val count = reader.read(chunk)
+            if (count < 0) break
+            for (index in 0 until count) {
+                val char = chunk[index]
+                if (firstChar) {
+                    firstChar = false
+                    if (char == '\uFEFF') continue
+                }
+                if (char == '\r' || char == '\n') {
+                    if (char == '\n' && skipLf) {
+                        skipLf = false
+                        continue
+                    }
+                    skipLf = char == '\r'
+                    if (line.isNotEmpty() || truncated) {
+                        yield(line.toString().trim())
+                    }
+                    line.setLength(0)
+                    truncated = false
+                } else {
+                    skipLf = false
+                    if (line.length < MAX_LINE_CHARS) {
+                        line.append(char)
+                    } else {
+                        truncated = true
+                    }
+                }
+            }
+        }
+        if (line.isNotEmpty() || truncated) {
+            yield(line.toString().trim())
+        }
     }
 
     private fun findExtinfNameDelimiter(value: String): Int {
@@ -351,6 +425,9 @@ class M3uParser {
         val QUOTED_ATTR = Regex("""([\w-]+)=(?:"([^"]*)"|'([^']*)')""")
         val BARE_ATTR = Regex("""([\w-]+)=([^\s,]+)""")
         val ANY_ATTR = Regex("""[\w-]+=(?:"[^"]*"|'[^']*'|[^\s,]+)""")
+
+        /** C1: maximum characters retained from one M3U line. */
+        const val MAX_LINE_CHARS = 65_536
 
         /** A6: the legacy URL-derived id, used only to migrate stored keys. */
         fun legacyUrlChannelId(name: String, streamUrl: String): String =

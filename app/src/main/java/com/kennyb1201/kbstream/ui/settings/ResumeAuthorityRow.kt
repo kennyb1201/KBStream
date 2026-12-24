@@ -32,7 +32,8 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 internal fun ResumeAuthorityRow(
     selected: ResumeAuthority,
     chip: @Composable (label: String, selected: Boolean) -> Unit,
-    onPick: (ResumeAuthority) -> Unit
+    onPick: (ResumeAuthority) -> Unit,
+    connected: Set<ResumeAuthority> = ResumeAuthority.entries.toSet()
 ) {
     Text(
         text = stringResource(R.string.resume_source_label),
@@ -40,8 +41,14 @@ internal fun ResumeAuthorityRow(
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(bottom = 4.dp)
     )
+    // G6: only this device and the trackers that are actually connected are
+    // offered; an unconnected source is not a silent dead choice. The current
+    // stored value stays visible so a synced/legacy value is not hidden.
+    val offered = ResumeAuthority.entries.filter {
+        it == ResumeAuthority.LOCAL || it in connected || it == selected
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ResumeAuthority.entries.forEach { authority ->
+        offered.forEach { authority ->
             SettingsPillCard(onClick = { onPick(authority) }) {
                 chip(authority.label, authority == selected)
             }

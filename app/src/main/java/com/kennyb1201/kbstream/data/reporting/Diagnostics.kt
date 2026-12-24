@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.reporting
 
 import android.app.ActivityManager
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -131,6 +132,17 @@ object Diagnostics {
         // Sectioned, not a plain StringBuilder: the clipboard budget trims by
         // block, and the FILE still takes the whole of it (spec 2026-12-01).
         val report = DiagnosticsSections()
+        // H4: one section throwing degrades that section only. Cancellation
+        // still propagates; anything else becomes an honest line in the paste.
+        fun safe(section: String, block: () -> Unit) {
+            try {
+                block()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                report.appendLine("$section: unavailable (${error.javaClass.simpleName})")
+            }
+        }
         // The header is never trimmed: build identity, profile, time and the
         // meters below are the first thing a paste is read for.
         report.begin("header", protected = true)
@@ -215,9 +227,11 @@ object Diagnostics {
         // the one line that tells the two legs apart.
         report.appendLine(homeOrderLine(app))
         report.begin("local")
-        report.appendLine(localLine(app))
-        report.appendLine(storageLine(app))
-        markerLines(app).forEach { report.appendLine(it) }
+        safe("local") {
+            report.appendLine(localLine(app))
+            report.appendLine(storageLine(app))
+            markerLines(app).forEach { report.appendLine(it) }
+        }
         // What each configured guide source actually holds: channels, the
         // programs inside the window the guide reads, and whether a stored
         // validator would make the next refresh a conditional fetch. "Channels
@@ -251,7 +265,9 @@ object Diagnostics {
         // is stored; a plan saying SCAN epg_programs says the reads that find it
         // are paying for a missing index. Plans only - never a row read.
         report.begin("guide-plan")
-        guideQueryPlanLine(app)?.let { report.appendLine(it) }
+        safe("guide-plan") {
+            guideQueryPlanLine(app)?.let { report.appendLine(it) }
+        }
         // The axis anchor decisions (spec 2026-12-16, F1): one line per entry
         // and sidebar-Right, so a stale axis can be read without a full paste.
         if (GuideAxisTrace.lines().isNotEmpty()) {
@@ -267,8 +283,10 @@ object Diagnostics {
         // [GuideTrace]). Absent until the guide has been opened, so a report from
         // a session that never entered it keeps the length it had.
         report.begin("events")
-        GuideTrace.lines().forEach { report.appendLine("guide: $it") }
-        report.appendLine(addonLine(app))
+        safe("events") {
+            GuideTrace.lines().forEach { report.appendLine("guide: $it") }
+            report.appendLine(addonLine(app))
+        }
         // How the last source fetch ordered its results, and why the head of the
         // list is the head: the two rules that outrank every quality label
         // (playability, availability) are invisible in the picker itself.
@@ -307,7 +325,9 @@ object Diagnostics {
         // The meters are header: how many calls each service got, which leg
         // spent them, and the day's Simkl envelope. Never trimmed.
         report.begin("meters", protected = true)
-        report.appendLine(ApiCallMeter.line())
+        safe("meters") {
+            report.appendLine(ApiCallMeter.line())
+        }
         // ...and WHICH TMDB leg spent its 77% (F0, spec 2026-11-30). The line
         // above says how many calls TMDB got; this one says whether they were
         // first-touch detail (untouched by the cut), a kids rail deepening
@@ -799,7 +819,9 @@ object Diagnostics {
         report.begin("reveal")
         SeasonRowRevealTrace.lines().forEach { report.appendLine(it) }
         report.begin("errors")
-        appendRecentErrors(report)
+        safe("errors") {
+            appendRecentErrors(report)
+        }
 
         val text = report.toString()
         // Mirror to logcat in chunks (a single log line is capped at ~4KB).
@@ -819,7 +841,15 @@ object Diagnostics {
     fun copyToClipboard(context: Context, report: String): CopyResult =
         runCatching {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("KBStream diagnostics", report))
+            val clip = ClipData.newPlainText("KBStream diagnostics", report)
+            // H4: diagnostics carry build/device detail, so mark the clip
+            // sensitive where the platform understands the extra.
+            runCatching {
+                clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            clipboard.setPrimaryClip(clip)
         }.fold(
             onSuccess = { CopyResult.Copied },
             onFailure = { error ->
@@ -853,7 +883,7 @@ object Diagnostics {
      * really holds what the paste does not. The file is saved FIRST for that
      * reason: the clipboard rendering needs its name.
      */
-    suspend fun press(context: Context): String {
+    suspend fun press(context: Context): String = withContext(Dispatchers.IO) {
         val report = build(context)
         // Always, not only on failure: the file is the copy that cannot go
         // stale behind a clipboard that quietly stopped updating.
@@ -861,7 +891,10 @@ object Diagnostics {
         // Named, not `build`: that is the report builder's own name.
         val buildLabel = BuildConfig.VERSION_NAME
         val clipped = DiagnosticsClipboard.clip(report.sections, file?.name)
-        return when (val outcome = copyToClipboard(context, clipped.text)) {
+        val outcome = withContext(Dispatchers.Main) {
+            copyToClipboard(context, clipped.text)
+        }
+        when (outcome) {
             is CopyResult.Copied ->
                 if (clipped.trimmed) {
                     DiagnosticsCapture.trimmedStatus(
@@ -1292,11 +1325,36 @@ object Diagnostics {
     }
 
     private fun profileLine(): String {
+        // H3: one profiles: line with counts and set/unset states only - never
+        // profile names, PIN values or hashes.
         val profiles = ProfileManager.profiles.value
         val active = ProfileManager.activeProfile.value
-        val kids = active?.kidsMaxAge?.let { "kids(ceil=$it)" } ?: "standard"
-        return "profiles: ${profiles.size} · active=${profileLabel(profiles, active?.id)} " +
-            "(${active?.id?.take(8) ?: "—"}) · $kids"
+        fun kindOf(p: ProfileManager.Profile?): String {
+            if (p == null) return "none"
+            val kinds = buildList {
+                if (p.kidsMaxAge != null) add("kids")
+                if (p.guest) add("guest")
+                if (isEmpty()) add("adult")
+            }
+            return kinds.joinToString("+")
+        }
+        val states = profiles.mapIndexed { index, p ->
+            val pin = if (ProfileManager.hasPin(p)) "set" else "unset"
+            "profile/${index + 1}=${kindOf(p)}(pin=$pin)"
+        }.joinToString(",")
+        val activeLabel = if (active == null) {
+            "none"
+        } else {
+            "${profileLabel(profiles, active.id)}(${kindOf(active)})"
+        }
+        val parent = if (com.kennyb1201.kbstream.data.sync.KidsTimeGuard.hasParentPin()) {
+            "set"
+        } else {
+            "unset"
+        }
+        return "profiles: count=${profiles.size} · active=$activeLabel · " +
+            "states=${states.ifEmpty { "none" }} · parentPin=$parent · " +
+            "lastSyncApply=${ProfileManager.lastSyncApplyResult}"
     }
 
     /**
@@ -1731,6 +1789,13 @@ object Diagnostics {
                         ?: "none"
                 )
                 append(" validators=${if (row.hasValidators) "yes" else "no"}")
+                row.lastImport?.let { run ->
+                    append(" lastBytes=${run.bytesRead}")
+                    append(" lastParsed=${run.parsedPrograms}")
+                    append(" lastKept=${run.keptPrograms}")
+                    append(" lastTruncatedFields=${run.truncatedFields}")
+                    append(" lastOutcome=${run.outcome}")
+                }
             }
         }
     }

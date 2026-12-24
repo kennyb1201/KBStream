@@ -40,6 +40,20 @@ internal object RemotePairings {
 
     private val pinState = MutableStateFlow<RemotePin?>(null)
 
+    /** H6: the PIN as a flow, so Settings observes it instead of polling. */
+    internal val pinFlow: MutableStateFlow<RemotePin?> get() = pinState
+
+    private val phoneRevision = MutableStateFlow(0)
+
+    /** Bumped when a phone pairs or is forgotten, so the list refreshes on events. */
+    internal val phonesRevisionFlow: MutableStateFlow<Int> get() = phoneRevision
+
+    /** Milliseconds until the shown PIN expires, for a single timer instead of a poll. */
+    internal fun pinRemainingMs(nowMs: Long = System.currentTimeMillis()): Long =
+        pinState.value?.let {
+            (it.issuedAtMs + RemoteRules.PIN_TTL_MS - nowMs).coerceAtLeast(1_000L)
+        } ?: 1_000L
+
     private val pinLock = Any()
 
     private var failedPinAttempts = 0
@@ -170,11 +184,13 @@ internal object RemotePairings {
             .put("at", nowMs)
             .toString()
         runCatching { store.edit().putString(KEY_PHONE_PREFIX + id, value).apply() }
+        phoneRevision.value = phoneRevision.value + 1
     }
 
     fun forget(context: Context?, phoneId: String?) {
         val id = phoneId?.trim()?.takeIf { it.isNotEmpty() } ?: return
         runCatching { prefs(context)?.edit()?.remove(KEY_PHONE_PREFIX + id)?.apply() }
+        phoneRevision.value = phoneRevision.value + 1
     }
 
     /** Every paired phone, most recently paired first. */

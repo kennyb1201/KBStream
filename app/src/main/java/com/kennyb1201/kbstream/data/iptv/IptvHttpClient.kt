@@ -25,9 +25,11 @@ object IptvHttpClient {
     /** The status a guide server answers when the stored validators still hold. */
     private const val HTTP_NOT_MODIFIED = 304
 
-    /** I4: hard caps so a hostile or broken feed cannot exhaust memory. */
-    private const val MAX_PLAYLIST_BYTES = 32 * 1024 * 1024
-    private const val MAX_GUIDE_BYTES = 150 * 1024 * 1024
+    /**
+     * Xumo JSON pages are materialized whole, so this is their actual memory
+     * denominator: a single page cap, not a guide/playlist total-byte ceiling.
+     */
+    private const val MAX_XUMO_PAGE_BYTES = 32 * 1024 * 1024
 
     /**
      * The longest a single call may take — connect, download, and the parse
@@ -56,8 +58,10 @@ object IptvHttpClient {
      *
      * [NotModified] is a first-class outcome rather than an error: the server
      * is saying the file it holds is the one the caller already imported, which
-     * is the whole point of sending validators - a 10-100 MB guide that has not
-     * changed must not be downloaded and re-parsed every refresh.
+     * is the whole point of sending validators. Guides routinely run to a few
+     * hundred megabytes decompressed; they are streamed and staged rather than
+     * materialized, and validators avoid re-downloading/re-parsing them
+     * unchanged.
      */
     sealed interface XmltvFetch<out T> {
         /** The body was streamed through the caller's block. [etag] and
@@ -119,6 +123,11 @@ object IptvHttpClient {
         }
     }
 
+    /**
+     * Bounded in-memory text fetch for Xumo JSON pages. Only pages that are
+     * materialized whole use this path; playlists stream line by line through
+     * [streamPlaylistWithRetry].
+     */
     suspend fun fetchTextWithRetry(
     client: OkHttpClient,
     url: String,
@@ -129,21 +138,14 @@ object IptvHttpClient {
     retryWithBackoff(maxAttempts, initialDelayMs, maxDelayMs) {
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
-            // A playlist served as a raw .m3u.gz (no Content-Encoding - OkHttp
-            // only decodes what IT negotiated, and a file body is not that)
-            // used to fail loadPlaylist's #EXTM3U check as mojibake. The magic
-            // bytes are the only reliable signal, exactly as the guide fetch
-            // uses them.
-            // `ByteArray?.orEmpty()` does not exist in the stdlib (the
-            // primitive arrays have no such overload), so the empty fallback
-            // is explicit.
+            // A Xumo page served as raw gzip still needs magic-byte sniffing.
             val raw = response.body?.let { body ->
-                body.byteStream().use { readCapped(it, MAX_PLAYLIST_BYTES) }
+                body.byteStream().use { readCapped(it, MAX_XUMO_PAGE_BYTES) }
             } ?: ByteArray(0)
             val decoded = if (raw.size >= 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
                 runCatching {
                     GZIPInputStream(ByteArrayInputStream(raw), 64 * 1024).use {
-                        readCapped(it, MAX_PLAYLIST_BYTES)
+                        readCapped(it, MAX_XUMO_PAGE_BYTES)
                     }
                 }.getOrElse { t ->
                     if (t is PermanentHttpException) throw t
@@ -164,7 +166,70 @@ object IptvHttpClient {
     }
 }
 
-    /**
+/**
+ * Streams a playlist body (plain or raw gzip) line by line. There is no total
+ * decompressed-byte ceiling: the parser bounds each line/field, and stored
+ * channels/storage/time bound the playlist. [onBytesRead] reports raw/decompressed
+ * bytes consumed for diagnostics without URLs or body text.
+ */
+internal suspend fun <T> streamPlaylistWithRetry(
+    client: OkHttpClient,
+    url: String,
+    maxAttempts: Int = 4,
+    initialDelayMs: Long = 1_000,
+    maxDelayMs: Long = 8_000,
+    onBytesRead: (Long) -> Unit = {},
+    block: suspend (InputStream) -> T
+): T = withContext(Dispatchers.IO) {
+    retryWithBackoff(maxAttempts, initialDelayMs, maxDelayMs) {
+        val request = Request.Builder().url(url).get().build()
+        val call = client.newCall(request)
+        withCancellableCall(call) {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw httpStatusError(response.code, response.message)
+                }
+                val body = response.body ?: error("Empty response body")
+                val buffered = BufferedInputStream(body.byteStream(), 64 * 1024)
+                buffered.mark(2)
+                val first = buffered.read()
+                val second = buffered.read()
+                buffered.reset()
+                val isGzip = first == 0x1f && second == 0x8b
+                val decoded: InputStream = if (isGzip) {
+                    GZIPInputStream(buffered, 64 * 1024)
+                } else {
+                    buffered
+                }
+                val counted = ByteCountingInputStream(decoded)
+                try {
+                    counted.use { input -> block(input) }
+                } finally {
+                    onBytesRead(counted.totalBytes)
+                }
+            }
+        }
+    }
+}
+
+internal class ByteCountingInputStream(
+    private val delegate: InputStream
+) : InputStream() {
+    private var total = 0L
+    val totalBytes: Long get() = total
+
+    override fun read(): Int =
+        delegate.read().also { value -> if (value >= 0) total++ }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        delegate.read(buffer, offset, length).also { read -> if (read > 0) total += read }
+
+    override fun available(): Int = delegate.available()
+
+    override fun close() = delegate.close()
+}
+
+/**
      * Streams [url]'s body through [block], which also receives the RESPONSE's
      * validators.
      *
@@ -223,13 +288,14 @@ object IptvHttpClient {
                     } else {
                         buffered
                     }
-                val capped = CappedInputStream(stream, MAX_GUIDE_BYTES)
 
                 val responseValidators = GuideCacheValidators(
                     etag = response.header("ETag"),
                     lastModified = response.header("Last-Modified")
                 )
-                val value = capped.use { input -> block(input, responseValidators) }
+                // No total decompressed-byte ceiling here: guides are streamed
+                // and staged; the importer bounds fields/rows/storage/time.
+                val value = stream.use { input -> block(input, responseValidators) }
                 XmltvFetch.Streamed(
                     value = value,
                     etag = responseValidators.etag,
@@ -292,37 +358,10 @@ object IptvHttpClient {
             val read = input.read(buffer)
             if (read < 0) break
             total += read
-            if (total > maxBytes) throw PermanentHttpException("Response too large")
+            if (total > maxBytes) throw PermanentHttpException("Xumo page too large")
             out.write(buffer, 0, read)
         }
         return out.toByteArray()
-    }
-
-    private class CappedInputStream(
-        private val delegate: InputStream,
-        private val maxBytes: Int
-    ) : InputStream() {
-        private var total = 0
-
-        override fun read(): Int {
-            val value = delegate.read()
-            if (value >= 0) {
-                total++
-                if (total > maxBytes) throw PermanentHttpException("Response too large")
-            }
-            return value
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            val read = delegate.read(b, off, len)
-            if (read > 0) {
-                total += read
-                if (total > maxBytes) throw PermanentHttpException("Response too large")
-            }
-            return read
-        }
-
-        override fun close() = delegate.close()
     }
 
     private suspend fun <T> retryWithBackoff(

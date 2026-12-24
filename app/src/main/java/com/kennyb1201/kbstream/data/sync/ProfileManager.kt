@@ -67,21 +67,51 @@ object ProfileManager {
         // Add-ons can still be installed on top; this only decides what leads
         // when there are none. Independent of Kids Mode.
         val guest: Boolean = false,
-        val createdAt: Long = System.currentTimeMillis()
+        val createdAt: Long = System.currentTimeMillis(),
+        // User order on the picker (Batch G3). 0 on records from older builds,
+        // which fall back to createdAt.
+        val sortOrder: Long = 0L
     )
 
+    /** Effective picker order: explicit sortOrder when present, else createdAt. */
+    fun orderOf(profile: Profile): Long =
+        if (profile.sortOrder > 0L) profile.sortOrder else profile.createdAt
+
+    /** Orders a list the way every picker paints it. */
+    fun ordered(list: List<Profile>): List<Profile> =
+        list.sortedWith(compareBy<Profile> { orderOf(it) }.thenBy { it.id })
+
     private const val TAG = "ProfileManager"
+
+    /** H3: last sync-apply outcome, state text only (never PIN material). */
+    @Volatile
+    var lastSyncApplyResult: String = "never"
 
     private const val PREFS = "kbstream_profiles"
     private const val KEY_PROFILES = "profiles_json"
     private const val KEY_ACTIVE = "active_profile_id"
+    // D1/D2: an explicit "nothing is active" marker after deleting the active
+    // profile. Distinct from a fresh install, where init may seed the first one.
+    private const val KEY_NO_ACTIVE = "no_active_profile"
     private const val KEY_MIGRATED = "default_profile_migrated"
     // Ids of profiles this device has seen go away. A tombstone never expires:
     // profile ids are UUIDs, so an id is never reused and there is nothing a
     // stale entry could wrongly suppress (see [recordDeletion]).
     private const val KEY_DELETED = "deleted_profile_ids"
+    /** D5: tombstones and merge stamps expire on these named horizons. */
+    internal const val TOMBSTONE_TTL_MS = 30L * 24 * 60 * 60 * 1000
+    internal const val MERGE_STAMP_TTL_MS = 180L * 24 * 60 * 60 * 1000
+    private fun deletedAtKey(id: String) = "deleted_profile_at:$id"
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Pending editor-save transaction (Batch C4): one write, one publish. */
+    private class PendingTransaction(
+        var list: List<Profile>,
+        var activateId: String? = null,
+        var aborted: Boolean = false
+    )
+    private val pendingTx = ThreadLocal<PendingTransaction?>()
 
     private val _profiles = MutableStateFlow<List<Profile>>(emptyList())
     val profiles: StateFlow<List<Profile>> = _profiles.asStateFlow()
@@ -196,9 +226,12 @@ object ProfileManager {
      */
     internal fun resolveActiveId(context: Context): String? {
         _activeProfile.value?.id?.let { return it }
+        val prefs = Prefs.file(context, PREFS)
+        // D1: after a delete-active there IS no active profile. Never resolve
+        // another profile's stores just because one exists in the list.
+        if (prefs.getBoolean(KEY_NO_ACTIVE, false)) return null
         return ProfileScopeRules.resolve(
-            Prefs.file(context, PREFS)
-                .getString(KEY_ACTIVE, null),
+            prefs.getString(KEY_ACTIVE, null),
             loadProfiles(context).map { it.id }
         )
     }
@@ -207,9 +240,11 @@ object ProfileManager {
         val list = loadProfiles(context)
         _profiles.value = list
 
-        val activeId = Prefs.file(context, PREFS)
-            .getString(KEY_ACTIVE, null)
-        _activeProfile.value = list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
+        val prefs = Prefs.file(context, PREFS)
+        val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
+        val activeId = prefs.getString(KEY_ACTIVE, null)
+        _activeProfile.value = if (noActive) null else
+            (list.firstOrNull { it.id == activeId } ?: list.firstOrNull())
 
         migrateLegacyDataIfNeeded(context)
 
@@ -245,9 +280,13 @@ object ProfileManager {
      * exactly the "old Continue Watching and Upcoming stay on Home" report.
      * Nothing can observe the new profile while an old store is still bound now.
      */
+    @Synchronized
     fun setActive(context: Context, profile: Profile) {
         Prefs.file(context, PREFS)
-            .edit().putString(KEY_ACTIVE, profile.id).apply()
+            .edit()
+            .putString(KEY_ACTIVE, profile.id)
+            .putBoolean(KEY_NO_ACTIVE, false)
+            .apply()
         // Persist first (anything falling back to disk must already name the new
         // profile), then drop with that id explicit, then announce it.
         onActiveProfileChanged(profile.id)
@@ -300,14 +339,17 @@ object ProfileManager {
         // in silence - it was silent-stale, not loud-broken, the last time this
         // leak was reported. Logged at warning (Log.w, not Log.d) so it survives
         // a release build's R8 pass (see proguard-rules.pro).
-        try {
-            com.kennyb1201.kbstream.data.addon.AddonManager
-                .getInstance(appContextForSwitch())
-                // Explicit id: this used to resolve the active profile back, and
-                // now runs BEFORE that profile is the active one.
-                .refreshAddons(profileId)
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "addon reload failed on profile switch", e)
+        // D1: null means NOTHING active, never "resolve another profile".
+        if (profileId != null) {
+            try {
+                com.kennyb1201.kbstream.data.addon.AddonManager
+                    .getInstance(appContextForSwitch())
+                    // Explicit id: this used to resolve the active profile back, and
+                    // now runs BEFORE that profile is the active one.
+                    .refreshAddons(profileId)
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "addon reload failed on profile switch", e)
+            }
         }
         // Browse pages remember their rails for the session so a return trip is
         // instant (see BrowseRailCache). That memo is not per-profile, so it is
@@ -325,18 +367,24 @@ object ProfileManager {
         // watched history for nothing.
         runCatching { com.kennyb1201.kbstream.data.mdblist.MdbListClient.clearTransientMemory() }
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let { appContext ->
-            // The same explicit id, for the same reason: the pull scopes its
-            // keys, its rows and the history DB it writes into by this profile,
-            // and it is launched before the announcement.
-            SupabaseSync.onProfileSwitched(appContext, profileId)
-            // The TV-launcher Watch Next channel is a GLOBAL OS surface but
-            // its rows mirror the ACTIVE profile's continue-watching. Without
-            // this republish the launcher keeps showing the profile you just
-            // left until the new profile writes history.
-            // ...and the channel republish reads the same profile's history, so
-            // it takes the id too instead of resolving whoever is active when
-            // its coroutine happens to start.
-            SupabaseSync.launchLauncherRepublish(appContext, profileId)
+            // D1: on delete-active (null) publish/sync NOTHING. The launcher
+            // clears its rows instead of showing another profile's history.
+            if (profileId != null) {
+                // The same explicit id, for the same reason: the pull scopes its
+                // keys, its rows and the history DB it writes into by this profile,
+                // and it is launched before the announcement.
+                SupabaseSync.onProfileSwitched(appContext, profileId)
+                // The TV-launcher Watch Next channel is a GLOBAL OS surface but
+                // its rows mirror the ACTIVE profile's continue-watching. Without
+                // this republish the launcher keeps showing the profile you just
+                // left until the new profile writes history.
+                // ...and the channel republish reads the same profile's history, so
+                // it takes the id too instead of resolving whoever is active when
+                // its coroutine happens to start.
+                SupabaseSync.launchLauncherRepublish(appContext, profileId)
+            } else {
+                runCatching { SupabaseSync.launchLauncherClear(appContext) }
+            }
         }
     }
 
@@ -352,39 +400,155 @@ object ProfileManager {
      * see plus this profile" is how one create replaced every profile (see
      * [writableProfiles]).
      */
-    fun create(context: Context, name: String, avatarIndex: Int): Profile? {
-        val current = writableProfiles(context) ?: return null
-        val profile = Profile(
-            id = java.util.UUID.randomUUID().toString(),
-            name = name.trim().ifBlank { "Profile" },
-            avatarIndex = avatarIndex.coerceIn(0, AVATAR_COUNT - 1)
-        )
-        val updated = current + profile
-        saveProfiles(context, updated)
+    private fun writableCurrent(context: Context): List<Profile>? =
+        pendingTx.get()?.list ?: writableProfiles(context)
+
+    /**
+     * C4: an editor save runs every mutator inside this transaction. The
+     * staged list is written and published once at the end, so a create with
+     * kids/PIN/guest protections never flushes an intermediate unrestricted
+     * record to siblings, and an interrupted save leaves the old list intact.
+     */
+    fun profileTransaction(context: Context, block: () -> Unit): Boolean = synchronized(this) {
+        if (pendingTx.get() != null) {
+            block()
+            return true
+        }
+        val start = writableProfiles(context) ?: return false
+        val startPins = start.associate { it.id to it.pinHash }
+        val tx = PendingTransaction(start)
+        pendingTx.set(tx)
+        try {
+            block()
+        } catch (t: Throwable) {
+            pendingTx.remove()
+            restoreVaultPins(context, startPins, tx.list)
+            throw t
+        }
+        pendingTx.remove()
+        if (tx.aborted) {
+            restoreVaultPins(context, startPins, tx.list)
+            return false
+        }
+        val final = tx.list
+        if (final == start) return true
+        val ok = saveProfiles(context, final)
+        if (!ok) {
+            restoreVaultPins(context, startPins, final)
+            return false
+        }
+        _profiles.value = final
+        pushProfilesBlob(context, final)
+        _activeProfile.value?.let { active ->
+            final.firstOrNull { it.id == active.id }?.let { _activeProfile.value = it }
+        }
+        tx.activateId?.let { id ->
+            final.firstOrNull { it.id == id }?.let { setActive(context, it) }
+        }
+        return true
+    }
+
+    /** Restores vault PIN entries if a transaction aborts before commit. */
+    private fun restoreVaultPins(
+        context: Context,
+        before: Map<String, String?>,
+        after: List<Profile>
+    ) {
+        after.forEach { p ->
+            if (p.id !in before) {
+                runCatching {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .clearProfileHash(context, p.id)
+                }
+                return@forEach
+            }
+            val old = before[p.id]
+            if (old == p.pinHash) return@forEach
+            runCatching {
+                if (old.isNullOrBlank()) {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .clearProfileHash(context, p.id)
+                } else {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .setProfileHash(context, p.id, old)
+                }
+            }
+        }
+    }
+
+    /** Aborts an in-flight editor transaction (failed vault write etc). */
+    fun abortProfileTransaction() {
+        pendingTx.get()?.aborted = true
+    }
+
+    /** Current edit stamp for [profileId], for stale-form detection (C5). */
+    fun profileStamp(context: Context, profileId: String): Long =
+        prefs(context).getLong(profileEditKey(profileId), 0L)
+
+    private fun commitMutation(context: Context, updated: List<Profile>, activateId: String? = null): Boolean {
+        val tx = pendingTx.get()
+        if (tx != null) {
+            tx.list = updated
+            if (activateId != null) tx.activateId = activateId
+            return true
+        }
+        if (!saveProfiles(context, updated)) return false
         _profiles.value = updated
         pushProfilesBlob(context, updated)
-        setActive(context, profile)
+        _activeProfile.value?.let { active ->
+            updated.firstOrNull { it.id == active.id }?.let { _activeProfile.value = it }
+        }
+        if (activateId != null) {
+            updated.firstOrNull { it.id == activateId }?.let { setActive(context, it) }
+        }
+        return true
+    }
+
+    @Synchronized
+    fun create(context: Context, name: String, avatarIndex: Int): Profile? {
+        val current = writableCurrent(context) ?: return null
+        if (current.size >= ProfileLimits.MAX_PROFILES) return null
+        val profile = Profile(
+            id = java.util.UUID.randomUUID().toString(),
+            name = ProfileLimits.uniqueName(name, current),
+            avatarIndex = avatarIndex.coerceIn(0, AVATAR_COUNT - 1),
+            sortOrder = (current.maxOfOrNull { orderOf(it) } ?: 0L) + 1L
+        )
+        val updated = current + profile
+        if (!commitMutation(context, updated, activateId = profile.id)) return null
         return profile
     }
 
+    @Synchronized
     fun rename(context: Context, profileId: String, newName: String, avatarIndex: Int? = null, customAvatarUrl: String? = null) {
-        val current = writableProfiles(context) ?: return
+        val current = writableCurrent(context) ?: return
+        val safeUrl: String? = if (customAvatarUrl == null) {
+            null
+        } else {
+            AvatarRules.safeRemoteUrl(customAvatarUrl) ?: return
+        }
         val updated = current.map { p ->
             when {
                 p.id != profileId -> p
                 else -> p.copy(
-                    name = newName.trim().ifBlank { p.name },
+                    name = ProfileLimits.uniqueName(newName, current, ignoreId = profileId),
                     avatarIndex = avatarIndex ?: p.avatarIndex,
-                    customAvatarUrl = customAvatarUrl ?: p.customAvatarUrl
+                    customAvatarUrl = safeUrl ?: p.customAvatarUrl
                 )
             }
         }
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
+        commitMutation(context, updated)
+    }
+
+    /** Persists the picker's user order (Batch G3). */
+    @Synchronized
+    fun setOrder(context: Context, orderedIds: List<String>): Boolean {
+        val current = writableCurrent(context) ?: return false
+        val order = orderedIds.withIndex().associate { (index, id) -> id to index + 1L }
+        val updated = current.map { p ->
+            order[p.id]?.let { p.copy(sortOrder = it) } ?: p
         }
+        return commitMutation(context, updated)
     }
 
     // ── Profile PIN (Who's Watching lock) ────────────────────────────
@@ -409,6 +573,10 @@ object ProfileManager {
     internal fun isValidPin(pin: String): Boolean =
         pin.length == 4 && pin.all { it.isDigit() }
 
+    /** B6 weak-PIN floor: new PINs must be four digits and not trivial. */
+    internal fun isAcceptableNewPin(pin: String): Boolean =
+        isValidPin(pin) && !PinRules.isWeak(pin)
+
     /**
      * Whether [pin] hashes to [hash]. False for a stored null/blank, the same
      * honest answer [verifyPin] gives for a profile with no PIN.
@@ -419,13 +587,25 @@ object ProfileManager {
     /** Whether a stored hash predates the salted format (see [PinHash]). */
     internal fun pinHashNeedsUpgrade(hash: String?): Boolean = PinHash.needsUpgrade(hash)
 
-    /** Sets (4 digits) or clears (null/blank) a profile's PIN. Returns false on malformed input. */
+    /** Sets (4 digits) or clears (null/blank) a profile's PIN. Returns false on malformed input, a weak new PIN, or a failed vault write. */
+    @Synchronized
     fun setPin(context: Context, profileId: String, pin: String?): Boolean {
         val clean = pin?.trim().orEmpty()
-        if (clean.isNotEmpty() && !isValidPin(clean)) return false
-        val current = writableProfiles(context) ?: return false
+        if (clean.isNotEmpty() && !isAcceptableNewPin(clean)) return false
+        val current = writableCurrent(context) ?: return false
+        val existing = current.firstOrNull { it.id == profileId } ?: return false
+        val newHash = clean.takeIf { it.isNotEmpty() }?.let { hashPin(it) }
+        // A3: the vault is cleared/set in the same operation. A failed vault
+        // write reports failure and leaves the old PIN working - never a silent
+        // revert discovered at the next launch.
+        val vaulted = if (newHash == null) {
+            com.kennyb1201.kbstream.data.security.PinVault.clearProfileHash(context, profileId)
+        } else {
+            com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, newHash)
+        }
+        if (!vaulted) return false
         val updated = current.map { p ->
-            if (p.id != profileId) p else p.copy(pinHash = clean.takeIf { it.isNotEmpty() }?.let { hashPin(it) })
+            if (p.id != profileId) p else p.copy(pinHash = newHash)
         }
         // The PIN removal gets its own stamp (spec 2026-12-11, F3): it is the
         // statement that lets a sibling clear the same PIN instead of keeping
@@ -439,11 +619,15 @@ object ProfileManager {
             pinMarker.remove(profilePinClearedKey(profileId))
         }
         pinMarker.apply()
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
+        val committed = commitMutation(context, updated)
+        if (!committed) {
+            // Keep the vault consistent with the record's old PIN on failure.
+            if (existing.pinHash.isNullOrBlank()) {
+                com.kennyb1201.kbstream.data.security.PinVault.clearProfileHash(context, profileId)
+            } else {
+                com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, existing.pinHash)
+            }
+            return false
         }
         return true
     }
@@ -455,19 +639,14 @@ object ProfileManager {
      * current ceiling (junk degrades to the default PG) — a stale synced
      * value can never widen the ceiling.
      */
+    @Synchronized
     fun setKidsMaxAge(context: Context, profileId: String, kidsMaxAge: Int?): Boolean {
         val normalized = KidsMode.normalize(kidsMaxAge)
-        val current = writableProfiles(context) ?: return false
+        val current = writableCurrent(context) ?: return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(kidsMaxAge = normalized)
         }
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
-        }
-        return true
+        return commitMutation(context, updated)
     }
 
     /**
@@ -475,6 +654,7 @@ object ProfileManager {
      * is only honored when the profile has a kids ceiling, so stray writes
      * for non-kids profiles are harmless (but still stored/synced).
      */
+    @Synchronized
     fun setKidsOptions(
         context: Context,
         profileId: String,
@@ -484,7 +664,7 @@ object ProfileManager {
         dailyLimitMinutes: Int,
         bedtimeMinutes: Int
     ): Boolean {
-        val current = writableProfiles(context) ?: return false
+        val current = writableCurrent(context) ?: return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(
                 kidsHideAddons = hideAddons,
@@ -500,31 +680,20 @@ object ProfileManager {
                 kidsBedtimeMinutes = bedtimeMinutes.coerceIn(0, 24 * 60 + 59)
             )
         }
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
-        }
-        return true
+        return commitMutation(context, updated)
     }
 
     /**
      * Turns a profile into (or out of) a guest profile - see [Profile.guest].
      * Purely a Home-presentation flag: it grants no access and hides nothing.
      */
+    @Synchronized
     fun setGuest(context: Context, profileId: String, guest: Boolean): Boolean {
-        val current = writableProfiles(context) ?: return false
+        val current = writableCurrent(context) ?: return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(guest = guest)
         }
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
-        }
-        return true
+        return commitMutation(context, updated)
     }
 
     /** True when the active profile is a guest profile (see [Profile.guest]). */
@@ -555,53 +724,44 @@ object ProfileManager {
      * process (tests, or a call before MainActivity's hand-off) simply leaves
      * the old hash in place, which still verifies.
      */
+    @Synchronized
     private fun upgradeLegacyPin(profileId: String, pin: String) {
         val context = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext ?: return
-        val updated = runCatching { writableProfiles(context) }.getOrNull()?.map { p ->
+        val updated = runCatching { writableCurrent(context) }.getOrNull()?.map { p ->
             when {
                 p.id != profileId -> p
                 pinHashNeedsUpgrade(p.pinHash) -> p.copy(pinHash = hashPin(pin))
                 else -> p
             }
         } ?: return
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
-        }
+        commitMutation(context, updated)
     }
 
     /** Explicitly sets (or clears) a profile's custom avatar URL. Clearing also drops uploaded data. */
+    @Synchronized
     fun setCustomAvatar(context: Context, profileId: String, url: String?) {
-        val current = writableProfiles(context) ?: return
+        val current = writableCurrent(context) ?: return
+        // G2: only https avatars are stored/fetched; anything else is refused.
+        val safe = if (url == null) null else AvatarRules.safeRemoteUrl(url) ?: return
         val updated = current.map { p ->
             when {
                 p.id != profileId -> p
-                url == null -> p.copy(customAvatarUrl = null, avatarData = null)
-                else -> p.copy(customAvatarUrl = url)
+                safe == null -> p.copy(customAvatarUrl = null, avatarData = null)
+                else -> p.copy(customAvatarUrl = safe)
             }
         }
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
-        }
+        commitMutation(context, updated)
     }
 
     /** Sets the uploaded-avatar payload (data URL) for a profile. */
+    @Synchronized
     fun setAvatarData(context: Context, profileId: String, dataUrl: String?) {
-        val current = writableProfiles(context) ?: return
+        val current = writableCurrent(context) ?: return
+        val safe = if (dataUrl == null) null else AvatarRules.safeAvatarData(dataUrl) ?: return
         val updated = current.map { p ->
-            if (p.id != profileId) p else p.copy(avatarData = dataUrl)
+            if (p.id != profileId) p else p.copy(avatarData = safe)
         }
-        saveProfiles(context, updated)
-        _profiles.value = updated
-        pushProfilesBlob(context, updated)
-        if (_activeProfile.value?.id == profileId) {
-            _activeProfile.value = updated.firstOrNull { it.id == profileId }
-        }
+        commitMutation(context, updated)
     }
 
     /**
@@ -700,12 +860,16 @@ object ProfileManager {
         if (dataUrl != null) setAvatarData(context, profileId, dataUrl)
     }
 
+    @Synchronized
     fun delete(context: Context, profileId: String) {
         // Checked BEFORE anything is closed or wiped: a delete computed from a
         // list this session could not read would remove nothing (that list is
         // empty) while the wipe below destroyed the profile's data - the worst
         // of both, and a write this session has no business making anyway.
-        val current = writableProfiles(context) ?: return
+        val current = writableCurrent(context) ?: return
+        // D3: the last profile guard lives here, not only in the editor UI.
+        if (current.size <= 1) return
+        if (current.none { it.id == profileId }) return
         // Close scoped DB handles FIRST: Room keeps the file locked while
         // open, and deleteDatabase on an open DB silently fails - leaving
         // the deleted profile's history on disk (a privacy leak). Next
@@ -744,59 +908,8 @@ object ProfileManager {
         // BEFORE the blob is published (see [recordDeletion]).
         recordDeletion(context, profileId)
         pushProfilesBlob(context, updated)
-        // A deleted profile owns nothing any more. Leaving its claims in the
-        // ownership map would keep hiding those titles from the profiles that
-        // DO own them - and a deleted profile can never come back to justify it
-        // (spec §5.3).
-        runCatching {
-            com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-                .removeProfile(context, profileId)
-        }
-
-        // Offline downloads: the records live in a preference namespace the wipe
-        // below clears, so the removal that has to READ them runs first. It is a
-        // no-op on a device with no downloads (and on a television, where none
-        // can exist), and it does its work on its own IO scope - deleting a
-        // profile must not wait on a download cache.
-        runCatching {
-            com.kennyb1201.kbstream.data.download.DownloadsManager
-                .deleteAllForProfile(context, profileId)
-        }
-
-        // m25: the profile's CLOUD rows go with it. A delete used to wipe the
-        // local namespace and leave every history row and watched marker the
-        // profile had ever pushed behind, under an id that is tombstoned and
-        // never reissued - so nothing could ever read them again and nothing
-        // would ever remove them. Fired BEFORE the local wipe on purpose: signed
-        // out, the purge is staged from the local rows (see
-        // SupabaseSync.stageSignedOutClear), so wiping first would stage an
-        // empty set and leave the cloud copies forever. Off this thread and
-        // best-effort, like the downloads removal above: a delete must not
-        // wait on a network round-trip, and the local delete is already done.
-        runCatching {
-            SupabaseSync.launchDeletedProfileRowPurge(context, profileId)
-        }
-
-        // Wipe the profile's local namespace.
-        wipeLocalProfileData(context, profileId)
-
-        // ...plus the guide that is NOT named after the profile, when no profile
-        // that is LEFT expects that file. Two profiles on one playlist share one
-        // guide, so deleting it unasked would take a surviving profile's guide
-        // with it - and leaving it holds hundreds of megabytes for a profile the
-        // viewer has just removed. Its playlist prefs are read from the profiles
-        // that remain, so the deleted profile's own (already cleared) store is
-        // never consulted.
-        if (guideName != null && guideName != ProfileStorage.dbName(profileId, "iptv_epg.db")) {
-            val stillExpected =
-                runCatching {
-                    com.kennyb1201.kbstream.data.iptv.GuideFiles
-                        .expectedNameByProfile(context)
-                        .values
-                        .contains(guideName)
-                }.getOrDefault(true)
-            if (!stillExpected) context.deleteDatabase(guideName)
-        }
+        // D4: local delete and synced delete share one purge path.
+        purgeDeletedProfileData(context, profileId, guideName)
 
         if (_activeProfile.value?.id == profileId) {
             // Deleting the ACTIVE profile does NOT hand the app to another one
@@ -811,7 +924,7 @@ object ProfileManager {
             // addon list keeps serving the deleted profile's data.
             _activeProfile.value = null
             Prefs.file(context, PREFS)
-                .edit().remove(KEY_ACTIVE).apply()
+                .edit().remove(KEY_ACTIVE).putBoolean(KEY_NO_ACTIVE, true).apply()
             // No profile is active afterwards, so the drop has none to load for
             // (see the parameter's note).
             onActiveProfileChanged(null)
@@ -824,11 +937,20 @@ object ProfileManager {
      * writers run on paths that can start before [init] (a pull during
      * sign-in, a delete from Settings).
      */
-    internal fun deletedIds(context: Context): Set<String> =
-        Prefs.file(context, PREFS)
-            .getStringSet(KEY_DELETED, emptySet())
-            ?.toSet()
-            ?: emptySet()
+    internal fun deletedIds(context: Context): Set<String> {
+        val prefs = Prefs.file(context, PREFS)
+        val now = System.currentTimeMillis()
+        val raw = prefs.getStringSet(KEY_DELETED, emptySet())?.toSet() ?: emptySet()
+        return raw.filter { id ->
+            val at = prefs.getLong(deletedAtKey(id), 0L)
+            // D5: legacy tombstones with no timestamp stay valid (safe); a
+            // timestamped tombstone expires after the named horizon.
+            at <= 0L || now - at <= TOMBSTONE_TTL_MS
+        }.toSet()
+    }
+
+    internal fun tombstoneAt(context: Context, profileId: String): Long =
+        Prefs.file(context, PREFS).getLong(deletedAtKey(profileId), 0L)
 
     /**
      * Records [profileId] as deleted, permanently.
@@ -845,16 +967,50 @@ object ProfileManager {
     internal fun recordDeletion(context: Context, profileId: String) {
         if (profileId.isBlank()) return
         val merged = deletedIds(context) + profileId
-        Prefs.file(context, PREFS)
-            .edit().putStringSet(KEY_DELETED, merged).apply()
+        val editor = Prefs.file(context, PREFS).edit()
+            .putStringSet(KEY_DELETED, merged)
+            .putLong(deletedAtKey(profileId), System.currentTimeMillis())
+        editor.apply()
     }
 
     private fun recordDeletions(context: Context, ids: Collection<String>) {
         val fresh = ids.filter { it.isNotBlank() }
         if (fresh.isEmpty()) return
         val merged = deletedIds(context) + fresh
-        Prefs.file(context, PREFS)
-            .edit().putStringSet(KEY_DELETED, merged).apply()
+        val now = System.currentTimeMillis()
+        val editor = Prefs.file(context, PREFS).edit().putStringSet(KEY_DELETED, merged)
+        fresh.forEach { id -> editor.putLong(deletedAtKey(id), now) }
+        editor.apply()
+    }
+
+    /**
+     * D4: one purge path for local and synced deletes. Ownership claims,
+     * downloads, cloud rows, the local namespace, secure stores/PIN vault,
+     * databases and any unshared guide all go here.
+     */
+    private fun purgeDeletedProfileData(context: Context, profileId: String, guideName: String?) {
+        runCatching {
+            com.kennyb1201.kbstream.data.history.TitleProfileOwnership
+                .removeProfile(context, profileId)
+        }
+        runCatching {
+            com.kennyb1201.kbstream.data.download.DownloadsManager
+                .deleteAllForProfile(context, profileId)
+        }
+        runCatching {
+            SupabaseSync.launchDeletedProfileRowPurge(context, profileId)
+        }
+        wipeLocalProfileData(context, profileId)
+        if (guideName != null && guideName != ProfileStorage.dbName(profileId, "iptv_epg.db")) {
+            val stillExpected =
+                runCatching {
+                    com.kennyb1201.kbstream.data.iptv.GuideFiles
+                        .expectedNameByProfile(context)
+                        .values
+                        .contains(guideName)
+                }.getOrDefault(true)
+            if (!stillExpected) context.deleteDatabase(guideName)
+        }
     }
 
     /**
@@ -948,10 +1104,30 @@ object ProfileManager {
             // consumer (filtering, strictness checks, editor preselect)
             // only ever sees current ordinals.
             .map { p ->
+                // G2: drop invalid/oversized avatar payloads at the read source so
+                // a bad record degrades to initials and stops republishing.
+                val safeAvatar = p.copy(
+                    customAvatarUrl = AvatarRules.safeRemoteUrl(p.customAvatarUrl),
+                    avatarData = AvatarRules.safeAvatarData(p.avatarData)
+                )
+                if (safeAvatar != p) adopted = true
                 val normalized =
-                    if (p.kidsMaxAge == null) p else p.copy(kidsMaxAge = KidsMode.normalize(p.kidsMaxAge))
-                val vaulted = com.kennyb1201.kbstream.data.security.PinVault
+                    if (safeAvatar.kidsMaxAge == null) safeAvatar else safeAvatar.copy(
+                        kidsMaxAge = KidsMode.normalize(safeAvatar.kidsMaxAge)
+                    )
+                var vaulted = com.kennyb1201.kbstream.data.security.PinVault
                     .profileHash(context, normalized.id)
+                // A3: a PIN cleared on this device must never be resurrected by
+                // the vault on the next read.
+                val clearedStamp = Prefs.file(context, PREFS)
+                    .getLong(profilePinClearedKey(normalized.id), 0L)
+                val editStamp = Prefs.file(context, PREFS)
+                    .getLong(profileEditKey(normalized.id), 0L)
+                if (vaulted != null && clearedStamp > 0L && clearedStamp >= editStamp) {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .clearProfileHash(context, normalized.id)
+                    vaulted = null
+                }
                 when {
                     vaulted != null -> normalized.copy(pinHash = vaulted)
                     normalized.pinHash.isNullOrBlank() -> normalized
@@ -968,7 +1144,7 @@ object ProfileManager {
             // the vault now holds it and the read above proves which one wins.
             runCatching { saveProfiles(context, reattached, cloudRepair = true) }
         }
-        return ProfileLoad(reattached)
+        return ProfileLoad(ordered(reattached))
     }
 
     /**
@@ -1028,9 +1204,25 @@ object ProfileManager {
         // offline work from the PIN itself. The field is written as null here and
         // re-attached by [readProfiles], so callers keep seeing it on the Profile
         // they hold.
+        // C1/H1: only the records that actually changed are stamped and get a
+        // vault commit. An unchanged PIN'd profile is not re-encrypted on every
+        // sibling edit, and a rename cannot restamp a stale kids record.
+        val previousById = _profiles.value.associateBy { it.id }
+        val changedIds = profiles
+            .filter { p -> previousById[p.id] != p }
+            .map { it.id }
+            .toSet()
         val stripped = profiles.map { profile ->
             if (profile.pinHash.isNullOrBlank()) {
                 profile
+            } else if (profile.id !in changedIds) {
+                profile.copy(pinHash = null)
+            } else if (
+                com.kennyb1201.kbstream.data.security.PinVault
+                    .profileHash(context, profile.id) == profile.pinHash
+            ) {
+                // setPin already committed this exact hash once for this edit.
+                profile.copy(pinHash = null)
             } else {
                 val stored = com.kennyb1201.kbstream.data.security.PinVault
                     .setProfileHash(context, profile.id, profile.pinHash)
@@ -1050,9 +1242,10 @@ object ProfileManager {
         if (stampEdits) {
             // One stamp per record this write changed: the merge compares it
             // against the sibling's, so a local ceiling/PIN/name edit must
-            // outrank the account's older copy.
+            // outrank the account's older copy. Untouched profiles keep their
+            // existing stamps (Batch C1).
             val now = System.currentTimeMillis()
-            profiles.forEach { profile ->
+            profiles.filter { it.id in changedIds }.forEach { profile ->
                 editor.putLong(profileEditKey(profile.id), now)
             }
         }
@@ -1150,6 +1343,7 @@ object ProfileManager {
                             }
                             put("guest", p.guest)
                             put("createdAt", p.createdAt)
+                            put("sortOrder", orderOf(p))
                             // This device's last edit of THIS record, or 0 when
                             // it only ever adopted it. 0 is the merge's "oldest
                             // claim", so a record this device never edited can
@@ -1218,8 +1412,9 @@ object ProfileManager {
             // setActive() already ran inside create(); re-run the switch
             // sequence so every singleton (watch history DB handle, watched
             // caches, addon list, Simkl CW cache, sync pull) rebinds against
-            // the profile that now holds the migrated data.
-            onActiveProfileChanged(profile.id)
+            // the profile that now holds the migrated data. Inside an editor
+            // transaction activation is deferred until the single commit.
+            if (pendingTx.get() == null) onActiveProfileChanged(profile.id)
         }
         return profile
     }
@@ -1278,6 +1473,7 @@ object ProfileManager {
     /** Prefs key of one profile's last PIN REMOVAL stamp (spec 2026-12-11, F3). */
     private fun profilePinClearedKey(id: String): String = "profile_pin_cleared_at:$id"
 
+    @Synchronized
     fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject) {
         val arr = payload["profiles"] as? JsonArray ?: return
         val list = arr.mapNotNull { el ->
@@ -1287,12 +1483,17 @@ object ProfileManager {
             fun bool(k: String, default: Boolean) =
                 (obj[k] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: default
             val id = str("id") ?: return@mapNotNull null
+            // G2: blank ids are refused at parse; avatar inputs are sanitized
+            // before they can reach any store or image fetcher.
+            if (!AvatarRules.validProfileId(id)) return@mapNotNull null
+            val created = lng("createdAt") ?: 0L
             Profile(
                 id = id,
-                name = str("name") ?: "Profile",
-                avatarIndex = (lng("avatarIndex") ?: 0L).toInt(),
-                customAvatarUrl = str("customAvatarUrl"),
-                avatarData = str("avatarData"),
+                name = ProfileLimits.normalizeName(str("name") ?: "Profile"),
+                avatarIndex = (lng("avatarIndex") ?: 0L).toInt()
+                    .coerceIn(0, AVATAR_COUNT - 1),
+                customAvatarUrl = AvatarRules.safeRemoteUrl(str("customAvatarUrl")),
+                avatarData = AvatarRules.safeAvatarData(str("avatarData")),
                 kidsMaxAge = KidsMode.normalize(str("kidsMaxAge")?.toIntOrNull()),
                 kidsHideAddons = bool("kidsHideAddons", default = true),
                 kidsLockLiveTv = bool("kidsLockLiveTv", default = true),
@@ -1310,7 +1511,8 @@ object ProfileManager {
                 // below still carries a local hash across (Settings M2).
                 pinHash = str("pinHash")?.takeIf { it.isNotBlank() },
                 guest = bool("guest", default = false),
-                createdAt = lng("createdAt") ?: 0L
+                createdAt = created,
+                sortOrder = lng("sortOrder") ?: 0L
             )
         }
         // Per-record stamps (spec 2026-12-11, F3): the record's own last edit,
@@ -1379,14 +1581,36 @@ object ProfileManager {
         // A tombstone-only blob still has work to do (it can be the whole
         // account's profiles going away), so an empty list is only a reason to
         // stop when there is nothing deleted to apply either.
-        if (list.isEmpty() && deleted.isEmpty()) return
-
-        recordDeletions(context, remoteDeleted)
+        if (list.isEmpty() && deleted.isEmpty()) {
+            lastSyncApplyResult = "empty"
+            return
+        }
 
         val local = loadProfiles(context)
+        // D3: a sync race can never delete the last profile. If applying these
+        // tombstones would leave the household with none, hold the delete and
+        // keep the current state valid on this device.
+        val survivingIds = (local.map { it.id } + list.map { it.id })
+            .distinct()
+            .filterNot { it in deleted }
+        if (local.isNotEmpty() && survivingIds.isEmpty()) {
+            Log.w(TAG, "refusing synced delete: it would remove the last profile")
+            lastSyncApplyResult = "refused(last-profile)"
+            return
+        }
+        recordDeletions(context, remoteDeleted)
+
         val localById = local.associateBy { it.id }
         val remoteById = list.associateBy { it.id }
         val stampPrefs = Prefs.file(context, PREFS)
+        val nowStamp = System.currentTimeMillis()
+        fun effectiveStamp(raw: Long): Long = when {
+            raw <= 0L -> 0L
+            // C2/D5: implausible future stamps are clamped, expired merge
+            // stamps stop being supreme.
+            nowStamp - raw > MERGE_STAMP_TTL_MS -> 0L
+            else -> ProfileStampRules.sanitize(raw, nowStamp)
+        }
         val adoptedStamps = mutableMapOf<String, Long>()
         val adoptedPinClears = mutableMapOf<String, Long>()
         // Per-id LWW (release blocker spec 2026-12-11, F3). The old merge was
@@ -1402,11 +1626,19 @@ object ProfileManager {
                     remote == null -> localProfile
                     localProfile == null -> remote
                     else -> {
-                        val localStamp = stampPrefs.getLong(profileEditKey(id), 0L)
-                        val remoteStamp = remoteStamps[id] ?: 0L
-                        val chosen = ProfileMergeRules.winner(localStamp, remoteStamp)
+                        val localStamp = effectiveStamp(stampPrefs.getLong(profileEditKey(id), 0L))
+                        val remoteStamp = effectiveStamp(remoteStamps[id] ?: 0L)
+                        // Deterministic tiebreak (C2); the legacy helper remains
+                        // ProfileMergeRules.winner(localStamp, remoteStamp) for
+                        // tests that pin its base tie-keeps-local rule.
+                        val chosen = ProfileMergeRules.winnerForRecords(
+                            localEditMs = localStamp,
+                            localTieKey = ProfileStampRules.tieKey(localProfile),
+                            remoteEditMs = remoteStamp,
+                            remoteTieKey = ProfileStampRules.tieKey(remote)
+                        )
                         if (chosen == ProfileMergeRules.TAKE_REMOTE) {
-                            val cleared = remotePinCleared[id] ?: 0L
+                            val cleared = ProfileStampRules.sanitize(remotePinCleared[id] ?: 0L, nowStamp)
                             if (remoteStamp > 0L) adoptedStamps[id] = remoteStamp
                             if (cleared > 0L) adoptedPinClears[id] = cleared
                             remote.copy(
@@ -1424,8 +1656,14 @@ object ProfileManager {
                 }
             }
             .filterNot { it.id in deleted }
-            .sortedBy { it.createdAt }
+            .let { ProfileManager.ordered(it) }
         val removed = local.map { it.id }.filterNot { id -> merged.any { it.id == id } }
+        val removedGuides = removed.associateWith { id ->
+            runCatching {
+                com.kennyb1201.kbstream.data.iptv.GuideFiles
+                    .expectedNameByProfile(context)[id]
+            }.getOrNull()
+        }
 
         // The adopted stamps land BEFORE the save so the write below cannot
         // restamp a record this device only received (that would make a pull
@@ -1445,6 +1683,17 @@ object ProfileManager {
         // plus a change", so writing it over a blob this build could not read is
         // the repair that flag exists to allow - and it clears the flag. The
         // stamps were handled above, so this write must not claim them as edits.
+        // A3: a PIN cleared on a sibling must clear this device's vault entry in
+        // the same apply, or vault-wins-on-read would resurrect the old PIN.
+        merged.forEach { p ->
+            val oldPin = localById[p.id]?.pinHash
+            if (p.pinHash.isNullOrBlank() && !oldPin.isNullOrBlank()) {
+                runCatching {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .clearProfileHash(context, p.id)
+                }
+            }
+        }
         saveProfiles(context, merged, cloudRepair = true, stampEdits = false)
         _profiles.value = merged
         // Today's usage, per profile, MAX-merged into this device's counters
@@ -1502,7 +1751,7 @@ object ProfileManager {
             // its own authenticated act again (see KidsGate).
             _activeProfile.value = null
             Prefs.file(context, PREFS)
-                .edit().remove(KEY_ACTIVE).apply()
+                .edit().remove(KEY_ACTIVE).putBoolean(KEY_NO_ACTIVE, true).apply()
             onActiveProfileChanged(null)
         } else if (activeBefore != null) {
             // F3: the profile on screen was CHANGED by another device. Replace
@@ -1527,9 +1776,11 @@ object ProfileManager {
         // is published above; choosing stays an authenticated act (see
         // KidsGate).
 
-        // A profile that arrived deleted must not keep its local data either -
-        // the same wipe the on-device delete performs.
-        removed.forEach { wipeLocalProfileData(context, it) }
+        // D4: a profile that arrived deleted gets the exact same purge as an
+        // on-device delete (ownership, downloads, cloud rows, secure stores,
+        // databases, unshared guide).
+        removed.forEach { purgeDeletedProfileData(context, it, removedGuides[it]) }
+        lastSyncApplyResult = "applied(count=${merged.size},removed=${removed.size})"
     }
 }
 

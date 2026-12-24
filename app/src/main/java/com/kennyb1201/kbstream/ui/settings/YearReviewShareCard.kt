@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.YearReview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,7 +39,7 @@ internal object YearReviewShareCard {
     private const val TEXT_LOW = 0xFF9C9AA6.toInt()
 
     /** The card as a bitmap: dark page, the accent the app is wearing, three titles at most. */
-    fun bitmap(review: YearReview, hoursLabel: String, accentArgb: Int): Bitmap {
+    fun bitmap(context: Context, review: YearReview, hoursLabel: String, accentArgb: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -78,30 +79,55 @@ internal object YearReviewShareCard {
 
         canvas.drawText("KBSTREAM", 270f, 162f, label)
         canvas.drawText(review.year.toString(), 90f, 380f, big)
-        canvas.drawText("IN REVIEW", 100f, 470f, heading)
+        canvas.drawText(context.getString(R.string.year_share_heading), 100f, 470f, heading)
 
         // The hours, with the approximation mark the screen uses: the number is
         // finished runtime plus saved positions, not a stopwatch (see YearInReview).
-        canvas.drawText("≈ $hoursLabel", 100f, 660f, Paint(big).apply { textSize = 120f })
+        canvas.drawText(
+            context.getString(R.string.year_share_hours, hoursLabel),
+            100f,
+            660f,
+            Paint(big).apply { textSize = 120f }
+        )
 
         var y = 800f
-        canvas.drawText(review.episodesLine, 100f, y, body)
+        canvas.drawText(
+            context.getString(R.string.year_share_episodes_finished, review.episodesFinished),
+            100f,
+            y,
+            body
+        )
         y += 76f
-        canvas.drawText(review.moviesLine, 100f, y, body)
+        canvas.drawText(
+            context.getString(R.string.year_share_movies_finished, review.moviesFinished),
+            100f,
+            y,
+            body
+        )
         y += 76f
-        canvas.drawText(review.showsLine, 100f, y, body)
+        canvas.drawText(
+            context.getString(R.string.year_share_shows_finished, review.showsFinished),
+            100f,
+            y,
+            body
+        )
 
         y += 110f
-        canvas.drawText("TOP SHOWS", 100f, y, label)
+        canvas.drawText(context.getString(R.string.year_share_top_shows), 100f, y, label)
         y += 60f
         review.topShows.take(3).forEach { show ->
             canvas.drawText(show.name.take(28), 100f, y, body)
-            canvas.drawText("${show.episodes} ep", 940f, y, low)
+            canvas.drawText(
+                context.getString(R.string.year_share_episodes_short, show.episodes),
+                940f,
+                y,
+                low
+            )
             y += 66f
         }
 
         canvas.drawText(
-            "Approximate: one row per title, no per-session time kept.",
+            context.getString(R.string.year_share_approximate_note),
             90f,
             HEIGHT - 90f,
             low
@@ -109,10 +135,6 @@ internal object YearReviewShareCard {
 
         return bitmap
     }
-
-    private val YearReview.episodesLine: String get() = "$episodesFinished episodes finished"
-    private val YearReview.moviesLine: String get() = "$moviesFinished movies finished"
-    private val YearReview.showsLine: String get() = "$showsFinished shows finished"
 
     /**
      * Writes the card to the shared cache directory and hands it to the system
@@ -137,7 +159,7 @@ internal object YearReviewShareCard {
                 val directory = File(context.cacheDir, "share").apply { mkdirs() }
                 val file = File(directory, "year-review-${review.year}.png")
                 FileOutputStream(file).use { out ->
-                    bitmap(review, hoursLabel, accentArgb)
+                    bitmap(context, review, hoursLabel, accentArgb)
                         .compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
                 file
@@ -157,7 +179,7 @@ internal object YearReviewShareCard {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(send, "Share your ${review.year} in review").apply {
+        val chooser = Intent.createChooser(send, context.getString(R.string.year_share_chooser, review.year)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return withContext(Dispatchers.Main.immediate) {

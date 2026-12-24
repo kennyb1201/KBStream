@@ -88,7 +88,7 @@ class BatchJContrastTest {
         val mobile = read("ui/mobile/SettingsScreenMobile.kt")
         assertTrue(mobile.contains("minContrastAgainstSurfaces(mixed.toArgb())"))
         assertTrue(mobile.contains("readableAccentShade(mixed.toArgb())"))
-        assertTrue(mobile.contains("\"Low contrast ("))
+        assertTrue(mobile.contains("R.string.settings_low_contrast_warning"))
         assertTrue(
             mobile.contains(
                 "AppPreferences.setCustomAccent(context, argbFromHsv(hue, saturation, brightness))"

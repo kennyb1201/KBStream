@@ -152,9 +152,9 @@ class ProfilePickerFocusLandingTest {
             picker.contains("LaunchedEffect(landingKey) {")
         )
         assertTrue(
-            "which is the first profile's own id, or MANAGE when the list is empty",
+            "which is the active/last-used profile's own id, or the first, or MANAGE when empty (E3)",
             picker.contains(
-                "val landingKey = firstProfile?.let { \"profile:\${it.id}\" } ?: MANAGE_TILE_KEY"
+                "val landingKey = landingProfile?.let { \"profile:\${it.id}\" } ?: MANAGE_TILE_KEY"
             )
         )
     }
@@ -166,12 +166,13 @@ class ProfilePickerFocusLandingTest {
             picker.contains("driveProfileLanding(ask = askFirstTile, observed = ::landed)")
         )
         assertTrue(
-            "and the verdict is the (0,0) tile's focus state, not the ask's answer",
-            picker.contains("fun landed(): Boolean = focusedTileNow() == FIRST_TILE")
+            "and the verdict is the aimed tile's focus state, not the ask's answer",
+            picker.contains("fun landed(): Boolean = focusedTileNow() == landingIndex")
         )
         assertTrue(
-            "the target is still the grid's first tile",
-            picker.contains("focusRequester = if (rowIndex == 0 && colIndex == 0) firstRequester else null")
+            "the target is the active/last-used tile, keyed and reachable (E3/E4)",
+            picker.contains("focusRequester = tileRequesters.getOrNull(tileIndex)") &&
+                picker.contains("key(tile.key)")
         )
         assertTrue(
             "every tile reports its own focus, which is what makes the verdict possible",
@@ -255,8 +256,9 @@ class ProfilePickerFocusLandingTest {
     @Test
     fun `what the tiles do is untouched`() {
         assertTrue(
-            "the PIN gate still asks for the destination profile's own code",
-            picker.contains("ProfileManager.hasPin(profile) -> {\npinTarget = profile")
+            "the shared ordering helper asks for the destination profile's own code after exit",
+            picker.contains("KidsGate.selectionSteps(active, profile)") &&
+                picker.contains("KidsGate.SelectionStep.DESTINATION_PIN")
         )
         assertTrue(
             "the kids exit gate still records what to run afterwards",

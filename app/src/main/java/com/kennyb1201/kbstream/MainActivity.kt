@@ -1465,6 +1465,14 @@ class MainActivity : ComponentActivity() {
 
         val composeStartedMs = android.os.SystemClock.elapsedRealtime()
         setContent {
+            // E5: a language/region synced from another device repaints this
+            // device without a manual restart.
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                var seenInitial = false
+                com.kennyb1201.kbstream.data.settings.AppLanguage.localeArrivals.collect {
+                    if (seenInitial) recreate() else seenInitial = true
+                }
+            }
             // Sync the AMOLED toggle into the theme's live state BEFORE the
             // first composition so launch already paints the right palette.
             com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(this)
@@ -4497,7 +4505,14 @@ fun AppRoot(
                     }
                 },
                 onDone = {
-                    screen = if (current.returnTo != null) {
+                    // D2: deleting the active profile forces the picker rather
+                    // than landing on Settings with no profile active.
+                    screen = if (
+                        com.kennyb1201.kbstream.data.sync.ProfileManager
+                            .activeProfile.value == null
+                    ) {
+                        Screen.ProfilePicker()
+                    } else if (current.returnTo != null) {
                         current.returnTo
                     } else {
                         Screen.ProfilePicker()
@@ -7647,7 +7662,7 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
         ) {
             when (phase) {
                 UpdatePhase.Offer -> available?.let { offer ->
-                    UpdateDialogTitle("UPDATE AVAILABLE")
+                    UpdateDialogTitle(stringResource(R.string.update_title_available))
                     KBBadgePill(
                         text = stringResource(
                             R.string.app_version_build,
@@ -7658,8 +7673,11 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                         modifier = Modifier.padding(top = 8.dp)
                     )
                     UpdateDialogBody(
-                        "KBStream ${offer.versionName} (build ${offer.versionCode}) " +
-                            "is ready to install."
+                        stringResource(
+                            R.string.update_body_offer,
+                            offer.versionName,
+                            offer.versionCode
+                        )
                     )
                     // Audit F6: the release notes are already downloaded with
                     // the offer and shown in Settings/About - this is the
@@ -7704,7 +7722,7 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                                 AppUpdater.downloadAndInstall(context, offer)
                             }
                         ) {
-                            UpdateDialogButton("INSTALL NOW", KBAccent, bold = true)
+                            UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccent, bold = true)
                         }
                         DialogPlate(
                             mobile = mobile,
@@ -7714,19 +7732,23 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                                 AppUpdater.dismissPopup(context, offer)
                             }
                         ) {
-                            UpdateDialogButton("LATER", KBTextHi)
+                            UpdateDialogButton(stringResource(R.string.update_button_later), KBTextHi)
                         }
                     }
                     UpdateDialogFootnote(
-                        "Downloads in the background - the progress stays on this " +
-                            "screen, and Android's installer opens when it's ready."
+                        stringResource(R.string.update_footnote_offer)
                     )
                 }
 
                 UpdatePhase.Downloading -> downloading?.let { s ->
-                    UpdateDialogTitle("DOWNLOADING UPDATE")
+                    UpdateDialogTitle(stringResource(R.string.update_title_downloading))
                     UpdateDialogBody(
-                        "KBStream ${s.versionName} (build ${s.versionCode}) - ${s.percent}%"
+                        stringResource(
+                            R.string.update_body_downloading,
+                            s.versionName,
+                            s.versionCode,
+                            s.percent
+                        )
                     )
                     UpdateProgressBar(s.percent / 100f)
                     Text(
@@ -7736,9 +7758,22 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                         modifier = Modifier.padding(top = 10.dp)
                     )
                     UpdateDialogFootnote(
-                        "Leave KBStream open. Android's installer opens by itself " +
-                            "when the download finishes."
+                        stringResource(R.string.update_footnote_downloading)
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp)
+                    ) {
+                        DialogPlate(
+                            mobile = mobile,
+                            modifier = Modifier.weight(1f),
+                            onClick = { AppUpdater.cancelDownload(context) }
+                        ) {
+                            UpdateDialogButton(stringResource(R.string.action_cancel), KBTextHi)
+                        }
+                    }
                 }
 
                 UpdatePhase.Installing -> installing?.let { s ->
@@ -7751,23 +7786,27 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                     // The waiting state therefore says so and offers the press
                     // that installs it.
                     if (s.waitingForIdle) {
-                        UpdateDialogTitle("UPDATE READY")
+                        UpdateDialogTitle(stringResource(R.string.update_title_ready))
                         UpdateDialogBody(
-                            "KBStream ${s.versionName} (build ${s.versionCode}) is " +
-                                "downloaded. It installs on its own once playback " +
-                                "and the guide are idle - or now, if you install it."
+                            stringResource(
+                                R.string.update_body_ready,
+                                s.versionName,
+                                s.versionCode
+                            )
                         )
                     } else {
-                        UpdateDialogTitle("INSTALLING UPDATE")
+                        UpdateDialogTitle(stringResource(R.string.update_title_installing))
                         UpdateDialogBody(
-                            "Android is replacing KBStream with " +
-                                "${s.versionName} (build ${s.versionCode})."
+                            stringResource(
+                                R.string.update_body_installing,
+                                s.versionName,
+                                s.versionCode
+                            )
                         )
                         UpdateProgressBar(1f)
                     }
                     UpdateDialogFootnote(
-                        "Confirm Android's prompt if it appears. KBStream restarts " +
-                            "itself when the install finishes."
+                        stringResource(R.string.update_footnote_installing)
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -7782,17 +7821,17 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                                     AppUpdater.installApk(context, s.apkFile)
                                 }
                             }) {
-                                UpdateDialogButton("INSTALL NOW", KBAccent, bold = true)
+                                UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccent, bold = true)
                             }
                         }
                         DialogPlate(mobile = mobile, onClick = { AppUpdater.acknowledge() }) {
-                            UpdateDialogButton("HIDE", KBTextHi)
+                            UpdateDialogButton(stringResource(R.string.update_button_hide), KBTextHi)
                         }
                     }
                 }
 
                 UpdatePhase.Failed -> failed?.let { s ->
-                    UpdateDialogTitle("UPDATE FAILED")
+                    UpdateDialogTitle(stringResource(R.string.update_title_failed))
                     UpdateDialogBody(s.message)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -7806,10 +7845,10 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                             AppUpdater.acknowledge()
                             AppUpdater.checkForUpdate(context)
                         }) {
-                            UpdateDialogButton("TRY AGAIN", KBAccent, bold = true)
+                            UpdateDialogButton(stringResource(R.string.action_try_again), KBAccent, bold = true)
                         }
                         DialogPlate(mobile = mobile, onClick = { AppUpdater.acknowledge() }) {
-                            UpdateDialogButton("CLOSE", KBTextHi)
+                            UpdateDialogButton(stringResource(R.string.action_close), KBTextHi)
                         }
                     }
                 }
@@ -7878,9 +7917,9 @@ private fun PlayUpdatePrompt() {
         ) {
             UpdateDialogTitle(
                 if (ready.versionCode > 0) {
-                    "UPDATE READY — BUILD ${ready.versionCode}"
+                    stringResource(R.string.update_play_title_build, ready.versionCode)
                 } else {
-                    "UPDATE READY"
+                    stringResource(R.string.update_title_ready)
                 }
             )
             if (ready.versionCode > 0) {
@@ -7893,10 +7932,7 @@ private fun PlayUpdatePrompt() {
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
-            UpdateDialogBody(
-                "The update is downloaded and ready. Open installs it and restarts " +
-                    "KBStream on the new version."
-            )
+            UpdateDialogBody(stringResource(R.string.update_play_body))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -7908,20 +7944,17 @@ private fun PlayUpdatePrompt() {
                     modifier = Modifier.weight(1f),
                     onClick = { com.kennyb1201.kbstream.data.update.PlayUpdater.completeUpdate() }
                 ) {
-                    UpdateDialogButton("OPEN", KBAccent, bold = true)
+                    UpdateDialogButton(stringResource(R.string.update_button_open), KBAccent, bold = true)
                 }
                 DialogPlate(
                     mobile = true,
                     modifier = Modifier.weight(1f),
                     onClick = { com.kennyb1201.kbstream.data.update.PlayUpdater.dismissPrompt() }
                 ) {
-                    UpdateDialogButton("CLOSE", KBTextHi)
+                    UpdateDialogButton(stringResource(R.string.action_close), KBTextHi)
                 }
             }
-            UpdateDialogFootnote(
-                "Closing keeps the download — the prompt returns on the next launch, " +
-                    "and from Settings / About."
-            )
+            UpdateDialogFootnote(stringResource(R.string.update_play_footnote))
         }
     }
 }

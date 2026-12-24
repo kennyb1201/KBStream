@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -56,6 +57,7 @@ fun KBSwitch(
         modifier.semantics {
             role = Role.Switch
             toggleableState = ToggleableState(checked)
+            if (!enabled) disabled()
         }
     }
     Box(

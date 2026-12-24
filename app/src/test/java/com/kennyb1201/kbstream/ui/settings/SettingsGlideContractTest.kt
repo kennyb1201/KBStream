@@ -11,7 +11,7 @@ import org.junit.Test
  * Settings is the one surface whose rows cannot be NAMED the way a rail's cards
  * can. A pane is a `Column` of rows built by a dozen helpers (`ToggleRow`,
  * `NavigationRow`, a slider, a pill, an ad-hoc card) with conditional rows coming
- * and going as the pane recomposes, and three panes are lazy lists instead. There
+ * and going as the pane recomposes, and eight panes are lazy lists instead. There
  * is no index that means "the third row" the way a rail's item index means "the
  * third card", so the glide's landing had to be solved differently:
  *
@@ -79,9 +79,10 @@ class SettingsGlideContractTest {
     fun `the lazy panes glide their own list`() {
         val settings = source(SETTINGS).normalized()
         assertEquals(
-            "one helper for the lazy panes, and three panes using it " +
-                "(Integrations, Hidden Titles, Rated Titles)",
-            4,
+            "one helper for the lazy panes, and eight panes using it " +
+                "(Integrations, Hidden Titles, Rated Titles, Data, Playback, " +
+                "Interface, Video & Audio, Subtitles)",
+            9,
             settings.windowCount("rememberSettingsListGlide(")
         )
         assertEquals(
@@ -90,9 +91,9 @@ class SettingsGlideContractTest {
             settings.windowCount("state = integrationsListState,")
         )
         assertEquals(
-            "and each of the other two lists passes its own state both to the " +
+            "and each of the other panes passes its own state both to the " +
                 "list and to the hook",
-            4,
+            14,
             settings.windowCount("state = listState,")
         )
     }

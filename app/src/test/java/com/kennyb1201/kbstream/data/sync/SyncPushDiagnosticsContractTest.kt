@@ -144,10 +144,10 @@ class SyncPushDiagnosticsContractTest {
 
     @Test
     fun `both panels and the paste carry the two lines`() {
-        assertTrue(tvPanel.contains("SyncStatRow(\"BACKFILL\""))
-        assertTrue(tvPanel.contains("SyncStatRow(\"FLUSH LOOP\""))
-        assertTrue(phonePanel.contains("SyncStatRowMobile(\"BACKFILL\""))
-        assertTrue(phonePanel.contains("SyncStatRowMobile(\"FLUSH LOOP\""))
+        assertTrue(tvPanel.contains("R.string.settings_sync_backfill"))
+        assertTrue(tvPanel.contains("R.string.settings_sync_flush_loop"))
+        assertTrue(phonePanel.contains("R.string.settings_sync_backfill"))
+        assertTrue(phonePanel.contains("R.string.settings_sync_flush_loop"))
         assertTrue(diagnostics.contains("append(\"sync backfill: \")"))
         assertTrue(diagnostics.contains("append(\"sync flush loop: \")"))
     }

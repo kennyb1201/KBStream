@@ -110,11 +110,15 @@ class SyncStatRowLayoutContractTest {
         val screen = source(SCREEN)
         assertTrue(
             "the CLEANUP row is the value long enough to wrap, so it stays wired",
-            screen.contains("SyncStatRow(\"CLEANUP\", sync.poisonSweepStatus(context))")
+            screen.contains(
+                "SyncStatRow(stringResource(R.string.settings_sync_cleanup), " +
+                    "sync.poisonSweepStatus(context))"
+            )
         )
         assertTrue(
             "and the LOCAL DATA row above it is unchanged",
-            screen.contains("SyncStatRow(\"LOCAL DATA\", localRows ?: \"reading\u2026\")")
+            screen.contains("R.string.settings_sync_local_data") &&
+                screen.contains("localRows ?: stringResource(R.string.settings_sync_reading)")
         )
     }
 }

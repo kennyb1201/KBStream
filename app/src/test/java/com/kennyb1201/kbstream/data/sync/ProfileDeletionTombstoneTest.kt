@@ -164,11 +164,9 @@ class ProfileDeletionTombstoneTest {
     }
 
     @Test
-    fun `a tombstone-only blob still applies`() {
-        // The last profile on the account going away publishes an empty list
-        // with a tombstone. That is a payload to apply, not an empty one to
-        // ignore - the guard that stops a fresh device erasing the account must
-        // not also swallow the deletion.
+    fun `a synced delete of the last profile is refused, keeping state valid`() {
+        // D3: a sync race can never delete the household's last profile. The
+        // delete is held and the current profile/state stay valid instead.
         seed(PROFILE_A, PROFILE_A)
 
         ProfileManager.applyProfilesPayload(
@@ -176,8 +174,8 @@ class ProfileDeletionTombstoneTest {
             blob(profiles = emptyList(), deleted = listOf(PROFILE_A))
         )
 
-        assertEquals(emptyList<String>(), storedIds())
-        assertEquals(null, prefs().getString(KEY_ACTIVE, null))
+        assertEquals(listOf(PROFILE_A), storedIds())
+        assertEquals(PROFILE_A, prefs().getString(KEY_ACTIVE, null))
     }
 
     @Test

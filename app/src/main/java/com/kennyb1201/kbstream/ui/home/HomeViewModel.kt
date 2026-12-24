@@ -6139,6 +6139,29 @@ Log.d(
                 caughtUpShowKeys
             )
 
+        val keptIds = kept.mapTo(HashSet()) { item -> item.id }
+        provisionalSafe
+            .filter { item -> isTrackerSourcedCard(item) }
+            .forEach { item ->
+                val nextAir = item.nextEpisodeAir
+                Log.d(
+                    "HOME_UPNEXT",
+                    stuckCwDiagnosticLine(
+                        source = "tracker:${item.resumeSource.name.lowercase()}",
+                        cardSeason = item.season,
+                        cardEpisode = item.episode,
+                        furthestCompleted = null,
+                        lastAiredSeason = nextAir?.seasonNumber,
+                        lastAiredEpisode = nextAir?.episodeNumber,
+                        nextAirSeason = nextAir?.seasonNumber,
+                        nextAirEpisode = nextAir?.episodeNumber,
+                        episodesWatched = item.episodesWatched,
+                        episodesTotal = item.episodesTotal,
+                        reason = if (item.id in keptIds) "kept-frontier" else "dropped-completed-or-caught-up"
+                    )
+                )
+            }
+
         if (kept.size != provisionalSafe.size) {
             Log.d(
                 "HOME_UPNEXT",
@@ -8087,6 +8110,8 @@ Log.d(
         // show contributes to the same floor.
         val furthestCompletedByShow =
             HashMap<String, Pair<Int, Int>>()
+        val completedEpisodesByShow =
+            HashMap<String, MutableSet<Pair<Int, Int>>>()
         completedRows.forEach { row ->
             val season = namedEpisodeNumber(row.season) ?: return@forEach
             val episode = namedEpisodeNumber(row.episode) ?: return@forEach
@@ -8104,6 +8129,9 @@ Log.d(
             ) {
                 furthestCompletedByShow[key] = season to episode
             }
+            completedEpisodesByShow
+                .getOrPut(key) { mutableSetOf() }
+                .add(season to episode)
         }
 
         // S3 (spec 2026-11-28): the selection. Pure, and now with no network
@@ -8194,7 +8222,14 @@ Log.d(
                                                     ?.takeIf { id -> id > 0 }
                                                     ?.let { id -> "tmdb:$id" }
                                                     ?: "raw:$parentId"
-                                            ]
+                                            ],
+                                        completedEpisodes =
+                                            completedEpisodesByShow[
+                                                flavorTmdbIds[parentId]
+                                                    ?.takeIf { id -> id > 0 }
+                                                    ?.let { id -> "tmdb:$id" }
+                                                    ?: "raw:$parentId"
+                                            ].orEmpty()
                                     )
                                 // Timed even when the build answers null: a
                                 // candidate that resolves to no card still
@@ -8688,7 +8723,9 @@ Log.d(
          * [advanceTargetAlreadyCompleted]). Null when the caller has no such
          * evidence, which keeps the single-row ghost rule exactly as it was.
          */
-        furthestCompleted: Pair<Int, Int>? = null
+        furthestCompleted: Pair<Int, Int>? = null,
+        /** Every episode the local rows prove completed for this show. */
+        completedEpisodes: Set<Pair<Int, Int>> = emptySet()
     ): UpNextItem? {
         // The verdict, not just the detail: a completed row filed under an id
         // that names no title builds the same black tile the resume path drops,
@@ -8750,6 +8787,22 @@ Log.d(
                     rowEpisode = row.episode,
                     furthestCompleted = furthestCompleted
                 ) ?: return null
+            Log.d(
+                "HOME_UPNEXT",
+                stuckCwDiagnosticLine(
+                    source = "local",
+                    cardSeason = next.first,
+                    cardEpisode = next.second,
+                    furthestCompleted = furthestCompleted,
+                    lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                    lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
+                    nextAirSeason = detail?.nextEpisodeToAir?.seasonNumber,
+                    nextAirEpisode = detail?.nextEpisodeToAir?.episodeNumber,
+                    episodesWatched = null,
+                    episodesTotal = null,
+                    reason = "kept-provisional-no-detail"
+                )
+            )
 
             return localAdvanceItem(
                 parentId = parentId,
@@ -8841,7 +8894,7 @@ Log.d(
         // device's completed rows. False means HOLD, not drop.
         val localCaughtUp =
             localHistoryProvesCaughtUp(
-                furthestCompleted = furthestCompleted,
+                completedEpisodes = completedEpisodes,
                 lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
                 lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
                 declaredSeasons = declaredSeasonDecls
@@ -8888,13 +8941,66 @@ Log.d(
                                 lastAiredWatched = latestAiredWatched
                             )
                     ) {
-                        is AfterRowWalk.Aired -> walk.target
-                        is AfterRowWalk.Unconfirmed ->
+                        is AfterRowWalk.Aired -> {
+                            Log.d(
+                                "HOME_UPNEXT",
+                                stuckCwDiagnosticLine(
+                                    source = "local",
+                                    cardSeason = walk.target.season,
+                                    cardEpisode = walk.target.episode,
+                                    furthestCompleted = furthestCompleted,
+                                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
+                                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
+                                    episodesWatched = null,
+                                    episodesTotal = null,
+                                    reason = "kept-fallback-aired"
+                                )
+                            )
+                            walk.target
+                        }
+                        is AfterRowWalk.Unconfirmed -> {
+                            Log.d(
+                                "HOME_UPNEXT",
+                                stuckCwDiagnosticLine(
+                                    source = "local",
+                                    cardSeason = walk.season,
+                                    cardEpisode = walk.episode,
+                                    furthestCompleted = furthestCompleted,
+                                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
+                                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
+                                    episodesWatched = null,
+                                    episodesTotal = null,
+                                    reason = "kept-fallback-unconfirmed"
+                                )
+                            )
                             ResolvedHomeSeriesTarget(
                                 season = walk.season,
                                 episode = walk.episode
                             )
-                        AfterRowWalk.NothingLeft -> return null
+                        }
+                        AfterRowWalk.NothingLeft -> {
+                            Log.d(
+                                "HOME_UPNEXT",
+                                stuckCwDiagnosticLine(
+                                    source = "local",
+                                    cardSeason = null,
+                                    cardEpisode = null,
+                                    furthestCompleted = furthestCompleted,
+                                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
+                                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
+                                    episodesWatched = null,
+                                    episodesTotal = null,
+                                    reason = "dropped-fallback-nothing-left"
+                                )
+                            )
+                            return null
+                        }
                     }
                 spans.closeResolve(clockMs())
 
@@ -8919,7 +9025,8 @@ Log.d(
                     spans = spans,
                     freshRefetches = freshRefetches,
                     reaskedAlready = true,
-                    furthestCompleted = furthestCompleted
+                    furthestCompleted = furthestCompleted,
+                    completedEpisodes = completedEpisodes
                 )
             }
 
@@ -8930,6 +9037,22 @@ Log.d(
             // trackerCardLocallyFinished), together with the furthest episode
             // the merged state proves watched, so a card pointing PAST it
             // survives.
+            Log.d(
+                "HOME_UPNEXT",
+                stuckCwDiagnosticLine(
+                    source = "local",
+                    cardSeason = null,
+                    cardEpisode = null,
+                    furthestCompleted = furthestCompleted,
+                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
+                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
+                    episodesWatched = null,
+                    episodesTotal = null,
+                    reason = "dropped-local-caught-up"
+                )
+            )
             recordLocallyFinishedShow(
                 caughtUpShows = caughtUpShows,
                 parentId = parentId,
@@ -8978,7 +9101,8 @@ Log.d(
                     spans = spans,
                     freshRefetches = freshRefetches,
                     reaskedAlready = true,
-                    furthestCompleted = furthestCompleted
+                    furthestCompleted = furthestCompleted,
+                    completedEpisodes = completedEpisodes
                 )
             }
 
@@ -9115,13 +9239,32 @@ Log.d(
         // of a slow candidate lives.
         spans.closeResolve(clockMs())
 
-        return localAdvanceItem(
+        val item = localAdvanceItem(
             parentId = parentId,
             row = row,
             detail = showDetail,
             target = target,
             tmdbId = tmdbId
         )
+        if (item != null) {
+            Log.d(
+                "HOME_UPNEXT",
+                stuckCwDiagnosticLine(
+                    source = "local",
+                    cardSeason = target.season,
+                    cardEpisode = target.episode,
+                    furthestCompleted = furthestCompleted,
+                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
+                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
+                    episodesWatched = resolved.episodesWatched,
+                    episodesTotal = resolved.episodesTotal,
+                    reason = "kept-advance"
+                )
+            )
+        }
+        return item
     }
 
     /**
@@ -9236,7 +9379,11 @@ Log.d(
             isSeasonFinale = target.isSeasonFinale,
             isSeriesFinale = target.isSeriesFinale,
             nextEpisodeAir = detail?.nextEpisodeToAir,
-            tmdbId = tmdbId
+            tmdbId = tmdbId,
+            // A no-detail +1 card is provisional: the next full pass or a
+            // tracker/detail verdict can prove the frontier caught up and
+            // hold it before paint.
+            advanceProvisional = detail == null
         )
     }
 
@@ -9342,6 +9489,17 @@ Log.d(
                     if (tmdbRepository.isDefinitiveMiss(failure) && listingAnswered) {
                         return AfterRowWalk.NothingLeft
                     }
+                    if (
+                        floorReachedWatchedAiredFrontier(
+                            floorSeason = season,
+                            floorEpisode = floorEpisode,
+                            lastAiredSeason = lastAiredSeason,
+                            lastAiredEpisode = lastAiredEpisode,
+                            lastAiredWatched = lastAiredWatched
+                        )
+                    ) {
+                        return AfterRowWalk.NothingLeft
+                    }
 
                     return AfterRowWalk.Unconfirmed(
                         season = season,
@@ -9354,7 +9512,19 @@ Log.d(
                 // season reader answers an empty list for a season it does not
                 // hold while reads are parked (offline), and that is also the
                 // shape a parked miss has - so the end of the show is decided
-                // by the definitive 404 above, never by this.
+                // by the definitive 404 above, never by this. Past a positively
+                // watched aired frontier it is the end of the aired show.
+                if (
+                    floorReachedWatchedAiredFrontier(
+                        floorSeason = season,
+                        floorEpisode = floorEpisode,
+                        lastAiredSeason = lastAiredSeason,
+                        lastAiredEpisode = lastAiredEpisode,
+                        lastAiredWatched = lastAiredWatched
+                    )
+                ) {
+                    return AfterRowWalk.NothingLeft
+                }
                 return AfterRowWalk.Unconfirmed(
                     season = season,
                     episode = floorEpisode + 1
@@ -11279,9 +11449,13 @@ Log.d(
                 val cards = snapshot.items.map { card ->
                     if (isLocalAdvanceCard(card)) card.copy(advanceProvisional = true) else card
                 }
-                _upNext.value = cards
+                // Snapshot/carried cards obey the same evidence gate before
+                // paint: caught-up or unaired cards expire instead of
+                // persisting until the full revalidation lands.
+                val safeCards = dropJustCompletedTrackerCards(cards)
+                _upNext.value = safeCards
                 upNextTrackerProfileId = snapshotProfile
-                cwSnapshotServedCount = cards.size
+                cwSnapshotServedCount = safeCards.size
                 cwSnapshotAgeSec = snapshot.ageMs / 1000L
                 cwSnapshotServedAtMs = android.os.SystemClock.elapsedRealtime()
                 CwLoadTrace.note(

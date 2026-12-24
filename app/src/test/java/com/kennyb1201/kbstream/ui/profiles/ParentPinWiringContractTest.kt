@@ -23,6 +23,7 @@ class ParentPinWiringContractTest {
 
     private val veil: String by lazy { flat(MAIN_ACTIVITY) }
     private val guard: String by lazy { flat(GUARD) }
+    private val gate: String by lazy { flat(KIDS_GATE) }
     private val editor: String by lazy { flat(EDITOR) }
 
     // ── the veil ───────────────────────────────────────────────────────
@@ -61,18 +62,18 @@ class ParentPinWiringContractTest {
     @Test
     fun `the override checks the profile's own PIN first and the parent PIN after`() {
         assertTrue(
-            "both checks exist, in that order",
-            guard.contains(
-                "val byProfilePin = ProfileManager.hasPin(profile) && " +
-                    "ProfileManager.verifyPin(profile, pin)"
-            ) &&
-                guard.contains("val byParentPin = verifyParentPin(pin)") &&
-                guard.indexOf("val byProfilePin") < guard.indexOf("val byParentPin")
+            "the shared gate checks the profile's own PIN first and the parent PIN after",
+            guard.contains("KidsGate.attemptPin(profile, pin)") &&
+                gate.contains("hasOwnPin(profile) && ProfileManager.verifyPin(profile!!, pin)") &&
+                gate.contains("KidsTimeGuard.verifyParentPin(pin)") &&
+                gate.indexOf("hasOwnPin(profile)") <
+                gate.indexOf("KidsTimeGuard.verifyParentPin(pin)")
         )
         assertTrue(
             "and neither one answering is still a refusal: a profile with no " +
                 "credential of any kind keeps the veil it always had",
-            guard.contains("if (!byProfilePin && !byParentPin) return false")
+            guard.contains("is KidsGate.PinAttempt.Accepted -> Unit") &&
+                guard.contains("else -> return false")
         )
         assertTrue(
             "with the same session override the profile-PIN path already set",
@@ -169,7 +170,8 @@ class ParentPinWiringContractTest {
                 "rotation every time",
             dialog.contains(
                 "val spec = parentPinPromptSpec( gated = parentPinPromptGated, " +
-                    "credentialExists = credentialExists )"
+                    "credentialExists = credentialExists, " +
+                    "removing = parentPinPromptRemoving )"
             ) &&
                 dialog.contains("if (spec.askCurrentPin) {") &&
                 dialog.contains("if (spec.askNewPin) {")
@@ -178,14 +180,14 @@ class ParentPinWiringContractTest {
             "and the submission - wrong PIN, mismatch, failed write - is decided once, " +
                 "for this editor and the phone's",
             dialog.contains(
-                "val result = submitParentPin( spec = spec, gateTarget = gateTarget, " +
-                    "currentPin = parentPinCurrent, newPin = parentPinNew, " +
-                    "confirmPin = parentPinConfirm )"
+                "val result = withContext(Dispatchers.Default) { " +
+                    "submitParentPin( spec = spec, gateTarget = gateTarget, " +
+                    "currentPin = cur, newPin = newP, confirmPin = conf ) }"
             )
         )
         assertTrue(
             "a refusal stays in the dialog: nothing was written and the action does not run",
-            dialog.contains("is ParentPinSubmit.Rejected -> parentPinError = result.message")
+            dialog.contains("is ParentPinSubmit.Rejected -> { parentPinError = result.message }")
         )
         assertTrue(
             "on acceptance the interrupted action runs - which is what makes the lock " +
@@ -260,6 +262,7 @@ class ParentPinWiringContractTest {
     private companion object {
         const val MAIN_ACTIVITY = "com/kennyb1201/kbstream/MainActivity.kt"
         const val GUARD = "com/kennyb1201/kbstream/data/sync/KidsTimeGuard.kt"
+        const val KIDS_GATE = "com/kennyb1201/kbstream/data/sync/KidsGate.kt"
         const val EDITOR = "com/kennyb1201/kbstream/ui/profiles/ProfileEditScreen.kt"
     }
 }

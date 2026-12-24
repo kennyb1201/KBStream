@@ -109,7 +109,9 @@ data class GuideSourceState(
     val channelsWithPrograms: Int,
     /** The newest program end this source holds, or null when it holds none. */
     val newestProgramEndMs: Long?,
-    val hasValidators: Boolean
+    val hasValidators: Boolean,
+    /** B5: last import's count-only diagnosis (no URL/title/body). */
+    val lastImport: GuideImportLastRun? = null
 )
 
 /**
@@ -165,8 +167,18 @@ class IptvRepository(
             }
             dao
         },
-        playlistMatchKeys = playlistMatchKeys
+        playlistMatchKeys = playlistMatchKeys,
+        usableSpaceBytes = {
+            appContext.getDatabasePath(dbName).parentFile?.usableSpace
+        }
     )
+
+    private fun playlistFailureReason(error: Throwable): String = when {
+        error is IptvHttpClient.PermanentHttpException -> "permanent-http"
+        error.javaClass.simpleName.contains("Http") -> "http"
+        error.javaClass.simpleName.contains("Gzip") -> "gzip"
+        else -> error.javaClass.simpleName
+    }
 
     /**
      * The matcher keys of every channel in the configured playlist(s), read
@@ -458,28 +470,44 @@ class IptvRepository(
         playlistName: String? = null
     ): IptvPlaylist = withContext(Dispatchers.IO) {
         val normalizedUrl = playlistUrl.trim()
+        var playlistBytesRead = 0L
 
-        val playlistContent = IptvHttpClient
-            .fetchTextWithRetry(client, normalizedUrl)
-            .removePrefix("\uFEFF")
-
-        if (
-            !playlistContent.contains("#EXTM3U", ignoreCase = true) &&
-            !playlistContent.contains("#EXTINF", ignoreCase = true)
-        ) {
-            error(
-                "Playlist response does not look like M3U. " +
-                    "First 200 chars: ${playlistContent.take(200)}"
+        // C1: stream the M3U line by line (plain or raw gzip) with bounded
+        // lines instead of materializing the whole body as bytes + String.
+        // There is no invented total-byte ceiling; stored channels/time hold
+        // the bound. Any failure names bytes read and reason class, never the
+        // URL or body text.
+        val parsed = try {
+            withContext(Dispatchers.Default) {
+                IptvHttpClient.streamPlaylistWithRetry(
+                    client = client,
+                    url = normalizedUrl,
+                    onBytesRead = { bytes -> playlistBytesRead = bytes }
+                ) { stream ->
+                    m3uParser.parse(
+                        input = stream,
+                        sourceUrl = normalizedUrl,
+                        playlistName = playlistName
+                    )
+                }
+            }
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            Log.w(
+                TAG,
+                "PLAYLIST LOAD FAILED source=${Redaction.url(normalizedUrl)} " +
+                    "bytesRead=$playlistBytesRead reason=${playlistFailureReason(error)}"
             )
+            throw error
         }
-
-        val parsed = withContext(Dispatchers.Default) {
-            m3uParser.parse(
-                content = playlistContent,
-                sourceUrl = normalizedUrl,
-                playlistName = playlistName
-            )
+        if (!m3uParser.sawM3uMarker) {
+            error("Playlist response does not look like M3U")
         }
+        Log.i(
+            TAG,
+            "PLAYLIST PARSED channels=${parsed.channels.size} " +
+                "bytesRead=$playlistBytesRead source=${Redaction.url(normalizedUrl)}"
+        )
 
         // The built-in lineup's US-only rule, at the one choke point every load
         // of it passes through (see [FreeLineup.isUsChannel]): `us.m3u` is a
@@ -673,10 +701,10 @@ class IptvRepository(
                 }
 
                 // The validators stored by the last successful import of this
-                // URL, if any. They make the fetch conditional, which is the
-                // whole point: a 10-100 MB guide that has not changed must not
-                // be re-downloaded and re-parsed every refresh. A FORCED import
-                // sends none: see [forceFresh] on this function.
+                // URL, if any. They make the fetch conditional: a guide that has
+                // not changed (guides routinely run to a few hundred megabytes
+                // decompressed) must not be re-downloaded and re-parsed every
+                // refresh. A FORCED import sends none: see [forceFresh].
                 val validators =
                     if (forceFresh) null else GuideCacheHeaders.get(appContext, normalizedUrl)
                 // One window for the whole attempt, computed before the fetch:
@@ -716,6 +744,17 @@ class IptvRepository(
                             normalizedUrl,
                             fetch.etag,
                             fetch.lastModified
+                        )
+                        GuideImportLastRunStore.put(
+                            appContext,
+                            normalizedUrl,
+                            GuideImportLastRun(
+                                bytesRead = fetch.value.bytesRead,
+                                parsedPrograms = fetch.value.parsedPrograms,
+                                keptPrograms = fetch.value.keptPrograms,
+                                truncatedFields = fetch.value.truncatedFields,
+                                outcome = if (fetch.value.keptLiveByGuard) "refused" else "promoted"
+                            )
                         )
                         val streamed = streamedOutcome(fetch.value)
                         // The attempt ran to the end of the document: it either
@@ -795,6 +834,17 @@ class IptvRepository(
                                     fresh.lastModified
                                 )
                                 GuideImportCheckpointStore.clear(appContext, normalizedUrl)
+                                GuideImportLastRunStore.put(
+                                    appContext,
+                                    normalizedUrl,
+                                    GuideImportLastRun(
+                                        bytesRead = fresh.value.bytesRead,
+                                        parsedPrograms = fresh.value.parsedPrograms,
+                                        keptPrograms = fresh.value.keptPrograms,
+                                        truncatedFields = fresh.value.truncatedFields,
+                                        outcome = if (fresh.value.keptLiveByGuard) "refused" else "promoted"
+                                    )
+                                )
                                 val refetched = streamedOutcome(fresh.value)
                                 importedFresh = !fresh.value.keptLiveByGuard
                                 refetched
@@ -810,6 +860,26 @@ class IptvRepository(
                 }
             }
 
+            val failed = result.exceptionOrNull()
+            if (failed is GuideStorageException) {
+                // B3: the importer swept this source's staged rows because the
+                // volume was below reserve; its checkpoint must not outlive
+                // them. Validators/freshness were not written on this failure.
+                GuideImportCheckpointStore.clear(appContext, normalizedUrl)
+            }
+            if (failed != null && failed !is kotlinx.coroutines.CancellationException) {
+                GuideImportLastRunStore.put(
+                    appContext,
+                    normalizedUrl,
+                    GuideImportLastRun(
+                        outcome = if (failed is GuideStorageException) {
+                            "failed-storage"
+                        } else {
+                            "failed-${failed.javaClass.simpleName}"
+                        }
+                    )
+                )
+            }
             waiter.complete(result)
             val outcome = result.getOrThrow()
             if (importedFresh) {
@@ -977,7 +1047,8 @@ class IptvRepository(
                     nowMs + EpgWindow.READ_FUTURE_MS
                 ),
                 newestProgramEndMs = dao.maxProgramEndForSource(normalizedUrl),
-                hasValidators = GuideCacheHeaders.get(appContext, normalizedUrl) != null
+                hasValidators = GuideCacheHeaders.get(appContext, normalizedUrl) != null,
+                lastImport = GuideImportLastRunStore.get(appContext, normalizedUrl)
             )
         }
     }

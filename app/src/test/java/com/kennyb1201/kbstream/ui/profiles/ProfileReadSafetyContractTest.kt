@@ -157,7 +157,7 @@ class ProfileReadSafetyContractTest {
         val delete = functionBody(manager, "fun delete(")
         assertTrue(
             "delete refuses first",
-            delete.indexOf("writableProfiles(context)") <
+            delete.indexOf("writableCurrent(context)") <
                 delete.indexOf("closeScopedInstanceForDeletion")
         )
 
@@ -230,15 +230,19 @@ class ProfileReadSafetyContractTest {
             val editor = source(path)
             val create = between(
                 editor,
-                "ProfileManager.createAndMigrateLegacy(",
-                "kidsTargetId = created.id"
+                "val created = ProfileManager.createAndMigrateLegacy(",
+                "targetId = created.id"
             )
             assertTrue(
-                "$label: a null create means \"the list could not be read\", not " +
-                    "\"a profile exists\"",
+                "$label: a null create aborts the transaction instead of entering",
                 create.contains("if (created == null)") &&
-                    create.contains("profile_edit_unreadable") &&
-                    create.contains("return@save")
+                    create.contains("ProfileManager.abortProfileTransaction()") &&
+                    create.contains("return@profileTransaction")
+            )
+            assertTrue(
+                "$label: an unreadable list reports the unreadable copy on a refused save",
+                editor.contains("ProfileManager.profilesUnreadable.value") &&
+                    editor.contains("R.string.profile_edit_unreadable")
             )
         }
     }

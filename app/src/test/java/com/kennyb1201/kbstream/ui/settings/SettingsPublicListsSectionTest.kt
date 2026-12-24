@@ -70,17 +70,17 @@ class SettingsPublicListsSectionTest {
     private val pages = listOf(
         Page(
             TV,
-            "SettingsSectionHeader(\"Trackers\")",
-            "SettingsSectionHeader(\"Public lists\")",
-            "SettingsSectionHeader(\"API Keys\")",
-            "SettingsSectionHeader(\"TorBox & Library\")"
+            "SettingsSectionHeader(stringResource(R.string.settings_section_trackers))",
+            "SettingsSectionHeader(stringResource(R.string.settings_section_public_lists))",
+            "SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))",
+            "SettingsSectionHeader(stringResource(R.string.settings_section_torbox_library))"
         ),
         Page(
             MOBILE,
-            "SettingsSectionMobile(\"Trackers\")",
-            "SettingsSectionMobile(\"Public lists\")",
-            "SettingsSectionMobile(\"API Keys\")",
-            "SettingsSectionMobile(\"TorBox & Library\")"
+            "SettingsSectionMobile(stringResource(R.string.settings_section_trackers))",
+            "SettingsSectionMobile(stringResource(R.string.settings_section_public_lists))",
+            "SettingsSectionMobile(stringResource(R.string.settings_section_api_keys))",
+            "SettingsSectionMobile(stringResource(R.string.settings_section_torbox_library))"
         )
     )
 
@@ -135,8 +135,8 @@ class SettingsPublicListsSectionTest {
     @Test
     fun `each row opens its own browser`() {
         val tv = source(TV).slice(
-            "SettingsSectionHeader(\"Public lists\")",
-            "SettingsSectionHeader(\"API Keys\")"
+            "SettingsSectionHeader(stringResource(R.string.settings_section_public_lists))",
+            "SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))"
         )
         assertTrue("Trakt's row must open the trakt vendor", tv.contains("onOpenPublicLists(\"trakt\")"))
         assertTrue("MDBList's row must open the mdblist vendor", tv.contains("onOpenPublicLists(\"mdblist\")"))
@@ -146,8 +146,8 @@ class SettingsPublicListsSectionTest {
         )
 
         val mobile = source(MOBILE).slice(
-            "SettingsSectionMobile(\"Public lists\")",
-            "SettingsSectionMobile(\"API Keys\")"
+            "SettingsSectionMobile(stringResource(R.string.settings_section_public_lists))",
+            "SettingsSectionMobile(stringResource(R.string.settings_section_api_keys))"
         )
         assertTrue(mobile.contains("onOpenPublicLists(\"trakt\")"))
         assertTrue(mobile.contains("onOpenPublicLists(\"mdblist\")"))
@@ -187,8 +187,8 @@ class SettingsPublicListsSectionTest {
     fun `the MDBList row keeps its key gate and the key card keeps its home`() {
         val tv = source(TV)
         val section = tv.slice(
-            "SettingsSectionHeader(\"Public lists\")",
-            "SettingsSectionHeader(\"API Keys\")"
+            "SettingsSectionHeader(stringResource(R.string.settings_section_public_lists))",
+            "SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))"
         )
 
         assertTrue(
@@ -211,7 +211,7 @@ class SettingsPublicListsSectionTest {
             )
         )
 
-        val keys = tv.slice("SettingsSectionHeader(\"API Keys\")", "SettingsSectionHeader(\"TorBox & Library\")")
+        val keys = tv.slice("SettingsSectionHeader(stringResource(R.string.settings_section_api_keys))", "SettingsSectionHeader(stringResource(R.string.settings_section_torbox_library))")
         assertTrue(
             "the MDBList key card stays in API Keys",
             keys.contains("R.string.settings_connects_your_mdblist_com_account_critic_ratings")

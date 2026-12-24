@@ -482,6 +482,9 @@ object PrefsPayloadBuilder {
         // cannot put them on the wire.
         "screensaver_enabled",
         "screensaver_timeout",
+        // G3: source prewarming is a bandwidth/habit answer for this box and
+        // is stored per profile locally; it is device-local, never synced.
+        "prewarm_next_episode",
         // Dynamic color is what THIS phone's wallpaper looks like. A television
         // has no wallpaper, and a synced value would arm it from nothing -
         // device-local (spec 2026-11-16, A1).
@@ -2333,7 +2336,30 @@ object PrefsPayloadApplier {
                     }
                 )
             }
+            val checkLocale = live && prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS
+            val languageBefore = if (checkLocale) {
+                com.kennyb1201.kbstream.data.settings.AppPreferences.getAppLanguage(context)
+            } else {
+                null
+            }
+            val regionBefore = if (checkLocale) {
+                com.kennyb1201.kbstream.data.settings.AppPreferences.getAppRegion(context)
+            } else {
+                null
+            }
             applyForKey(context, profileId, prefKey, opened, live)
+            if (checkLocale) {
+                val languageAfter = com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getAppLanguage(context)
+                val regionAfter = com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getAppRegion(context)
+                if (com.kennyb1201.kbstream.data.settings.AppLanguage
+                        .languageChangesLocale(languageBefore, languageAfter) ||
+                    regionBefore != regionAfter
+                ) {
+                    com.kennyb1201.kbstream.data.settings.AppLanguage.noteSyncedLocaleChange()
+                }
+            }
             PrefsApplyStamps.recordApplied(context, stampScope, prefKey, incomingStamp)
 
             // A tracker session this device just ADOPTED is a new grant that

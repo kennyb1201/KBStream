@@ -32,6 +32,34 @@ package com.kennyb1201.kbstream.data.sync
  */
 internal object KidsGate {
 
+    /** Ordered steps a picker must pass before admitting [target] (Batch A1/A2). */
+    enum class SelectionStep { EXIT_GATE, DESTINATION_PIN }
+
+    /**
+     * One ordering rule shared by TV and phone pickers (A2): leaving a gated
+     * kids profile is always evaluated before the destination's own PIN. A
+     * time-locked kids profile must be unlocked even when its own tile is tapped
+     * (A1: selected is not admitted).
+     */
+    fun selectionSteps(
+        active: ProfileManager.Profile?,
+        target: ProfileManager.Profile
+    ): List<SelectionStep> {
+        val steps = mutableListOf<SelectionStep>()
+        val leaving = target.id != active?.id && leavingNeedsPin(active)
+        val lockedSelf = target.id == active?.id && timeLocked(active)
+        if (leaving || lockedSelf) steps += SelectionStep.EXIT_GATE
+        if (ProfileManager.hasPin(target)) steps += SelectionStep.DESTINATION_PIN
+        return steps
+    }
+
+    /**
+     * Batch B1: with no parent PIN, only an adult session may mint the first
+     * one. A kids session can never set up the credential that guards it.
+     */
+    fun mayCreateParentPin(active: ProfileManager.Profile?): Boolean =
+        active == null || !isKids(active)
+
     /** Whether [profile] is a kids profile at all. */
     fun isKids(profile: ProfileManager.Profile?): Boolean = profile?.kidsMaxAge != null
 
@@ -112,6 +140,10 @@ internal object KidsGate {
     /** Whether a device-wide change (leaving, deleting) may offer to CREATE the parent PIN. */
     fun parentPinMayBeCreated(): Boolean = !KidsTimeGuard.hasParentPin()
 
+    /** B1: creation is offered only when no parent PIN exists AND the session is adult. */
+    fun parentPinMayBeCreated(active: ProfileManager.Profile?): Boolean =
+        parentPinMayBeCreated() && mayCreateParentPin(active)
+
     /**
      * Whether [pin] answers for [profile]: its own PIN first, then the parent PIN.
      * The same order the veil uses (see KidsTimeGuard.overrideForSession).
@@ -119,5 +151,47 @@ internal object KidsGate {
     fun verifies(profile: ProfileManager.Profile?, pin: String): Boolean {
         val byProfilePin = hasOwnPin(profile) && ProfileManager.verifyPin(profile!!, pin)
         return byProfilePin || KidsTimeGuard.verifyParentPin(pin)
+    }
+
+    /** Result of one throttled PIN attempt shared by every prompt (Batch B2/B3). */
+    sealed interface PinAttempt {
+        data object Accepted : PinAttempt
+        data class Wrong(val delaySeconds: Int) : PinAttempt
+        data class Delayed(val remainingSeconds: Int) : PinAttempt
+    }
+
+    /** Delay paint reuses the existing wrong-PIN copy plus a bare seconds count. */
+    fun wrongPinMessage(base: String, seconds: Int): String =
+        if (seconds > 0) "$base (${seconds}s)" else base
+
+    /**
+     * One throttled verification against the profile PIN first, then the parent
+     * PIN. A wrong attempt arms the shared escalating delay; a correct attempt
+     * after the wait clears it. While a delay is active nothing is checked.
+     */
+    fun attemptPin(profile: ProfileManager.Profile?, pin: String): PinAttempt {
+        val wait = PinAttemptThrottle.remainingSeconds()
+        if (wait > 0) return PinAttempt.Delayed(wait)
+        val ok = (hasOwnPin(profile) && ProfileManager.verifyPin(profile!!, pin)) ||
+            KidsTimeGuard.verifyParentPin(pin)
+        if (ok) {
+            PinAttemptThrottle.recordSuccess()
+            return PinAttempt.Accepted
+        }
+        val delay = PinAttemptThrottle.recordFailure()
+        return if (delay > 0) PinAttempt.Delayed(delay) else PinAttempt.Wrong(0)
+    }
+
+    /** Destination-picker verification checks ONLY that profile's own PIN. */
+    fun attemptProfilePin(profile: ProfileManager.Profile, pin: String): PinAttempt {
+        val wait = PinAttemptThrottle.remainingSeconds()
+        if (wait > 0) return PinAttempt.Delayed(wait)
+        val ok = hasOwnPin(profile) && ProfileManager.verifyPin(profile, pin)
+        if (ok) {
+            PinAttemptThrottle.recordSuccess()
+            return PinAttempt.Accepted
+        }
+        val delay = PinAttemptThrottle.recordFailure()
+        return if (delay > 0) PinAttempt.Delayed(delay) else PinAttempt.Wrong(0)
     }
 }

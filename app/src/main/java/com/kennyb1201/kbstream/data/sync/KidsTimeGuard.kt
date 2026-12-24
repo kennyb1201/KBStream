@@ -327,12 +327,19 @@ object KidsTimeGuard {
      * create that state any more (see ProfileEditScreen's save gate).
      */
     fun overrideForSession(profile: ProfileManager.Profile, pin: String): Boolean {
-        val byProfilePin = ProfileManager.hasPin(profile) && ProfileManager.verifyPin(profile, pin)
-        val byParentPin = verifyParentPin(pin)
-        if (!byProfilePin && !byParentPin) return false
+        when (KidsGate.attemptPin(profile, pin)) {
+            is KidsGate.PinAttempt.Accepted -> Unit
+            else -> return false
+        }
         overriddenProfileId = profile.id
         evaluate()
         return true
+    }
+
+    /** Called after an exit-gate prompt already verified the credential. */
+    fun unlockForSession(profileId: String) {
+        overriddenProfileId = profileId
+        evaluate()
     }
 
     // ── the app-level parent PIN ────────────────────────────────────────
@@ -382,10 +389,18 @@ object KidsTimeGuard {
      */
     fun setParentPin(pin: String?): Boolean {
         val clean = pin?.trim().orEmpty()
-        if (clean.isNotEmpty() && !ProfileManager.isValidPin(clean)) return false
+        if (clean.isNotEmpty() && !ProfileManager.isAcceptableNewPin(clean)) return false
         val context = appContext ?: return false
         val hash = clean.takeIf { it.isNotEmpty() }?.let { ProfileManager.hashPin(it) }
         val legacy = Prefs.file(context, PREFS)
+        if (hash == null) {
+            // B5/A3: a clear must remove the vault copy too. A failed clear
+            // reports failure and keeps the old PIN working.
+            if (!PinVault.setParentHash(context, null)) return false
+            legacy.edit().remove(KEY_PARENT_PIN_HASH).apply()
+            PinAttemptThrottle.reset()
+            return true
+        }
         // The vault is the store now (Settings L2). If it cannot be written the
         // PIN is still SET rather than silently dropped - it goes to the old
         // location, which the read path still honours - because "the parent set
@@ -396,6 +411,7 @@ object KidsTimeGuard {
             Log.w(TAG, "parent PIN stored in the legacy file: the vault write failed")
             legacy.edit().putString(KEY_PARENT_PIN_HASH, hash).apply()
         }
+        PinAttemptThrottle.reset()
         return true
     }
 
@@ -406,6 +422,7 @@ object KidsTimeGuard {
      * [ProfileManager.verifyPin]): false for "there is nothing to check", so it
      * can never answer yes for a device with no parent PIN.
      */
+    @Synchronized
     fun verifyParentPin(pin: String): Boolean {
         val stored = parentPinHash() ?: return false
         if (!ProfileManager.verifyHash(stored, pin)) return false

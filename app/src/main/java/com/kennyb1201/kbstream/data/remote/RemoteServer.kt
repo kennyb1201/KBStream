@@ -18,6 +18,7 @@ import java.net.NetworkInterface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -282,9 +283,16 @@ internal object RemoteControlRuntime {
     @Volatile
     private var server: RemoteServer? = null
 
-    @Volatile
-    var isServing: Boolean = false
-        private set
+    private val servingFlow = MutableStateFlow(false)
+
+    /** H6: discoverability as state, so Settings observes start/stop instead of polling. */
+    internal val serving: MutableStateFlow<Boolean> get() = servingFlow
+
+    var isServing: Boolean
+        get() = servingFlow.value
+        private set(value) {
+            servingFlow.value = value
+        }
 
     fun start(context: Context) {
         if (server != null) return

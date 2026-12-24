@@ -194,17 +194,19 @@ class SimklAndProfilesMobileContractTest {
     fun `the mobile picker keeps the enter and exit gates`() {
         val mobile = pickerMobile()
         assertTrue(
-            "the active profile enters without rebinding the singletons",
-            mobile.contains("active?.id == profile.id -> onSelect()")
+            "selection uses the shared ordering helper: exit gate first, then destination PIN",
+            mobile.contains("KidsGate.selectionSteps(active, profile)") &&
+                mobile.contains("KidsGate.SelectionStep.EXIT_GATE") &&
+                mobile.contains("KidsGate.SelectionStep.DESTINATION_PIN")
         )
         assertTrue(
-            "a profile with its own PIN asks for THAT PIN",
-            mobile.contains("ProfileManager.hasPin(profile)") &&
-                mobile.contains("ProfileManager.verifyPin(pinProfile, pinEntry)")
+            "a profile with its own PIN asks for THAT PIN (throttled, off UI thread)",
+            mobile.contains("KidsGate.attemptProfilePin(pinProfile, pinEntry)") &&
+                mobile.contains("withContext(Dispatchers.Default)")
         )
         assertTrue(
             "four digits verify themselves, and a wrong one clears the entry",
-            mobile.contains("if (pinEntry.length == 4)") &&
+            mobile.contains("if (pinEntry.length == 4 && !pinBusy)") &&
                 mobile.contains("pinError = true") &&
                 mobile.contains("pinEntry = \"\"")
         )
@@ -216,13 +218,13 @@ class SimklAndProfilesMobileContractTest {
         assertTrue(
             "the exit gate accepts the parent PIN and never fails open",
             mobile.contains("KidsGate.hasCredential(active)") &&
-                mobile.contains("KidsGate.verifies(gateProfile, exitGateEntry)")
+                mobile.contains("KidsGate.attemptPin(gateProfile, exitGateEntry)")
         )
         assertTrue(
-            "with no credential it creates the parent PIN before leaving",
-            mobile.contains("ProfileManager.isValidPin(exitGateNew)") &&
-                mobile.contains("KidsTimeGuard.setParentPin(exitGateNew)") &&
-                mobile.contains("R.string.profile_picker_pin_mismatch")
+            "a kids session cannot mint the first parent PIN (B1)",
+            mobile.contains("KidsGate.mayCreateParentPin(active)") &&
+                mobile.contains("R.string.profile_edit_parent_pin_needed") &&
+                mobile.contains("KidsTimeGuard.setParentPin(exitGateNew)")
         )
         assertTrue(
             "MANAGE sits in the same grid and is gated the same way",
@@ -238,7 +240,7 @@ class SimklAndProfilesMobileContractTest {
         assertTrue(
             "a custom avatar is drawn first by the shared avatar token",
             mobile.contains("KBProfileAvatar(") &&
-                avatar.contains("customAvatarUrl != null -> AsyncImage(")
+                avatar.contains("customAvatarUrl != null && !avatarFailed -> AsyncImage(")
         )
         assertTrue(
             "a generic avatar keeps the palette and the initial",

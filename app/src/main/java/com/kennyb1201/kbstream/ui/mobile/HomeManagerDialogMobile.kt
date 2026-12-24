@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -57,6 +60,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.home.BILLBOARD_DEFAULT_FEED_LABEL
 import com.kennyb1201.kbstream.ui.home.billboardCycleLabel
 import com.kennyb1201.kbstream.ui.home.billboardTrailerModeLabel
@@ -218,107 +222,122 @@ internal fun HomeManagerDialogMobile(
         return
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.addons_home_manager),
             subtitle = stringResource(R.string.addons_arrange_the_rails_on_home_changes_are),
-            modifier = Modifier.fillMaxHeight(0.92f)
+            fillHeight = true
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            val listState = rememberLazyListState()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
             ) {
-                if (configurations.isNotEmpty()) {
-                    // The same label rule as the TV dialog: this press only ever
-                    // touched add-on catalogs, so it says so instead of promising
-                    // the whole rail list (see AddonsHomeManagerDialog).
-                    KBButton(
-                        label = if (allCatalogsVisible) {
-                            stringResource(R.string.addons_hide_all_catalogs)
-                        } else {
-                            stringResource(R.string.addons_show_all_catalogs)
-                        },
-                        onClick = { onToggleAll(!allCatalogsVisible) }
-                    )
-                }
-                KBButton(
-                    label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.action_import),
-                    onClick = { importExpanded = !importExpanded }
-                )
-                KBButton(
-                    label = stringResource(R.string.home_manager_reset_arrangement),
-                    onClick = { showResetConfirm = true }
-                )
                 KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
             }
-
-            if (importExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KBTextField(
-                        value = collectionUrlInput,
-                        onValueChange = onCollectionUrlChange,
-                        placeholder = stringResource(R.string.addons_https_kb_collections_json),
-                        modifier = Modifier.fillMaxWidth(),
-                        onDone = onImportCollectionUrl
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        KBPasteChip(onPaste = onCollectionUrlChange)
-                        KBButton(label = stringResource(R.string.addons_add), onClick = onImportCollectionUrl)
-                        KBButton(label = stringResource(R.string.addons_file), onClick = onPickCollectionFile)
-                    }
-                    if (collectionsState.profileUrls.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.addons_imported_sources_tap_one_to_remove_it),
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        collectionsState.profileUrls.forEach { url ->
-                            val isFile = url.startsWith("local:")
-                            KBButton(
-                                label = (if (isFile) "FILE · " else "") +
-                                    url.substringAfterLast('/').ifBlank { url },
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { pendingRemoveUrl = url }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Import feedback never hides behind the section that produced it.
-            collectionsState.statusMessage?.let { message ->
-                Text(
-                    text = message,
-                    color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-
-            Text(
-                text = stringResource(
-                    R.string.addons_on_home_rails_count,
-                    visibleRows.size
-                ) + if (hiddenRows.isNotEmpty()) {
-                    stringResource(R.string.addons_hidden_count_suffix, hiddenRows.size)
-                } else {
-                    ""
-                },
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                item(key = "billboard") {
-                    BillboardSectionMobile(rows = rows)
+                item(key = "actions") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (configurations.isNotEmpty()) {
+                            // The same label rule as the TV dialog: this press only ever
+                            // touched add-on catalogs, so it says so instead of promising
+                            // the whole rail list (see AddonsHomeManagerDialog).
+                            KBButton(
+                                label = if (allCatalogsVisible) {
+                                    stringResource(R.string.addons_hide_all_catalogs)
+                                } else {
+                                    stringResource(R.string.addons_show_all_catalogs)
+                                },
+                                onClick = { onToggleAll(!allCatalogsVisible) }
+                            )
+                        }
+                        KBButton(
+                            label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.action_import),
+                            onClick = { importExpanded = !importExpanded }
+                        )
+                        KBButton(
+                            label = stringResource(R.string.home_manager_reset_arrangement),
+                            onClick = { showResetConfirm = true }
+                        )
+                    }
+                }
+
+                if (importExpanded) {
+                    item(key = "import") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KBTextField(
+                                value = collectionUrlInput,
+                                onValueChange = onCollectionUrlChange,
+                                placeholder = stringResource(R.string.addons_https_kb_collections_json),
+                                modifier = Modifier.fillMaxWidth(),
+                                onDone = onImportCollectionUrl
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                KBPasteChip(onPaste = onCollectionUrlChange)
+                                KBButton(label = stringResource(R.string.addons_add), onClick = onImportCollectionUrl)
+                                KBButton(label = stringResource(R.string.addons_file), onClick = onPickCollectionFile)
+                            }
+                            if (collectionsState.profileUrls.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.addons_imported_sources_tap_one_to_remove_it),
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                    items(
+                        items = collectionsState.profileUrls,
+                        key = { url -> "source:$url" }
+                    ) { url ->
+                        val isFile = url.startsWith("local:")
+                        KBButton(
+                            label = (if (isFile) "FILE · " else "") +
+                                url.substringAfterLast('/').ifBlank { url },
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { pendingRemoveUrl = url }
+                        )
+                    }
+                }
+
+                // Import feedback never hides behind the section that produced it.
+                collectionsState.statusMessage?.let { message ->
+                    item(key = "status") {
+                        Text(
+                            text = message,
+                            color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+
+                item(key = "count") {
+                    Text(
+                        text = stringResource(
+                            R.string.addons_on_home_rails_count,
+                            visibleRows.size
+                        ) + if (hiddenRows.isNotEmpty()) {
+                            stringResource(R.string.addons_hidden_count_suffix, hiddenRows.size)
+                        } else {
+                            ""
+                        },
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 itemsIndexed(items = visibleRows, key = { _, row -> row.key }) { index, row ->
@@ -370,6 +389,10 @@ internal fun HomeManagerDialogMobile(
                             onRename = {}
                         )
                     }
+                }
+
+                item(key = "billboard") {
+                    BillboardSectionMobile(rows = rows)
                 }
             }
         }
@@ -930,18 +953,25 @@ internal fun RenameRailDialogMobile(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = heading,
             subtitle = stringResource(R.string.addons_change_the_rail_name_shown_on_home)
         ) {
-            KBTextField(
-                value = currentName,
-                onValueChange = onNameChange,
-                placeholder = stringResource(R.string.addons_rail_name),
-                modifier = Modifier.fillMaxWidth(),
-                onDone = onSave
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                KBTextField(
+                    value = currentName,
+                    onValueChange = onNameChange,
+                    placeholder = stringResource(R.string.addons_rail_name),
+                    modifier = Modifier.fillMaxWidth(),
+                    onDone = onSave
+                )
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -967,16 +997,23 @@ internal fun ConfirmRemoveCollectionDialogMobile(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(title = stringResource(R.string.addons_remove_collection_source)) {
-            Text(
-                text = stringResource(
-                    R.string.addons_remove_collection_confirm,
-                    url.substringAfterLast('/').ifBlank { url }
-                ),
-                color = KBTextHi,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.addons_remove_collection_confirm,
+                        url.substringAfterLast('/').ifBlank { url }
+                    ),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()

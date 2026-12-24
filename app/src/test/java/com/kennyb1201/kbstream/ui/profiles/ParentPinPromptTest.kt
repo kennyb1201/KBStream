@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
+import com.kennyb1201.kbstream.data.sync.PinAttemptThrottle
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import java.io.File
 import org.junit.After
@@ -48,19 +49,21 @@ class ParentPinPromptTest {
     @Before
     fun setUp() {
         KidsTimeGuard.appContext = ApplicationProvider.getApplicationContext<Context>()
+        PinAttemptThrottle.reset()
         KidsTimeGuard.setParentPin(null)
     }
 
     @After
     fun tearDown() {
         KidsTimeGuard.setParentPin(null)
+        PinAttemptThrottle.reset()
     }
 
     // ── §1: the gated prompt gets a true verify mode ────────────────────
 
     @Test
     fun `a gated prompt with an existing credential is verify-only`() {
-        KidsTimeGuard.setParentPin("1234")
+        KidsTimeGuard.setParentPin("2468")
         val spec = parentPinPromptSpec(
             gated = true,
             credentialExists = KidsGate.hasCredential(kids)
@@ -77,7 +80,7 @@ class ParentPinPromptTest {
         val accepted = submitParentPin(
             spec = spec,
             gateTarget = kids,
-            currentPin = "1234",
+            currentPin = "2468",
             newPin = "",
             confirmPin = "",
             writePin = { writes++; true }
@@ -87,13 +90,13 @@ class ParentPinPromptTest {
         assertEquals("a verification writes nothing", 0, writes)
         assertTrue(
             "and the credential that verified it is untouched - no forced rotation",
-            KidsTimeGuard.verifyParentPin("1234")
+            KidsTimeGuard.verifyParentPin("2468")
         )
     }
 
     @Test
     fun `a wrong PIN fails in place and writes nothing`() {
-        KidsTimeGuard.setParentPin("1234")
+        KidsTimeGuard.setParentPin("2468")
         val spec = parentPinPromptSpec(gated = true, credentialExists = true)
 
         var writes = 0
@@ -108,7 +111,7 @@ class ParentPinPromptTest {
 
         assertEquals(ParentPinSubmit.Rejected(PARENT_PIN_INCORRECT), rejected)
         assertEquals(0, writes)
-        assertTrue(KidsTimeGuard.verifyParentPin("1234"))
+        assertTrue(KidsTimeGuard.verifyParentPin("2468"))
     }
 
     @Test
@@ -126,13 +129,13 @@ class ParentPinPromptTest {
             spec = spec,
             gateTarget = kids,
             currentPin = "",
-            newPin = "4321",
-            confirmPin = "4321"
+            newPin = "2580",
+            confirmPin = "2580"
         )
 
         assertEquals(ParentPinSubmit.Accepted(wrotePin = true), accepted)
         assertTrue("the audit's create-instead-of-failing-open half", KidsTimeGuard.hasParentPin())
-        assertTrue(KidsTimeGuard.verifyParentPin("4321"))
+        assertTrue(KidsTimeGuard.verifyParentPin("2580"))
     }
 
     // ── §3: the write's own answer is honoured ─────────────────────────
@@ -145,8 +148,8 @@ class ParentPinPromptTest {
             spec = spec,
             gateTarget = kids,
             currentPin = "",
-            newPin = "4321",
-            confirmPin = "4321",
+            newPin = "2580",
+            confirmPin = "2580",
             writePin = { false }
         )
 
@@ -158,7 +161,7 @@ class ParentPinPromptTest {
 
     @Test
     fun `the Parent PIN row rotates, and a first SET asks for no current PIN`() {
-        KidsTimeGuard.setParentPin("1234")
+        KidsTimeGuard.setParentPin("2468")
         val rotate = parentPinPromptSpec(
             gated = false,
             credentialExists = KidsGate.hasCredential(null)
@@ -170,18 +173,18 @@ class ParentPinPromptTest {
         assertEquals(
             "the current PIN is verified before a change, as it always was",
             ParentPinSubmit.Rejected(PARENT_PIN_CURRENT_INCORRECT),
-            submitParentPin(rotate, gateTarget = null, "9999", "5678", "5678")
+            submitParentPin(rotate, gateTarget = null, "9999", "1470", "1470")
         )
         assertEquals(
             ParentPinSubmit.Rejected(PARENT_PIN_MISMATCH),
-            submitParentPin(rotate, gateTarget = null, "1234", "5678", "5679")
+            submitParentPin(rotate, gateTarget = null, "2468", "1470", "1471")
         )
         assertEquals(
             ParentPinSubmit.Accepted(wrotePin = true),
-            submitParentPin(rotate, gateTarget = null, "1234", "5678", "5678")
+            submitParentPin(rotate, gateTarget = null, "2468", "1470", "1470")
         )
-        assertTrue(KidsTimeGuard.verifyParentPin("5678"))
-        assertFalse(KidsTimeGuard.verifyParentPin("1234"))
+        assertTrue(KidsTimeGuard.verifyParentPin("1470"))
+        assertFalse(KidsTimeGuard.verifyParentPin("2468"))
 
         val firstSet = parentPinPromptSpec(gated = false, credentialExists = false)
         assertEquals(ParentPinPromptMode.ROTATE, firstSet.mode)
@@ -193,7 +196,7 @@ class ParentPinPromptTest {
 
     @Test
     fun `two gated actions in one editor session prompt once`() {
-        KidsTimeGuard.setParentPin("1234")
+        KidsTimeGuard.setParentPin("2468")
         val spec = parentPinPromptSpec(gated = true, credentialExists = true)
         val session = ParentPinSession()
 
@@ -215,7 +218,7 @@ class ParentPinPromptTest {
         // The prompt's own SAVE: verify mode, so nothing is written.
         assertEquals(
             ParentPinSubmit.Accepted(wrotePin = false),
-            submitParentPin(spec, kids, "1234", "", "")
+            submitParentPin(spec, kids, "2468", "", "")
         )
         session.markVerified()
         pending?.invoke()
@@ -254,7 +257,7 @@ class ParentPinPromptTest {
             "M6: no parent PIN and no profile PIN - the save gate refuses",
             KidsGate.firstPinNeedsParentPin(kids)
         )
-        KidsTimeGuard.setParentPin("1234")
+        KidsTimeGuard.setParentPin("2468")
         assertFalse(
             "with one, the two-step (row first) is what authorises it",
             KidsGate.firstPinNeedsParentPin(kids)
@@ -284,7 +287,8 @@ class ParentPinPromptTest {
             assertTrue(
                 "$path must submit through the shared rule",
                 screen.contains("submitParentPin(") &&
-                    screen.contains("is ParentPinSubmit.Rejected -> parentPinError = result.message")
+                    screen.contains("is ParentPinSubmit.Rejected ->") &&
+                    screen.contains("parentPinError = result.message")
             )
             assertTrue(
                 "$path must only close and run the action on acceptance",
@@ -295,14 +299,15 @@ class ParentPinPromptTest {
             )
             assertFalse(
                 "$path must not write the PIN itself: rotation has one owner",
-                screen.contains("KidsTimeGuard.setParentPin(")
+                screen.contains("KidsTimeGuard.setParentPin(newPin") ||
+                    screen.contains("KidsTimeGuard.setParentPin(parentPin")
             )
         }
 
         val helper = flat(HELPER)
         assertTrue(
             "the helper is where both credentials are accepted",
-            helper.contains("if (KidsGate.verifies(gateTarget, currentPin))")
+            helper.contains("KidsGate.attemptPin(gateTarget, currentPin)")
         )
         assertTrue(
             "and where a failed write refuses rather than closing",

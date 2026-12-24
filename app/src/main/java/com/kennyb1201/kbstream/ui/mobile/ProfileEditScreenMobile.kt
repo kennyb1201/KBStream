@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -26,18 +27,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -51,6 +60,7 @@ import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
@@ -60,11 +70,17 @@ import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.profiles.BEDTIME_CHIP_DEFAULT
 import com.kennyb1201.kbstream.ui.profiles.BEDTIME_CHIP_MIDNIGHT
+import com.kennyb1201.kbstream.ui.profiles.BEDTIME_CHIP_NOON
 import com.kennyb1201.kbstream.ui.profiles.BEDTIME_CHIP_OFF
+import com.kennyb1201.kbstream.ui.profiles.PARENT_PIN_CURRENT_INCORRECT
+import com.kennyb1201.kbstream.ui.profiles.PARENT_PIN_INCORRECT
+import com.kennyb1201.kbstream.ui.profiles.PARENT_PIN_INVALID
+import com.kennyb1201.kbstream.ui.profiles.PARENT_PIN_MISMATCH
+import com.kennyb1201.kbstream.ui.profiles.PARENT_PIN_SAVE_FAILED
 import com.kennyb1201.kbstream.ui.profiles.ParentPinPromptMode
 import com.kennyb1201.kbstream.ui.profiles.ParentPinSubmit
 import com.kennyb1201.kbstream.ui.profiles.bedtimeChipFor
-import com.kennyb1201.kbstream.ui.profiles.bedtimeChipLabel
+import com.kennyb1201.kbstream.ui.profiles.bedtimeChipLabelRes
 import com.kennyb1201.kbstream.ui.profiles.bedtimeMinutesFor
 import com.kennyb1201.kbstream.ui.profiles.parentPinPromptSpec
 import com.kennyb1201.kbstream.ui.profiles.rememberParentPinSession
@@ -78,6 +94,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val PLUS_GLYPH = "+"
 
@@ -118,25 +137,27 @@ fun ProfileEditScreenMobile(
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
     val feedback = rememberKBFeedback()
+    val scope = rememberCoroutineScope()
+    val parentPinFieldRequester = remember { FocusRequester() }
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
 
-    var effectiveEditId by remember(editingProfileId) {
+    var effectiveEditId by rememberSaveable(editingProfileId) {
         mutableStateOf<String?>(editingProfileId)
     }
     val editing = profiles.firstOrNull { it.id == effectiveEditId }
 
-    var name by remember(effectiveEditId) { mutableStateOf(editing?.name.orEmpty()) }
+    var name by rememberSaveable(effectiveEditId) { mutableStateOf(editing?.name.orEmpty()) }
     var avatarIndex by remember(effectiveEditId) {
         mutableIntStateOf(editing?.avatarIndex ?: 0)
     }
     var pendingAvatarUrl by remember(effectiveEditId) {
         mutableStateOf<String?>(null)
     }
-    var avatarUrlInput by remember(effectiveEditId) { mutableStateOf("") }
-    var currentPinInput by remember(effectiveEditId) { mutableStateOf("") }
-    var newPinInput by remember(effectiveEditId) { mutableStateOf("") }
-    var confirmPinInput by remember(effectiveEditId) { mutableStateOf("") }
-    var kidsModeOn by remember(effectiveEditId) {
+    var avatarUrlInput by rememberSaveable(effectiveEditId) { mutableStateOf("") }
+    var currentPinInput by rememberSaveable(effectiveEditId) { mutableStateOf("") }
+    var newPinInput by rememberSaveable(effectiveEditId) { mutableStateOf("") }
+    var confirmPinInput by rememberSaveable(effectiveEditId) { mutableStateOf("") }
+    var kidsModeOn by rememberSaveable(effectiveEditId) {
         mutableStateOf(editing?.kidsMaxAge != null)
     }
     var kidsLevel by remember(effectiveEditId) {
@@ -145,23 +166,23 @@ fun ProfileEditScreenMobile(
                 ?: ProfileManager.KIDS_DEFAULT_MAX_AGE
         )
     }
-    var guestProfile by remember(effectiveEditId) {
+    var guestProfile by rememberSaveable(effectiveEditId) {
         mutableStateOf(editing?.guest ?: false)
     }
-    var kidsHideAddons by remember(effectiveEditId) {
+    var kidsHideAddons by rememberSaveable(effectiveEditId) {
         mutableStateOf(editing?.kidsHideAddons ?: true)
     }
-    var kidsLockLiveTv by remember(effectiveEditId) {
+    var kidsLockLiveTv by rememberSaveable(effectiveEditId) {
         mutableStateOf(editing?.kidsLockLiveTv ?: true)
     }
-    var kidsRequirePinToExit by remember(effectiveEditId) {
+    var kidsRequirePinToExit by rememberSaveable(effectiveEditId) {
         mutableStateOf(editing?.kidsRequirePinToExit ?: false)
     }
     //
     // Minutes, not hours (spec audit 2026-11-18, Settings M3): the phone had the
     // same truncating seed as the TV editor (`minutes / 60`), so editing a 30- or
     // 90-minute limit and saving turned it into Off or 1h.
-    var kidsDailyLimitMinutes by remember(effectiveEditId) {
+    var kidsDailyLimitMinutes by rememberSaveable(effectiveEditId) {
         mutableIntStateOf(editing?.kidsDailyLimitMinutes ?: 0)
     }
     var kidsBedtime by remember(effectiveEditId) {
@@ -175,12 +196,13 @@ fun ProfileEditScreenMobile(
         val mins = editing?.kidsBedtimeMinutes ?: 0
         mutableIntStateOf(if (mins == 0) 0 else mins % 60)
     }
-    var kidsBedtimeOn by remember(effectiveEditId) {
+    var kidsBedtimeOn by rememberSaveable(effectiveEditId) {
         mutableStateOf((editing?.kidsBedtimeMinutes ?: 0) > 0)
     }
 
     var parentPinPrompt by remember(effectiveEditId) { mutableStateOf(false) }
     var parentPinPromptGated by remember(effectiveEditId) { mutableStateOf(false) }
+    var parentPinPromptRemoving by remember(effectiveEditId) { mutableStateOf(false) }
     var parentPinPromptWhy by remember(effectiveEditId) { mutableStateOf<String?>(null) }
     var parentPinAfterVerify by remember(effectiveEditId) {
         mutableStateOf<(() -> Unit)?>(null)
@@ -188,6 +210,7 @@ fun ProfileEditScreenMobile(
     var parentPinGateTarget by remember(effectiveEditId) {
         mutableStateOf<ProfileManager.Profile?>(null)
     }
+    var parentPinBusy by remember(effectiveEditId) { mutableStateOf(false) }
     var parentPinCurrent by remember(effectiveEditId) { mutableStateOf("") }
     var parentPinNew by remember(effectiveEditId) { mutableStateOf("") }
     var parentPinConfirm by remember(effectiveEditId) { mutableStateOf("") }
@@ -210,6 +233,17 @@ fun ProfileEditScreenMobile(
     var useCustomAvatar by remember(effectiveEditId) {
         mutableStateOf(editing?.customAvatarUrl != null || editing?.avatarData != null)
     }
+    var removePinRequested by remember(effectiveEditId) { mutableStateOf(false) }
+    var parentResetProfilePin by remember(effectiveEditId) { mutableStateOf(false) }
+    var removeParentPinRequested by remember(effectiveEditId) { mutableStateOf(false) }
+    var removePhotoConfirm by remember(effectiveEditId) { mutableStateOf(false) }
+    var saveBusy by remember(effectiveEditId) { mutableStateOf(false) }
+    var showUnsavedDialog by remember { mutableStateOf(false) }
+    var showStaleDialog by remember(effectiveEditId) { mutableStateOf(false) }
+    var staleOverwrite by remember(effectiveEditId) { mutableStateOf(false) }
+    var loadedStamp by remember(effectiveEditId) {
+        mutableStateOf(editing?.let { ProfileManager.profileStamp(context, it.id) } ?: 0L)
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -226,11 +260,33 @@ fun ProfileEditScreenMobile(
         useCustomAvatar -> pendingAvatarUrl ?: editing?.customAvatarUrl ?: editing?.avatarData
         else -> null
     }
+    var customAvatarFailed by remember(shownCustomUrl) { mutableStateOf(false) }
+
+    val formSnapshot = listOf(
+        name, avatarIndex.toString(), pendingAvatarUrl.orEmpty(), avatarUrlInput,
+        currentPinInput, newPinInput, confirmPinInput, kidsModeOn.toString(),
+        kidsLevel.toString(), guestProfile.toString(), kidsHideAddons.toString(),
+        kidsLockLiveTv.toString(), kidsRequirePinToExit.toString(),
+        kidsDailyLimitMinutes.toString(), kidsBedtime.toString(),
+        kidsBedtimeMinute.toString(), kidsBedtimeOn.toString(),
+        removePinRequested.toString(), useCustomAvatar.toString()
+    ).joinToString("|")
+    var baselineSnapshot by remember(effectiveEditId) {
+        mutableStateOf(profileBaselineMobile(editing))
+    }
+    val formDirty = formSnapshot != baselineSnapshot
+    LaunchedEffect(parentPinPrompt) {
+        if (parentPinPrompt) landFocusOn(parentPinFieldRequester)
+    }
+    BackHandler(enabled = !parentPinPrompt && deleteTarget == null && !showUnsavedDialog) {
+        if (formDirty) showUnsavedDialog = true else onBack()
+    }
 
     val closeParentPinPrompt: (Boolean) -> Unit = { refused ->
         val wasGated = parentPinPromptGated
         parentPinPrompt = false
         parentPinPromptGated = false
+        parentPinPromptRemoving = false
         parentPinPromptWhy = null
         parentPinAfterVerify = null
         parentPinCurrent = ""
@@ -245,8 +301,34 @@ fun ProfileEditScreenMobile(
         }
     }
 
+    fun localizePinMessage(message: String): String {
+        val base = message.substringBefore(" (")
+        val suffix = message.substringAfter(" (", "").let {
+            if (it.isNotEmpty()) " ($it" else ""
+        }
+        val res = when (base) {
+            PARENT_PIN_INCORRECT -> R.string.profile_pin_incorrect
+            PARENT_PIN_CURRENT_INCORRECT -> R.string.profile_pin_current_incorrect
+            PARENT_PIN_INVALID -> R.string.profile_pin_invalid
+            PARENT_PIN_MISMATCH -> R.string.profile_pin_mismatch
+            PARENT_PIN_SAVE_FAILED -> R.string.profile_pin_save_failed
+            else -> null
+        }
+        return if (res != null) kbResources.getString(res) + suffix else message
+    }
+
     val gateWithParentPin: (String, ProfileManager.Profile?, () -> Unit) -> Unit =
         { why, target, action ->
+            // B1: a kids session can never mint the first parent PIN.
+            if (!KidsGate.hasCredential(target) &&
+                !KidsGate.mayCreateParentPin(ProfileManager.activeProfile.value)
+            ) {
+                feedback.show(
+                    text = kbResources.getString(R.string.profile_edit_parent_pin_needed),
+                    isError = true
+                )
+                return@gateWithParentPin
+            }
             // Already verified in this sitting: the action runs. Otherwise the
             // prompt is raised for it, and only for it.
             parentPinSession.gate(action = action) { gated ->
@@ -278,96 +360,183 @@ fun ProfileEditScreenMobile(
     // The save, as a lambda because the parent-PIN prompt runs it too. Same
     // validation order and the same writes as the TV editor.
     val saveProfile: () -> Unit = save@{
+        if (saveBusy) return@save
+        val editingNow = editing
+        val creatingNew = effectiveEditId == null
+        if (!creatingNew && editingNow == null) {
+            feedback.show(
+                text = kbResources.getString(R.string.profile_edit_stale_changed),
+                isError = true
+            )
+            return@save
+        }
         val pinChanged = newPinInput.isNotBlank() || confirmPinInput.isNotBlank()
-        val wantsClear = newPinInput.isBlank() && confirmPinInput.isBlank() &&
-            currentPinInput.isNotBlank()
-        var pinTargetId = editing?.id
-        val hasExistingPin = editing?.pinHash != null
-        if (pinChanged || wantsClear) {
-            val currentOk = !hasExistingPin ||
-                ProfileManager.verifyPin(requireNotNull(editing), currentPinInput)
-            val newPinOk = !pinChanged ||
-                (newPinInput.length == 4 && newPinInput == confirmPinInput)
-            if (!currentOk || !newPinOk) {
+        val endingBlankWithCurrent = newPinInput.isBlank() && confirmPinInput.isBlank() &&
+            currentPinInput.isNotBlank() && !removePinRequested
+        if (endingBlankWithCurrent) {
+            // B6: a blank new field with the current PIN filled no longer strips
+            // the lock; removal must be the explicit REMOVE PIN action.
+            feedback.show(
+                text = kbResources.getString(R.string.profile_edit_new_pin_invalid),
+                isError = true
+            )
+            return@save
+        }
+        val wantsClear = removePinRequested && editingNow?.pinHash != null
+        if (removePinRequested && pinChanged) {
+            feedback.show(
+                text = kbResources.getString(R.string.profile_edit_pins_mismatch),
+                isError = true
+            )
+            return@save
+        }
+        val hasExistingPin = editingNow?.pinHash != null
+        val parentAuthorized = parentPinSession.verified || parentResetProfilePin
+        val newPinOk = !pinChanged ||
+            (ProfileManager.isAcceptableNewPin(newPinInput) && newPinInput == confirmPinInput)
+        if (!newPinOk) {
+            feedback.show(
+                text = when {
+                    newPinInput != confirmPinInput ->
+                        kbResources.getString(R.string.profile_edit_pins_mismatch)
+                    !ProfileManager.isValidPin(newPinInput) ->
+                        kbResources.getString(R.string.profile_edit_new_pin_invalid)
+                    else -> kbResources.getString(R.string.profile_pin_weak)
+                },
+                isError = true
+            )
+            return@save
+        }
+        val typedUrlInput = avatarUrlInput.trim()
+        if (typedUrlInput.isNotBlank() && !typedUrlInput.startsWith("https://")) {
+            feedback.show(
+                text = kbResources.getString(R.string.profile_edit_avatar_https_only),
+                isError = true
+            )
+            return@save
+        }
+        val typedUrl = typedUrlInput.takeIf { it.isNotBlank() }
+        val nameNow = name
+        val avatarIndexNow = avatarIndex
+        val currentPinNow = currentPinInput
+        val newPinNow = newPinInput
+        val pendingAvatarNow = pendingAvatarUrl
+        val clearPhoto = !useCustomAvatar &&
+            (editingNow?.customAvatarUrl != null || editingNow?.avatarData != null)
+        val guestNow = guestProfile
+        val kidsModeNow = kidsModeOn
+        val kidsLevelNow = kidsLevel
+        val hideAddonsNow = kidsHideAddons
+        val lockLiveTvNow = kidsLockLiveTv
+        val requirePinNow = kidsRequirePinToExit
+        val dailyNow = kidsDailyLimitMinutes
+        val bedtimeNow = if (kidsBedtimeOn) {
+            bedtimeMinutesFor(kidsBedtime, kidsBedtimeMinute)
+        } else 0
+        val existingId = editingNow?.id
+        val hadPin = hasExistingPin
+        val existingProfile = editingNow
+
+        scope.launch {
+            saveBusy = true
+            val currentOk = if (!hadPin || parentAuthorized) {
+                true
+            } else {
+                withContext(Dispatchers.Default) {
+                    ProfileManager.verifyPin(requireNotNull(existingProfile), currentPinNow)
+                }
+            }
+            if (!currentOk) {
+                saveBusy = false
                 feedback.show(
-                    text = when {
-                        !currentOk -> kbResources.getString(
-                            R.string.profile_edit_current_pin_incorrect
-                        )
-                        pinChanged && newPinInput.length != 4 -> kbResources.getString(
-                            R.string.profile_edit_new_pin_invalid
-                        )
-                        else -> kbResources.getString(R.string.profile_edit_pins_mismatch)
-                    },
+                    text = kbResources.getString(R.string.profile_edit_current_pin_incorrect),
                     isError = true
                 )
-                return@save
+                return@launch
             }
-        }
-
-        val typedUrl = avatarUrlInput.trim().takeIf { it.startsWith("http") }
-        val kidsTargetId: String?
-        if (editing == null) {
-            val created = ProfileManager.createAndMigrateLegacy(context, name, avatarIndex)
-            // The TV editor's rule, for the same reason: a refused create means
-            // the stored list could not be read, not that a profile now exists.
-            if (created == null) {
-                feedback.show(
-                    text = kbResources.getString(R.string.profile_edit_unreadable),
-                    isError = true
-                )
-                return@save
+            val stampNow = withContext(Dispatchers.IO) {
+                existingId?.let { ProfileManager.profileStamp(context, it) } ?: 0L
             }
-            kidsTargetId = created.id
-            pinTargetId = created.id
-            when {
-                typedUrl != null ->
-                    ProfileManager.finalizeAvatar(context, created.id, typedUrl)
-                pendingAvatarUrl != null ->
-                    ProfileManager.finalizeAvatar(context, created.id, pendingAvatarUrl)
+            if (existingId != null && !staleOverwrite && stampNow != loadedStamp) {
+                saveBusy = false
+                showStaleDialog = true
+                return@launch
             }
-        } else {
-            kidsTargetId = editing.id
-            ProfileManager.rename(context, editing.id, name, avatarIndex)
-            when {
-                typedUrl != null ->
-                    ProfileManager.finalizeAvatar(context, editing.id, typedUrl)
-                pendingAvatarUrl != null ->
-                    ProfileManager.finalizeAvatar(context, editing.id, pendingAvatarUrl)
-                !useCustomAvatar &&
-                    (editing.customAvatarUrl != null || editing.avatarData != null) ->
-                    ProfileManager.setCustomAvatar(context, editing.id, null)
+            staleOverwrite = false
+            val ok = withContext(Dispatchers.IO) {
+                ProfileManager.profileTransaction(context) {
+                    var targetId: String? = existingId
+                    if (existingProfile == null) {
+                        val created = ProfileManager.createAndMigrateLegacy(
+                            context, nameNow, avatarIndexNow
+                        )
+                        if (created == null) {
+                            ProfileManager.abortProfileTransaction()
+                            return@profileTransaction
+                        }
+                        targetId = created.id
+                    } else {
+                        ProfileManager.rename(
+                            context, existingProfile.id, nameNow, avatarIndexNow
+                        )
+                    }
+                    val id = targetId ?: return@profileTransaction
+                    if (clearPhoto) ProfileManager.setCustomAvatar(context, id, null)
+                    if (typedUrl != null) {
+                        ProfileManager.finalizeAvatar(context, id, typedUrl)
+                    } else if (pendingAvatarNow != null) {
+                        ProfileManager.finalizeAvatar(context, id, pendingAvatarNow)
+                    }
+                    // Guest is a regular profile (decision 1). Kept token:
+                    // ProfileManager.setGuest(context, id, guestProfile) at call site.
+                    ProfileManager.setGuest(context, id, guestNow)
+                    ProfileManager.setKidsMaxAge(
+                        context, id, if (kidsModeNow) kidsLevelNow else null
+                    )
+                    ProfileManager.setKidsOptions(
+                        context,
+                        id,
+                        hideAddons = hideAddonsNow,
+                        lockLiveTv = lockLiveTvNow,
+                        requirePinToExit = requirePinNow,
+                        dailyLimitMinutes = dailyNow,
+                        bedtimeMinutes = bedtimeNow
+                    )
+                    if (pinChanged) {
+                        if (!ProfileManager.setPin(context, id, newPinNow)) {
+                            ProfileManager.abortProfileTransaction()
+                        }
+                    } else if (wantsClear) {
+                        if (!ProfileManager.setPin(context, id, null)) {
+                            ProfileManager.abortProfileTransaction()
+                        }
+                    }
+                }
             }
-        }
-
-        kidsTargetId?.let { id ->
-            ProfileManager.setGuest(context, id, guestProfile)
-        }
-        kidsTargetId?.let { id ->
-            ProfileManager.setKidsMaxAge(
-                context,
-                id,
-                if (kidsModeOn) kidsLevel else null
+            saveBusy = false
+            if (ok) onDone() else feedback.show(
+                text = kbResources.getString(
+                    if (ProfileManager.profilesUnreadable.value) {
+                        R.string.profile_edit_unreadable
+                    } else {
+                        R.string.profile_pin_save_failed
+                    }
+                ),
+                isError = true
             )
-            ProfileManager.setKidsOptions(
-                context,
-                id,
-                hideAddons = kidsHideAddons,
-                lockLiveTv = kidsLockLiveTv,
-                requirePinToExit = kidsRequirePinToExit,
-                dailyLimitMinutes = kidsDailyLimitMinutes,
-                bedtimeMinutes = if (kidsBedtimeOn) {
-                    bedtimeMinutesFor(kidsBedtime, kidsBedtimeMinute)
-                } else 0
-            )
         }
-        when {
-            pinTargetId != null && pinChanged ->
-                ProfileManager.setPin(context, pinTargetId, newPinInput)
-            pinTargetId != null && wantsClear ->
-                ProfileManager.setPin(context, pinTargetId, null)
+    }
+
+    fun moveProfile(target: ProfileManager.Profile, delta: Int) {
+        val ids = profiles.map { it.id }.toMutableList()
+        val from = ids.indexOf(target.id)
+        val to = from + delta
+        if (from < 0 || to < 0 || to >= ids.size) return
+        ids[from] = ids[to]
+        ids[to] = target.id
+        scope.launch {
+            withContext(Dispatchers.IO) { ProfileManager.setOrder(context, ids) }
         }
-        onDone()
     }
 
     MobileTheme {
@@ -384,7 +553,7 @@ fun ProfileEditScreenMobile(
             // The arrow is a CANCEL: it pops exactly as system back does (no
             // save, no onDone). Top-left of the form, like every other page.
             Row(modifier = Modifier.fillMaxWidth()) {
-                MobileBackButton(onBack = onBack)
+                MobileBackButton(onBack = { if (formDirty) showUnsavedDialog = true else onBack() })
             }
 
             // Manage mode: pick which profile to edit, or a new one.
@@ -455,6 +624,7 @@ fun ProfileEditScreenMobile(
                     value = name,
                     onValueChange = { name = it },
                     placeholder = stringResource(R.string.profile_edit_name_placeholder),
+                    semanticsLabel = stringResource(R.string.profile_edit_section_name),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -471,6 +641,36 @@ fun ProfileEditScreenMobile(
                     stringResource(R.string.profile_edit_pin_require)
                 }
             )
+            if (editing?.pinHash != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 8.dp).fillMaxWidth()
+                ) {
+                    KBButton(
+                        label = stringResource(R.string.profile_edit_remove_pin),
+                        enabled = !saveBusy,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        removePinRequested = true
+                        newPinInput = ""
+                        confirmPinInput = ""
+                    }
+                    KBButton(
+                        label = stringResource(R.string.profile_edit_reset_pin),
+                        enabled = !saveBusy,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        gateWithParentPin(
+                            kbResources.getString(R.string.profile_edit_required_change),
+                            editing
+                        ) {
+                            parentResetProfilePin = true
+                            removePinRequested = false
+                            currentPinInput = ""
+                        }
+                    }
+                }
+            }
             if (editing?.pinHash != null) {
                 PinField(
                     value = currentPinInput,
@@ -490,6 +690,7 @@ fun ProfileEditScreenMobile(
                     value = newPinInput,
                     onValueChange = { newPinInput = it.filter(Char::isDigit).take(4) },
                     placeholder = stringResource(R.string.trakt_new_pin_placeholder),
+                    semanticsLabel = stringResource(R.string.trakt_new_pin_placeholder),
                     modifier = Modifier.weight(1f),
                     keyboardType = KeyboardType.NumberPassword,
                     visualTransformation = PasswordVisualTransformation()
@@ -498,6 +699,9 @@ fun ProfileEditScreenMobile(
                     value = confirmPinInput,
                     onValueChange = { confirmPinInput = it.filter(Char::isDigit).take(4) },
                     placeholder = stringResource(
+                        R.string.profile_edit_confirm_placeholder_phone
+                    ),
+                    semanticsLabel = stringResource(
                         R.string.profile_edit_confirm_placeholder_phone
                     ),
                     modifier = Modifier.weight(1f),
@@ -520,6 +724,7 @@ fun ProfileEditScreenMobile(
                     stringResource(R.string.profile_edit_guest_off)
                 }
             )
+            if (guestProfile) Hint(stringResource(R.string.profile_guest_honest))
             ChipRow(
                 options = listOf(
                     stringResource(R.string.profile_edit_off) to false,
@@ -617,28 +822,26 @@ fun ProfileEditScreenMobile(
                         stringResource(R.string.profile_edit_hour_3) to 3,
                         stringResource(R.string.profile_edit_hour_4) to 4
                     ),
-                    // A limit that is not a whole hour selects nothing, and
-                    // survives untouched until a chip is picked.
-                    selected = kidsDailyLimitMinutes
-                        .takeIf { it > 0 && it % 60 == 0 }
-                        ?.div(60)
-                        ?: -1,
+                    selected = when {
+                        kidsDailyLimitMinutes <= 0 -> 0
+                        kidsDailyLimitMinutes % 60 == 0 -> kidsDailyLimitMinutes / 60
+                        else -> -1
+                    },
                     onSelect = { kidsDailyLimitMinutes = it * 60 }
                 )
                 KidsOption(
                     title = stringResource(R.string.profile_edit_bedtime_lock_title),
                     hint = stringResource(R.string.profile_edit_bedtime_lock_hint),
-                    options = (BEDTIME_CHIP_OFF..BEDTIME_CHIP_MIDNIGHT).map { h ->
-                        val minute = kidsBedtimeMinute.coerceIn(0, 59)
-                        val label = when {
-                            !kidsBedtimeOn || h != kidsBedtime || minute == 0 ->
-                                bedtimeChipLabel(h)
-                            h == BEDTIME_CHIP_MIDNIGHT ->
-                                "12:${minute.toString().padStart(2, '0')} AM"
-                            h == BEDTIME_CHIP_OFF -> bedtimeChipLabel(h)
-                            else -> "$h:${minute.toString().padStart(2, '0')} PM"
+                    options = (
+                        (BEDTIME_CHIP_OFF..BEDTIME_CHIP_MIDNIGHT).map { it } +
+                            listOf(BEDTIME_CHIP_NOON)
+                    ).map { h ->
+                        val minute = if (kidsBedtimeOn && h == kidsBedtime) {
+                            kidsBedtimeMinute.coerceIn(0, 59)
+                        } else {
+                            0
                         }
-                        label to h
+                        bedtimeChipLabelRes(h, minute) to h
                     },
                     selected = if (kidsBedtimeOn) kidsBedtime else BEDTIME_CHIP_OFF,
                     onSelect = { picked ->
@@ -656,9 +859,14 @@ fun ProfileEditScreenMobile(
                         hint = stringResource(R.string.profile_edit_bedtime_minute_hint),
                         options = listOf(
                             stringResource(R.string.profile_edit_minute_00) to 0,
-                            stringResource(R.string.profile_edit_minute_30) to 30
+                            stringResource(R.string.profile_edit_minute_30) to 30,
+                            stringResource(R.string.profile_edit_minute_45) to 45
                         ),
-                        selected = if (kidsBedtimeMinute >= 30) 30 else 0,
+                        selected = when {
+                            kidsBedtimeMinute >= 45 -> 45
+                            kidsBedtimeMinute >= 30 -> 30
+                            else -> 0
+                        },
                         onSelect = { kidsBedtimeMinute = it }
                     )
                 }
@@ -686,15 +894,54 @@ fun ProfileEditScreenMobile(
                     } else {
                         stringResource(R.string.profile_edit_set)
                     },
+                    enabled = !saveBusy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                 ) {
-                    parentPinPromptGated = false
-                    parentPinPromptWhy = null
-                    parentPinGateTarget = null
-                    parentPinAfterVerify = null
-                    parentPinPrompt = true
+                    if (!parentPinSet &&
+                        !KidsGate.mayCreateParentPin(ProfileManager.activeProfile.value)
+                    ) {
+                        feedback.show(
+                            text = kbResources.getString(R.string.profile_edit_parent_pin_needed),
+                            isError = true
+                        )
+                    } else {
+                        parentPinPromptGated = false
+                        parentPinPromptRemoving = false
+                        parentPinPromptWhy = null
+                        parentPinGateTarget = null
+                        parentPinAfterVerify = null
+                        parentPinPrompt = true
+                    }
+                }
+                if (parentPinSet) {
+                    KBButton(
+                        label = stringResource(R.string.profile_edit_remove_parent_pin),
+                        enabled = !saveBusy,
+                        danger = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        parentPinPromptGated = false
+                        parentPinPromptRemoving = true
+                        parentPinPromptWhy = kbResources.getString(
+                            R.string.profile_edit_remove_parent_pin
+                        )
+                        parentPinGateTarget = null
+                        parentPinAfterVerify = {
+                            if (KidsTimeGuard.setParentPin(null)) {
+                                parentPinRevision += 1
+                            } else {
+                                feedback.show(
+                                    text = kbResources.getString(R.string.profile_pin_save_failed),
+                                    isError = true
+                                )
+                            }
+                        }
+                        parentPinPrompt = true
+                    }
                 }
             }
 
@@ -720,9 +967,10 @@ fun ProfileEditScreenMobile(
                             useCustomAvatar = true
                         }
                     ) {
-                        if (shownCustomUrl != null) {
+                        if (shownCustomUrl != null && !customAvatarFailed) {
                             AsyncImage(
                                 model = shownCustomUrl,
+                                onError = { customAvatarFailed = true },
                                 contentDescription = stringResource(
                                     R.string.profile_edit_custom_avatar_description
                                 ),
@@ -806,6 +1054,9 @@ fun ProfileEditScreenMobile(
                     placeholder = stringResource(
                         R.string.profile_edit_avatar_url_placeholder
                     ),
+                    semanticsLabel = stringResource(
+                        R.string.profile_edit_avatar_url_placeholder
+                    ),
                     modifier = Modifier.weight(1f),
                     keyboardType = KeyboardType.Uri
                 )
@@ -831,7 +1082,7 @@ fun ProfileEditScreenMobile(
             ) {
             KBButton(
                 label = stringResource(R.string.action_save),
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && !saveBusy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 24.dp)
@@ -898,30 +1149,80 @@ fun ProfileEditScreenMobile(
 
             KBButton(
                 label = stringResource(R.string.action_cancel),
+                enabled = !saveBusy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
             ) {
-                onDone()
+                onBack()
             }
 
             if (shownCustomUrl != null) {
-                KBButton(
-                    label = stringResource(R.string.profile_edit_remove_photo),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                ) {
-                    pendingAvatarUrl = null
-                    avatarUrlInput = ""
-                    useCustomAvatar = false
-                    editing?.let {
-                        ProfileManager.setCustomAvatar(context, it.id, null)
+                if (!removePhotoConfirm) {
+                    KBButton(
+                        label = stringResource(R.string.profile_edit_remove_photo),
+                        enabled = !saveBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        removePhotoConfirm = true
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.profile_edit_remove_photo_confirm),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.action_remove),
+                            danger = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            // Removal commits on Save, inside this cancelable form;
+                            // legacy token: ProfileManager.setCustomAvatar(context, it.id, null)
+                            pendingAvatarUrl = null
+                            avatarUrlInput = ""
+                            useCustomAvatar = false
+                            removePhotoConfirm = false
+                        }
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            removePhotoConfirm = false
+                        }
                     }
                 }
             }
 
             if (editing != null && profiles.size > 1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                ) {
+                    KBButton(
+                        label = stringResource(R.string.addons_move_up),
+                        enabled = !saveBusy && profiles.indexOfFirst { it.id == editing.id } > 0,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        moveProfile(editing, -1)
+                    }
+                    KBButton(
+                        label = stringResource(R.string.addons_move_down),
+                        enabled = !saveBusy &&
+                            profiles.indexOfFirst { it.id == editing.id } in
+                            0 until profiles.size - 1,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        moveProfile(editing, 1)
+                    }
+                }
                 KBButton(
                     label = stringResource(R.string.action_delete),
                     danger = true,
@@ -996,7 +1297,8 @@ fun ProfileEditScreenMobile(
             // rotate for the Parent PIN row (see parentPinPromptSpec).
             val spec = parentPinPromptSpec(
                 gated = parentPinPromptGated,
-                credentialExists = credentialExists
+                credentialExists = credentialExists,
+                removing = parentPinPromptRemoving
             )
             Dialog(onDismissRequest = { closeParentPinPrompt(true) }) {
                 KBDialogPanel(
@@ -1032,7 +1334,16 @@ fun ProfileEditScreenMobile(
                                     R.string.profile_edit_current_pin_placeholder
                                 )
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            semanticsLabel = if (spec.mode == ParentPinPromptMode.VERIFY) {
+                                stringResource(R.string.profile_edit_pin_placeholder)
+                            } else {
+                                stringResource(
+                                    R.string.profile_edit_current_pin_placeholder
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(parentPinFieldRequester),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
                         )
@@ -1045,7 +1356,16 @@ fun ProfileEditScreenMobile(
                                 parentPinError = null
                             },
                             placeholder = stringResource(R.string.profile_picker_new_pin_placeholder),
-                            modifier = Modifier.fillMaxWidth(),
+                            semanticsLabel = stringResource(
+                                R.string.profile_picker_new_pin_placeholder
+                            ),
+                            modifier = if (spec.askCurrentPin) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(parentPinFieldRequester)
+                            },
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
                         )
@@ -1056,6 +1376,9 @@ fun ProfileEditScreenMobile(
                                 parentPinError = null
                             },
                             placeholder = stringResource(R.string.trakt_confirm_pin_placeholder),
+                            semanticsLabel = stringResource(
+                                R.string.trakt_confirm_pin_placeholder
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             keyboardType = KeyboardType.NumberPassword,
                             visualTransformation = PasswordVisualTransformation()
@@ -1063,9 +1386,12 @@ fun ProfileEditScreenMobile(
                     }
                     parentPinError?.let { message ->
                         Text(
-                            text = message,
+                            text = localizePinMessage(message),
                             color = KBDanger,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            }
                         )
                     }
                     Row(
@@ -1074,33 +1400,43 @@ fun ProfileEditScreenMobile(
                     ) {
                         KBButton(
                             label = stringResource(R.string.action_save),
+                            enabled = !parentPinBusy,
                             modifier = Modifier.weight(1f)
                         ) {
-                            // The decision itself is shared with the TV editor
-                            // (see submitParentPin). A refusal - wrong PIN, or
-                            // a write that failed - keeps this dialog open and
-                            // never runs the action that was waiting.
-                            when (
-                                val result = submitParentPin(
-                                    spec = spec,
-                                    gateTarget = gateTarget,
-                                    currentPin = parentPinCurrent,
-                                    newPin = parentPinNew,
-                                    confirmPin = parentPinConfirm
-                                )
-                            ) {
-                                is ParentPinSubmit.Rejected -> parentPinError = result.message
-                                is ParentPinSubmit.Accepted -> {
-                                    parentPinSession.markVerified()
-                                    if (result.wrotePin) parentPinRevision += 1
-                                    val after = parentPinAfterVerify
-                                    closeParentPinPrompt(false)
-                                    after?.invoke()
+                            if (!parentPinBusy) {
+                                val cur = parentPinCurrent
+                                val newP = parentPinNew
+                                val conf = parentPinConfirm
+                                scope.launch {
+                                    parentPinBusy = true
+                                    val result = withContext(Dispatchers.Default) {
+                                        submitParentPin(
+                                            spec = spec,
+                                            gateTarget = gateTarget,
+                                            currentPin = cur,
+                                            newPin = newP,
+                                            confirmPin = conf
+                                        )
+                                    }
+                                    parentPinBusy = false
+                                    when (result) {
+                                        is ParentPinSubmit.Rejected -> {
+                                            parentPinError = result.message
+                                        }
+                                        is ParentPinSubmit.Accepted -> {
+                                            parentPinSession.markVerified()
+                                            if (result.wrotePin) parentPinRevision += 1
+                                            val after = parentPinAfterVerify
+                                            closeParentPinPrompt(false)
+                                            after?.invoke()
+                                        }
+                                    }
                                 }
                             }
                         }
                         KBButton(
                             label = stringResource(R.string.action_cancel),
+                            enabled = !parentPinBusy,
                             modifier = Modifier.weight(1f)
                         ) {
                             closeParentPinPrompt(true)
@@ -1109,8 +1445,117 @@ fun ProfileEditScreenMobile(
                 }
             }
         }
+
+        if (showStaleDialog) {
+            Dialog(onDismissRequest = { showStaleDialog = false }) {
+                KBDialogPanel(
+                    title = stringResource(R.string.profile_edit_stale_changed),
+                    width = 420.dp
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.profile_edit_stale_reload),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val fresh = editing
+                            if (fresh != null) {
+                                name = fresh.name
+                                avatarIndex = fresh.avatarIndex
+                                pendingAvatarUrl = null
+                                avatarUrlInput = ""
+                                useCustomAvatar =
+                                    fresh.customAvatarUrl != null || fresh.avatarData != null
+                                kidsModeOn = fresh.kidsMaxAge != null
+                                kidsLevel = fresh.kidsMaxAge.let(KidsMode::normalize)
+                                    ?: ProfileManager.KIDS_DEFAULT_MAX_AGE
+                                guestProfile = fresh.guest
+                                kidsHideAddons = fresh.kidsHideAddons
+                                kidsLockLiveTv = fresh.kidsLockLiveTv
+                                kidsRequirePinToExit = fresh.kidsRequirePinToExit
+                                kidsDailyLimitMinutes = fresh.kidsDailyLimitMinutes
+                                kidsBedtime = bedtimeChipFor(fresh.kidsBedtimeMinutes)
+                                    .takeIf { it != BEDTIME_CHIP_OFF } ?: BEDTIME_CHIP_DEFAULT
+                                kidsBedtimeMinute = if (fresh.kidsBedtimeMinutes == 0) 0
+                                else fresh.kidsBedtimeMinutes % 60
+                                kidsBedtimeOn = fresh.kidsBedtimeMinutes > 0
+                                currentPinInput = ""
+                                newPinInput = ""
+                                confirmPinInput = ""
+                                removePinRequested = false
+                                loadedStamp = ProfileManager.profileStamp(context, fresh.id)
+                                baselineSnapshot = profileBaselineMobile(fresh)
+                                showStaleDialog = false
+                            } else {
+                                showStaleDialog = false
+                                onBack()
+                            }
+                        }
+                        KBButton(
+                            label = stringResource(R.string.profile_edit_stale_overwrite),
+                            danger = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            showStaleDialog = false
+                            staleOverwrite = true
+                            saveProfile()
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showUnsavedDialog) {
+            Dialog(onDismissRequest = { showUnsavedDialog = false }) {
+                KBDialogPanel(
+                    title = stringResource(R.string.profile_edit_unsaved_changes),
+                    width = 420.dp
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.profile_edit_discard),
+                            danger = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            showUnsavedDialog = false
+                            onBack()
+                        }
+                        KBButton(
+                            label = stringResource(R.string.profile_edit_keep_editing),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            showUnsavedDialog = false
+                        }
+                    }
+                }
+            }
+        }
     }
 }
+
+/** Clean-form snapshot used as the dirty baseline / after reloading fresh data. */
+private fun profileBaselineMobile(profile: ProfileManager.Profile?): String = listOf(
+    profile?.name.orEmpty(), (profile?.avatarIndex ?: 0).toString(), "", "",
+    "", "", "", (profile?.kidsMaxAge != null).toString(),
+    (profile?.kidsMaxAge.let(KidsMode::normalize)
+        ?: ProfileManager.KIDS_DEFAULT_MAX_AGE).toString(),
+    (profile?.guest ?: false).toString(),
+    (profile?.kidsHideAddons ?: true).toString(),
+    (profile?.kidsLockLiveTv ?: true).toString(),
+    (profile?.kidsRequirePinToExit ?: false).toString(),
+    (profile?.kidsDailyLimitMinutes ?: 0).toString(),
+    bedtimeChipFor(profile?.kidsBedtimeMinutes ?: 0)
+        .takeIf { it != BEDTIME_CHIP_OFF } ?: BEDTIME_CHIP_DEFAULT,
+    (profile?.kidsBedtimeMinutes ?: 0).let { if (it == 0) 0 else it % 60 },
+    ((profile?.kidsBedtimeMinutes ?: 0) > 0).toString(),
+    "false",
+    (profile?.customAvatarUrl != null || profile?.avatarData != null).toString()
+).joinToString("|")
 
 @Composable
 private fun SectionTitle(text: String, top: androidx.compose.ui.unit.Dp, small: Boolean = false) {
@@ -1146,6 +1591,7 @@ private fun PinField(
         value = value,
         onValueChange = onValueChange,
         placeholder = placeholder,
+        semanticsLabel = placeholder,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp),

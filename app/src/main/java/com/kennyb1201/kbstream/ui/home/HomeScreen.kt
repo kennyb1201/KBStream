@@ -254,8 +254,6 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.LocalPosterMenuHost
 import com.kennyb1201.kbstream.ui.components.PosterMenuSpec
 import com.kennyb1201.kbstream.ui.components.WatchedState
-import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
-import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.posterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberPosterMenuLabelBundle
@@ -721,9 +719,7 @@ internal fun TopActionBar(
     firstActionFocusRequester: FocusRequester,
     onBarFocusChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onOpenHome: () -> Unit,
-    /** Batch F1: Home's direct door into the Home manager (TV top bar). */
-    onManageRails: (() -> Unit)? = null
+    onOpenHome: () -> Unit
 ) {
     val activeProfile by
         ProfileManager.activeProfile
@@ -832,33 +828,6 @@ internal fun TopActionBar(
                             .background(KBTextLo.copy(alpha = 0.18f))
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    if (onManageRails != null) {
-                        val openManage = onManageRails
-                        val manageLabel = stringResource(R.string.library_manage_rails)
-                        TopBarItem(
-                            itemKey = "manage",
-                            role = Role.Button,
-                            contentDescription = manageLabel,
-                            selected = null,
-                            onFocused = onFocused,
-                            onBounds = onBounds,
-                            onClick = {
-                                openManage()
-                                onDismiss()
-                            },
-                            onDismiss = onDismiss
-                        ) { focused ->
-                            Text(
-                                text = manageLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (focused) KBTextHi else KBTextLo,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            )
-                        }
-                    }
                     TopBarDestination.entries.forEach { destination ->
                         TopActionItem(
                             destination = destination,
@@ -1964,8 +1933,6 @@ private fun HomeHero(
     // single top-ranked plate used to do here. Empty for a catalog title, a KB
     // folder and the non-browse cases, which keep HeroClearLogo below.
     heroLogoUrls: List<String> = emptyList(),
-    isWatched: Boolean = false,
-    isPartiallyWatched: Boolean = false,
     // Whether this item's art AND words have been published together (see
     // HomeViewModel.heroSettledKey). The copy fade/rise runs on that moment
     // rather than on the focus change alone: a hop that outruns the resolve
@@ -3126,18 +3093,6 @@ private fun HomeHero(
             verticalArrangement =
                 if (centerLogo) Arrangement.Center else Arrangement.Bottom
         ) {
-            if (isWatched || isPartiallyWatched) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    if (isWatched) {
-                        WatchedCheckBadge()
-                    } else {
-                        WatchedEyeBadge()
-                    }
-                }
-            }
             // The logo/text slot is ONE fixed box: a clearlogo arriving late -
             // or never arriving - changes nothing about the column's height or
             // the position of everything under it, so the art landing can no
@@ -3942,8 +3897,6 @@ private fun HomeHeroHost(
 
         HomeHero(
             preview = it,
-            isWatched = !heroOverridden && isWatched(it),
-            isPartiallyWatched = !heroOverridden && isPartiallyWatched(it),
             heroHeight = heroComputedHeight,
             meta = if (heroOverridden) null else heroMeta.value,
             tmdbDetail = if (heroOverridden) null else heroTmdbDetail.value,
@@ -9349,8 +9302,7 @@ fun HomeScreen(
                     },
                     onOpenHome = {
                         dismissTopBar()
-                    },
-                    onManageRails = onManageRails
+                    }
                 )
             }
         }

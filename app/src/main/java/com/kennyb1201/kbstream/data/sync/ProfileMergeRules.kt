@@ -38,6 +38,24 @@ internal object ProfileMergeRules {
         if (remoteEditMs > localEditMs) TAKE_REMOTE else KEEP_LOCAL
 
     /**
+     * Deterministic winner (Batch C2): a tie picks the lexicographically larger
+     * canonical record, so two devices with equal stamps converge on the same
+     * copy instead of each keeping its own. Both sides must pass the same pair
+     * of keys; only the local/remote roles differ. Future stamps are clamped by
+     * [ProfileStampRules.sanitize] before this call.
+     */
+    fun winnerForRecords(
+        localEditMs: Long,
+        localTieKey: String,
+        remoteEditMs: Long,
+        remoteTieKey: String
+    ): String = when {
+        remoteEditMs > localEditMs -> TAKE_REMOTE
+        localEditMs > remoteEditMs -> KEEP_LOCAL
+        else -> if (remoteTieKey > localTieKey) TAKE_REMOTE else KEEP_LOCAL
+    }
+
+    /**
      * The merged profile's PIN hash, given the winner.
      *
      * When the REMOTE record wins, its own statement decides: an explicit

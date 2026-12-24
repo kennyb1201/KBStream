@@ -84,10 +84,10 @@ object PinVault {
         )
     }
 
-    /** Drops one profile's hash (its profile is gone). */
-    fun clearProfileHash(context: Context, profileId: String) {
-        if (profileId.isBlank()) return
-        setProfileHash(context, profileId, null)
+    /** Drops one profile's hash (its profile is gone or its PIN was cleared). */
+    fun clearProfileHash(context: Context, profileId: String): Boolean {
+        if (profileId.isBlank()) return false
+        return setProfileHash(context, profileId, null)
     }
 
     /**

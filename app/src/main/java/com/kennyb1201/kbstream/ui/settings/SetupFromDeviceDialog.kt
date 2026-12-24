@@ -1,8 +1,10 @@
 package com.kennyb1201.kbstream.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.backup.setup.SetupPairingRules
 import com.kennyb1201.kbstream.data.backup.setup.SetupSession
@@ -28,6 +31,8 @@ import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
+import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -64,10 +69,11 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
             nowMs = System.currentTimeMillis()
         }
     }
+    val phone = !FormFactor.isTv
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = stringResource(R.string.setup_dialog_title), width = 460.dp) {
+        SetupPanel(phone = phone, title = stringResource(R.string.setup_dialog_title)) {
             val current = session
             when {
                 current == null -> Text(
@@ -85,7 +91,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
-                        KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
+                        SetupButton(phone = phone, label = stringResource(R.string.action_done), onClick = onDismiss)
                     }
                 }
 
@@ -100,11 +106,11 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = stringResource(R.string.setup_show_new_code)) {
+                        SetupButton(phone = phone, label = stringResource(R.string.setup_show_new_code)) {
                             SetupTransfer.begin(context)
                             nowMs = System.currentTimeMillis()
                         }
-                        KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
+                        SetupButton(phone = phone, label = stringResource(R.string.action_close), onClick = onDismiss)
                     }
                 }
 
@@ -172,10 +178,10 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(top = 12.dp)
                         ) {
-                            KBButton(label = stringResource(R.string.setup_accept)) {
+                            SetupButton(phone = phone, label = stringResource(R.string.setup_accept)) {
                                 SetupTransfer.confirmImport()
                             }
-                            KBButton(label = stringResource(R.string.setup_deny)) {
+                            SetupButton(phone = phone, label = stringResource(R.string.setup_deny)) {
                                 SetupTransfer.denyImport()
                             }
                         }
@@ -227,11 +233,11 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = stringResource(R.string.setup_new_code)) {
+                        SetupButton(phone = phone, label = stringResource(R.string.setup_new_code)) {
                             SetupTransfer.begin(context)
                             nowMs = System.currentTimeMillis()
                         }
-                        KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
+                        SetupButton(phone = phone, label = stringResource(R.string.action_close), onClick = onDismiss)
                     }
                 }
             }
@@ -258,10 +264,11 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
     // A new handshake (or a retry) is a new fingerprint: the affirmation does
     // not carry over.
     LaunchedEffect(fingerprint) { affirmed = false }
+    val phone = !FormFactor.isTv
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
-        KBDialogPanel(title = stringResource(R.string.setup_approval_title), width = 460.dp) {
+        SetupPanel(phone = phone, title = stringResource(R.string.setup_approval_title)) {
             val current = approval
             if (current == null) {
                 Text(
@@ -270,9 +277,9 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Row(modifier = Modifier.padding(top = 12.dp)) {
-                    KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
+                    SetupButton(phone = phone, label = stringResource(R.string.action_close), onClick = onDismiss)
                 }
-                return@KBDialogPanel
+                return@SetupPanel
             }
             when (current.phase) {
                 SetupTransfer.Approval.Phase.SEARCHING -> Text(
@@ -294,7 +301,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
-                        KBButton(label = stringResource(R.string.action_done), onClick = onDismiss)
+                        SetupButton(phone = phone, label = stringResource(R.string.action_done), onClick = onDismiss)
                     }
                 }
 
@@ -309,7 +316,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
+                        SetupButton(phone = phone, label = stringResource(R.string.action_close), onClick = onDismiss)
                     }
                 }
 
@@ -347,10 +354,11 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = stringResource(R.string.setup_fingerprints_match)) {
+                        SetupButton(phone = phone, label = stringResource(R.string.setup_fingerprints_match)) {
                             affirmed = true
                         }
-                        KBButton(
+                        SetupButton(
+                            phone = phone,
                             label = stringResource(R.string.setup_clear),
                             enabled = affirmed,
                             onClick = { affirmed = false }
@@ -360,7 +368,8 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 10.dp)
                     ) {
-                        KBButton(
+                        SetupButton(
+                            phone = phone,
                             label = stringResource(R.string.setup_approve),
                             enabled = affirmed,
                             onClick = {
@@ -369,7 +378,8 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                                 }
                             }
                         )
-                        KBButton(
+                        SetupButton(
+                            phone = phone,
                             label = stringResource(R.string.setup_deny),
                             onClick = {
                                 SetupTransfer.deny()
@@ -380,6 +390,43 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * F3/F5: the setup sheet on the plate the surface can use. The TV panel is a
+ * fixed 460dp card of focus surfaces; the phone gets the touch panel and touch
+ * buttons, so every action on the QR and approval sheets is tappable.
+ */
+@Composable
+private fun SetupPanel(
+    phone: Boolean,
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    if (phone) {
+        TouchKBDialogPanel(title = title, content = content)
+    } else {
+        KBDialogPanel(title = title, width = 460.dp, content = content)
+    }
+}
+
+@Composable
+private fun SetupButton(
+    phone: Boolean,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    if (phone) {
+        TouchKBButton(
+            label = label,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            onClick = onClick
+        )
+    } else {
+        KBButton(label = label, enabled = enabled, onClick = onClick)
     }
 }
 

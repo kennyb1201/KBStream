@@ -142,7 +142,7 @@ class DvCompatCopyMobileContractTest {
         val mobile = mobileSettings()
         assertTrue(
             "the row has to render the selected mode's own explanation",
-            mobile.contains("description = dvCompatDescription(dvMode)")
+            mobile.contains("description = dvCompatDescription(dvMode, context)")
         )
         listOf(
             "P7 → 8.1\" to",
@@ -174,7 +174,7 @@ class DvCompatCopyMobileContractTest {
         val mobile = mobileSettings()
         val row = mobile
             .substringAfter("label = stringResource(R.string.settings_convert_profile_5_to_8_1),")
-            .substringBefore("SettingsSectionMobile(\"Stream Picks & Auto-play\")")
+            .substringBefore("SettingsSectionMobile(stringResource(R.string.settings_section_stream_picks_autoplay))")
         assertTrue(
             "the row must read the device rule the TV page reads",
             mobile.contains(

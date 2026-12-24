@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.history.TopShow
 import com.kennyb1201.kbstream.data.history.ViewingStats
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +57,9 @@ class StatsViewModel @Inject constructor(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    /** H5: a profile switch or newer load retires an older in-flight read. */
+    private var generation = 0L
+
     /**
      * Re-reads every figure for the profile that is active NOW.
      *
@@ -67,13 +71,17 @@ class StatsViewModel @Inject constructor(
      * killing the coroutine and stranding the screen in its loading state.
      */
     fun load() {
+        val myGeneration = ++generation
+        val app = getApplication<Application>()
+        val profileId = ProfileStorage.activeProfileId(app) ?: "default"
         _state.value = UiState()
         viewModelScope.launch {
             val next = withContext(Dispatchers.IO) {
                 runCatching {
                     val dao = WatchHistoryDatabase
-                        .getInstanceScoped(getApplication())
+                        .getInstanceScoped(app)
                         .watchHistoryDao()
+                    val now = System.currentTimeMillis()
                     UiState(
                         loading = false,
                         finishedTitles = dao.finishedTitleCount(),
@@ -81,13 +89,19 @@ class StatsViewModel @Inject constructor(
                         finishedMovies = dao.completedMovieCount(),
                         finishedRuntimeMs = dao.finishedRuntimeMs(),
                         streakDays = ViewingStats.streakDays(
-                            dao.completionTimes(),
-                            System.currentTimeMillis()
+                            dao.completionTimesSince(
+                                now - STREAK_LOOKBACK_MS,
+                                STREAK_ROW_LIMIT
+                            ),
+                            now
                         ),
                         topShows = dao.topShows()
                     )
                 }
             }
+            if (myGeneration != generation) return@launch
+            val nowProfile = ProfileStorage.activeProfileId(app) ?: "default"
+            if (nowProfile != profileId) return@launch
             _state.value = next.getOrElse { failure ->
                 Log.w(TAG, "viewing-stats read failed", failure)
                 UiState(loading = false, error = READ_FAILED)
@@ -100,5 +114,9 @@ class StatsViewModel @Inject constructor(
 
         /** What the screen shows in place of the numbers when a read threw. */
         const val READ_FAILED = "Could not read this profile's watch history."
+
+        /** H5: a streak only needs ten years of days and a hard row cap. */
+        private const val STREAK_LOOKBACK_MS = 3_660L * ViewingStats.DAY_MS
+        private const val STREAK_ROW_LIMIT = 4_000
     }
 }

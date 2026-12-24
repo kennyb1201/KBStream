@@ -217,7 +217,7 @@ class UiUniformityBatchAContractTest {
         assertTrue(
             "the section must still be captioned by the pane it lives in",
             source("ui/settings/SettingsScreen.kt")
-                .contains("SettingsSectionHeader(\"Account\", first = true)")
+                .contains("SettingsSectionHeader(stringResource(R.string.settings_section_account), first = true)")
         )
     }
 

@@ -64,13 +64,13 @@ class UpdatePopupMobileInputContractTest {
             popup.contains("val mobile = !FormFactor.isTv")
         )
         assertEquals(
-            "every button (INSTALL NOW / LATER / HIDE / TRY AGAIN / CLOSE, plus " +
-                "the waiting state's own INSTALL NOW - spec 2026-12-08: a staged " +
-                "file is installed by a press, not by going idle) has to go " +
-                "through the plate, or the one left behind is the one a finger " +
-                "cannot press. Success has no plate any more: an install " +
-                "confirmation closes itself",
-            6,
+            "every button (INSTALL NOW / LATER / CANCEL / HIDE / TRY AGAIN / CLOSE, " +
+                "plus the waiting state's own INSTALL NOW - spec 2026-12-08 and G7: " +
+                "a staged file is installed by a press, and a download can be " +
+                "canceled) has to go through the plate, or the one left behind is " +
+                "the one a finger cannot press. Success has no plate any more: an " +
+                "install confirmation closes itself",
+            7,
             // Count the button plates, excluding the dialog's own
             // `.kbDialogPlate()` chrome call.
             popup.split("DialogPlate(").size - 1 -

@@ -3126,6 +3126,9 @@ object SupabaseSync {
      * prefs) so the UI reflects the profile you switched to immediately.
      */
     fun onProfileSwitched(context: Context, profileId: String?) {
+        // D1: null means no profile is active; never pull as another profile or
+        // the legacy store just because one exists in the list.
+        if (profileId == null) return
         if (isSignedIn()) {
             pullAll(context, profileId)
         }
@@ -3169,6 +3172,12 @@ object SupabaseSync {
      * (ProfileManager's switch sequence) are non-suspend.
      */
     fun launchLauncherRepublish(context: Context, profileId: String? = null) {
+        // D1: null means nothing active; clear the launcher channel instead of
+        // resolving the first surviving profile.
+        if (profileId == null) {
+            launchLauncherClear(context)
+            return
+        }
         scope.launch {
             runCatchingCancellable {
                 // [profileId] when a switch launched this: the drop runs before
@@ -3181,6 +3190,17 @@ object SupabaseSync {
                 com.kennyb1201.kbstream.data.tv.TvLauncherPublisher.sync(context, entries)
             }.onFailure { e ->
                 Log.w(TAG, "launcher republish failed: ${Redaction.text(e.message)}")
+            }
+        }
+    }
+
+    /** D1: remove every Watch Next row after the active profile is deleted. */
+    fun launchLauncherClear(context: Context) {
+        scope.launch {
+            runCatchingCancellable {
+                com.kennyb1201.kbstream.data.tv.TvLauncherPublisher.sync(context, emptyList())
+            }.onFailure { e ->
+                Log.w(TAG, "launcher clear failed: ${Redaction.text(e.message)}")
             }
         }
     }
@@ -3787,12 +3807,32 @@ object SupabaseSync {
                 // The owner is still validated against the profiles this device
                 // has and the ones it knows are deleted, exactly as there.
                 val owner = SyncKeys.scopeOf(storedKey)
+                val bare = unscopedKey(storedKey)
                 val secret = com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry
-                    .isSecret(unscopedKey(storedKey))
+                    .isSecret(bare)
+                // H2: sibling completeness. Non-active profiles' addons, API
+                // keys, language/display prefs and home order seed into THAT
+                // profile's own stores without requiring activation here. The
+                // owning profile is validated against the local list and
+                // tombstones, and every write is resolved from owner alone.
+                val siblingSeedKeys = setOf(
+                    PrefsPayloadBuilder.KEY_ADDONS,
+                    PrefsPayloadBuilder.KEY_API_KEYS,
+                    PrefsPayloadBuilder.KEY_DISPLAY_PREFS,
+                    PrefsPayloadBuilder.KEY_HOME_ORDER
+                )
+                if (!secret && owner != null && owner != pid && bare in siblingSeedKeys) {
+                    if (RealtimePrefRules.ownerAllowed(owner, known, gone)) {
+                        PrefsPayloadApplier.applyForProfile(
+                            context, owner, bare, row.payload
+                        )
+                    }
+                    continue
+                }
                 if (secret && owner != null) {
                     if (RealtimePrefRules.ownerAllowed(owner, known, gone)) {
                         PrefsPayloadApplier.applyForProfile(
-                            context, owner, unscopedKey(storedKey), row.payload
+                            context, owner, bare, row.payload
                         )
                     } else {
                         Log.i(

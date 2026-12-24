@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -53,7 +54,13 @@ fun BackupExportDialog(
 ) {
     var passphrase by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
     var warnPlaintext by remember { mutableStateOf(false) }
+    val transformation = if (reveal) {
+        VisualTransformation.None
+    } else {
+        PasswordVisualTransformation()
+    }
 
     BackupDialogPlate(
         phone = phone,
@@ -78,16 +85,22 @@ fun BackupExportDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 14.dp)
             ) {
-                BackupDialogButton(
-                    phone = phone,
-                    label = stringResource(R.string.backup_export_unencrypted),
-                    danger = true,
-                    onClick = onPlaintext
-                )
+                // A6: BACK is first so the default focus is the safe action.
                 BackupDialogButton(
                     phone = phone,
                     label = stringResource(R.string.action_back),
                     onClick = { warnPlaintext = false }
+                )
+                BackupDialogButton(
+                    phone = phone,
+                    label = stringResource(R.string.backup_export_unencrypted),
+                    danger = true,
+                    onClick = {
+                        passphrase = ""
+                        confirm = ""
+                        reveal = false
+                        onPlaintext()
+                    }
                 )
             }
         } else {
@@ -101,14 +114,24 @@ fun BackupExportDialog(
                 value = passphrase,
                 onValueChange = { passphrase = it },
                 placeholder = stringResource(R.string.backup_passphrase_new_placeholder),
-                modifier = Modifier.padding(top = 10.dp)
+                modifier = Modifier.padding(top = 10.dp),
+                keyboardType = KeyboardType.Password,
+                visualTransformation = transformation
             )
             BackupDialogField(
                 phone = phone,
                 value = confirm,
                 onValueChange = { confirm = it },
                 placeholder = stringResource(R.string.backup_passphrase_confirm_placeholder),
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = 8.dp),
+                keyboardType = KeyboardType.Password,
+                visualTransformation = transformation
+            )
+            BackupDialogButton(
+                phone = phone,
+                label = stringResource(if (reveal) R.string.guide_hide else R.string.settings_show),
+                modifier = Modifier.padding(top = 6.dp),
+                onClick = { reveal = !reveal }
             )
             val valid = passphrase.length >= 8 && passphrase == confirm
             if (passphrase.isNotEmpty() && confirm.isNotEmpty() && !valid) {
@@ -127,12 +150,23 @@ fun BackupExportDialog(
                     phone = phone,
                     label = stringResource(R.string.backup_save_encrypted),
                     enabled = valid,
-                    onClick = { onEncrypted(passphrase) }
+                    onClick = {
+                        val secret = passphrase
+                        passphrase = ""
+                        confirm = ""
+                        reveal = false
+                        onEncrypted(secret)
+                    }
                 )
                 BackupDialogButton(
                     phone = phone,
                     label = stringResource(R.string.action_cancel),
-                    onClick = onDismiss
+                    onClick = {
+                        passphrase = ""
+                        confirm = ""
+                        reveal = false
+                        onDismiss()
+                    }
                 )
             }
             BackupDialogButton(
@@ -151,9 +185,11 @@ fun BackupImportPassphraseDialog(
     wrong: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (passphrase: String) -> Unit,
-    phone: Boolean = !FormFactor.isTv
+    phone: Boolean = !FormFactor.isTv,
+    busy: Boolean = false
 ) {
     var passphrase by remember { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
     BackupDialogPlate(
         phone = phone,
         title = stringResource(R.string.backup_import_title),
@@ -178,22 +214,47 @@ fun BackupImportPassphraseDialog(
             value = passphrase,
             onValueChange = { passphrase = it },
             placeholder = stringResource(R.string.backup_passphrase_placeholder),
-            modifier = Modifier.padding(top = 10.dp)
+            modifier = Modifier.padding(top = 10.dp),
+            keyboardType = KeyboardType.Password,
+            visualTransformation = if (reveal) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            }
+        )
+        BackupDialogButton(
+            phone = phone,
+            label = stringResource(if (reveal) R.string.guide_hide else R.string.settings_show),
+            modifier = Modifier.padding(top = 6.dp),
+            onClick = { reveal = !reveal }
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(top = 14.dp)
         ) {
-            BackupDialogButton(
-                phone = phone,
-                label = stringResource(R.string.action_import),
-                enabled = passphrase.isNotEmpty(),
-                onClick = { onSubmit(passphrase) }
-            )
+            // A6: cancel first, so the default focus is the safe action.
             BackupDialogButton(
                 phone = phone,
                 label = stringResource(R.string.action_cancel),
-                onClick = onDismiss
+                enabled = !busy,
+                onClick = {
+                    passphrase = ""
+                    reveal = false
+                    onDismiss()
+                }
+            )
+            BackupDialogButton(
+                phone = phone,
+                label = stringResource(R.string.action_import),
+                enabled = passphrase.isNotEmpty() && !busy,
+                onClick = {
+                    if (!busy) {
+                        val secret = passphrase
+                        passphrase = ""
+                        reveal = false
+                        onSubmit(secret)
+                    }
+                }
             )
         }
     }
@@ -208,7 +269,8 @@ fun BackupProfileConflictDialog(
     message: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
-    phone: Boolean = !FormFactor.isTv
+    phone: Boolean = !FormFactor.isTv,
+    busy: Boolean = false
 ) {
     BackupDialogPlate(
         phone = phone,
@@ -234,13 +296,15 @@ fun BackupProfileConflictDialog(
             BackupDialogButton(
                 phone = phone,
                 label = stringResource(R.string.backup_choice_no),
+                enabled = !busy,
                 onClick = onDismiss
             )
             BackupDialogButton(
                 phone = phone,
                 label = stringResource(R.string.backup_import_anyway),
                 danger = true,
-                onClick = onConfirm
+                enabled = !busy,
+                onClick = { if (!busy) onConfirm() }
             )
         }
     }
@@ -254,6 +318,8 @@ private fun BackupDialogPlate(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // A6: an open backup dialog holds the screensaver gate.
+    SettingsModalHold()
     Dialog(onDismissRequest = onDismiss) {
         if (phone) {
             TouchKBDialogPanel(title = title, content = content)

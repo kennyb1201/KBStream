@@ -385,6 +385,19 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
 
     /** Loads [profileId]'s addon list into the singleton. Caller holds [stateLock]. */
     private fun loadForLocked(profileId: String?) {
+        // D1: "no active profile" (tombstone/sentinel after delete-active) is
+        // never overloaded as "resolve legacy/default". Profiles exist, none is
+        // active: load NOTHING until a choice is made.
+        if (profileId == null &&
+            com.kennyb1201.kbstream.data.sync.ProfileManager.profiles.value.isNotEmpty()
+        ) {
+            loadedProfileId = null
+            _installedAddons.value = emptyList()
+            unreadableBlobProfileId = null
+            servingUnreadableBlob = false
+            _catalogOrderVersion.value += 1
+            return
+        }
         loadedProfileId = profileId
         val load = loadFromPreferencesOrDefaults(profileId)
         _installedAddons.value = load.addons
@@ -690,6 +703,18 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                     it.id == id
                 }
         )
+        }
+    }
+
+    /**
+     * B6: removes the exact installed add-on named by its manifest URL, for
+     * duplicate-id rows where tapping one row must not remove its twin.
+     */
+    fun removeAddonAtManifest(manifestUrl: String) {
+        mutate {
+            saveInstalledAddons(
+                getInstalledAddons().filterNot { it.manifestUrl == manifestUrl }
+            )
         }
     }
 

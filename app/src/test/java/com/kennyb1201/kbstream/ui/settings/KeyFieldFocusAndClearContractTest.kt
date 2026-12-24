@@ -222,8 +222,8 @@ class KeyFieldFocusAndClearContractTest {
         val card = mobile.substringAfter("private fun TvdbKeyCardMobile(")
         listOf(
             "R.string.settings_checking",
-            "\"Working — TVDB accepted this key.\"",
-            "\"Rejected — TVDB refused it; orders use the app's key.\"",
+            "R.string.settings_working_tvdb_accepted_this_key",
+            "R.string.settings_rejected_tvdb_refused_it_orders_use_the",
             "tvdbAppKeyLine(appKey)"
         ).forEach { line ->
             assertTrue("missing status line $line", card.contains(line))

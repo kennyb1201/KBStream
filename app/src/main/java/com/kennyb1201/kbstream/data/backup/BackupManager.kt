@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.looksLikeMarkedWatchedRow
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -20,6 +21,7 @@ import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -63,6 +65,7 @@ object BackupManager {
     private const val PLAYER_PREFS = "kbstream_player_prefs"
     private const val ADDON_PREFS = "kbstream_addons"
     private const val WATCHED_OVERRIDES_PREFS = "kbstream_watched_overrides"
+    private const val PRE_RESTORE_SNAPSHOT = "kbstream_pre_restore_snapshot.json"
 
     private val prefsJson = Json { ignoreUnknownKeys = true }
 
@@ -93,7 +96,9 @@ object BackupManager {
         val sections: List<Pair<String, JsonObject>>,
         val mismatch: String?,
         val counts: SetupPairingRules.Counts,
-        val summary: String
+        val summary: String,
+        val householdNotes: List<String> = emptyList(),
+        val changes: List<String> = emptyList()
     )
 
     /**
@@ -191,7 +196,8 @@ object BackupManager {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         val sections = PrefsPayloadBuilder.buildAll(context)
             .filter { (key, _) ->
-                key !in BackupDocument.EXCLUDED_SECTIONS && key !in PREFS_MEMBERS
+                key !in BackupDocument.EXCLUDED_SECTIONS && key !in PREFS_MEMBERS &&
+                    key in BackupDocument.ALLOWED_SECTIONS
             }
 
         val profile = ProfileManager.activeProfile.value
@@ -227,7 +233,9 @@ object BackupManager {
             put("prefs", JSONObject().apply {
                 put("player", JSONObject().apply {
                     scopedPrefs(context, PLAYER_PREFS)
-                        .all.forEach { (key, value) -> put(key, value) }
+                        .all.forEach { (key, value) ->
+                            if (key in BackupDocument.ALLOWED_PLAYER_PREFS) put(key, value)
+                        }
                 })
                 put("addons", scopedPrefs(context, ADDON_PREFS)
                     .getString("installed_addons_json", null))
@@ -334,16 +342,150 @@ object BackupManager {
             titles = history.size,
             markers = watched.size
         )
-        val summary = importSummary(parsed, counts)
+        val householdNotes = ArrayList<String>()
+        val scopedSections = sections.map { (key, payload) ->
+            if (key != PrefsPayloadBuilder.KEY_PROFILES) {
+                key to payload
+            } else {
+                val clean = sanitizeHouseholdSection(
+                    context = context,
+                    payload = payload,
+                    exportedAt = parsed.exportedAt,
+                    notes = householdNotes
+                )
+                key to clean
+            }
+        }.toMutableList()
+        val changes = describeChanges(context, parsed, scopedSections)
+        val baseSummary = importSummary(parsed, counts)
+        val mergeCopy = " Restore merges settings by section and keeps newer keys this " +
+            "device has that the file does not carry."
+        val scopeCopy = if (householdNotes.isEmpty()) {
+            ""
+        } else {
+            " " + householdNotes.joinToString(" ")
+        }
+        val summary = baseSummary + mergeCopy + scopeCopy
         Plan(
             parsed = parsed,
             history = history,
             watched = watched,
-            sections = sections,
+            sections = scopedSections,
             mismatch = mismatch,
             counts = counts,
-            summary = summary
+            summary = summary,
+            householdNotes = householdNotes,
+            changes = changes
         )
+    }
+
+    /**
+     * A5: name every household profile in the file, every tombstone that would
+     * delete a local profile created since the backup, and every PIN/kids
+     * ceiling change. A tombstone for a profile newer than the backup is removed
+     * from the applied payload so an old file can never silently delete it.
+     */
+    private fun sanitizeHouseholdSection(
+        context: Context,
+        payload: JsonObject,
+        exportedAt: Long,
+        notes: MutableList<String>
+    ): JsonObject {
+        val raw = runCatching { JSONObject(payload.toString()) }.getOrNull() ?: return payload
+        val profilesArr = raw.optJSONArray("profiles") ?: return payload
+        val local = ProfileManager.profiles.value.associateBy { it.id }
+        val names = ArrayList<String>()
+        runCatching {
+            for (i in 0 until profilesArr.length()) {
+                val obj = profilesArr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").takeIf { it.isNotBlank() } ?: "Profile"
+                val id = obj.optString("id")
+                val kids = obj.has("kidsMaxAge") && !obj.isNull("kidsMaxAge")
+                names += if (kids) "$name (kids)" else name
+                val mine = local[id]
+                if (mine != null) {
+                    val remotePin = obj.optString("pinHash").isNotBlank()
+                    val localPin = !mine.pinHash.isNullOrBlank()
+                    if (localPin && !remotePin) {
+                        notes += "$name's parent PIN would be removed by this file."
+                    }
+                    val remoteKids = if (obj.has("kidsMaxAge") && !obj.isNull("kidsMaxAge")) {
+                        KidsMode.normalize(obj.optInt("kidsMaxAge"))
+                    } else {
+                        null
+                    }
+                    if (mine.kidsMaxAge != remoteKids) {
+                        notes += "$name's kids age ceiling would change."
+                    }
+                }
+            }
+            if (names.isNotEmpty()) {
+                notes += "This file carries the household profiles: ${names.joinToString(", ")}."
+            }
+            val deleted = raw.optJSONArray("deletedProfiles")
+            if (deleted != null) {
+                val kept = org.json.JSONArray()
+                for (i in 0 until deleted.length()) {
+                    val id = deleted.optString(i)
+                    val mine = local[id]
+                    if (mine != null) {
+                        val newerThanBackup = exportedAt > 0L && mine.createdAt > exportedAt
+                        if (newerThanBackup) {
+                            notes += "A tombstone for ${mine.name} was ignored because that " +
+                                "profile was created after this backup was made."
+                            continue
+                        }
+                        notes += "This file would delete the profile ${mine.name}."
+                    }
+                    if (id.isNotBlank()) kept.put(id)
+                }
+                raw.put("deletedProfiles", kept)
+            }
+            val otherIds = local.keys - local.keys.filter { id ->
+                profilesArr.let { arr ->
+                    (0 until arr.length()).any { arr.optJSONObject(it)?.optString("id") == id }
+                }
+            }
+            otherIds.forEach { id ->
+                local[id]?.let { p ->
+                    notes += "${p.name} is not in this file and is restored as an empty shell."
+                }
+            }
+        }
+        return runCatching { prefsJson.parseToJsonElement(raw.toString()).jsonObject }
+            .getOrDefault(payload)
+    }
+
+    /** A4: per-section counts of what the file will change, never values. */
+    private fun describeChanges(
+        context: Context,
+        parsed: BackupDocument.Parsed,
+        sections: List<Pair<String, JsonObject>>
+    ): List<String> {
+        val changes = ArrayList<String>()
+        parsed.playerPrefs?.let { player ->
+            val current = scopedPrefs(context, PLAYER_PREFS).all
+            var changed = 0
+            val keys = player.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (current[key] != player.get(key)) changed++
+            }
+            changes += "$changed player setting" + (if (changed == 1) "" else "s") + " change"
+        }
+        sections.forEach { (key, payload) ->
+            changes += "$key: ${payload.entries.size} setting" +
+                (if (payload.entries.size == 1) "" else "s")
+        }
+        if (parsed.historyRows.isNotEmpty() || parsed.watchedRows.isNotEmpty()) {
+            changes += "${parsed.historyRows.size} titles and ${parsed.watchedRows.size} " +
+                "watched markers restore"
+        }
+        if (parsed.addonsJson != null) {
+            changes += "${addonCount(parsed.addonsJson)} add-on" +
+                (if (addonCount(parsed.addonsJson) == 1) "" else "s") + " replace"
+        }
+        return changes
     }
 
     private fun importSummary(parsed: BackupDocument.Parsed, counts: SetupPairingRules.Counts): String {
@@ -374,6 +516,66 @@ object BackupManager {
      * anything, so every refusal above is provably a no-op.
      */
     internal suspend fun apply(context: Context, plan: Plan): String = withContext(Dispatchers.IO) {
+        // A3: snapshot the current state before the first write. The file is a
+        // recoverable slot if the process dies mid-restore; the in-memory copy
+        // rolls back an exception. Nothing is deleted until the restore lands.
+        val snapshotText = exportDocument(context).text
+        val snapshotFile = snapshotFile(context)
+        runCatching { snapshotFile.writeText(snapshotText) }
+        return@withContext try {
+            applyRestoreWrites(context, plan).also {
+                runCatching { snapshotFile.delete() }
+            }
+        } catch (failure: Throwable) {
+            val recovery = runCatching { snapshotFile.readText() }.getOrNull() ?: snapshotText
+            runCatching { restoreSnapshot(context, recovery) }
+            runCatching { snapshotFile.delete() }
+            throw failure
+        }
+    }
+
+    /** Restores an interrupted/failed restore's persisted snapshot. */
+    suspend fun recoverInterruptedRestore(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val file = snapshotFile(context)
+        if (!file.isFile) return@withContext false
+        val text = runCatching { file.readText() }.getOrNull() ?: return@withContext false
+        return try {
+            restoreSnapshot(context, text)
+            file.delete()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun snapshotFile(context: Context): File =
+        File(context.noBackupFilesDir, PRE_RESTORE_SNAPSHOT)
+
+    /** Restores prefs and rows from a snapshot without tombstones or enqueues. */
+    private suspend fun restoreSnapshot(context: Context, text: String) {
+        val parsed = BackupDocument.parse(text)
+        restorePrefsMap(context, PLAYER_PREFS, parsed.playerPrefs)
+        restoreAddons(context, parsed.addonsJson)
+        restoreWatchedOverrides(context, parsed.watchedOverrides)
+        val sections = parsed.sections.map { (key, payload) ->
+            key to prefsJson.parseToJsonElement(payload.toString()).jsonObject
+        }
+        PrefsPayloadApplier.applyRestore(context, sections)
+        val db = WatchHistoryDatabase.getInstanceScoped(context)
+        val history = parsed.historyRows.map { it.toWatchHistoryEntity().copy(streamUrl = null) }
+        val watched = parsed.watchedRows.map { it.toWatchedStatusEntity() }
+        db.withTransaction {
+            db.watchHistoryDao().clearAll()
+            db.watchedStatusDao().clearAll()
+            db.watchHistoryDao().upsertAllRaw(history)
+            watched.chunked(150).forEach { chunk ->
+                db.watchedStatusDao().upsertAll(chunk)
+            }
+        }
+        WatchedStatusRepository.invalidateAllCaches()
+    }
+
+    private suspend fun applyRestoreWrites(context: Context, plan: Plan): String {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         val profileId = ProfileManager.activeProfile.value?.id
         // Working set: kept ids/keys from the import plan plus the ids/keys
@@ -432,12 +634,18 @@ object BackupManager {
         ContinueWatchingRefreshBus.requestRefresh()
         TvLauncherPublisher.sync(context, plan.history)
 
-        val summary = if (plan.parsed.droppedHistory > 0) {
-            plan.summary + " (${plan.parsed.droppedHistory} unreadable skipped)"
+        val changeCopy = if (plan.changes.isEmpty()) {
+            ""
         } else {
-            plan.summary
+            " Changes: " + plan.changes.joinToString("; ") + "."
         }
-        if (plan.parsed.addonsJson != null &&
+        val base = plan.summary + changeCopy
+        val summary = if (plan.parsed.droppedHistory > 0) {
+            base + " (${plan.parsed.droppedHistory} unreadable skipped)"
+        } else {
+            base
+        }
+        return if (plan.parsed.addonsJson != null &&
             ProfileManager.activeProfile.value?.kidsMaxAge != null
         ) {
             summary + " Add-ons were not installed on a kids profile."

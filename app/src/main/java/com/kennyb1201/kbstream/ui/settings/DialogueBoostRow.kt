@@ -10,6 +10,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
@@ -48,6 +55,8 @@ internal fun DialogueBoostRow(
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(bottom = 4.dp)
     )
+    val atMin = stringResource(R.string.settings_stepper_at_minimum)
+    val atMax = stringResource(R.string.settings_stepper_at_maximum)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -59,7 +68,12 @@ internal fun DialogueBoostRow(
                 chip(stringResource(R.string.symbol_minus), false)
             }
         } else {
-            androidx.compose.foundation.layout.Box {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.clearAndSetSemantics {
+                    contentDescription = atMin
+                    disabled()
+                }
+            ) {
                 chip(stringResource(R.string.symbol_minus), false)
             }
         }
@@ -68,7 +82,16 @@ internal fun DialogueBoostRow(
             color = KBTextHi,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.width(96.dp)
+            modifier = Modifier
+                .width(96.dp)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    if (level <= 0) {
+                        stateDescription = atMin
+                    } else if (level >= PlayerAudioTuning.DIALOGUE_MAX) {
+                        stateDescription = atMax
+                    }
+                }
         )
         if (level < PlayerAudioTuning.DIALOGUE_MAX) {
             SettingsPillCard(
@@ -79,7 +102,12 @@ internal fun DialogueBoostRow(
                 chip(stringResource(R.string.symbol_plus), false)
             }
         } else {
-            androidx.compose.foundation.layout.Box {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.clearAndSetSemantics {
+                    contentDescription = atMax
+                    disabled()
+                }
+            ) {
                 chip(stringResource(R.string.symbol_plus), false)
             }
         }

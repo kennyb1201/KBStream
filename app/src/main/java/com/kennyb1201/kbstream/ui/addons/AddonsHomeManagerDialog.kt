@@ -22,6 +22,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,7 +32,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -122,6 +126,7 @@ private class CatalogRowFocus {
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatalogManagerDialog(
     configurations: List<CatalogConfiguration>,
@@ -231,6 +236,8 @@ internal fun CatalogManagerDialog(
     val visibleRows = rows.filter { !it.isHidden }
     val hiddenRows = rows.filter { it.isHidden }
     val allCatalogsVisible = configurations.all { it.catalog.showOnHome }
+    val statusVisible = collectionsState.statusMessage != null
+    val prefixCount = 2 + (if (importExpanded) 1 else 0) + (if (statusVisible) 1 else 0)
 
     fun moveRow(row: HomeRailManagerRow, slot: CatalogRowFocus.Slot, delta: Int) {
         val fromIndex = visibleRows.indexOfFirst { it.key == row.key }
@@ -374,11 +381,11 @@ internal fun CatalogManagerDialog(
         // stranding focus at the dialog header.
         val visibleIndex = visibleRows.indexOfFirst { it.key == key }
         val lazyIndex = if (visibleIndex >= 0) {
-            visibleIndex
+            prefixCount + visibleIndex
         } else {
             val hiddenIndex = hiddenRows.indexOfFirst { it.key == key }
             if (hiddenIndex >= 0) {
-                visibleRows.size + 1 + hiddenIndex
+                prefixCount + visibleRows.size + 1 + hiddenIndex
             } else {
                 val attempts = pendingFocusAttempts + 1
                 if (attempts > 4) {
@@ -453,20 +460,33 @@ internal fun CatalogManagerDialog(
         return
     }
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            // The canonical dialog plate (see KBDialogPanel): the app's own
-            // surface rather than KBVoid - this manager is chrome over the
-            // screen the viewer was using, and under the AMOLED toggle a void
-            // fill made it the one dialog that dissolved into the page behind
-            // it - with the shared ring and the shared 22dp padding.
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
             modifier = Modifier
-                .width(860.dp)
-                .fillMaxHeight(0.88f)
-                .kbDialogPlate()
-                .padding(22.dp)
-                .focusGroup()
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
         ) {
+            Column(
+                // The canonical dialog plate (see KBDialogPanel): the app's own
+                // surface rather than KBVoid - this manager is chrome over the
+                // screen the viewer was using, and under the AMOLED toggle a void
+                // fill made it the one dialog that dissolved into the page behind
+                // it - with the shared ring and the shared 22dp padding.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 860.dp)
+                    .fillMaxHeight()
+                    .kbDialogPlate()
+                    .padding(22.dp)
+                    .focusGroup()
+            ) {
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -525,108 +545,6 @@ internal fun CatalogManagerDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Import section: one button plus how many sources are in play.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                ActionButton(
-                    label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.addons_import_collections),
-                    onClick = { importExpanded = !importExpanded }
-                )
-                if (collectionsState.profileUrls.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = when (collectionsState.profileUrls.size) {
-                            1 -> stringResource(R.string.addons_1_profile_source)
-                            else -> stringResource(
-                                R.string.addons_n_profile_sources,
-                                collectionsState.profileUrls.size
-                            )
-                        },
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-
-            if (importExpanded) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .fillMaxWidth()
-                ) {
-                    KBTextField(
-                        value = collectionUrlInput,
-                        onValueChange = onCollectionUrlChange,
-                        placeholder = stringResource(R.string.addons_https_kb_collections_json),
-                        modifier = Modifier.weight(1f),
-                        onDone = onImportCollectionUrl
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    KBPasteChip(onPaste = onCollectionUrlChange)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    ActionButton(label = stringResource(R.string.addons_add), onClick = onImportCollectionUrl)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    ActionButton(label = stringResource(R.string.addons_file), onClick = onPickCollectionFile)
-                }
-
-                // Imported profile sources (removable)
-                if (collectionsState.profileUrls.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .padding(top = 6.dp)
-                            .fillMaxWidth()
-                    ) {
-                        collectionsState.profileUrls.forEach { url ->
-                            val isFile = url.startsWith("local:")
-                            ActionButton(
-                                // The paperclip emoji rendered differently on
-                                // every device; a word does not.
-                                label = (if (isFile) "FILE · " else "") +
-                                    url.substringAfterLast('/').ifBlank { url },
-                                onClick = { onRemoveCollectionProfile(url) }
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.addons_press_ok_on_a_source_then_confirm),
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(top = 3.dp)
-                    )
-                }
-            }
-
-            // Kept outside the collapse: import feedback must never be hidden
-            // behind the section that produced it.
-            collectionsState.statusMessage?.let { message ->
-                Text(
-                    text = message,
-                    color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = stringResource(
-                    R.string.addons_on_home_rails_count,
-                    visibleRows.size
-                ) + if (hiddenRows.isNotEmpty()) {
-                    stringResource(R.string.addons_hidden_count_suffix, hiddenRows.size)
-                } else {
-                    ""
-                },
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -635,6 +553,112 @@ internal fun CatalogManagerDialog(
                     .weight(1f)
                     .focusGroup()
             ) {
+                item(key = "import_row") {
+                    // Import section: one button plus how many sources are in play.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ActionButton(
+                            label = if (importExpanded) stringResource(R.string.addons_close_import) else stringResource(R.string.addons_import_collections),
+                            onClick = { importExpanded = !importExpanded }
+                        )
+                        if (collectionsState.profileUrls.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (collectionsState.profileUrls.size) {
+                                    1 -> stringResource(R.string.addons_1_profile_source)
+                                    else -> stringResource(
+                                        R.string.addons_n_profile_sources,
+                                        collectionsState.profileUrls.size
+                                    )
+                                },
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+
+                if (importExpanded) {
+                    item(key = "import_block") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                KBTextField(
+                                    value = collectionUrlInput,
+                                    onValueChange = onCollectionUrlChange,
+                                    placeholder = stringResource(R.string.addons_https_kb_collections_json),
+                                    modifier = Modifier.weight(1f),
+                                    onDone = onImportCollectionUrl
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                KBPasteChip(onPaste = onCollectionUrlChange)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                ActionButton(label = stringResource(R.string.addons_add), onClick = onImportCollectionUrl)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                ActionButton(label = stringResource(R.string.addons_file), onClick = onPickCollectionFile)
+                            }
+
+                            // Imported profile sources (removable), wrapped so a
+                            // long list never runs off the panel edge.
+                            if (collectionsState.profileUrls.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    collectionsState.profileUrls.forEach { url ->
+                                        val isFile = url.startsWith("local:")
+                                        ActionButton(
+                                            // The paperclip emoji rendered differently on
+                                            // every device; a word does not.
+                                            label = (if (isFile) "FILE · " else "") +
+                                                url.substringAfterLast('/').ifBlank { url },
+                                            onClick = { onRemoveCollectionProfile(url) }
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(R.string.addons_press_ok_on_a_source_then_confirm),
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Kept outside the collapse: import feedback must never be hidden
+                // behind the section that produced it.
+                if (statusVisible) {
+                    item(key = "status") {
+                        val message = collectionsState.statusMessage.orEmpty()
+                        Text(
+                            text = message,
+                            color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+
+                item(key = "count") {
+                    Text(
+                        text = stringResource(
+                            R.string.addons_on_home_rails_count,
+                            visibleRows.size
+                        ) + if (hiddenRows.isNotEmpty()) {
+                            stringResource(R.string.addons_hidden_count_suffix, hiddenRows.size)
+                        } else {
+                            ""
+                        },
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 itemsIndexed(
                     items = visibleRows,
                     key = { _, row -> row.key }
@@ -719,6 +743,7 @@ internal fun CatalogManagerDialog(
                 }
             }
         }
+    }
     }
 }
 
