@@ -48,7 +48,7 @@ class LibraryP2ContractTest {
             assertTrue(
                 "$screen draws the sentence before the empty one",
                 text.contains(marker) &&
-                    text.indexOf(marker) < text.indexOf("This list is empty.")
+                    text.indexOf(marker) < text.indexOf("R.string.library_empty_generic")
             )
             assertTrue(
                 "$screen gets the flag from the ViewModel's state, under one name",
@@ -168,7 +168,8 @@ class LibraryP2ContractTest {
         )
         assertTrue(
             "the remote branch must refresh the local canonical too",
-            mdbBranch.contains("canonicalLocal = LocalLibraryStore.myList(appContext)")
+            mdbBranch.contains("canonicalLocal = kidsFiltered(") &&
+                mdbBranch.contains("LocalLibraryStore.myList(appContext)")
         )
     }
 

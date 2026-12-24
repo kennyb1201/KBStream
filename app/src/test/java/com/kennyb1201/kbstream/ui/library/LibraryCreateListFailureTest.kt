@@ -48,11 +48,10 @@ class LibraryCreateListFailureTest {
             !body.contains("if (source == LibrarySource.LOCAL_LIST) return@launch")
         )
         assertTrue(
-            "the shared tail is still the one that speaks, on the rail's own channel",
-            body.contains(
-                "noteListAction(\"Couldn't create \\\"\$trimmed\\\" on " +
-                    "\${listSourceName(source)}.\")"
-            )
+            "the shared tail is still the one that speaks, through the localized message",
+            body.contains("noteListAction(") &&
+                body.contains("R.string.library_create_list_failed") &&
+                body.contains("listSourceName(source)")
         )
     }
 
@@ -62,7 +61,7 @@ class LibraryCreateListFailureTest {
             "one message, reached by every branch: a second copy in the local null " +
                 "arm would drift from the remote wording",
             1,
-            Regex("noteListAction\\(\"Couldn't create").findAll(vm).count()
+            Regex("R\\.string\\.library_create_list_failed").findAll(vm).count()
         )
     }
 
@@ -106,7 +105,8 @@ class LibraryCreateListFailureTest {
         assertTrue(
             "LOCAL_LIST answers 'this device', so the shared copy reads " +
                 "'Couldn't create \\\"<name>\\\" on this device.' with no new wording",
-            vm.contains("LibrarySource.LOCAL_LIST -> \"this device\"")
+            vm.contains("LibrarySource.LOCAL_LIST ->") &&
+                vm.contains("R.string.library_this_device")
         )
     }
 

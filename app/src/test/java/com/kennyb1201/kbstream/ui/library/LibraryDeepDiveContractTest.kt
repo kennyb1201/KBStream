@@ -171,7 +171,7 @@ class LibraryDeepDiveContractTest {
             val screen = source(path)
             assertTrue(
                 "$path must not build its own watchlist copy",
-                screen.contains("libraryWatchlistEmptyText(") &&
+                screen.contains("libraryWatchlistEmptyTextLocalized(") &&
                     screen.contains("failed = state.failedRemotes")
             )
             assertFalse(

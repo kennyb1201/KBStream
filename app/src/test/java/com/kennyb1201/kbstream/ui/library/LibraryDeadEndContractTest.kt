@@ -59,7 +59,8 @@ class LibraryDeadEndContractTest {
         )
         assertTrue(
             "the null branch must report rather than do nothing",
-            src.contains("feedback.show(\"No details page for")
+            src.contains("R.string.library_no_details_page") &&
+                src.contains("feedback.show(")
         )
     }
 

@@ -152,7 +152,7 @@ class SearchCacheTest {
     /** The hit path in `search()`: from the lookup to the early return it ends on. */
     private fun hitPath() = slice(
         viewModel(),
-        "val cached = searchCache.get(normalized)",
+        "val cached = searchCache.get(searchCacheKey(normalized))",
         "\n            return"
     )
 

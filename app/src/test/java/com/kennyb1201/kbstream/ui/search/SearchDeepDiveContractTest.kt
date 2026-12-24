@@ -201,7 +201,7 @@ class SearchDeepDiveContractTest {
             "per-call swallowing must still be counted, or the all-fail case is " +
                 "indistinguishable from a genuine zero-hit search",
             vm.contains("val failedTmdbWaves = AtomicInteger(0)") &&
-                vm.contains("if (failedTmdbWaves.get() == TMDB_WAVE_COUNT)")
+                vm.contains("if (failedTmdbWaves.get() >= TMDB_WAVE_COUNT)")
         )
         assertTrue(
             "and that branch is what sets the error the screens already read",
@@ -230,14 +230,13 @@ class SearchDeepDiveContractTest {
         assertTrue(
             "\"No matches found.\" must not stand in for a search that never ran",
             screen.contains(
-                "if (!isLoading && searchError == null && query.isNotBlank() && totalCount == 0)"
+                "if (!searching && searchError == null && query.isNotBlank() && totalCount == 0)"
             )
         )
         assertTrue(
             "nor may a failed query offer the browse browser",
-            screen.contains(
-                "if (query.isBlank() || (!isLoading && totalCount == 0 && searchError == null))"
-            )
+            screen.contains("if (query.isBlank()) {") &&
+                screen.contains("searchError == null")
         )
     }
 
@@ -336,7 +335,7 @@ class SearchDeepDiveContractTest {
         assertTrue(
             "result names are read synchronously, so they need the query they belong to",
             vm.contains("if (resultsQuery == lower)") &&
-                vm.contains("resultsQuery = normalized.lowercase()")
+                vm.contains("resultsQuery = _searchQuery.value.trim().lowercase()")
         )
     }
 

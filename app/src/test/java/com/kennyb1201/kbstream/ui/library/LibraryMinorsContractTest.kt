@@ -135,8 +135,8 @@ class LibraryMinorsContractTest {
     @Test
     fun `both panes draw the loading line before the empty one`() {
         val tvPane = screen.substringAfter("private fun ListsPane(")
-        val tvLoading = tvPane.indexOf("listLoading -> \"Loading list…\"")
-        val tvEmpty = tvPane.indexOf("else -> \"This list is empty.")
+        val tvLoading = tvPane.indexOf("listLoading ->")
+        val tvEmpty = tvPane.indexOf("R.string.library_empty_generic")
         assertTrue("F2: the TV loading branch exists", tvLoading >= 0)
         assertTrue(
             "F2: and it precedes the empty sentence, which must not flash during a switch",
@@ -146,8 +146,8 @@ class LibraryMinorsContractTest {
             "F2: the TV passes the state's own flag to the pane",
             screen.contains("listLoading = state.listLoading,")
         )
-        val mobileLoading = mobile.indexOf("state.listLoading -> \"Loading list…\"")
-        val mobileEmpty = mobile.indexOf("else -> \"This list is empty.")
+        val mobileLoading = mobile.indexOf("state.listLoading ->")
+        val mobileEmpty = mobile.indexOf("R.string.library_empty_generic")
         assertTrue("F2: the phone's pane has the loading branch", mobileLoading >= 0)
         assertTrue("F2: in the same order", mobileEmpty > mobileLoading)
     }
