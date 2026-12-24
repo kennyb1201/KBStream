@@ -107,7 +107,7 @@ class TmdbWrongTypeWiringContractTest {
             "the cache key must be the catalog id the caller asked for, not any recovered " +
                 "id: 'series:tt3121722' means 'what the catalog calls tt3121722 as a series', " +
                 "which is PAW Patrol",
-            cached.contains("val key = \"\${normalizeType(type)}:\$imdbId\"")
+            cached.contains("val key = canonicalDetailCacheKey(type, imdbId)")
         )
         assertTrue(
             "and the write must use that same key",

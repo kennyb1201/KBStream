@@ -2180,7 +2180,7 @@
     <string name="settings_region_description">Watch providers, age ratings and catalog defaults</string>
     <string name="settings_region_auto_note">United States keeps today\'s provider and certification defaults.</string>
     <string name="settings_only_show_language_titles">Only show %1$s titles</string>
-    <string name="settings_limit_browse_chips_to_language_catalogs">Limit browse chips and catalog rails to %1$s-language titles. Free-text search still shows all languages. Titles saved in your Library stay visible.</string>
+    <string name="settings_limit_browse_chips_to_language_catalogs">Limit browse and catalog rails to %1$s-language titles. Free-text search shows all languages. Library titles stay visible.</string>
 
     <!-- Batch O2: LibraryCalendarPane.kt manuals -->
     <plurals name="library_episode_count">

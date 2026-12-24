@@ -53,7 +53,7 @@ class SportsHubPollLeagueSetContractTest {
         )
         assertTrue(
             "the derived set is what is fetched",
-            body.contains("refreshLeagues(paths, favoritesOnly, keys)")
+            body.contains("refreshLeagues(paths, favoritesOnly || liveOnly, keys)")
         )
     }
 
@@ -70,7 +70,7 @@ class SportsHubPollLeagueSetContractTest {
         assertTrue(
             "Favorites waits over every enabled league, and a league tab over its own league",
             args.contains(
-                "paths = if (favoritesOnly) { _sections.value.map { it.league.path } } else " +
+                "paths = if (favoritesOnly || liveOnly) { _sections.value.map { it.league.path } } else " +
                     // listOfNotNull, not listOf: the selected path is a String?,
                     // and no tab selected reads as no path at all.
                     "{ listOfNotNull(_selectedLeaguePath.value) }"
@@ -92,7 +92,7 @@ class SportsHubPollLeagueSetContractTest {
         )
         assertTrue(
             "nothing in the loop is live-or-armed for a NEW reason - the wait was the only widening",
-            body.contains("if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly, keys)) continue")
+            body.contains("if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly || liveOnly, keys)) continue")
         )
     }
 

@@ -72,7 +72,8 @@ class BrowseHomeShortcutsTest {
     fun `contains answers for the chip, not for the category`() {
         val added = listOf(shortcut())
         assertTrue(BrowseHomeShortcuts.contains(added, "genres", 35, "Comedy"))
-        assertFalse(BrowseHomeShortcuts.contains(added, "genres", 35, "Drama"))
+        // The id is the identity, so a label change does not split the chip.
+        assertTrue(BrowseHomeShortcuts.contains(added, "genres", 35, "Drama"))
         assertFalse(BrowseHomeShortcuts.contains(added, "keywords", 35, "Comedy"))
         // A same-named chip with a different id is a different chip.
         assertFalse(BrowseHomeShortcuts.contains(added, "genres", 41077, "Comedy"))

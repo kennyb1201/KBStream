@@ -169,8 +169,10 @@ class BingeCatCacheWiringContractTest {
                 repository.contains("return restoreFromDisk(mapped, active)")
         )
         assertTrue(
-            "the rail falls back to the blocking read only when there is nothing stored",
-            rails.contains("(repository.cachedSnapshot() ?: repository.snapshot())?.watchlist")
+            "the rail paints the cached snapshot and falls back to a complete read",
+            rails.contains("val cached = repository.cachedSnapshot()") &&
+                rails.contains("?: repository.snapshot()") &&
+                rails.contains("snapshot?.watchlist.orEmpty()")
         )
     }
 

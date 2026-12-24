@@ -2203,23 +2203,23 @@ class SearchViewModel @Inject constructor(
     }
 
     private suspend fun publishCollections() {
-        val visible = collectionAll.take(collectionLimit)
-        _collectionResults.value = if (tmdbRepository.kidsMaxAge() == null) {
-            visible
+        val filtered = if (tmdbRepository.kidsMaxAge() == null) {
+            collectionAll
         } else {
-            tmdbRepository.kidsFilterCollections(visible)
+            tmdbRepository.kidsFilterCollections(collectionAll)
         }
+        _collectionResults.value = filtered.take(collectionLimit)
         _collectionHasMore.value =
             collectionAll.size > collectionLimit || collectionPage < collectionTotalPages
     }
 
     private suspend fun publishKeywords() {
-        val visible = keywordAll.take(keywordLimit)
-        _keywordResults.value = if (tmdbRepository.kidsMaxAge() == null) {
-            visible
+        val filtered = if (tmdbRepository.kidsMaxAge() == null) {
+            keywordAll
         } else {
-            tmdbRepository.kidsFilterKeywords(visible)
+            tmdbRepository.kidsFilterKeywords(keywordAll)
         }
+        _keywordResults.value = filtered.take(keywordLimit)
         _keywordHasMore.value =
             keywordAll.size > keywordLimit || keywordPage < keywordTotalPages
     }

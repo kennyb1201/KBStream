@@ -107,7 +107,7 @@ class StreamRootIdWiringContractTest {
 
     @Test
     fun `the movie play target names the movie by the resolved root`() {
-        val movie = section(detailScreen, "if (type == \"movie\") {", "} else {")
+        val movie = section(detailScreen, "playTargetFor = { streamRootId ->", "} else {")
         assertTrue(
             "a movie request must be named by the resolved root",
             movie.contains("streamId = streamRootId,")
@@ -192,8 +192,9 @@ class StreamRootIdWiringContractTest {
     fun `every play path builds its target from the root it waited for`() {
         assertTrue(
             "the movie target must be built from the root id it is given, not from the screen's",
-            section(detailScreen, "if (type == \"movie\") {", "} else {")
-                .contains("playTargetFor = { streamRootId ->")
+            detailScreen.contains("playTargetFor = { streamRootId ->") &&
+                section(detailScreen, "playTargetFor = { streamRootId ->", "} else {")
+                    .contains("streamId = streamRootId")
         )
         assertTrue(
             "the series target must re-derive its fallback file id from that root",

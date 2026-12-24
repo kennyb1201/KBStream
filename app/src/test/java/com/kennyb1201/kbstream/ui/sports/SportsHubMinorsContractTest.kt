@@ -178,7 +178,7 @@ class SportsHubMinorsContractTest {
                 // The league set is re-derived per wake since audit finding 13
                 // (2026-12-01); the tab is the one thing the loop still takes
                 // once, because a tab switch cancels and re-arms it.
-                "if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly, keys)) continue"
+                "if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly || liveOnly, keys)) continue"
             )
         )
         val poll = viewModel

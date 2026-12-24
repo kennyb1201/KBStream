@@ -96,7 +96,7 @@ class SportsHubReturnRefreshContractTest {
         )
         assertTrue(
             "the forced refresh re-reads an open sheet and starts the tick with one immediate beat",
-            refresh.contains("if (force) refreshDetailSummary(force = true)") &&
+            refresh.contains("refreshDetailSummary(force = true)") &&
                 refresh.contains("syncLivePoll(immediateFirstBeat = force)")
         )
     }

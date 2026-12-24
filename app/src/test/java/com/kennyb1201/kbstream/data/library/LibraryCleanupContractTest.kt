@@ -87,7 +87,7 @@ class LibraryCleanupContractTest {
         assertTrue(
             "and before the merged view is built from it",
             viewModel.indexOf("LibraryTombstones.removedFrom(") <
-                viewModel.indexOf("canonicalAll = kidsFiltered(")
+                viewModel.lastIndexOf("canonicalAll = kidsFiltered(")
         )
     }
 
@@ -99,7 +99,7 @@ class LibraryCleanupContractTest {
             "the personal-list half of the merge is untouched: those are " +
                 "deliberate collections, not watchlist rows",
             viewModel.contains(
-                "mergeAllSources(listOf(localItems, watchlistMerged, localListItems))"
+                "mergeAllSources( listOf( kidsFiltered(mergeById(localItems)), watchlistMerged, localListItems ) )"
             )
         )
         assertFalse(

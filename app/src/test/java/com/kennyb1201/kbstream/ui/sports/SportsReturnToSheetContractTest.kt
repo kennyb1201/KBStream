@@ -180,8 +180,8 @@ class SportsReturnToSheetContractTest {
             )
         )
         assertEquals(
-            "and the sheet is raised from exactly one place, so nothing else can reopen it",
-            1,
+            "the sheet is raised from one place and the profile reset consumes it once",
+            2,
             Regex("reopenConsumed = true").findAll(hub).count()
         )
     }

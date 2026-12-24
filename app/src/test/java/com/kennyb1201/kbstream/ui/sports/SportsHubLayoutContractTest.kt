@@ -921,14 +921,15 @@ class SportsHubLayoutContractTest {
         // it is a sheet of its own with its own scrolling body, so it is a
         // container this rule must cover rather than one that appeared unnoticed.
         assertEquals(
-            "the hub scrolls in seven places: the games grid, the standings list, the sheets' " +
-                "bodies, the team schedule, the league picker, the league tabs and the " +
-                "conference chips",
+            "the hub scrolls in its games grid, standings, sheets, schedule, picker, tabs, " +
+                "conference chips and the favorites/reminders dialogs",
             listOf(
+                "FavoritesManagerDialog",
                 "HubGrid",
                 "HubList",
                 "LeagueTabRow",
                 "LeagueTogglesPanel",
+                "RemindersDialog",
                 "SheetScrollBody",
                 "StandingsConferenceFilter",
                 "TeamScheduleSheet"

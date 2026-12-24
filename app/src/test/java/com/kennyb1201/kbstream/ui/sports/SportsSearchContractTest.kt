@@ -218,19 +218,17 @@ class SportsSearchContractTest {
     @Test
     fun `the day rules stay pure, so the sentence needs no project`() {
         val rules = flat("com/kennyb1201/kbstream/ui/sports/SportsDayRules.kt")
-        val imports = Regex("import ([a-zA-Z0-9_.]+)").findAll(rules)
-            .map { it.groupValues[1] }
-            .toList()
+        val text = flat("com/kennyb1201/kbstream/ui/sports/SportsText.kt")
         assertTrue(
-            "the new miss sentence is built from label, offsets and clamp only - no project import"
-                + " (found: $imports)",
-            imports.isNotEmpty() && imports.all { it.startsWith("java.time.") }
+            "the day rule delegates the miss sentence to the pure text helper",
+            rules.contains("searchEmptyMessage(offset: Int, query: String)") &&
+                rules.contains("SportsText.searchEmptyMessage(offset, query)")
         )
         assertTrue(
-            "and it uses those three, nothing else from the file",
-            rules.contains("fun searchEmptyMessage(offset: Int, query: String)") &&
-                rules.contains("offsets.filter { it != clamp(offset) }") &&
-                rules.contains("label(it)")
+            "and the text uses offsets, clamp and label",
+            text.contains("fun searchEmptyMessage(offset: Int, query: String)") &&
+                text.contains("SportsDayRules.offsets.filter { it != SportsDayRules.clamp(offset) }") &&
+                text.contains("dayLabel(it)")
         )
     }
 

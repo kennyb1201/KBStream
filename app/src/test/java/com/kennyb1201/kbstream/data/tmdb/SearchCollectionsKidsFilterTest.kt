@@ -152,20 +152,19 @@ class SearchCollectionsKidsFilterTest {
     @Test
     fun `the search rail filters collections instead of publishing the raw response`() {
         val search = source(SEARCH)
+        val publish = search.substringAfter("private suspend fun publishCollections()")
+            .substringBefore("private suspend fun publishKeywords()")
         assertTrue(
             "the Collections rail must run the ceiling filter",
-            search.contains("tmdbRepository.kidsFilterCollections(collectionResults)")
+            publish.contains("tmdbRepository.kidsFilterCollections(collectionAll)")
         )
         assertFalse(
-            "the raw publish path is the leak; it must be gone",
-            search.contains("_collectionResults.value = collectionResults.distinctBy { it.id }")
+            "the raw adult-only publish path is gone",
+            publish.contains("_collectionResults.value = collectionAll.take(collectionLimit)")
         )
-        // Cap after filter, so a strict profile still fills the rail.
-        val filter = search.indexOf("kidsFilterCollections(collectionResults)")
-        val distinct = search.indexOf(".distinctBy { it.id }", filter)
-        val take = search.indexOf(".take(MAX_COLLECTION_RESULTS)", filter)
-        assertTrue("the filtered list must still be deduped", distinct in (filter + 1) until take)
-        assertTrue("and only then capped", take > distinct)
+        val filter = publish.indexOf("kidsFilterCollections(collectionAll)")
+        val take = publish.indexOf(".take(collectionLimit)", filter)
+        assertTrue("the filtered list is capped after the filter", filter >= 0 && take > filter)
     }
 
     @Test
@@ -180,11 +179,13 @@ class SearchCollectionsKidsFilterTest {
         // plain text on a kids profile. The person rail is therefore built twice:
         // untouched off a kids profile, and with the known-for strip on one. The
         // NAME itself stays - a person is not content and has no certification.
+        val actors = search.substringAfter("private fun publishActors()")
+            .substringBefore("private fun publishStudios()")
         assertTrue(
             "the unfiltered person rail is kept for an ordinary profile",
-            search.contains("_actorResults.value =") &&
-                search.contains("personResults.distinctBy { it.id }") &&
-                search.contains(".take(MAX_PERSON_RESULTS)")
+            actors.contains("_actorResults.value =") &&
+                actors.contains("actorAll.take(actorLimit)") &&
+                search.contains("MAX_PERSON_RESULTS")
         )
         assertTrue(
             "and a kids profile gets the same names with an empty known-for list",

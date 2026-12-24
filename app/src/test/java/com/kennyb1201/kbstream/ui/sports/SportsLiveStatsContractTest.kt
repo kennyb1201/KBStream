@@ -294,7 +294,8 @@ class SportsLiveStatsContractTest {
         )
         assertTrue(
             "the forced refresh re-reads the open sheet's summary after publishing sections",
-            model.contains("if (force) refreshDetailSummary(force = true)")
+            model.contains("refreshDetailSummary(force = true)") &&
+                model.contains("if (force) {")
         )
         assertTrue(
             "the ordinary 30s beat still calls refreshDetailSummary unforced",

@@ -581,12 +581,12 @@ class SportsTier1TraceTest {
             viewModel.contains("SportsTier1Trace.record { tier1.render() }")
         )
         assertTrue(
-            "the per-matchup lookup goes through the two-stage lookup, not the index alone",
-            viewModel.contains("tier1Lookup.rows(terms, EPG_SEARCH_LIMIT)")
+            "the per-matchup lookup goes through the staged lookup, not the index alone",
+            viewModel.contains("tier1Lookup.rowsStaged(lookupQuestions, EPG_SEARCH_LIMIT)")
         )
         assertTrue(
-            "and both stages answer into the SAME row list, so a fallback row is graded exactly like an indexed one",
-            viewModel.contains("val rows = abbreviations?.rows?.takeIf { it.isNotEmpty() } ?: hit.rows")
+            "and failed staged batches return no rows instead of aborting the pass",
+            viewModel.contains("return epgResult.getOrDefault(emptyList())")
         )
     }
 

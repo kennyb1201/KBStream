@@ -42,7 +42,7 @@ class GuideRefreshLandingContractTest {
         assertTrue(
             "and the import pass itself, with what each source did",
             worker.contains("decision = EpgRefreshDiagnostics.Decision.IMPORT") &&
-                worker.contains("sources = results.toList()")
+                worker.contains("sources = sortedResults")
         )
     }
 
@@ -74,7 +74,7 @@ class GuideRefreshLandingContractTest {
         )
         assertTrue(
             "and the loop publishes its progress for it to read",
-            worker.contains("stoppedSources = results.toList()")
+            worker.contains("stoppedSources = results.sortedBy { it.index }")
         )
     }
 

@@ -150,25 +150,22 @@ class SearchKeywordsKidsFilterTest {
     @Test
     fun `a kids profile keeps the rail, filtered before the cap`() {
         val vm = source(SEARCH)
-        val publish = vm.substringAfter("_keywordResults.value =")
-            .substringBefore("// Remember the answer now that every rail is published")
+        val publish = vm.substringAfter("private suspend fun publishKeywords()")
+            .substringBefore("fun loadMoreActors()")
         assertTrue(
-            "the adult path is untouched: the wave's own list, distinct, capped (S3)",
-            publish.contains("keywordResults.distinctBy { it.id }.take(MAX_KEYWORD_RESULTS)")
+            "the adult path uses the wave's accumulated distinct list",
+            publish.contains("keywordAll") &&
+                vm.contains("keywordAll = response?.results.orEmpty().distinctBy { it.id }")
         )
         assertTrue(
             "and a kids profile is vetted instead of dropped (the revised F1)",
-            publish.contains("tmdbRepository.kidsFilterKeywords(keywordResults)")
+            publish.contains("tmdbRepository.kidsFilterKeywords(keywordAll)")
         )
         val vetted = publish.indexOf("kidsFilterKeywords(")
-        val cap = publish.indexOf(".take(MAX_KEYWORD_RESULTS)", vetted.coerceAtLeast(0))
+        val cap = publish.indexOf(".take(keywordLimit)", vetted.coerceAtLeast(0))
         assertTrue(
-            "the cap runs AFTER the filter, so a strict profile still sees eight (S2)",
+            "the cap runs AFTER the filter, so a strict profile still sees its limit",
             vetted in 0 until cap
-        )
-        assertTrue(
-            "both branches go through the shared count",
-            Regex("take\\(MAX_KEYWORD_RESULTS\\)").findAll(publish).count() == 2
         )
     }
 
@@ -244,7 +241,8 @@ class SearchKeywordsKidsFilterTest {
         )
         assertTrue(
             "its tag row is still gated on the two lists",
-            mobile.contains("if (genreChips.isNotEmpty() || keywords.isNotEmpty()) {")
+            mobile.contains("activeTab == DetailTab.DETAILS &&") &&
+                mobile.contains("(genreChips.isNotEmpty() || keywords.isNotEmpty())")
         )
     }
 

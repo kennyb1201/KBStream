@@ -86,7 +86,7 @@ class SportsDayNavigationContractTest {
         assertTrue(
             "the day is computed once, beside the fetch that uses it",
             fetch.contains("val dayParam = if (day == SportsDayRules.TODAY) {") &&
-                fetch.contains("espn.scoreboardForDay(league.path, dayParam)")
+                fetch.contains("espn.scoreboardForDay(league.path, dayParam, force = force)")
         )
         assertTrue(
             "and the failure flag is read for that same day",
