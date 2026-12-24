@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 private val PHONE_RATINGS_CELL_WIDTH = 56.dp
 private val PHONE_RATINGS_CELL_HEIGHT = 48.dp
@@ -103,6 +105,7 @@ internal fun DetailRatingsPhone(
     }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
     val hScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     val panelAnchor = remember { BringIntoViewRequester() }
     val watchedCells = remember(
         parentId,
@@ -262,6 +265,9 @@ internal fun DetailRatingsPhone(
                                         selected = next
                                         DetailRatingsMemory.record(detailKey, next)
                                         onSelectionMoved()
+                                        scope.launch {
+                                            runCatching { panelAnchor.bringIntoView() }
+                                        }
                                     },
                                     onLongClick = {
                                         val next = RatingsGridFocusState(

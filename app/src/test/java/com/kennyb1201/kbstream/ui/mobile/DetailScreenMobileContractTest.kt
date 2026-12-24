@@ -339,7 +339,8 @@ class DetailScreenMobileContractTest {
                 mobile.contains("onFailure = {") &&
                 mobile.contains("showPillToast(") &&
                 mobile.contains("R.string.detail_couldnt_play_trailer") &&
-                mobile.contains("selectedBackdrop = card.fullImageUrl") &&
+                mobile.contains("viewerPages = pages.ifEmpty {") &&
+                mobile.contains("viewerPage = start.coerceAtLeast(0)") &&
                 mobile.contains("ImageViewerDialog(")
         )
         assertTrue(

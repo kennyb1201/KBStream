@@ -96,8 +96,9 @@ class DetailOneOwnerContractTest {
         )
         assertTrue(
             "an empty or loading tab paints a sentence inside itself",
-            detail.contains("val emptyTabMessage = when (activeTab)") &&
-                detail.contains("DetailTabChain.placeholder(activeTab")
+            detail.contains("val emptyTabRes = when (activeTab)") &&
+                detail.contains("DetailTabChain.placeholderRes(") &&
+                detail.contains("if (emptyTabRes != null)")
         )
     }
 

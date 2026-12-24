@@ -74,13 +74,25 @@ class BatchLRemoteKeyContractTest {
         assertTrue(mpv.contains("KeyEvent.KEYCODE_CHANNEL_DOWN"))
 
         // Unassigned colour keys stay unassigned: no dead keys, no toast.
-        val allMain = findSourceRoot().walkTopDown()
+        // Scan one file at a time so the whole source tree never has to fit
+        // in one string in the test JVM's heap.
+        var red = false
+        var green = false
+        var blue = false
+        var yellow = 0
+        findSourceRoot().walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
-            .joinToString("\n") { it.readText() }
-        assertFalse(allMain.contains("KEYCODE_PROG_RED"))
-        assertFalse(allMain.contains("KEYCODE_PROG_GREEN"))
-        assertFalse(allMain.contains("KEYCODE_PROG_BLUE"))
-        assertEquals(0, Regex("KEYCODE_PROG_YELLOW").findAll(allMain).count() - 1)
+            .forEach { file ->
+                val text = file.readText()
+                if (text.contains("KEYCODE_PROG_RED")) red = true
+                if (text.contains("KEYCODE_PROG_GREEN")) green = true
+                if (text.contains("KEYCODE_PROG_BLUE")) blue = true
+                yellow += Regex("KEYCODE_PROG_YELLOW").findAll(text).count()
+            }
+        assertFalse(red)
+        assertFalse(green)
+        assertFalse(blue)
+        assertEquals(0, yellow - 1)
     }
 
     private fun read(relative: String): String {
