@@ -99,9 +99,9 @@ class KeywordWaveTest {
             "the rail is published from the wave's own list - unvetted on an adult " +
                 "profile, and vetted by its titles on a kids one (spec 2026-11-18, F1); " +
                 "either way the cap runs AFTER the filter",
-            flat.contains("private fun publishKeywords()") &&
-                flat.contains("val visible = keywordAll.take(keywordLimit)") &&
-                flat.contains("tmdbRepository.kidsFilterKeywords(visible)")
+            flat.contains("private suspend fun publishKeywords()") &&
+                flat.contains("tmdbRepository.kidsFilterKeywords(keywordAll)") &&
+                flat.contains("filtered.take(keywordLimit)")
         )
         assertTrue(
             "the screen can only draw a rail it is handed",
@@ -173,7 +173,8 @@ class KeywordWaveTest {
         )
         assertTrue(
             "and the phone's line does as well",
-            source(MOBILE).contains("add(\"${'$'}{keywordResults.size} keywords\")")
+            source(MOBILE).contains("R.plurals.search_keyword_count") &&
+                source(MOBILE).contains("keywordResults.size")
         )
     }
 
@@ -192,7 +193,7 @@ class KeywordWaveTest {
         assertTrue(
             "and the all-fail card needs EVERY wave to fail, keyword included",
             vm.contains("const val TMDB_WAVE_COUNT = 6") &&
-                vm.contains("if (failedTmdbWaves.get() == TMDB_WAVE_COUNT)")
+                vm.contains("if (failedTmdbWaves.get() >= TMDB_WAVE_COUNT)")
         )
         // TMDB_WAVE_COUNT has to track the wave count or a keyword-only outage
         // would report the whole search as unavailable.

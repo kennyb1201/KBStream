@@ -176,7 +176,7 @@ class SearchWaveFailureContractTest {
         )
         assertTrue(
             "the card is drawn only when all of them failed",
-            vm.contains("if (failedTmdbWaves.get() == TMDB_WAVE_COUNT)")
+            vm.contains("if (failedTmdbWaves.get() >= TMDB_WAVE_COUNT)")
         )
         // A keyless build fails every wave, so the card is what it gets - but
         // only if all six waves are the null-aware ones.

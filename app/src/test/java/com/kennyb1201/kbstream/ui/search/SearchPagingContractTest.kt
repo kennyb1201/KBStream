@@ -221,7 +221,7 @@ class SearchPagingContractTest {
                 "what it has",
             // Spec audit 2026-11-18, Browse H1/H2: the null page is answered by
             // the shared page fetch, and a wave that TIMES OUT is null too.
-            viewModel.contains("if (moviesPage == null && showsPage == null) return null") &&
+            viewModel.contains("if (moviesPage == null || showsPage == null) return null") &&
                 viewModel.contains("titlesPaging = titlesPaging.failed(TITLES_PAGE_UNAVAILABLE)")
         )
     }

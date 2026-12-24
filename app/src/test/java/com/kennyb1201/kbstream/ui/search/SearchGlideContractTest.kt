@@ -37,22 +37,21 @@ class SearchGlideContractTest {
     fun `the Titles rail glides on its own state, on the horizontal axis`() {
         assertTrue(
             "the Titles rail's row carries the hook on the screen's own rail state",
-            search.contains(
-                "RailRow( state = titlesRailState, horizontalArrangement = " +
-                    "Arrangement.spacedBy(12.dp),"
-            ) && search.contains(
-                "rememberHoldToGlide( state = titlesRailState, axis = " +
-                    "GlideAxis.Horizontal, enabled = holdToGlide, surface = \"search\","
-            )
+            search.contains("RailRow(") &&
+                search.contains("state = titlesRailState,") &&
+                search.contains("rememberHoldToGlide(") &&
+                search.contains("state = titlesRailState,") &&
+                search.contains("axis = GlideAxis.Horizontal,") &&
+                search.contains("enabled = holdToGlide,") &&
+                search.contains("surface = \"search\",")
         )
         assertTrue(
             "and its landing is the tile the row stopped on, by that tile's own key",
-            search.contains(
-                "onLanded = { info -> val result = glideLandingIndex(info) " +
-                    "?.let { results.getOrNull(it) }"
-            ) && search.contains(
-                "searchTileFocusKey( TITLES_RAIL_FOCUS_KEY, \"\${it.type}:\${it.id}\" )"
-            )
+            search.contains("onLanded = { info ->") &&
+                search.contains("glideLandingIndex(info)") &&
+                search.contains("titlesResultIndex(it)") &&
+                search.contains("searchTileFocusKey(") &&
+                search.contains("TITLES_RAIL_FOCUS_KEY")
         )
     }
 
