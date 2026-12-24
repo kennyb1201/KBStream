@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.player
 
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -70,5 +72,56 @@ class SeekStepLadderTest {
         val rewound = SeekStepLadder.next(second, nowMs = 200L)
         assertEquals(0, rewound.index)
         assertEquals(10_000L, SeekStepLadder.stepMs(rewound))
+    }
+
+    @Test
+    fun `a reversal back down the ladder keeps the step it reached`() {
+        // Deliberate behavior (Kenny decision 2): both directions share one
+        // ladder, so walking forward to the ten-minute step and reversing does
+        // not drop back to ten seconds - it jumps ten minutes back.
+        var state = SeekStepLadder.next(previous = null, nowMs = 0L)
+        repeat(4) { index ->
+            state = SeekStepLadder.next(state, nowMs = (index + 1) * 200L)
+        }
+        assertEquals(600_000L, SeekStepLadder.stepMs(state))
+        val reverse = SeekStepLadder.next(state, nowMs = 1_200L)
+        assertEquals("the reversal keeps the last step", 600_000L, SeekStepLadder.stepMs(reverse))
+        assertEquals("and the burst continues from the same rung", 4, reverse.index)
+    }
+
+    @Test
+    fun `both engines apply the shared ladder with the press direction`() {
+        val native = read("NativePlayerActivity.kt")
+        val mpv = read("MpvPlayerActivity.kt")
+        assertTrue(
+            "the main player multiplies the shared step by the direction",
+            native.contains("nextQuickSeekStepMs() * scrubDirection")
+        )
+        assertTrue(
+            "MPV multiplies the shared step by the direction",
+            mpv.contains("stepMs * direction")
+        )
+        listOf("NativePlayerActivity.kt" to native, "MpvPlayerActivity.kt" to mpv).forEach {
+            (name, source) ->
+            assertTrue(
+                "$name reads the one shared ladder",
+                source.contains("SeekStepLadder.next(")
+            )
+        }
+    }
+
+    private fun read(name: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(
+                    dir,
+                    "${prefix}src/main/java/com/kennyb1201/kbstream/ui/player/$name"
+                )
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        error("source root not found for $name")
     }
 }

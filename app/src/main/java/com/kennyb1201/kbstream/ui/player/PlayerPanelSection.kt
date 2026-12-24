@@ -72,17 +72,17 @@ internal class PlayerPanelSection(
         activity.prepareEndOfEpisodePanels()
 
         // ── LANGUAGE ───────────────────────────────────────────────────
-        column.addView(header("LANGUAGE", topMarginDp = 16))
+        column.addView(header(context.getString(R.string.player_section_language), topMarginDp = 16))
         memory = label("", topMarginDp = 0).also { column.addView(it) }
 
-        column.addView(label("Audio", topMarginDp = 8))
+        column.addView(label(context.getString(R.string.player_audio_label), topMarginDp = 8))
         addPillGrid(column, 4, audioLanguageEntries, audioPills) { code ->
             PlayerTrackBridge.chooseAudioLanguage(context, code)
             refresh()
         }
 
         // The file's real tracks, listed once the player has parsed it.
-        column.addView(label("Specific track (this file)", topMarginDp = 10))
+        column.addView(label(context.getString(R.string.player_specific_track), topMarginDp = 10))
         trackColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -95,7 +95,7 @@ internal class PlayerPanelSection(
         // with the control-bar button: a language pill that cannot apply is
         // worse than no pill, because it appears to work and does nothing.
         if (!PlayerTrackBridge.isTrailerSession) {
-            column.addView(label("Subtitles", topMarginDp = 10))
+            column.addView(label(context.getString(R.string.player_subtitles), topMarginDp = 10))
             addPillGrid(column, 4, subtitleLanguageEntries, subtitlePills) { code ->
                 PlayerTrackBridge.chooseSubtitleLanguage(context, code)
                 refresh()
@@ -109,20 +109,23 @@ internal class PlayerPanelSection(
         // Settings → Video & Audio; anything else is remembered for THIS show
         // only, so a badly mixed series does not push the next one through the
         // same boost.
-        column.addView(header("AUDIO", topMarginDp = 16))
+        column.addView(header(context.getString(R.string.player_audio_label), topMarginDp = 16))
         column.addView(
             label(
-                if (PlayerTrackBridge.titleKey == null) "Applies for this session"
-                else "Remembered for this show",
+                context.getString(
+                    if (PlayerTrackBridge.titleKey == null) R.string.player_tuning_session
+                    else R.string.player_tuning_show
+                ),
                 topMarginDp = 0
             )
         )
 
-        column.addView(label("Downmix", topMarginDp = 8))
+        column.addView(label(context.getString(R.string.settings_downmix), topMarginDp = 8))
         addPillGrid(
             column,
             4,
-            listOf("Global" to -1) + PlayerAudioTuning.DOWNMIX_OPTIONS,
+            listOf(context.getString(R.string.player_global) to -1) +
+                PlayerAudioTuning.downmixOptions(context),
             downmixPills
         ) { target ->
             PlayerTrackBridge.chooseAudioDownmix(context, target)
@@ -130,8 +133,7 @@ internal class PlayerPanelSection(
         }
         column.addView(
             label(
-                "Auto folds 5.1/7.1 down to what this device can carry; Stereo always " +
-                    "folds. Either way the center (dialogue) is lifted.",
+                context.getString(R.string.player_audio_downmix_desc_panel),
                 topMarginDp = 4
             )
         )
@@ -139,7 +141,7 @@ internal class PlayerPanelSection(
         // A level, not a set of choices: the pads step one at a time, so a
         // viewer can stop where it sounds right instead of picking between Off,
         // Low and High. The bottom step is "Global" (follow Settings).
-        column.addView(label("Dialogue boost", topMarginDp = 8))
+        column.addView(label(context.getString(R.string.settings_dialogue_boost), topMarginDp = 8))
         dialogueValue = ui.addStepperRow(
             column,
             4,
@@ -148,8 +150,7 @@ internal class PlayerPanelSection(
         )
         column.addView(
             label(
-                "Each step lifts the center channel (voices), or the phantom center of a " +
-                    "stereo track, and trims the surrounds that carry score and effects.",
+                context.getString(R.string.player_dialogue_desc_panel),
                 topMarginDp = 4
             )
         )
@@ -157,25 +158,32 @@ internal class PlayerPanelSection(
         // A toggle, not a level: Night Mode rides the gain against the signal
         // level (see AudioDownmix.NightModeCompressor), so there is nothing to
         // step. Global - v1 has no per-title override.
-        column.addView(label("Night Mode", topMarginDp = 8))
-        addPillGrid(column, 4, listOf("Off" to false, "On" to true), nightModePills) { enabled ->
+        column.addView(label(context.getString(R.string.settings_night_mode), topMarginDp = 8))
+        addPillGrid(
+            column,
+            4,
+            listOf(
+                context.getString(R.string.player_toggle_off) to false,
+                context.getString(R.string.player_toggle_on) to true
+            ),
+            nightModePills
+        ) { enabled ->
             activity.setNightMode(enabled)
             refresh()
         }
         column.addView(
             label(
-                "Compresses loud and quiet passages toward each other, so dialogue stays " +
-                    "audible without loud peaks. Decodes audio - passthrough is off while " +
-                    "it is on.",
+                context.getString(R.string.player_night_desc),
                 topMarginDp = 4
             )
         )
 
-        column.addView(label("Volume boost", topMarginDp = 8))
+        column.addView(label(context.getString(R.string.settings_volume_boost_2), topMarginDp = 8))
         addPillGrid(
             column,
             4,
-            listOf("Global" to -1) + PlayerAudioTuning.VOLUME_OPTIONS,
+            listOf(context.getString(R.string.player_global) to -1) +
+                PlayerAudioTuning.volumeOptions(context),
             volumePills
         ) { db ->
             PlayerTrackBridge.chooseAudioVolumeBoost(context, db)
@@ -183,16 +191,15 @@ internal class PlayerPanelSection(
         }
         column.addView(
             label(
-                "Extra gain for mixes that are simply too quiet, with a limiter so loud " +
-                    "scenes do not clip.",
+                context.getString(R.string.player_volume_desc_panel),
                 topMarginDp = 4
             )
         )
 
-        column.addView(header("A / V SYNC", topMarginDp = 16))
+        column.addView(header(context.getString(R.string.player_section_av_sync), topMarginDp = 16))
         syncLabel = label("", topMarginDp = 0).also { column.addView(it) }
 
-        column.addView(label("Audio delay", topMarginDp = 6))
+        column.addView(label(context.getString(R.string.player_audio_delay), topMarginDp = 6))
         // Nudge pills rather than a slider: one remote press per step, and it
         // matches the pill rows the panel already uses.
         val audioSteps = listOf("-5s" to -5_000, "-0.5s" to -500, "0" to 0, "+0.5s" to 500, "+5s" to 5_000)
@@ -212,11 +219,15 @@ internal class PlayerPanelSection(
         // dialled in there is remembered for the show exactly as these pills
         // were.
 
-        column.addView(label("Subtitle position", topMarginDp = 10))
+        column.addView(label(context.getString(R.string.player_subtitle_position), topMarginDp = 10))
         addPillRow(
             column,
             4,
-            listOf("Low" to 0, "Mid" to 1, "High" to 2),
+            listOf(
+                context.getString(R.string.player_position_low) to 0,
+                context.getString(R.string.player_position_mid) to 1,
+                context.getString(R.string.player_position_high) to 2
+            ),
             positionPills
         ) { position ->
             AppPreferences.setDefaultSubtitlePosition(context, position)
@@ -226,7 +237,7 @@ internal class PlayerPanelSection(
 
         if (PlayerTrackBridge.titleKey != null) {
             column.addView(label("", topMarginDp = 0))
-            addPillRow(column, 4, listOf("Reset this show" to 1), null) {
+            addPillRow(column, 4, listOf(context.getString(R.string.player_reset_show) to 1), null) {
                 PlayerTrackBridge.forgetTitle(context)
                 refresh()
             }
@@ -259,6 +270,7 @@ internal class PlayerPanelSection(
                 stylePill(view, AppPreferences.getAudioNightMode(context) == on)
             }
             dialogueValue?.text = PlayerAudioTuning.dialogueLevelText(
+                context,
                 PlayerTrackBridge.audioDialogueBoost
             )
 
@@ -319,12 +331,12 @@ internal class PlayerPanelSection(
         trackPills.clear()
 
         if (tracks.isEmpty()) {
-            column.addView(label("Listed once playback starts", topMarginDp = 0))
+            column.addView(label(context.getString(R.string.player_listed_once), topMarginDp = 0))
             return
         }
 
         // "Default" = back to "any track in my language".
-        addPillRow(column, 4, listOf("Default" to ""), trackPills) { signature ->
+        addPillRow(column, 4, listOf(context.getString(R.string.player_default) to ""), trackPills) { signature ->
             PlayerTrackBridge.chooseAudioTrack(context, signature)
             refresh()
         }

@@ -25,7 +25,10 @@ private val WRITING_FAMILY_JOBS = setOf(
     "screenplay",
     "story",
     "screenstory",
-    "teleplay"
+    "teleplay",
+    "story by",
+    "screenplay by",
+    "written by"
 )
 
 internal data class MoreFromPerson(
@@ -49,8 +52,9 @@ internal fun selectMoreFromPeople(crew: List<PlayerPanelCrew>): List<MoreFromPer
     val byId = LinkedHashMap<Int, MoreFromPerson>()
     for (member in crew) {
         if (member.id <= 0) continue
-        val isDirector = member.jobs.any { it.trim().equals("Director", ignoreCase = true) }
-        val isWriter = member.jobs.any { it.trim().equals("Writer", ignoreCase = true) }
+        val canonical = member.jobs.mapNotNull { canonicalPanelCrewJob(it) }
+        val isDirector = canonical.any { it.equals("Director", ignoreCase = true) }
+        val isWriter = canonical.any { it.equals("Writer", ignoreCase = true) }
         if (!isDirector && !isWriter) continue
         val existing = byId[member.id]
         byId[member.id] = if (existing == null) {
@@ -84,7 +88,9 @@ internal fun moreFromTitleIdentity(panel: PlayerPanelData): MoreFromTitleIdentit
 internal fun selectMoreFromCrew(
     crew: List<PlayerPanelCrew>,
     fetchedPeople: Map<Int, TmdbPersonDetail>,
-    current: MoreFromTitleIdentity
+    current: MoreFromTitleIdentity,
+    onlyShowLanguage: String? = null,
+    hiddenTitleKeys: Set<String> = emptySet()
 ): List<PlayerPanelRecommendation> {
     val people = selectMoreFromPeople(crew)
     if (people.isEmpty()) return emptyList()
@@ -99,10 +105,21 @@ internal fun selectMoreFromCrew(
             val title = credit.filmographyTitle().trim()
             if (title.isBlank()) continue
             if (credit.matchesCurrentTitle(current)) continue
+            if (!onlyShowLanguage.isNullOrBlank() && !credit.originalLanguage.equals(onlyShowLanguage, ignoreCase = true)) continue
+            val creditType = if (credit.mediaType.equals("movie", ignoreCase = true)) "movie" else "series"
+            if (hiddenTitleKeys.isNotEmpty() &&
+                com.kennyb1201.kbstream.data.library.HiddenTitles.hides(
+                    hiddenTitleKeys,
+                    creditType,
+                    title,
+                    yearOf(credit.filmographyDate()),
+                    "tmdb:${credit.id}"
+                )
+            ) continue
             val job = credit.job?.trim().orEmpty()
             val isDirectorCredit = person.isDirector && job.equals("Director", ignoreCase = true)
             val isWriterCredit = person.isWriter &&
-                job.lowercase(Locale.US) in WRITING_FAMILY_JOBS
+                (job.lowercase(Locale.US) in WRITING_FAMILY_JOBS || isWriterFamilyJob(job))
             if (!isDirectorCredit && !isWriterCredit) continue
             contributions += MoreFromContribution(
                 personId = person.id,
@@ -210,7 +227,9 @@ suspend fun loadMoreFromCrew(
 
 internal suspend fun loadMoreFromCrew(
     fetchPerson: suspend (Int) -> TmdbPersonDetail?,
-    panelData: PlayerPanelData
+    panelData: PlayerPanelData,
+    onlyShowLanguage: String? = null,
+    hiddenTitleKeys: Set<String> = emptySet()
 ): List<PlayerPanelRecommendation> {
     val people = selectMoreFromPeople(panelData.crew)
     if (people.isEmpty()) {
@@ -229,7 +248,9 @@ internal suspend fun loadMoreFromCrew(
     val titles = selectMoreFromCrew(
         crew = panelData.crew,
         fetchedPeople = fetched,
-        current = moreFromTitleIdentity(panelData)
+        current = moreFromTitleIdentity(panelData),
+        onlyShowLanguage = onlyShowLanguage,
+        hiddenTitleKeys = hiddenTitleKeys
     )
     val outcome = when {
         fetched.isEmpty() -> "failed"

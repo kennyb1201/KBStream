@@ -76,7 +76,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="centerCrop"
-            android:contentDescription="Backdrop" />
+            android:contentDescription="@string/detail_backdrop" />
 
         <!-- Whichever way the art is sized, the SLOT must fit the screen: a
              fixed 420dp box overhangs a phone and the splash clipped the logo's
@@ -92,7 +92,7 @@
             android:maxWidth="420dp"
             android:scaleType="fitCenter"
             android:adjustViewBounds="true"
-            android:contentDescription="Clear logo" />
+            android:contentDescription="@string/player_clear_logo" />
 
         <!-- Title text, for items with no clear logo art. The poster used to
              stand in for the logo in that case, which put a portrait image
@@ -124,7 +124,7 @@
         android:background="@drawable/live_badge_bg"
         android:paddingHorizontal="10dp"
         android:paddingVertical="4dp"
-        android:text="LIVE"
+        android:text="@string/player_live_badge"
         android:textColor="@android:color/white"
         android:textSize="12sp"
         android:textStyle="bold"
@@ -146,6 +146,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:accessibilityLiveRegion="polite"
         android:background="@drawable/player_cluster_bg"
         android:gravity="center"
         android:orientation="vertical"
@@ -174,6 +175,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:accessibilityLiveRegion="polite"
         android:background="@drawable/panel_bg"
         android:gravity="center"
         android:orientation="vertical"
@@ -217,7 +219,7 @@
                 android:fontFamily="@font/inter_semibold"
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
-                android:text="RETRY"
+                android:text="@string/action_retry"
                 android:textColor="@color/kb_text_hi"
                 android:textSize="16sp" />
 
@@ -232,7 +234,7 @@
                 android:fontFamily="@font/inter_semibold"
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
-                android:text="CHANGE SOURCE"
+                android:text="@string/player_change_source"
                 android:textColor="@color/kb_void"
                 android:textSize="16sp"
                 android:visibility="gone" />
@@ -256,7 +258,7 @@
                 android:fontFamily="@font/inter_semibold"
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
-                android:text="SWITCH PLAYER"
+                android:text="@string/player_switch_player"
                 android:textColor="@color/kb_text_hi"
                 android:textSize="16sp"
                 android:visibility="gone" />
@@ -390,7 +392,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="PLAYBACK SETTINGS"
+                android:text="@string/player_playback_settings"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="16sp" />
@@ -401,7 +403,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="STREAM"
+                android:text="@string/player_section_stream"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
@@ -451,7 +453,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="ASPECT RATIO"
+                android:text="@string/player_section_aspect_ratio"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
@@ -470,7 +472,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Fit"
+                    android:text="@string/player_aspect_fit"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -484,7 +486,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Zoom"
+                    android:text="@string/player_aspect_zoom"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -498,7 +500,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Fill"
+                    android:text="@string/player_aspect_fill"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -512,7 +514,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="16:9"
+                    android:text="@string/player_aspect_16_9"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -526,7 +528,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="4:3"
+                    android:text="@string/player_aspect_4_3"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -537,7 +539,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="VIDEO"
+                android:text="@string/player_info_video"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
@@ -566,7 +568,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Auto"
+                    android:text="@string/player_buffer_auto"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -580,7 +582,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Balanced"
+                    android:text="@string/player_buffer_balanced"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -594,7 +596,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Low Latency"
+                    android:text="@string/player_buffer_low"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -618,7 +620,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/inter_medium"
-                        android:text="Tunneled Playback"
+                        android:text="@string/settings_tunneled_playback"
                         android:textColor="@color/kb_text_hi"
                         android:textSize="12sp" />
 
@@ -626,7 +628,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/inter_medium"
-                        android:text="A/V sync for HDR + AVR"
+                        android:text="@string/player_av_sync_hint"
                         android:textColor="@color/kb_text_lo"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -639,7 +641,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="OFF"
+                    android:text="@string/player_off"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -650,7 +652,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="SUBTITLES"
+                android:text="@string/player_info_subtitles"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
@@ -660,7 +662,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="Size"
+                android:text="@string/player_sub_size"
                 android:textColor="@color/kb_text_lo"
                 android:textSize="11sp" />
 
@@ -678,7 +680,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Small"
+                    android:text="@string/player_sub_small"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -692,7 +694,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Normal"
+                    android:text="@string/player_sub_normal"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -706,7 +708,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Large"
+                    android:text="@string/player_sub_large"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -717,7 +719,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="Background"
+                android:text="@string/player_sub_background"
                 android:textColor="@color/kb_text_lo"
                 android:textSize="11sp" />
 
@@ -735,7 +737,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="None"
+                    android:text="@string/player_sub_bg_none"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -749,7 +751,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Semi"
+                    android:text="@string/player_sub_bg_semi"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -763,7 +765,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Solid"
+                    android:text="@string/player_sub_bg_solid"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -777,7 +779,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="Text"
+                    android:text="@string/player_sub_bg_text"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -788,7 +790,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="Offset"
+                android:text="@string/player_info_label_offset"
                 android:textColor="@color/kb_text_lo"
                 android:textSize="11sp" />
 
@@ -806,7 +808,7 @@
                     android:background="@drawable/pill_chip_bg"
                     android:fontFamily="@font/inter_medium"
                     android:gravity="center"
-                    android:text="-"
+                    android:text="@string/symbol_minus"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="16sp"
                     android:focusable="true" />
@@ -818,7 +820,7 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:fontFamily="@font/inter_medium"
-                    android:text="0ms"
+                    android:text="@string/player_offset_zero"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="12sp" />
 
@@ -829,7 +831,7 @@
                     android:background="@drawable/pill_chip_bg"
                     android:fontFamily="@font/inter_medium"
                     android:gravity="center"
-                    android:text="+"
+                    android:text="@string/symbol_plus"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="16sp"
                     android:focusable="true" />
@@ -840,7 +842,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="PLAYBACK"
+                android:text="@string/player_info_playback"
                 android:fontFamily="@font/inter_medium"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
@@ -863,7 +865,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/inter_medium"
-                        android:text="Auto-play Next Episode"
+                        android:text="@string/settings_auto_play_next_episode"
                         android:textColor="@color/kb_text_hi"
                         android:textSize="12sp" />
 
@@ -871,7 +873,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/inter_medium"
-                        android:text="Continue to the next episode"
+                        android:text="@string/player_autoplay_hint"
                         android:textColor="@color/kb_text_lo"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -884,7 +886,7 @@
                     android:fontFamily="@font/inter_medium"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
-                    android:text="OFF"
+                    android:text="@string/player_off"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp"
                     android:focusable="true" />
@@ -923,7 +925,7 @@
                     android:layout_height="28dp"
                     android:layout_marginEnd="10dp"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Source addon icon"
+                    android:contentDescription="@string/player_info_source_icon"
                     android:visibility="gone" />
 
                 <TextView
@@ -932,7 +934,7 @@
                     android:layout_weight="1"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/inter_medium"
-                    android:text="STREAM INFO"
+                    android:text="@string/player_info_title"
                     android:textColor="@color/kb_accent"
                     android:textSize="16sp" />
             </LinearLayout>
@@ -972,7 +974,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="VIDEO"
+                android:text="@string/player_info_video"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -997,7 +999,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="PLAYBACK"
+                android:text="@string/player_info_playback"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -1017,7 +1019,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="AUDIO"
+                android:text="@string/player_info_audio"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -1042,7 +1044,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="SUBTITLES"
+                android:text="@string/player_info_subtitles"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -1062,7 +1064,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="Press OK or Back to close"
+                android:text="@string/player_info_close_hint"
                 android:textColor="@color/kb_text_lo"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -1105,6 +1107,7 @@
         android:layout_width="640dp"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:accessibilityLiveRegion="polite"
         android:background="@drawable/panel_bg"
         android:orientation="horizontal"
         android:padding="22dp"
@@ -1115,7 +1118,7 @@
             android:layout_width="288dp"
             android:layout_height="162dp"
             android:background="@color/kb_surface"
-            android:contentDescription="Next episode thumbnail"
+            android:contentDescription="@string/player_next_episode_thumb"
             android:scaleType="centerCrop" />
 
         <LinearLayout
@@ -1131,7 +1134,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter_medium"
                 android:letterSpacing="0.18"
-                android:text="UP NEXT"
+                android:text="@string/player_up_next"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -1182,7 +1185,7 @@
                     android:fontFamily="@font/inter_semibold"
                     android:paddingHorizontal="20dp"
                     android:paddingVertical="9dp"
-                    android:text="PLAY NEXT"
+                    android:text="@string/player_play_next"
                     android:textAllCaps="true"
                     android:textSize="13sp" />
 
@@ -1196,7 +1199,7 @@
                     android:fontFamily="@font/inter_semibold"
                     android:paddingHorizontal="20dp"
                     android:paddingVertical="9dp"
-                    android:text="EXIT"
+                    android:text="@string/app_exit"
                     android:textAllCaps="true"
                     android:textSize="13sp" />
             </LinearLayout>

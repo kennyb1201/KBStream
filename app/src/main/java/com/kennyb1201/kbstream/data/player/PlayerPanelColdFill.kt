@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.data.player
 
+import android.content.Context
+import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatingsCache
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
@@ -28,7 +30,11 @@ suspend fun resolveColdPanelFill(
     seasonHint: Int?,
     episodeHint: Int?,
     kids: Boolean,
-    hideUnreleased: Boolean = false
+    hideUnreleased: Boolean = false,
+    profileLanguage: String = "",
+    onlyShowLanguage: String? = null,
+    hiddenTitleKeys: Set<String> = emptySet(),
+    context: Context? = null
 ): ColdPanelFillResult {
     val isMovie = current.isMovie || current.type.equals("movie", ignoreCase = true)
     val season = current.season ?: seasonHint
@@ -99,6 +105,27 @@ suspend fun resolveColdPanelFill(
     } else {
         emptyList()
     }
+    // D2: episodes-left is computed from this profile's completed rows for the
+    // season, so a mid-season episode shows the remaining count and a finale
+    // collapses to no stale number.
+    val watchedEpisodes: Set<Int> = if (!isMovie && season != null && context != null && episodes.isNotEmpty()) {
+        runCatching {
+            val ids = com.kennyb1201.kbstream.ui.home.localHistoryParentIdsForShow(
+                parentId = resolvedImdb ?: routeId.orEmpty(),
+                tmdbShowId = resolvedTmdbId,
+                imdbId = resolvedImdb?.takeIf { it.startsWith("tt") }
+            ).ifEmpty { listOfNotNull(resolvedImdb, routeId) }
+            WatchHistoryDatabase.getInstanceScoped(context.applicationContext)
+                .watchHistoryDao()
+                .getCompletedForParents(ids)
+                .filter { it.season == season && it.isCompleted }
+                .mapNotNull { it.episode }
+                .filter { it > 0 }
+                .toSet()
+        }.getOrDefault(emptySet())
+    } else {
+        emptySet()
+    }
     val rebuilt = buildPlayerPanel(
         routeId = resolvedImdb ?: routeId,
         season = if (isMovie) null else season,
@@ -111,7 +138,11 @@ suspend fun resolveColdPanelFill(
         nextSeason = nextSeason,
         ratings = ratings,
         collection = collection,
-        hideUnreleased = hideUnreleased
+        hideUnreleased = hideUnreleased,
+        profileLanguage = profileLanguage,
+        onlyShowLanguage = onlyShowLanguage,
+        hiddenTitleKeys = hiddenTitleKeys,
+        watchedEpisodes = watchedEpisodes
     )
     if (rebuilt == current) {
         trace("miss", current, "empty rebuild")

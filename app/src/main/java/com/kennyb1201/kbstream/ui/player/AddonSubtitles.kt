@@ -180,6 +180,8 @@ class AddonSubtitleController(
     private var fetchJob: Job? = null
     private var offers: List<SubtitleEntry> = emptyList()
     private var fetchedForVideoId: String? = null
+    /** Catch-up sessions carry a channel parent route but are VOD (Batch B). */
+    private var catchUpSession = false
     private var pendingAttachTo: Player? = null
 
     /** Player the sidecar tracks were last attached to (idempotency). */
@@ -229,9 +231,12 @@ class AddonSubtitleController(
         episode: Int?,
         episodeStreamId: String? = null,
         /** The language the player will arm by itself (see [preferredLanguage]). */
-        preferredLanguage: String = ""
+        preferredLanguage: String = "",
+        /** True for catch-up recordings, whose channel route is still VOD. */
+        catchUp: Boolean = false
     ) {
         this.preferredLanguage = preferredLanguage
+        this.catchUpSession = catchUp
         initialItemNoted = false
         view.onPlayerAttached = { player ->
             onPlayerAttached(player)
@@ -261,7 +266,7 @@ class AddonSubtitleController(
                     season = season,
                     episode = episode,
                     rootId = root
-                )?.let { fetchIfNeeded(it, parentType) }
+                )?.let { fetchIfNeeded(it, parentType, catchUpSession) }
             }
             return
         }
@@ -275,7 +280,7 @@ class AddonSubtitleController(
             episode = episode
         ) ?: return
 
-        fetchIfNeeded(videoId, parentType)
+        fetchIfNeeded(videoId, parentType, catchUpSession)
     }
 
     /** Cancels discovery and any pending work. Safe to call twice. */
@@ -359,13 +364,13 @@ class AddonSubtitleController(
         attachTracks(player)
     }
 
-    private fun fetchIfNeeded(videoId: String, parentType: String) {
+    private fun fetchIfNeeded(videoId: String, parentType: String, catchUp: Boolean) {
         if (fetchJob?.isActive == true) return
         if (fetchedForVideoId == videoId) return
         fetchedForVideoId = videoId
 
-        // Live channels have no Stremio video id; skip discovery entirely.
-        if (parentType == "channel") return
+        // Live channels have no Stremio video id; catch-up is VOD (Batch B).
+        if (PlaybackContentKind.isLive(parentType, catchUp)) return
 
         val contentType = if (parentType == "series") "series" else "movie"
         fetchJob = activeScope().launch(Dispatchers.IO) {

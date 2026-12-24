@@ -54,6 +54,9 @@ object AppPreferences {
 
     // Keys
     private const val KEY_DEFAULT_BUFFER_MODE = "default_buffer_mode"       // 0=balanced, 1=low-latency, 2=auto
+    // G1: playback speed is profile-scoped, so episode/title changes keep it and
+    // a profile switch starts that profile's own speed.
+    private const val KEY_PLAYBACK_SPEED = "player_playback_speed"
     private const val KEY_DEFAULT_SUBTITLE_SIZE = "default_subtitle_size"   // 0=small, 1=normal, 2=large
     private const val KEY_DEFAULT_SUBTITLE_BG = "default_subtitle_bg"       // 0=none, 1=semi, 2=solid
     private const val KEY_DEFAULT_SUBTITLE_POSITION = "default_subtitle_position" // 0=low, 1=mid, 2=high
@@ -463,6 +466,13 @@ object AppPreferences {
 
     fun setDefaultBufferMode(context: Context, mode: Int) {
         prefs(context).edit().putInt(KEY_DEFAULT_BUFFER_MODE, mode).apply()
+    }
+
+    fun getPlaybackSpeed(context: Context): Float =
+        prefs(context).getFloat(KEY_PLAYBACK_SPEED, 1f).takeIf { it > 0f } ?: 1f
+
+    fun setPlaybackSpeed(context: Context, speed: Float) {
+        prefs(context).edit().putFloat(KEY_PLAYBACK_SPEED, speed).apply()
     }
 
     // ── Learned bitrate ceiling ──────────────────────────────────────

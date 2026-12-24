@@ -10,8 +10,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -165,6 +167,14 @@ class SeasonStripAdapterTest {
         assertNull(
             "while the newly selected chip is unfocused and ringless",
             chip(stripView, 1).foreground
+        )
+        assertTrue(
+            "and TalkBack hears which season is selected",
+            chip(stripView, 1).isSelected
+        )
+        assertFalse(
+            "the chip that lost the selection must clear its selected state",
+            chip(stripView, 0).isSelected
         )
     }
 

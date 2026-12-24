@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownSeason
@@ -182,13 +183,19 @@ internal object PlayerEpisodePicker {
         loading: Boolean,
         fallbackImageUrl: String?,
         onPick: (ResolvedEpisode) -> Unit,
-        onEpisodeMenu: ((ResolvedEpisode) -> Unit)? = null
+        onEpisodeMenu: ((ResolvedEpisode) -> Unit)? = null,
+        spoilerFree: Boolean = false
     ): List<PickerItem> {
         val episodeRows = episodes.map { episode ->
             val unavailable = isEpisodeUnavailable(episode.airDate)
             val isCurrent = listedSeason != null &&
                 playingSeason == listedSeason &&
                 playingEpisode == episode.episodeNumber
+            val hider = SpoilerFree.hidesIdentity(
+                enabled = spoilerFree,
+                watched = watched.contains(episode.episodeNumber),
+                started = isCurrent
+            )
             PickerItem(
                 label = buildString {
                     // The chosen order's numbers, else TMDB's: the number the
@@ -197,9 +204,11 @@ internal object PlayerEpisodePicker {
                     // the TMDB number - watched state is never re-keyed.
                     val season = listedSeason ?: selectedSeason ?: 0
                     append(episodeLabel(episode.shownSeason(season), episode.shownEpisode(season)))
-                    episode.name?.takeIf { it.isNotBlank() }?.let { name ->
-                        append(" · ")
-                        append(name)
+                    if (!hider) {
+                        episode.name?.takeIf { it.isNotBlank() }?.let { name ->
+                            append(" · ")
+                            append(name)
+                        }
                     }
                 },
                 isSelected = isCurrent,
@@ -210,9 +219,11 @@ internal object PlayerEpisodePicker {
                 // Read by the row layout: the still (with the title's art as
                 // its fallback), the overview under the title, the checkmark
                 // for an episode the history already calls watched.
-                thumbnail = episode.thumbnail,
-                fallbackImageUrl = fallbackImageUrl,
-                description = episode.overview,
+                // A4 spoiler-free: an unwatched, unstarted episode hides its
+                // still and description exactly as Detail does.
+                thumbnail = if (hider) null else episode.thumbnail,
+                fallbackImageUrl = if (hider) null else fallbackImageUrl,
+                description = if (hider) SpoilerFree.HIDDEN_SYNOPSIS else episode.overview,
                 // The air date on the label line, through Detail's own formatter
                 // (spec 2026-11-12): the picker already reads this field for the
                 // UNAVAILABLE check, so an unaired episode shows the future date

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
+import android.view.View
 import android.widget.SeekBar
 import com.kennyb1201.kbstream.R
 
@@ -23,19 +24,21 @@ internal object ChapterTicks {
      *
      * A mark before the start is clamped to the track's left; a mark past the
      * duration is dropped (null), as is every mark when the duration is
-     * unknown.
+     * unknown. In an RTL layout the track mirrors, so the mark does too (G8).
      */
     fun tickX(
         timeMs: Long,
         durationMs: Long,
         trackLeft: Float,
-        trackRight: Float
+        trackRight: Float,
+        rtl: Boolean = false
     ): Float? {
         if (durationMs <= 0L) return null
         val clamped = timeMs.coerceAtLeast(0L)
         if (clamped > durationMs) return null
         val fraction = clamped.toDouble() / durationMs.toDouble()
-        return trackLeft + (trackRight - trackLeft) * fraction.toFloat()
+        val offset = (trackRight - trackLeft) * fraction.toFloat()
+        return if (rtl) trackRight - offset else trackLeft + offset
     }
 }
 
@@ -107,8 +110,9 @@ class ChapterSeekBar @JvmOverloads constructor(
         if (durationMs <= 0L || marks.isEmpty()) return
         val left = paddingLeft.toFloat()
         val right = (width - paddingRight).toFloat()
+        val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
         marks.forEach { mark ->
-            val x = ChapterTicks.tickX(mark.timeMs, durationMs, left, right)
+            val x = ChapterTicks.tickX(mark.timeMs, durationMs, left, right, rtl)
                 ?: return@forEach
             canvas.drawLine(x, 0f, x, height.toFloat(), tickPaint)
         }

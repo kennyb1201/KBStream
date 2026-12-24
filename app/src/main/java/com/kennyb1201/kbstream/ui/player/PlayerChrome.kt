@@ -11,6 +11,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -41,6 +42,7 @@ import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.FormFactor
 
 /**
  * Everything the overlay's title block draws, gathered once by the host.
@@ -77,6 +79,8 @@ interface PlayerChromeHost {
     fun chromeIsPlaying(): Boolean
     fun chromePositionMs(): Long
     fun chromeDurationMs(): Long
+    /** G1: the current speed, so the ends-at estimate accounts for it. */
+    fun chromePlaybackSpeed(): Float = 1f
     fun onChromePlayPause()
     fun onChromeSeekTo(positionMs: Long)
 
@@ -163,6 +167,12 @@ interface PlayerChromeHost {
      * hides the band for an empty list.
      */
     fun onChromeCastPressed(member: PlayerCastMember)
+
+    /** A4: profile is a kids profile (reviews and bonus videos stay hidden). */
+    fun chromeKidsProfile(): Boolean = false
+
+    /** A4: spoiler-free masking for panel Next Episode and the episode picker. */
+    fun chromeSpoilerFree(): Boolean = false
 
     // Auto-hide, focus and scrub policy. Every one of these has a default that
     // reproduces the MPV engine's behaviour exactly, so only an engine that
@@ -385,6 +395,12 @@ class PlayerChrome(
     private val panelGroups: MutableList<MutableList<View>> = mutableListOf()
     private val panelChapterRows: MutableList<Pair<View, Long>> = mutableListOf()
     private var panelShown = false
+
+    /** A1: chapter data changed while the panel was not bound; bind on summon. */
+    private var panelChaptersDirty = false
+
+    /** A10: cast band data changed while the panel was open; refresh on next summon/close. */
+    private var castRefreshDeferred = false
     private var panelTopStop: View? = null
     private var panelPersonSlot: LinearLayout? = null
     private var panelPersonCardView: LinearLayout? = null
@@ -494,6 +510,8 @@ class PlayerChrome(
         wireEmptyCastPanelEntry()
         wireFocusHold()
         seekBar?.max = SEEKBAR_MAX
+        listOfNotNull(chapterPrev() as? TextView, chapterNext() as? TextView)
+            .forEach { ensurePhoneTouchTarget(it) }
     }
 
     /**
@@ -506,6 +524,9 @@ class PlayerChrome(
      * hide the bar.
      */
     private var hiding = false
+
+    /** G1: freezes the ends-at estimate while paused. */
+    private val endsAtEstimator = EndsAtEstimator()
 
     /** True while the overlay is on screen. */
     val isVisible: Boolean
@@ -656,6 +677,7 @@ class PlayerChrome(
         val durationMs = host.chromeDurationMs()
         positionView?.text = formatMillis(positionMs)
         durationView?.text = formatDurationMillis(durationMs)
+        syncSeekAccessibility(positionMs, durationMs)
         if (!scrubbing) {
             seekBar?.progress = if (durationMs > 0L) {
                 (positionMs * SEEKBAR_MAX / durationMs).toInt().coerceIn(0, SEEKBAR_MAX)
@@ -673,6 +695,19 @@ class PlayerChrome(
     }
 
     /**
+     * TalkBack reads the bar as a position out of the duration, not a bare 0..10000
+     * progress value (Batch F). Runs on the same ticks that paint the two clocks.
+     */
+    private fun syncSeekAccessibility(positionMs: Long, durationMs: Long) {
+        val bar = seekBar ?: return
+        bar.contentDescription = bar.context.getString(
+            R.string.player_seek_position,
+            formatMillis(positionMs),
+            formatDurationMillis(durationMs)
+        )
+    }
+
+    /**
      * Paints the playhead and the duration for a position the engine has scrubbed
      * to, without touching the clock or the play/pause glyph.
      *
@@ -683,6 +718,7 @@ class PlayerChrome(
      */
     fun setScrubPosition(positionMs: Long, durationMs: Long) {
         positionView?.text = formatMillis(positionMs)
+        syncSeekAccessibility(positionMs, durationMs)
         if (durationMs <= 0L) return
         durationView?.text = formatDurationMillis(durationMs)
         if (!scrubbing) {
@@ -859,6 +895,19 @@ class PlayerChrome(
     }
 
     /**
+     * A10: cold-fill landed cast/guest data. Refresh the band in place when no
+     * panel is open; under an open panel defer the band refresh so focus and
+     * scroll under the viewer are never touched.
+     */
+    fun notifyCastDataUpdated() {
+        if (panelShown) {
+            castRefreshDeferred = true
+        } else {
+            refreshCastBand()
+        }
+    }
+
+    /**
      * Re-binds ONLY the panel extension from the host's current facts. The setup
      * paint uses this after the launch payload is parsed so the extension is
      * populated without issuing a second logo request.
@@ -923,13 +972,18 @@ class PlayerChrome(
      * the bar then looks exactly like the stock SeekBar it replaces.
      */
     fun setChapters(marks: List<ChapterMark>, durationMs: Long) {
+        val changed = chapterMarks != marks || chapterDurationMs != durationMs
         chapterMarks = marks
         chapterDurationMs = durationMs
         seekBar?.setChapters(marks, durationMs)
+        if (!changed) return
+        // A1: never rebuild the panel on the 1Hz tick. While hidden the
+        // chapter state is kept here and bound on summon; while open the
+        // context line and highlight update in place, and a structural row
+        // change is deferred to the next open so focus is never stolen.
+        panelChaptersDirty = true
         if (panelShown) {
             refreshPanelContext()
-        } else if (panelExtension?.visibility == View.VISIBLE || panelContent != null) {
-            bindPanel(host.chromeTitleInfo())
         }
     }
 
@@ -1032,6 +1086,33 @@ class PlayerChrome(
             host.onChromeSkipIntroLongPress()
             true
         }
+        // TalkBack has no long-press gesture: expose the same Wrong timing
+        // action as a named accessibility action on the skip prompt.
+        skipButton?.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: android.view.accessibility.AccessibilityNodeInfo
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(
+                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                        root.context.getString(R.string.player_wrong_timing_hide_for_this_episode)
+                    )
+                )
+            }
+
+            override fun performAccessibilityAction(
+                host: View,
+                action: Int,
+                args: android.os.Bundle?
+            ): Boolean {
+                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK) {
+                    return host.performLongClick()
+                }
+                return super.performAccessibilityAction(host, action, args)
+            }
+        }
         skipButton?.setOnKeyListener { view, keyCode, event ->
             val confirm = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
@@ -1079,6 +1160,7 @@ class PlayerChrome(
                 if (durationMs <= 0L) return
                 val positionMs = durationMs * progress / SEEKBAR_MAX
                 positionView?.text = formatMillis(positionMs)
+                syncSeekAccessibility(positionMs, durationMs)
                 // The engine owns whether the picture follows and how often.
                 host.onChromeScrubProgress(positionMs)
             }
@@ -1186,7 +1268,10 @@ class PlayerChrome(
      */
     private fun syncPlayPauseLabel() {
         val button = playPauseButton ?: return
-        val label = if (host.chromeIsPlaying()) "Pause" else "Play"
+        val ctx = button.context
+        val label = ctx.getString(
+            if (host.chromeIsPlaying()) R.string.player_pause else R.string.player_play
+        )
         if (button.contentDescription?.toString() == label) return
         button.contentDescription = label
         button.setTooltipText(label)
@@ -1761,6 +1846,7 @@ class PlayerChrome(
         panelPersonRoles.clear()
         panelPersonIds.clear()
         content.removeAllViews()
+        panelChaptersDirty = false
         panelInteractive.clear()
         panelGroups.clear()
         panelChapterRows.clear()
@@ -2060,8 +2146,10 @@ class PlayerChrome(
         // Series/movie facts (Batch F).
         data.facts?.let { renderFacts(content, data, it, sep) }
 
+        val kidsProfile = host.chromeKidsProfile()
+
         // Keywords (hidden for kids profiles).
-        if (data.keywords.isNotEmpty()) {
+        if (!kidsProfile && data.keywords.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_keywords)
             val chips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             data.keywords.forEach { keyword ->
@@ -2090,8 +2178,10 @@ class PlayerChrome(
             addPanelText(content, panelBody(awards, maxLines = 3), topMarginDp = 5)
         }
 
-        // Reviews (Batch G: up to three non-spoiler reviews).
-        val reviewRows = if (data.reviews.isNotEmpty()) {
+        // Reviews (Batch G: up to three non-spoiler reviews; A4 kids gate).
+        val reviewRows = if (kidsProfile) {
+            emptyList()
+        } else if (data.reviews.isNotEmpty()) {
             data.reviews
         } else if (!data.reviewContent.isNullOrBlank()) {
             listOf(PlayerPanelReview(author = data.reviewAuthor, content = data.reviewContent))
@@ -2251,29 +2341,6 @@ class PlayerChrome(
             addPanelBandRow(content, stillRow, hsv)
         }
 
-        // Watch state (Batch G: provable counts only).
-        data.episodesLeftThisSeason?.let { left ->
-            addPanelSectionHeading(content, R.string.panel_watch_state)
-            addPanelText(
-                content,
-                panelBody(ctx.getString(R.string.panel_episodes_left, left), sizeSp = 11f, maxLines = 2),
-                topMarginDp = 5
-            )
-            val position = host.chromePositionMs()
-            val duration = host.chromeDurationMs()
-            if (position > 0L && duration > 0L) {
-                addPanelText(
-                    content,
-                    panelBody(
-                        ctx.getString(R.string.panel_resume_at, panelChapterClock(position)),
-                        sizeSp = 11f,
-                        maxLines = 1
-                    ),
-                    topMarginDp = 2
-                )
-            }
-        }
-
         // Chapter jump list (only when a titled chapter exists).
         val titledChapters = chapterMarks.filter { !it.title.isNullOrBlank() }
         if (titledChapters.isNotEmpty()) {
@@ -2294,6 +2361,7 @@ class PlayerChrome(
                     defaultFocusHighlightEnabled = false
                     background = panelRowBackground()
                     setPadding(panelDp(10), panelDp(7), panelDp(10), panelDp(7))
+                    ensurePhoneTouchTarget(this)
                     contentDescription = rowText
                     setOnClickListener {
                         hidePanel(returnFocus = true)
@@ -2308,8 +2376,8 @@ class PlayerChrome(
             }
         }
 
-        // Bonus videos.
-        if (data.videos.isNotEmpty()) {
+        // Bonus videos (A4 kids gate).
+        if (!kidsProfile && data.videos.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_bonus_videos)
             data.videos.forEach { video ->
                 val label = video.name.ifBlank { video.type }.ifBlank { video.key }
@@ -2327,6 +2395,7 @@ class PlayerChrome(
                     defaultFocusHighlightEnabled = false
                     background = panelRowBackground()
                     setPadding(panelDp(10), panelDp(7), panelDp(10), panelDp(7))
+                    ensurePhoneTouchTarget(this)
                     contentDescription = label
                     setOnClickListener {
                         hidePanel(returnFocus = false)
@@ -2465,6 +2534,7 @@ class PlayerChrome(
         val titleParts = ArrayList<String>()
         val season = next.season
         val episode = next.episode
+        val spoilerFree = host.chromeSpoilerFree()
         if (season != null && episode != null) {
             titleParts += ctx.getString(
                 R.string.detail_season_episode_padded,
@@ -2472,8 +2542,10 @@ class PlayerChrome(
                 episode.toString().padStart(2, '0')
             )
         }
-        next.name?.trim()?.takeIf { it.isNotBlank() }?.let { titleParts += it }
-        episodeTypeBadge(next.episodeType)?.let { titleParts += ctx.getString(it) }
+        if (!spoilerFree) {
+            next.name?.trim()?.takeIf { it.isNotBlank() }?.let { titleParts += it }
+            episodeTypeBadge(next.episodeType)?.let { titleParts += ctx.getString(it) }
+        }
         if (titleParts.isNotEmpty()) {
             addPanelText(
                 content,
@@ -2515,15 +2587,23 @@ class PlayerChrome(
             )
         }
         if (!next.unaired) {
-            next.overview?.let { overview ->
-                addPanelText(content, panelBody(overview, maxLines = 4), topMarginDp = 4)
-            }
-            if (next.guests.isNotEmpty()) {
-                next.guests.take(6).forEach { guest ->
-                    val line = guest.character?.trim()?.takeIf { it.isNotBlank() }
-                        ?.let { ctx.getString(R.string.panel_label_value, guest.name, it) }
-                        ?: guest.name
-                    addPanelText(content, panelBody(line, sizeSp = 11f, maxLines = 1), topMarginDp = 2)
+            if (spoilerFree) {
+                addPanelText(
+                    content,
+                    panelBody(com.kennyb1201.kbstream.data.spoiler.SpoilerFree.HIDDEN_SYNOPSIS, maxLines = 4),
+                    topMarginDp = 4
+                )
+            } else {
+                next.overview?.let { overview ->
+                    addPanelText(content, panelBody(overview, maxLines = 4), topMarginDp = 4)
+                }
+                if (next.guests.isNotEmpty()) {
+                    next.guests.take(6).forEach { guest ->
+                        val line = guest.character?.trim()?.takeIf { it.isNotBlank() }
+                            ?.let { ctx.getString(R.string.panel_label_value, guest.name, it) }
+                            ?: guest.name
+                        addPanelText(content, panelBody(line, sizeSp = 11f, maxLines = 1), topMarginDp = 2)
+                    }
                 }
             }
         }
@@ -2939,6 +3019,17 @@ class PlayerChrome(
     private fun showPanel(returnFocus: Boolean): Boolean {
         val container = panelExtension ?: return false
         val scroller = panelScroll ?: return false
+        if (castRefreshDeferred) {
+            castRefreshDeferred = false
+            refreshCastBand()
+        }
+        // A1: a panel that was not bound while hidden binds on summon, before
+        // the first visible paint, so the current chapter is always correct.
+        if (panelRefreshDeferred || panelChaptersDirty) {
+            panelRefreshDeferred = false
+            panelChaptersDirty = false
+            bindPanel(host.chromeTitleInfo())
+        }
         if (!panelHasContent()) return false
         refreshPanelContext()
         // Batch A: reset to the top while still GONE so no frame can paint the
@@ -2967,6 +3058,10 @@ class PlayerChrome(
         val hadFocus = panelShown && (panelScroll?.findFocus() != null || container.findFocus() != null)
         panelShown = false
         container.visibility = View.GONE
+        if (castRefreshDeferred) {
+            castRefreshDeferred = false
+            refreshCastBand()
+        }
         if (returnFocus && hadFocus) {
             val target = lastCastTile?.takeIf { it.visibility == View.VISIBLE }
                 ?: castRow?.getChildAt(0)?.takeIf { it.visibility == View.VISIBLE }
@@ -3003,7 +3098,11 @@ class PlayerChrome(
             return
         }
         section.visibility = View.VISIBLE
+        val focused = row.findFocus()
+        val focusedMemberId = focused?.let { panelPersonIds[it] }
+        val hadRowFocus = focused != null
         row.removeAllViews()
+        var focusTarget: View? = null
         val ctx = row.context
         val sep = ctx.getString(R.string.panel_separator)
         val guestLabel = ctx.getString(R.string.player_cast_guest)
@@ -3080,6 +3179,15 @@ class PlayerChrome(
             // rebuild the Exo band as dead chips that looked exactly right.
             itemView.setOnClickListener { host.onChromeCastPressed(member) }
             row.addView(itemView)
+            if (focusedMemberId != null && member.id == focusedMemberId) {
+                focusTarget = itemView
+            }
+        }
+        // Preserve focus position when a cold-fill refresh rebuilds the band
+        // under a focused tile (A10): no focus theft, no jump to the first tile.
+        if (hadRowFocus) {
+            focusTarget?.let { lastCastTile = it }
+            focusTarget?.requestFocus()
         }
         // The tiles are inflated HERE, long after the activity has themed its own
         // tree, so each one comes up on @drawable/picker_item_bg as the XML
@@ -3126,7 +3234,7 @@ class PlayerChrome(
         val use24Hour = AppPreferences.getUse24HourClock(root.context)
         val formatter = if (use24Hour) dayClock24Format else dayClock12Format
         val endsFormatter = if (use24Hour) clock24Format else clock12Format
-        val suffix = playerSleepSuffix()
+        val suffix = playerSleepSuffix(root.context)
         if (durationMs <= 0L) {
             clockView.text = DateFormats.now(formatter) + suffix
             endsView.visibility = View.GONE
@@ -3134,8 +3242,14 @@ class PlayerChrome(
         }
         clockView.text = DateFormats.now(formatter)
         endsView.visibility = View.VISIBLE
-        val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
-        val endsAtTime = DateFormats.time(System.currentTimeMillis() + remainingMs, endsFormatter)
+        val endsAtWallMs = endsAtEstimator.estimate(
+            nowMs = System.currentTimeMillis(),
+            positionMs = positionMs,
+            durationMs = durationMs,
+            playing = host.chromeIsPlaying(),
+            speed = host.chromePlaybackSpeed()
+        ) ?: return
+        val endsAtTime = DateFormats.time(endsAtWallMs, endsFormatter)
         endsView.text = endsView.context.getString(
             R.string.player_ends_at_clock,
             endsAtTime,
@@ -3176,15 +3290,110 @@ class PlayerChrome(
  * It also has to survive the estimate being hidden (no duration to count from),
  * which is why the clock line carries it too.
  */
-internal fun playerSleepSuffix(): String {
+/**
+ * G6: any pause, seek, panel or remote/touch interaction resets the binge
+ * still-there watchdog, so the prompt only fires after genuinely idle
+ * auto-advances and never over a viewer who is actively using the player.
+ */
+/**
+ * G2: phone touch targets reach 48dp without moving the TV geometry gate.
+ * TV keeps its compact layout, since its remote uses the focus chain.
+ */
+/**
+ * G1: the one calculation for the "Ends at" clock.
+ *
+ * It accounts for playback speed (remaining time / speed) and freezes while
+ * paused: the estimate is anchored at pause time and only re-anchored when the
+ * position, duration, speed or play state changes. While playing it advances
+ * from the current tick, as before.
+ */
+internal class EndsAtEstimator {
+    private var frozenWallMs: Long? = null
+    private var lastPositionMs = -1L
+    private var lastDurationMs = -1L
+    private var lastSpeed = 0f
+    private var lastPlaying = true
+
+    fun estimate(
+        nowMs: Long,
+        positionMs: Long,
+        durationMs: Long,
+        playing: Boolean,
+        speed: Float
+    ): Long? {
+        if (durationMs <= 0L) {
+            frozenWallMs = null
+            lastPositionMs = -1L
+            lastDurationMs = -1L
+            lastSpeed = 0f
+            lastPlaying = playing
+            return null
+        }
+        val effectiveSpeed = if (speed > 0f) speed else 1f
+        val remainingWallMs =
+            ((durationMs - positionMs).coerceAtLeast(0L) / effectiveSpeed).toLong()
+        val changed = positionMs != lastPositionMs ||
+            durationMs != lastDurationMs ||
+            kotlin.math.abs(effectiveSpeed - lastSpeed) > 0.001f
+        val wallMs = if (!playing && !lastPlaying && !changed) {
+            frozenWallMs ?: (nowMs + remainingWallMs)
+        } else {
+            nowMs + remainingWallMs
+        }
+        frozenWallMs = if (playing) null else wallMs
+        lastPositionMs = positionMs
+        lastDurationMs = durationMs
+        lastSpeed = effectiveSpeed
+        lastPlaying = playing
+        return wallMs
+    }
+}
+
+internal fun ensurePhoneTouchTarget(view: TextView, center: Boolean = true) {
+    if (FormFactor.isTv) return
+    val px = (48f * view.resources.displayMetrics.density + 0.5f).toInt()
+    if (view.minimumHeight < px) view.minimumHeight = px
+    if (view.minimumWidth < px) view.minimumWidth = px
+    if (center) view.gravity = Gravity.CENTER
+}
+
+internal fun noteStillThereInteraction(context: Context) {
+    if (AppPreferences.getConsecutiveAutoplays(context) != 0) {
+        AppPreferences.resetConsecutiveAutoplays(context)
+    }
+}
+
+/** Localized label for an ASPECT_MODES index. */
+internal fun aspectModeLabel(context: Context, index: Int): String = context.getString(
+    when (index) {
+        0 -> R.string.player_aspect_fit
+        1 -> R.string.player_aspect_zoom
+        2 -> R.string.player_aspect_fill
+        3 -> R.string.player_aspect_16_9
+        else -> R.string.player_aspect_4_3
+    }
+)
+
+internal fun playerSleepSuffix(context: Context): String {
     val sleep = SleepTimer.state.value
     if (!sleep.isArmed) return ""
     // An end-of-item timer has no deadline to count down: it fires when the
     // episode does, so the bar names the moment rather than a number.
-    if (sleep.stopsAtEndOfItem) return " \u00b7 Sleep at end"
+    if (sleep.stopsAtEndOfItem) {
+        return context.getString(R.string.player_clock_sleep_at_end)
+    }
     val remaining = sleep.deadlineMs?.minus(System.currentTimeMillis())
-    if (remaining != null) return " \u00b7 Sleep in ${sleepCountdownText(remaining)}"
-    return if (sleep.label.isNotBlank()) " \u00b7 Sleep: ${sleep.label}" else " \u00b7 Sleep on"
+    if (remaining != null) {
+        return context.getString(
+            R.string.player_clock_sleep_in,
+            sleepCountdownText(context, remaining)
+        )
+    }
+    return if (sleep.label.isNotBlank()) {
+        context.getString(R.string.player_clock_sleep_label, sleep.label)
+    } else {
+        context.getString(R.string.player_clock_sleep_on)
+    }
 }
 
 /**

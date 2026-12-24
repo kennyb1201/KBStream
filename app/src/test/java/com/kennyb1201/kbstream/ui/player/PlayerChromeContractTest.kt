@@ -134,6 +134,11 @@ class PlayerChromeContractTest {
 
         assertEquals("01:30", layer.findViewById<TextView>(R.id.chrome_position).text.toString())
         assertEquals("1:00:00", layer.findViewById<TextView>(R.id.chrome_duration).text.toString())
+        assertEquals(
+            "TalkBack hears the position out of the duration (F2)",
+            "Seek bar: 01:30 / 1:00:00",
+            layer.findViewById<View>(R.id.chrome_seekbar).contentDescription.toString()
+        )
     }
 
     @Test

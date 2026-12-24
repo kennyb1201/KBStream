@@ -29,7 +29,7 @@
         android:fontFamily="@font/inter_semibold"
         android:paddingHorizontal="14dp"
         android:paddingVertical="6dp"
-        android:text="PREV"
+        android:text="@string/player_chapter_prev"
         android:textAllCaps="true"
         android:textColor="@color/kb_text_hi"
         android:textSize="11sp" />
@@ -51,7 +51,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="@font/inter_medium"
-        android:text="CHAPTERS"
+        android:text="@string/panel_chapters"
         android:textColor="@color/kb_text_lo"
         android:textSize="10sp" />
 
@@ -67,7 +67,7 @@
         android:fontFamily="@font/inter_semibold"
         android:paddingHorizontal="14dp"
         android:paddingVertical="6dp"
-        android:text="NEXT"
+        android:text="@string/player_chapter_next"
         android:textAllCaps="true"
         android:textColor="@color/kb_text_hi"
         android:textSize="11sp" />

@@ -177,7 +177,7 @@ class ExternalPlayerSleepTimerContractTest {
         assertTrue(
             "the in-app engines' own sentence is the only visible signal here - " +
                 "this activity builds no PlayerChrome to carry a clock line",
-            exit.contains("\"Sleep timer - playback stopped\"")
+            exit.contains("getString(R.string.player_toast_sleep_stopped)")
         )
         assertFalse(
             "both call sites run after concludeFromMeasurement saved: a save here " +

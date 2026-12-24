@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
+import com.kennyb1201.kbstream.data.addon.SubtitleEntry
+
 /**
  * Which OpenSubtitles hit to attach when subtitles are fetched automatically.
  *
@@ -45,6 +47,51 @@ internal object AutoSubtitleRules {
         // the old shape returned the FIRST match in API order, so a barely
         // downloaded row could beat a well-used one sitting below it.
         return eligible.maxByOrNull { it.downloads }
+    }
+
+    /**
+     * G5: matching addon offers ordered best-first for an external hand-off.
+     *
+     * A stated language is still a requirement (only matching offers are
+     * returned), but inside that set the best offer leads: an exact language
+     * tag first, then the track kind the app prefers (SDH, regular, forced,
+     * commentary, machine-translated). Callers walk the list so one failed
+     * download falls through to the next matching offer.
+     */
+    fun rankAddonOffers(
+        offers: List<SubtitleEntry>,
+        preferredLanguage: String
+    ): List<SubtitleEntry> {
+        val target = preferredLanguage.trim().lowercase()
+        if (target.isEmpty()) return emptyList()
+        return offers
+            .filter { addonSubtitleMatchesLanguage(it.lang, preferredLanguage) }
+            .sortedWith(
+                compareBy<SubtitleEntry>(
+                    { offer -> languageRank(offer.lang, target) },
+                    { offer -> offerKindRank(offer) }
+                )
+            )
+    }
+
+    private fun languageRank(tag: String?, target: String): Int {
+        val offer = tag?.trim()?.lowercase().orEmpty()
+        return when {
+            offer == target -> 0
+            offer.isNotEmpty() && target.startsWith("$offer-") -> 1
+            else -> 2
+        }
+    }
+
+    private fun offerKindRank(offer: SubtitleEntry): Int {
+        val kinds = SubtitleKindRules.of(offer.label, offer.url)
+        return when {
+            SubtitleKindRules.SDH in kinds -> 0
+            SubtitleKindRules.FORCED in kinds -> 2
+            SubtitleKindRules.COMMENTARY in kinds -> 3
+            SubtitleKindRules.MT in kinds -> 4
+            else -> 1
+        }
     }
 
     /**

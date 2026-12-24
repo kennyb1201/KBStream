@@ -207,8 +207,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // own failure would hand the row straight back here and the two
             // engines would bounce a dead link between them.
             putExtra(CrossEngineRetry.EXTRA_ENGINE_ALREADY_TRIED, PlaybackEngineKind.MPV.id)
-            // The speed this session is playing at goes with the switch, or the
-            // successor starts at 1x (see EXTRA_PLAYBACK_SPEED).
+            // The speed this session is playing at travels with the switch
+            // (see EXTRA_PLAYBACK_SPEED).
             putExtra(EXTRA_PLAYBACK_SPEED, playbackSpeed)
             // Disarm this session's own Up Next countdown as playback leaves: it
             // is a Handler tick, so it fires whether or not this surface is the
@@ -230,13 +230,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun switchToExoPlayerFromButton() {
         val blocked = when {
-            playerSwitchStarted -> "Already switching to the ExoPlayer engine\u2026"
+            playerSwitchStarted -> getString(R.string.player_switch_exo_pending)
 
             currentUrl.isBlank() ->
-                "Nothing is playing yet \u2014 try SWITCH again once it starts"
+                getString(R.string.player_switch_nothing_playing)
 
             intent == null || isFinishing || isDestroyed ->
-                "Can't switch engines right now"
+                getString(R.string.player_switch_cant_now)
 
             else -> null
         }
@@ -266,7 +266,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             delta = delta
         )
         chooseDialogueBoost(next)
-        showToast("Dialogue boost: " + PlayerAudioTuning.dialogueLevelText(next), 2_500L)
+        showToast(getString(R.string.player_toast_dialogue_boost, PlayerAudioTuning.dialogueLevelText(next)), 2_500L)
     }
 
     private var surface: MpvPlayerView? = null
@@ -337,10 +337,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // callback is roughly once a second, but a paused session reports nothing
     // and the clock still has to move).
     private val clockHandler = Handler(Looper.getMainLooper())
+    // E3: when mpv's progress callback already painted this tick, the 1 Hz
+    // clock tick must not paint the same chrome a second time. Paused sessions
+    // report no progress, so the clock tick still advances the wall clock then.
+    private var lastProgressUiElapsedMs = 0L
     private val clockRunnable = object : Runnable {
         override fun run() {
             if (chrome?.isVisible != true) return
-            chrome?.refreshProgress()
+            if (SystemClock.elapsedRealtime() - lastProgressUiElapsedMs >= 900L) {
+                chrome?.refreshProgress()
+            }
             clockHandler.postDelayed(this, 1000L)
         }
     }
@@ -1103,6 +1109,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var introDbStamps = emptyList<IntroDbStamp>()
     private var hiddenSkipSegments: Set<IntroDbSuppression> = emptySet()
     private var introDbPrefetchJob: Job? = null
+    private var introDbLookupRequest = 0
+    private var introDbDurationRetryDone = false
 
     /**
      * The rows the prompt reads: the network chain's, plus one derived from any
@@ -1262,6 +1270,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var pausedByFocusLoss = false
 
+    /** A6: throttled periodic progress save state (same 5s cadence as Exo). */
+    private var lastPeriodicSaveElapsedMs = 0L
+    private var lastPeriodicSavePositionMs = 0L
+
     /**
      * Ranked sources this session has already failed to OPEN, for the
      * open-failure ladder (see [PlaybackRecoveryRules.shouldAdvancePastOpenFailure]).
@@ -1327,6 +1339,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var currentAudioUrl: String? = null
     private var parentId = ""
     private var parentType = ""
+
+    /** B1: guide catch-up recording — VOD semantics with the channel parent route. */
+    private var catchUpSession = false
+    private val isLiveContent: Boolean
+        get() = PlaybackContentKind.isLive(parentType, catchUpSession)
 
     /**
      * True when this session is a TRAILER (2026-12-07), read from the extra the
@@ -1624,6 +1641,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // The settings panel is built in code from the same helpers the main
         // player's panel section uses.
         settingsContainer = findViewById(R.id.mpv_settings_container)
+        PlayerFit.fitPanels(
+            infoPanel,
+            settingsContainer,
+            pickerContainer,
+            resources.displayMetrics.widthPixels,
+            resources.displayMetrics.density
+        )
         settingsSection = settingsContainer?.let { container ->
             MpvSettingsSection(this, container).also { section -> section.attach() }
         }
@@ -1655,7 +1679,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             Log.e(TAG, "MPV engine unavailable: $message")
             showError(
                 message,
-                "Switch player to try this in ExoPlayer, or press Back to exit."
+                getString(R.string.player_external_hint_switch_back)
             )
         }
         view.onFileLoaded = { title ->
@@ -1682,6 +1706,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     SystemClock.elapsedRealtime() + SPURIOUS_PAUSE_GUARD_MS
             }
             firstFrameRendered = true
+            handler.removeCallbacks(noVideoCheck)
+            noVideoSourcesTried = 0
             com.kennyb1201.kbstream.data.player.HostFailureMemory.noteSuccess(
                 com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl),
                 "mpv",
@@ -1776,8 +1802,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (!fileErrorTailCompletion()) {
                 showError(
                     message,
-                    "The stream stopped responding. Retry this source, or try the " +
-                        "next one - a dropped segment is usually over by now."
+                    getString(R.string.player_stream_stopped_body)
                 )
             }
         }
@@ -1805,6 +1830,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                             " advance=$canAdvance"
                     )
                 )
+                // A7: a decoder refusal is not a dead link. Do not retire the
+                // cached link, demote the add-on, or spend open-failure budget;
+                // the decoder ladder is its own and ends on the card.
+                handler.removeCallbacks(openBudgetCheck)
                 if (canAdvance) {
                     Log.w(
                         TAG,
@@ -1812,11 +1841,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                             "${PlaybackRecoveryRules.MAX_MPV_DECODER_FAILURE_SOURCES})" +
                             " \u2014 trying the next source"
                     )
-                    showToast("This box can't decode that file. Trying the next one\u2026")
-                    SourceAddonSession.markDead(sessionDeadAddons, currentAddonName)
+                    showToast(getString(R.string.player_toast_decode_failed_next))
                     tryNextSource(tab = null)
-                    return@playbackError
+                } else {
+                    showError(
+                        message,
+                        getString(R.string.player_stream_offline_hint)
+                    )
                 }
+                return@playbackError
             }
             // A cached link that never opened is dead: forget it now, so the
             // next replay resolves fresh instead of looping back into this card.
@@ -2285,6 +2318,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentAudioUrl = intent.getStringExtra("audio_url")
         parentId = intent.getStringExtra("parent_id").orEmpty()
         parentType = intent.getStringExtra("parent_type").orEmpty()
+        catchUpSession = intent.getBooleanExtra(PlaybackContentKind.EXTRA_CATCH_UP, false)
         // A trailer handed over by the engine switch or the Exo fallback carries
         // the same extra the main player reads (2026-12-07). Derived once, from
         // the extra - never from the item's name, which is the trailer's real
@@ -2314,7 +2348,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         historyParentIdOverride = intent.getStringExtra(EXTRA_HISTORY_PARENT_ID)
         isFallbackSession = intent.getBooleanExtra(EXTRA_MPV_FALLBACK, false)
         // The speed ExoPlayer was playing at, when this session is its handoff
-        // (see EXTRA_PLAYBACK_SPEED). Null means a fresh start at 1x.
+        // (see EXTRA_PLAYBACK_SPEED). Null falls back to the profile speed.
         handoffPlaybackSpeed = intent.getFloatExtra(EXTRA_PLAYBACK_SPEED, -1f)
             .takeIf { it > 0f }
         fallbackReason = intent.getStringExtra(EXTRA_MPV_FALLBACK_REASON)
@@ -2509,6 +2543,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // check to be offered (see retryCurrentSource).
         errorRetryButton = findViewById(R.id.mpv_error_retry)
         errorRetryButton?.setOnClickListener { retryCurrentSource() }
+        errorRetryButton?.let { ensurePhoneTouchTarget(it) }
+        errorSwitchButton?.let { ensurePhoneTouchTarget(it) }
+        errorNextSourceButton?.let { ensurePhoneTouchTarget(it) }
         bufferingView = findViewById(R.id.mpv_buffering)
         loadingBackdropView = findViewById(R.id.mpv_loading_backdrop)
         loadingLogoView = findViewById(R.id.mpv_loading_logo)
@@ -2543,7 +2580,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // because [readIntent] runs before bindViews - this engine's type is
         // known by the time its chrome is built.
         chrome?.setEpisodesAvailable(
-            parentType != "channel" && parentType.equals("series", ignoreCase = true)
+            !isLiveContent && parentType.equals("series", ignoreCase = true)
         )
         // A trailer has no subtitles to pick, so the control leaves the bar with
         // them (2026-12-07) - the same availability fact the Exo engine uses.
@@ -2713,6 +2750,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the accent-filled one, EXIT the neutral one.
         btnNextPlay?.let { pillBackground(it, selected = true) }
         btnNextDismiss?.let { pillBackground(it, selected = false) }
+        btnNextPlay?.let { ensurePhoneTouchTarget(it) }
+        btnNextDismiss?.let { ensurePhoneTouchTarget(it) }
 
         becauseYouWatchedPanel = findViewById(R.id.mpv_byw_panel)
         bywTitle = findViewById(R.id.mpv_byw_title)
@@ -3160,7 +3199,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun updateControlsInfo() {
         speedButton?.text = getString(R.string.player_1_value, playbackSpeed.toString())
-        aspectButton?.text = ASPECT_MODES.getOrElse(resizeModeIndex) { "Fit" }
+        aspectButton?.text = aspectModeLabel(this, resizeModeIndex)
         // This runs as the file opens and whenever a title fact changes, which
         // is exactly when the now-playing card needs to be told: the tick in
         // [MpvMediaSession] covers the playhead between those moments.
@@ -3309,7 +3348,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     settingsContainer?.visibility != View.VISIBLE &&
                         pickerContainer?.visibility != View.VISIBLE &&
                         !infoPanelVisible &&
-                        errorContainer?.visibility != View.VISIBLE
+                        errorContainer?.visibility != View.VISIBLE &&
+                        nextUpPanel?.visibility != View.VISIBLE &&
+                        bywUi?.isVisible != true
 
                 override fun toggleChrome() {
                     if (controlsVisible) setControlsVisible(View.GONE) else showControls()
@@ -3404,13 +3445,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         applyPlayerPortraitStage()
+        PlayerFit.fitPanels(
+            infoPanel,
+            settingsContainer,
+            pickerContainer,
+            resources.displayMetrics.widthPixels,
+            resources.displayMetrics.density
+        )
     }
 
     /** Cycles the aspect modes and remembers the choice, like the main player. */
     private fun cycleAspect() {
         val next = (resizeModeIndex + 1) % ASPECT_MODES.size
         chooseAspect(next)
-        showToast("Aspect: ${ASPECT_MODES[next]}")
+        showToast(getString(R.string.player_toast_aspect, aspectModeLabel(this, next)))
     }
 
     /**
@@ -3423,12 +3471,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * one the viewer can act on, one they cannot. Word for word the main
      * player's, so the two engines read the same way.
      */
-    private fun emptyPickerMessage(mode: PickerMode): String = when (mode) {
-        PickerMode.SOURCE -> "No other sources for this title"
-        PickerMode.AUDIO -> "This file has no audio tracks to choose from"
-        PickerMode.SUBTITLE -> "No subtitles in this file \u2014 use SEARCH in the subtitle row"
-        PickerMode.SPEED -> "No playback speeds available here"
-    }
+    private fun emptyPickerMessage(mode: PickerMode): String = getString(
+        when (mode) {
+            PickerMode.SOURCE -> R.string.player_picker_empty_source
+            PickerMode.AUDIO -> R.string.player_picker_empty_audio
+            PickerMode.SUBTITLE -> R.string.player_picker_empty_subtitle
+            PickerMode.SPEED -> R.string.player_picker_empty_speed
+        }
+    )
 
     // --- Picker: the main player's panel, driven by mpv ---------------------
 
@@ -3535,10 +3585,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val items = when (mode) {
             PickerMode.SOURCE -> {
                 pickerTitle?.text = getString(R.string.search_sources)
-                sources.map { stream ->
+                sources.mapIndexed { index, stream ->
                     PickerItem(
                         label = stream.sourceLabel(),
-                        isSelected = stream.url == currentUrl,
+                        // E4: index, not URL, so duplicate URLs select one row.
+                        isSelected = index == currentSourceIndex,
                         badges = stream.badges,
                         onClick = {
                             // A hash row has no direct URL, so switchToSource
@@ -3947,7 +3998,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * row so the panel is never empty while the list is fetched.
      */
     private fun showEpisodePicker() {
-        if (parentType == "channel" || !parentType.equals("series", ignoreCase = true)) return
+        if (isLiveContent || !parentType.equals("series", ignoreCase = true)) return
         if (parentId.isBlank()) return
         if (pickerOpen) dismissPicker()
         episodePickerSeason = episodePickerSeason ?: season
@@ -3970,7 +4021,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (seasons.isEmpty()) {
                 episodePickerLoading = false
                 dismissPicker()
-                showToast("No episodes to browse for this title")
+                showToast(getString(R.string.player_toast_no_episodes))
                 return@launch
             }
             episodePickerSeasons = seasons
@@ -4109,6 +4160,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         playingSeason = season,
         playingEpisode = episode,
         loading = episodePickerLoading,
+        spoilerFree = AppPreferences.getSpoilerFree(this),
         fallbackImageUrl = itemPoster?.takeIf { it.isNotBlank() } ?: backdropUrl,
         onPick = { picked -> pickEpisode(picked) },
         onEpisodeMenu = { pressed -> openEpisodeMenu(pressed) }
@@ -4418,7 +4470,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             externalSubtitlePicker.launch(subtitleMimeTypes)
         }.onFailure {
             Log.w(TAG, "no document picker for subtitles here", it)
-            showToast("No file picker on this device")
+            showToast(getString(R.string.player_toast_no_file_picker_short))
         }
     }
 
@@ -4480,7 +4532,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun attachExternalSubtitle(uri: Uri, announce: Boolean = true) {
         // No sidecar attaches to a trailer, from any route (2026-12-07).
         if (isTrailerSession) return
-        if (announce) showToast("Loading subtitle\u2026")
+        if (announce) showToast(getString(R.string.player_toast_loading_subtitle))
         lifecycleScope.launch {
             val copied = runCatchingCancellable {
                 withContext(Dispatchers.IO) {
@@ -4513,7 +4565,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }.getOrNull()
             if (copied == null) {
-                if (announce) showToast("Could not read that subtitle file", 4_000L)
+                if (announce) showToast(getString(R.string.player_toast_subtitle_read_failed), 4_000L)
                 return@launch
             }
             externalSubtitleUri = uri
@@ -4529,7 +4581,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 key = subtitleMemoryKey(),
                 uri = uri.toString()
             )
-            if (announce) showToast("Subtitle loaded: ${displayNameFor(uri)}", 4_000L)
+            if (announce) showToast(getString(R.string.player_toast_subtitle_loaded, displayNameFor(uri)), 4_000L)
             refreshSettings()
         }
     }
@@ -4546,7 +4598,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // all read "EN \u00b7 English".
         val label = addonSubtitleRowLabel(offer)
         return listOfNotNull(lang, label).distinct().joinToString(" \u00b7 ")
-            .ifBlank { "Addon subtitle" }
+            .ifBlank { getString(R.string.player_addon_subtitle) }
     }
 
     /**
@@ -4569,7 +4621,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 AddonSubtitleSource.download(this@MpvPlayerActivity, url)
             }?.also { addonSubtitleDownloads[url] = it }
             if (cached == null) {
-                showToast("Could not download that subtitle", 4_000L)
+                showToast(getString(R.string.player_toast_subtitle_download_failed), 4_000L)
                 return@launch
             }
             val body = readAddonSubtitleBody(cached)
@@ -4577,7 +4629,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 !SubtitleSearchHelper.isUsableSubtitleBody(body, assRenderable = true)
             ) {
                 showToast(
-                    "Subtitle download failed: the file had no readable subtitles",
+                    getString(R.string.player_toast_subtitle_unusable),
                     4_000L
                 )
                 return@launch
@@ -4621,7 +4673,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * engine and the native one cannot end up asking about different files.
      */
     private fun loadAddonSubtitleOffers() {
-        if (parentType == "channel") return
+        if (isLiveContent) return
         // A trailer has no addon subtitles either (2026-12-07): no offers, no
         // download, no row.
         if (isTrailerSession) return
@@ -4677,15 +4729,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (isTrailerSession) return
         if (onlineSubLoading) return
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
-            showToast("Add an OpenSubtitles API key in Settings", 4_000L)
+            showToast(getString(R.string.player_toast_need_opensubtitles_key), 4_000L)
             return
         }
         if (itemName.isBlank()) {
-            showToast("No title available to search with")
+            showToast(getString(R.string.player_toast_no_title_to_search))
             return
         }
         onlineSubLoading = true
-        showToast("Searching subtitles\u2026")
+        showToast(getString(R.string.player_toast_searching_subtitles))
         lifecycleScope.launch {
             val results = SubtitleSearchHelper.search(
                 this@MpvPlayerActivity,
@@ -4696,7 +4748,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             onlineSubLoading = false
             onlineSubResults = results
-            if (results.isEmpty()) showToast("No subtitles found") else showPicker(PickerMode.SUBTITLE)
+            if (results.isEmpty()) showToast(getString(R.string.player_toast_no_subtitles)) else showPicker(PickerMode.SUBTITLE)
         }
     }
 
@@ -4708,7 +4760,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * answers, and this used to say "Subtitle download failed" for all three.
      */
     private fun downloadOnlineSubtitle(hit: SubtitleSearchResult) {
-        showToast("Loading subtitle\u2026")
+        showToast(getString(R.string.player_toast_loading_subtitle))
         lifecycleScope.launch {
             when (val result = SubtitleSearchHelper.download(this@MpvPlayerActivity, hit)) {
                 is SubtitleDownload.Failed -> showToast(result.reason, 4_000L)
@@ -4724,14 +4776,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         )
                     ) {
                         showToast(
-                            "Subtitle download failed: the file had no readable subtitles",
+                            getString(R.string.player_toast_subtitle_unusable),
                             4_000L
                         )
                         return@launch
                     }
                     val uri = SubtitleSearchHelper.toCacheUri(this@MpvPlayerActivity, hit, result.body)
                     applyDownloadedSubtitle(hit, uri)
-                    showToast("Subtitle loaded: ${hit.fileName}", 4_000L)
+                    showToast(getString(R.string.player_toast_subtitle_loaded, hit.fileName), 4_000L)
                 }
             }
         }
@@ -4843,7 +4895,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )?.let { hit ->
                     Log.i(TAG, "auto subtitle fetch: using prefetched ${hit.fileName}")
                     applyDownloadedSubtitle(hit.fileName, hit.uri)
-                    showToast("Subtitles: ${hit.fileName.take(48)}")
+                    showToast(getString(R.string.player_toast_subtitles_named, hit.fileName.take(48)))
                     return@launch
                 }
                 val results = SubtitleSearchHelper.search(
@@ -4881,7 +4933,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                             result.body
                         )
                         applyDownloadedSubtitle(pick, uri)
-                        showToast("Subtitles: ${pick.fileName.take(48)}")
+                        showToast(getString(R.string.player_toast_subtitles_named, pick.fileName.take(48)))
                     }
                 }
             } finally {
@@ -5260,26 +5312,38 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // picture, and on this box the picture is sometimes here because the
         // ExoPlayer engine handed the file over - so the row says so plainly.
         infoEngine?.text = getString(R.string.player_engine_1_value, MpvInfoLines.ENGINE_LABEL)
-        infoFile?.text = MpvInfoLines.fileRow(currentUrl, currentSourceLabel)
+        infoFile?.text = PlayerInfoUi.localizeBlock(
+            this,
+            MpvInfoLines.fileRow(currentUrl, currentSourceLabel)
+        )
 
         val report = surface?.fileReport()
         // Null means the instance itself is not up yet (see [fileReport]); once
         // it is, an unknown value is a dash per row rather than a missing block.
-        infoVideo?.text = report?.let { MpvInfoLines.videoBlock(it) }
-            ?: WAITING_FOR_FILE
+        infoVideo?.text = PlayerInfoUi.localizeBlock(
+            this,
+            report?.let { MpvInfoLines.videoBlock(it) } ?: WAITING_FOR_FILE
+        )
         // The live half now carries the whole stats-for-nerds block (spec
         // 2026-12-08): mpv's measured throughput, cache bytes and A/V drift,
         // plus the session's own display mode, AFR outcome, rebuffer tally and
         // device reads. It is the SAME composer the main player uses, so the
         // shared rows read identically on both engines.
         val session = panelSession()
-        infoPlayback?.text = report?.let { MpvInfoLines.playbackBlock(it, session) }
-            ?: WAITING_FOR_FILE
-        infoAudio?.text = report?.let { MpvInfoLines.audioBlock(it) }
-            ?: WAITING_FOR_FILE
-        infoSubtitle?.text = MpvInfoLines.subtitleLine(
-            embedded = report?.subtitle,
-            sidecar = externalSubtitleNote()
+        infoPlayback?.text = PlayerInfoUi.localizeBlock(
+            this,
+            report?.let { MpvInfoLines.playbackBlock(it, session) } ?: WAITING_FOR_FILE
+        )
+        infoAudio?.text = PlayerInfoUi.localizeBlock(
+            this,
+            report?.let { MpvInfoLines.audioBlock(it) } ?: WAITING_FOR_FILE
+        )
+        infoSubtitle?.text = PlayerInfoUi.localizeBlock(
+            this,
+            MpvInfoLines.subtitleLine(
+                embedded = report?.subtitle,
+                sidecar = externalSubtitleNote()
+            )
         )
     }
 
@@ -5453,10 +5517,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         audioDialogueBoost = remembered?.audioDialogueBoost ?: -1
         audioVolumeBoostDb = remembered?.audioVolumeBoostDb ?: -1
 
-        // Speed is a session setting, so it comes from the handoff rather than
-        // from the per-title memory: a launch that carried one keeps it, and a
-        // fresh session starts at 1x.
-        playbackSpeed = handoffPlaybackSpeed ?: 1f
+        // A handoff keeps the session's speed; a fresh launch restores this
+        // profile's speed, or 1x when it has none (G1).
+        playbackSpeed = handoffPlaybackSpeed
+            ?: AppPreferences.getPlaybackSpeed(this)
         // Aspect is per-title now: this show's own override wins, and every
         // title without one keeps following Settings' default.
         resizeModeIndex = remembered?.aspectRatio?.takeIf { it >= 0 }
@@ -5827,10 +5891,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 detail = "vo=mediacodec_embed with a subtitle track present"
             )
         )
-        showToast(
-            "This video output can't draw subtitles \u2014 switch Video output to " +
-                "gpu-next in the player settings for subtitles on this box."
-        )
+        showToast(getString(R.string.player_subtitle_output_warning))
     }
 
     internal fun videoOutputIsMediaCodecEmbed(): Boolean =
@@ -6016,7 +6077,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun chooseNightMode(enabled: Boolean) {
         AppPreferences.setAudioNightMode(this, enabled)
         surface?.setNightMode(enabled)
-        showToast("Night Mode: " + if (enabled) "ON" else "OFF", 2_500L)
+        showToast(
+            getString(
+                R.string.player_toast_night_mode,
+                getString(if (enabled) R.string.player_on else R.string.player_off)
+            ),
+            2_500L
+        )
         refreshSettings()
     }
 
@@ -6057,6 +6124,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun chooseSpeed(speed: Float) {
         playbackSpeed = speed
         surface?.setSpeed(speed.toDouble())
+        // G1: profile-scoped, so the next episode/title keeps this speed.
+        AppPreferences.setPlaybackSpeed(this, speed)
         updateControlsInfo()
         refreshSettings()
     }
@@ -6987,17 +7056,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         hiddenSkipSegments = AppPreferences.getHiddenSkipSegments(this)
         introDbPrefetchJob?.cancel()
         introDbPrefetchJob = null
+        val request = ++introDbLookupRequest
         lifecycleScope.launch {
             // Duration and title are handed to the chain (spec 2026-11-13):
             // SkipDB only shifts a row onto this release when it knows the
             // stream's length, and AniSkip can only be found through the title.
-            // mpv reports its duration once the file opens, so a session whose
-            // lookup beats the first frame simply has no duration to give.
+            // G4: mpv reports its duration on file open, so a first lookup
+            // before that is retried once with the real length.
             // The Anime Skip client id is read here, off the Activity, because
             // the body below runs on IO.
             val animeSkipClientId =
                 AppPreferences.getAnimeSkipClientId(this@MpvPlayerActivity)
             val lookupDurationMs = durationMs.takeIf { it > 0L }
+            if (lookupDurationMs != null) introDbDurationRetryDone = true
             val showTitle = itemName.takeIf { it.isNotBlank() }
             val streamId = episodeStreamId
             val resolvedTmdb = resolvedTmdbId
@@ -7024,10 +7095,25 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         emptyList()
                     }
             }
+            if (request != introDbLookupRequest) return@launch
             introDbStamps = stamps
             if (stamps.isNotEmpty()) {
                 Log.i(TAG, "IntroDB: ${stamps.size} segments for ${itemTitle()}")
             }
+        }
+    }
+
+    /**
+     * G4: mpv's duration arrives on file open. Retry the one duration-blind
+     * lookup so SkipDB gets the real stream length instead of a miss.
+     */
+    private fun maybeLookupIntroDbWithDuration() {
+        if (introDbDurationRetryDone) return
+        if (durationMs <= 0L) return
+        runOnUiThread {
+            if (introDbDurationRetryDone) return@runOnUiThread
+            introDbDurationRetryDone = true
+            setupIntroDb()
         }
     }
 
@@ -7218,6 +7304,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             sessionRebufferCount++
             sessionRebufferTotalMs += stalledMs
         }
+        // G3: a live channel has no ranked VOD ladder to step down and must not
+        // feed its stalls into the learned bitrate ceiling.
+        if (isLiveContent) return
         if (rebufferDownshiftGivenUp) return
         if (rebufferFollowsSeek(startedAt, lastSeekAtMs)) return
         // Only a mid-playback stall counts: the buffer that covers the initial
@@ -7244,7 +7333,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     "${REBUFFER_DOWNSHIFT_WINDOW_MS / 60_000}min — downshifting to the next source"
             }
         )
-        val next = nextSourceOrNull(tab = null)
+        val downshiftFrom = sources.getOrNull(currentSourceIndex)
+            ?: sources.firstOrNull { it.url == currentUrl }
+        val next = nextSourceOrNull(tab = null, downshiftFrom = downshiftFrom)
         rebufferDownshift.reset()
         if (next == null) {
             rebufferDownshiftGivenUp = true
@@ -7281,11 +7372,25 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * like this still lands on the card.
      */
     private val noVideoCheck = Runnable {
-        if (!fileLoaded) return@Runnable
+        if (!fileLoaded) {
+            if (!isFinishing && !isDestroyed) {
+                handler.postDelayed(noVideoCheck, PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS)
+            }
+            return@Runnable
+        }
         val report = surface?.fileReport()
         val hasVideo = report != null && report.width > 0 && report.height > 0
+        if (hasVideo || firstFrameRendered) {
+            // A7: actual frames proved this source — the no-video budget resets.
+            noVideoSourcesTried = 0
+            return@Runnable
+        }
         val progressed = (surface?.positionMs() ?: 0L) > 0L
-        if (hasVideo || !progressed) return@Runnable
+        if (!progressed) {
+            // Slow start / paused start: re-arm instead of a one-shot verdict.
+            handler.postDelayed(noVideoCheck, PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS)
+            return@Runnable
+        }
         noVideoSourcesTried += 1
         val advance = PlaybackRecoveryRules.shouldAdvancePastMissingVideo(
             noVideoForMs = PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS,
@@ -7307,7 +7412,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
         )
         if (!advance) {
-            showToast("This source has no picture \u2014 try another one")
+            showToast(getString(R.string.player_toast_source_no_picture))
+            handler.postDelayed(noVideoCheck, PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS)
             return@Runnable
         }
         SourceAddonSession.markDead(sessionDeadAddons, currentAddonName)
@@ -7316,7 +7422,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             parentId,
             currentAddonName
         )
-        showToast("That source has no picture. Trying the next one\u2026")
+        showToast(getString(R.string.player_toast_source_no_picture_next))
         tryNextSource(tab = null)
     }
 
@@ -7334,6 +7440,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // --- Playback callbacks ------------------------------------------------
 
     private fun onFileLoaded(mediaTitle: String?) {
+        // G4: the file is open and mpv can now report the real length.
         fileLoaded = true
         startPanelColdFillIfNeeded()
         startPanelMoreFromIfNeeded()
@@ -7413,15 +7520,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (isFallbackSession) {
             val hint = when (fallbackReason) {
                 FALLBACK_REASON_MANUAL ->
-                    "\u2014 switch back from the bar's own SWITCH button"
+                    getString(R.string.player_backup_hint_manual)
                 FALLBACK_REASON_DECODER ->
-                    "\u2014 if it stutters, open the gear and set Decoding to Software"
+                    getString(R.string.player_backup_hint_decoder)
                 FALLBACK_REASON_SUBTITLE ->
-                    "\u2014 its libass renders the subtitle format ExoPlayer cannot"
+                    getString(R.string.player_backup_hint_subtitle)
                 else -> ""
             }
+            val suffix = if (hint.isBlank()) "" else " $hint"
             runOnUiThread {
-                showToast("Continuing in the MPV backup engine $hint".trim(), 5000L)
+                showToast(
+                    getString(R.string.player_toast_continuing_backup, suffix).trim(),
+                    5000L
+                )
             }
         }
         Log.i(TAG, "playing ${itemTitle()} via MPV (fallback=$isFallbackSession)")
@@ -7435,11 +7546,29 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun onProgress(position: Long, duration: Long) {
         positionMs = position
         durationMs = duration
+        maybeLookupIntroDbWithDuration()
         // Keep the death marker's own position current while the session runs:
         // the marker throttles to one write per half-minute, so this costs a
         // field read on the ticks it decides not to write (Sentry ANDROID-1F).
         playbackDeathToken?.let {
             PlaybackDeathMarker.noteProgress(this, it, position)
+        }
+        // A6: periodic progress save, same cadence as Native, throttled and
+        // coalesced into the same off-main writer. "periodic" never announces
+        // to CW (isAnnouncedSave excludes it).
+        val elapsed = SystemClock.elapsedRealtime()
+        if (!isLiveContent && surface?.isPaused() == false &&
+            position >= MIN_RESUME_POSITION_MS &&
+            elapsed - lastPeriodicSaveElapsedMs >= PERIODIC_SAVE_INTERVAL_MS &&
+            kotlin.math.abs(position - lastPeriodicSavePositionMs) >= 1_000L
+        ) {
+            lastPeriodicSaveElapsedMs = elapsed
+            lastPeriodicSavePositionMs = position
+            saveProgress(
+                reason = "periodic",
+                fallbackPositionMs = position,
+                fallbackDurationMs = duration
+            )
         }
         // The file the viewer is watching may hold two TMDB episodes, or be half
         // of one: read that from the file's own duration against the episode's
@@ -7455,6 +7584,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // this path simply never did. Everything below the gate is playhead
             // bookkeeping that must run whether or not the chrome is up.
             if (chrome?.isVisible == true) {
+                // E3: stamp the paint so clockRunnable does not paint it again.
+                lastProgressUiElapsedMs = SystemClock.elapsedRealtime()
                 // The position / duration / bar / play-pause glyph are painted
                 // by the shared chrome from this engine's playhead.
                 chrome?.refreshProgress()
@@ -7920,7 +8051,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // only restart the same bounded retry window.) The tail needs a REAL
         // duration, so the effective (position-as-duration) fallback is not
         // used here - an unknown length is not a tail.
-        if (duration > 0L && isCreditsTail(position, duration)) {
+        if (reason != "periodic" && duration > 0L && isCreditsTail(position, duration)) {
             ContinueWatchingRefreshBus.requestRefresh()
         }
 
@@ -8105,7 +8236,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // needed to allocate (and briefly playing over it). See
         // [MpvPlayerView.stopPlayback].
         surface?.stopPlayback()
-        showToast("Switching to the ExoPlayer engine\u2026")
+        showToast(getString(R.string.player_toast_switching_to_exo))
         exoSwitchLauncher.launch(exoSwitchIntent(launch))
     }
 
@@ -8179,8 +8310,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // MediaCodec for a decoder while mpv still holds one (see
         // [MpvPlayerView.stopPlayback]).
         surface?.stopPlayback()
-        val label = ExternalPlayer.target(this)?.label ?: "the external player"
-        showToast("Opening in $label\u2026")
+        val label = ExternalPlayer.target(this)?.label
+            ?: getString(R.string.player_external_fallback_name)
+        showToast(getString(R.string.player_toast_opening_in, label))
         exoSwitchLauncher.launch(launch)
     }
 
@@ -8284,7 +8416,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // This engine has no isLiveChannel: a live channel IS a parentType
         // "channel" here, which is how its other write guards answer the same
         // question.
-        if (parentType == "channel" || parentId.isBlank()) return
+        if (isLiveContent || parentId.isBlank()) return
         if (!parentType.equals("series", ignoreCase = true)) return
         val episodeNumber = episode?.takeIf { it > 0 } ?: return
         val title = itemName.takeIf { it.isNotBlank() } ?: return
@@ -8319,7 +8451,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * activity.
      */
     private fun scrobbleAniList() {
-        if (parentType == "channel" || parentId.isBlank()) return
+        if (isLiveContent || parentId.isBlank()) return
         if (!parentType.equals("series", ignoreCase = true)) return
         val episodeNumber = episode?.takeIf { it > 0 } ?: return
         val title = itemName.takeIf { it.isNotBlank() } ?: return
@@ -8354,7 +8486,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * activity.
      */
     private fun scrobbleMal() {
-        if (parentType == "channel" || parentId.isBlank()) return
+        if (isLiveContent || parentId.isBlank()) return
         if (!parentType.equals("series", ignoreCase = true)) return
         val episodeNumber = episode?.takeIf { it > 0 } ?: return
         val title = itemName.takeIf { it.isNotBlank() } ?: return
@@ -8983,7 +9115,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** Rows skipped because their domain had already ended (diagnostics only). */
     private var mpvHostSkipped = 0
 
-    private fun nextSourceOrNull(tab: String?): Stream? {
+    private fun nextSourceOrNull(tab: String?, downshiftFrom: Stream? = null): Stream? {
         val current = currentUrl
         val index = sources.indexOfFirst { it.url == current }
         val start = if (index >= 0) index + 1 else 0
@@ -9008,6 +9140,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // (SourceAddonSession.nextIndex). The blank-URL / same-URL guard
             // below is the pre-existing rule and applies to whichever index the
             // walk lands on.
+            val downshiftReference = downshiftFrom
+            val prefer: (Int) -> Boolean = if (downshiftReference == null) {
+                { true }
+            } else {
+                { i ->
+                    sources.getOrNull(i)?.let {
+                        SourceAddonSession.isGenuineStepDown(it, downshiftReference)
+                    } ?: true
+                }
+            }
             val candidateIndex = SourceAddonSession.nextIndex(
                 addons = sourceAddons,
                 fromIndex = from,
@@ -9018,7 +9160,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     sources.getOrNull(i)?.let {
                         StreamRanker.isKnownBadStream(it, AppLanguage.preferredContentLanguage(this))
                     } ?: false
-                }
+                },
+                prefer = prefer
             ) ?: return null
             val stream = sources.getOrNull(candidateIndex) ?: return null
             val url = stream.url
@@ -9063,7 +9206,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         walkPastOpenFailure(
             failedHost = host,
             detail = "open budget ${PlaybackRecoveryRules.MPV_OPEN_BUDGET_MS}ms expired",
-            cardMessage = "The stream did not open in time."
+            cardMessage = getString(R.string.player_stream_did_not_open_title)
         )
     }
 
@@ -9178,8 +9321,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             handler.removeCallbacks(openBudgetCheck)
             showError(
                 cardMessage,
-                "The stream may be offline, or the source may have changed. " +
-                    "Switch player to try this in ExoPlayer, or press Back to exit."
+                getString(R.string.player_stream_offline_hint)
             )
         }
     }
@@ -9454,9 +9596,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // reach for that bitrate again (see AutoplayBitrate).
             noteQualifiedStallForCeiling()
             showError(
-                "The stream stalled - no data for ${quietMs / 1000}s.",
-                "The player stopped reconnecting after ${STALL_MAX_RECOVERIES} " +
-                    "attempts. Retry, switch engine, or pick another source."
+                getString(R.string.player_stream_stalled_title, quietMs / 1000L),
+                getString(R.string.player_stream_stalled_body, STALL_MAX_RECOVERIES)
             )
             return
         }
@@ -9529,6 +9670,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * ceiling down once per stall.
      */
     private fun noteQualifiedStallForCeiling() {
+        if (isLiveContent) return
         if (ceilingStallSeen) return
         ceilingStallSeen = true
         if (ceilingWritten) return
@@ -9542,7 +9684,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * AutoplayBitrate.afterCleanPlay). Read at session end, and only there.
      */
     private fun noteCleanPlaybackForCeiling() {
-        if (ceilingStallSeen || ceilingWritten) return
+        if (isLiveContent || ceilingStallSeen || ceilingWritten) return
         if (errorContainer?.visibility == View.VISIBLE) return
         if (!firstFrameRendered) return
         if (positionMs < AutoplayBitrate.CLEAN_PLAY_MS) return
@@ -9639,6 +9781,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // device-tested change, tracked with the API-36 behavior pass.
     @SuppressLint("RestrictedApi", "GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        noteStillThereInteraction(this)
         // MENU opens/closes the player menu (the settings side panel), the same
         // key meaning it has in the main player.
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
@@ -10041,6 +10184,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStart() {
         super.onStart()
+        // A5: a sleep timer belongs to the session/profile that armed it.
+        SleepTimer.clearIfProfileChanged(
+            com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .activeProfileId(applicationContext).orEmpty()
+        )
         // A playback session is alive: the idle update install must not fire
         // underneath it (spec 2026-12-08, F2).
         com.kennyb1201.kbstream.data.update.PlaybackPresence.enter()
@@ -10072,6 +10220,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onResume() {
         super.onResume()
         rearmFrameRateMatch()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        noteStillThereInteraction(this)
     }
 
     /**
@@ -10447,6 +10600,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         frameRateMatcher = null
         afrHoldHandler.removeCallbacksAndMessages(null)
         sleepTimerSection?.release()
+        // A5: exiting the player clears its sleep timer; engine switches and
+        // the next-episode chain are the same session and keep it.
+        if (!playerSwitchStarted && !nextEpisodeHandoffStarted && !actorHandoffStarted) {
+            SleepTimer.cancel()
+        }
         // The one teardown MPV's chrome needs even though onStop already
         // cancels its countdown (spec 2026-11-30, audit P3): a destroy that
         // somehow skipped onStop must not leave the runnable holding this
@@ -10492,6 +10650,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * the same rule even though this engine resolves none of the live ones.
      */
     internal fun sleepTimerChoices(): List<SleepTimerOption> = sleepTimerOptions(
+        this,
         isLive = false,
         isEpisode = season != null && episode != null,
         hasProgramEnd = false
@@ -10503,7 +10662,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * sound back rather than silence the rest of the film.
      */
     internal fun chooseSleepTimer(option: SleepTimerOption) {
-        SleepTimer.select(option, nowMs = System.currentTimeMillis())
+        SleepTimer.select(
+            option = option,
+            nowMs = System.currentTimeMillis(),
+            profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .activeProfileId(applicationContext).orEmpty()
+        )
         sleepFadeGain = 1f
         surface?.setOutputGain(1f)
         sleepTimerSection?.refresh()
@@ -10590,7 +10754,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (savePartialProgress) saveProgress(reason = "sleep_timer")
         mediaSession?.release()
         mediaSession = null
-        showToast("Sleep timer - playback stopped", 3_000L)
+        showToast(getString(R.string.player_toast_sleep_stopped), 3_000L)
         finish()
     }
 
@@ -10657,7 +10821,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             pipRemoteActions(
                 context = this,
                 playing = true,
-                nextAvailable = parentType != "channel" &&
+                nextAvailable = !isLiveContent &&
                     parentType.equals("series", ignoreCase = true) &&
                     season != null && episode != null,
                 skipIntroAvailable = skipAvailable
@@ -10751,7 +10915,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // pause, next, the pickers, aspect, settings, info, the engine switch and the
     // skip prompt all reach the same methods they always did.
 
+    /**
+     * E5: pause holds the bar up, matching ExoPlayer. Live/catch-up keep their
+     * own timing; a paused VOD session must not drop its controls.
+     */
+    override fun chromeMayAutoHide(): Boolean {
+        if (!isLiveContent && surface?.isPaused() != false) return false
+        return true
+    }
+
     override fun chromeIsPlaying(): Boolean = surface?.isPaused() == false
+
+    override fun chromePlaybackSpeed(): Float = playbackSpeed
 
     override fun chromePositionMs(): Long = positionMs
 
@@ -10842,7 +11017,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (target == null) {
                 // Out of episodes: the same words the main player uses, rather
                 // than a Next button that looks broken.
-                showToast("Next episode hasn't aired yet")
+                showToast(getString(R.string.player_toast_next_not_aired))
                 return@launch
             }
             launchNextEpisode(target.first, target.second)
@@ -10898,9 +11073,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         clearLogoUrl = clearLogoUrl,
         itemName = itemName,
         // The chrome's episode line, from the one shared formatter (audit
-        // 2026-11-30, P2).
-        episodeLabel = season?.let { s ->
-            episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
+        // 2026-11-30, P2). A movie never carries an episode label, so the
+        // shared chrome also keeps the Next button out of its D-pad walk even
+        // if a launch handed a stray season/episode pair (E5).
+        episodeLabel = if (parentType.equals("movie", ignoreCase = true)) {
+            null
+        } else {
+            season?.let { s ->
+                episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
+            }
         },
         episodeTitle = episodeTitle,
         overview = overview,
@@ -10940,6 +11121,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onChromeCastPressed(member: PlayerCastMember) = navigateToActor(member)
 
+    override fun chromeKidsProfile(): Boolean =
+        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null
+
+    override fun chromeSpoilerFree(): Boolean = AppPreferences.getSpoilerFree(this)
+
     override fun onChromePanelPersonRequested(
         personId: Int,
         onResult: (PlayerPanelPersonCard?) -> Unit
@@ -10950,7 +11136,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     repository = tmdbRepository,
                     personId = personId,
                     currentTitleId = panelData.tmdbId,
-                    currentTitleName = panelData.title
+                    currentTitleName = panelData.title,
+                    context = this@MpvPlayerActivity
                 )
             }
             onResult(card)
@@ -11001,6 +11188,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         lifecycleScope.launch {
             val kids = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null
             val hideUnreleased = AppPreferences.getHomeRailHideUpcoming(this@MpvPlayerActivity)
+            val profileLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                .metadataLanguageTag(this@MpvPlayerActivity)
+            val onlyShowLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                .browseFilter(this@MpvPlayerActivity)
+            val hiddenTitleKeys = com.kennyb1201.kbstream.data.library.HiddenTitles.keys(this@MpvPlayerActivity)
             val result = withContext(Dispatchers.IO) {
                 resolveColdPanelFill(
                     repository = tmdbRepository,
@@ -11009,7 +11201,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     seasonHint = requestSeason,
                     episodeHint = requestEpisode,
                     kids = kids,
-                    hideUnreleased = hideUnreleased
+                    hideUnreleased = hideUnreleased,
+                    profileLanguage = profileLanguage,
+                    onlyShowLanguage = onlyShowLanguage,
+                    hiddenTitleKeys = hiddenTitleKeys,
+                    context = this@MpvPlayerActivity
                 )
             }
             if (requestPanel !== panelData || requestUrl != currentUrl ||
@@ -11019,6 +11215,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             if (result.changed) {
                 panelData = result.panel
+                val refreshedCast = panelBandCast(result.panel, castMembers)
+                if (refreshedCast != castMembers) {
+                    castMembers = refreshedCast
+                    chrome?.notifyCastDataUpdated()
+                }
                 chrome?.notifyPanelDataUpdated()
             }
             startPanelMoreFromIfNeeded()
@@ -11065,7 +11266,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         panelMoreFromJob = lifecycleScope.launch {
             val result = loadMoreFromCrew(
                 repository = tmdbRepository,
-                panelData = requestPanel
+                panelData = requestPanel,
+                onlyShowLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                    .browseFilter(this@MpvPlayerActivity),
+                hiddenTitleKeys = com.kennyb1201.kbstream.data.library.HiddenTitles
+                    .keys(this@MpvPlayerActivity)
             )
             if (requestPanel !== panelData || requestUrl != currentUrl ||
                 requestSeason != season || requestEpisode != episode
@@ -11124,6 +11329,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         private const val COMPLETION_THRESHOLD_RATIO = 0.95f
         private const val MIN_RESUME_POSITION_MS = 10_000L
         private const val SEEK_STEP_MS = 10_000L
+        private const val PERIODIC_SAVE_INTERVAL_MS = 5_000L
 
         /**
          * How many 1 Hz ticks may re-read an incomplete chapter list (F6).

@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AudioDefaults
 import kotlin.math.pow
 
@@ -120,6 +122,27 @@ internal object PlayerAudioTuning {
         level == 0 -> "Off"
         else -> "$level of $DIALOGUE_MAX"
     }
+
+    /** Localized form of [dialogueLevelText] for the player panels. */
+    fun dialogueLevelText(context: Context, level: Int): String = when {
+        level < 0 -> context.getString(R.string.player_global)
+        level == 0 -> context.getString(R.string.player_toggle_off)
+        else -> context.getString(R.string.player_dialogue_level_of, level, DIALOGUE_MAX)
+    }
+
+    /** Localized downmix pills for the player panels. */
+    fun downmixOptions(context: Context): List<Pair<String, Int>> =
+        listOf(
+            context.getString(R.string.player_buffer_auto) to DOWNMIX_AUTO,
+            context.getString(R.string.player_downmix_stereo) to DOWNMIX_STEREO,
+            "5.1" to DOWNMIX_SURROUND
+        )
+
+    /** Localized volume-boost pills for the player panels. */
+    fun volumeOptions(context: Context): List<Pair<String, Int>> =
+        VOLUME_OPTIONS.map { (label, db) ->
+            (if (db == 0) context.getString(R.string.player_toggle_off) else label) to db
+        }
 
     /**
      * The level one press of a stepper's pad lands on.

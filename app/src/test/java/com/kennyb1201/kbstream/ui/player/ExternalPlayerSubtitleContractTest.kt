@@ -115,8 +115,14 @@ class ExternalPlayerSubtitleContractTest {
                 resolve.contains("SubtitleModeRules.ON")
         )
         assertTrue(
-            "the addon pick is the SAME first-language-match expression the in-app controller uses",
-            resolve.contains("firstOrNull { addonSubtitleMatchesLanguage(it.lang, preferred) }")
+            "G5: matching addon offers are ranked best-first by the shared rule",
+            resolve.contains("AutoSubtitleRules.rankAddonOffers(offers, preferred)")
+        )
+        assertTrue(
+            "G5: a failed offer falls through to the next ranked candidate, not straight out",
+            resolve.contains("for (offer in candidates)") &&
+                resolve.indexOf("downloadAddonSubtitle(offer.url)") in
+                resolve.indexOf("for (offer in candidates)")..resolve.indexOf("resolveOpenSubtitlesHandoffSubtitle(")
         )
         assertFalse(
             "never fall back to another language: a stated preference is a requirement",

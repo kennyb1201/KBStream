@@ -64,10 +64,12 @@ internal class SleepTimerSection(
         val column = (panel as? ViewGroup)?.getChildAt(0) as? LinearLayout ?: return
         this.column = column
 
-        column.addView(ui.header("SLEEP TIMER", topMarginDp = 16))
+        column.addView(
+            ui.header(activity.getString(R.string.player_sleep_timer), topMarginDp = 16)
+        )
         column.addView(
             ui.label(
-                "Playback stops on its own, so a binge cannot play on after you fall asleep.",
+                activity.getString(R.string.player_sleep_timer_desc),
                 topMarginDp = 0
             )
         )
@@ -90,7 +92,7 @@ internal class SleepTimerSection(
         rebuildRowsIfChanged()
         val state = SleepTimer.state.value
         pills.forEach { (view, option) -> ui.stylePill(view, state.marks(option)) }
-        val text = sleepTimerStatusText(state, System.currentTimeMillis())
+        val text = sleepTimerStatusText(activity, state, System.currentTimeMillis())
         if (text != lastCaption) {
             lastCaption = text
             caption?.text = text

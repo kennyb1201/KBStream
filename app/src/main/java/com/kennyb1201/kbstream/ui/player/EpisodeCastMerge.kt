@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 
@@ -66,3 +67,31 @@ internal fun episodeBandCast(
     episode: ResolvedEpisode?,
     regulars: List<PlayerCastMember>
 ): List<PlayerCastMember> = mergeEpisodeCast(episodeGuestCast(episode), regulars)
+
+/**
+ * A10: the cast band rebuilt from panel fill data (guests first, labeled).
+ * Returns [existing] byte-for-byte when the panel carries no cast so a warm
+ * launch is untouched.
+ */
+internal fun panelBandCast(
+    panel: PlayerPanelData,
+    existing: List<PlayerCastMember>
+): List<PlayerCastMember> {
+    val full = panel.fullCast
+    if (full.isEmpty()) return existing
+    val mapped = full.mapNotNull { member ->
+        val name = member.name.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        PlayerCastMember(
+            id = member.id,
+            name = name,
+            character = member.character,
+            profilePath = member.profilePath,
+            isGuest = member.isGuest
+        )
+    }
+    if (mapped.isEmpty()) return existing
+    val guests = mapped.filter { it.isGuest }
+    val regulars = mapped.filterNot { it.isGuest }
+        .ifEmpty { existing.filterNot { it.isGuest } }
+    return mergeEpisodeCast(guests, regulars)
+}

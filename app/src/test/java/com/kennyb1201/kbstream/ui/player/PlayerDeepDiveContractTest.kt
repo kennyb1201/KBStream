@@ -143,7 +143,7 @@ class PlayerDeepDiveContractTest {
             // the resolver 1_575 characters past the marker. Sized to the row, not
             // to the shortest version of it, and it still stops well short of the
             // next picker branch (PickerMode.AUDIO), which has no resolver in it.
-            val row = window(src, "isSelected = stream.url == currentUrl", 2_000)
+            val row = window(src, "isSelected = index == currentSourceIndex", 2_000)
             assertTrue(
                 "$who must not open a row with no URL of its own directly",
                 row.contains("stream.url.isNullOrBlank()")
@@ -382,7 +382,8 @@ class PlayerDeepDiveContractTest {
         val pinch = window(native, "override fun cycleAspect() {", 1_400)
         assertTrue(
             "a pinch does not raise the chrome, so the button's label is not the feedback",
-            pinch.contains("Aspect: \${ASPECT_MODES[next]}")
+            pinch.contains("R.string.player_toast_aspect") &&
+                pinch.contains("aspectModeLabel(this@NativePlayerActivity, next)")
         )
     }
 
@@ -399,8 +400,13 @@ class PlayerDeepDiveContractTest {
                 picker.contains("emptyPickerMessage(mode)")
             )
             val copy = functionBody(src, "private fun emptyPickerMessage(mode: PickerMode): String =")
-            listOf("no audio tracks", "No other sources", "No subtitles").forEach { phrase ->
-                assertTrue("$who must name the empty state: $phrase", copy.contains(phrase))
+            listOf(
+                "R.string.player_picker_empty_source",
+                "R.string.player_picker_empty_audio",
+                "R.string.player_picker_empty_subtitle",
+                "R.string.player_picker_empty_speed"
+            ).forEach { ref ->
+                assertTrue("$who must name the empty state: $ref", copy.contains(ref))
             }
         }
     }

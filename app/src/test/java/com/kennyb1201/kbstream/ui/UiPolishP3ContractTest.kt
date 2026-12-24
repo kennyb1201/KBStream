@@ -324,7 +324,9 @@ class UiPolishP3ContractTest {
         val mpv = source(MPV_SETTINGS)
         assertTrue(
             "16, like every other section header in both player panels",
-            mpv.contains("ui.header(\"VIDEO\", topMarginDp = 16)")
+            mpv.contains(
+                "ui.header(activity.getString(R.string.player_info_video), topMarginDp = 16)"
+            )
         )
         assertFalse("and not the 14 it was", mpv.contains("topMarginDp = 14"))
     }

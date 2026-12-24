@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.player
 
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.data.tmdb.EpisodeCrewCredit
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
@@ -37,7 +38,8 @@ data class PlayerPanelCast(
     val name: String,
     val character: String? = null,
     val profilePath: String? = null,
-    val count: Int? = null
+    val count: Int? = null,
+    val isGuest: Boolean = false
 )
 
 /** One non-spoiler review row. */
@@ -182,7 +184,6 @@ data class PlayerPanelData(
     val recommendations: List<PlayerPanelRecommendation> = emptyList(),
     val collectionParts: List<PlayerPanelRecommendation> = emptyList(),
     val stills: List<String> = emptyList(),
-    val episodesLeftThisSeason: Int? = null,
     /** Runtime-only More From band, filled after READY; never in launch JSON. */
     val moreFrom: List<PlayerPanelRecommendation> = emptyList()
 ) {
@@ -280,6 +281,7 @@ data class PlayerPanelData(
                         c.character?.let { put("character", it) }
                         c.profilePath?.let { put("profilePath", it) }
                         c.count?.let { put("count", it) }
+                        if (c.isGuest) put("isGuest", true)
                     })
                 }
             })
@@ -311,7 +313,6 @@ data class PlayerPanelData(
         if (recommendations.isNotEmpty()) o.put("recommendations", recsJson(recommendations))
         if (collectionParts.isNotEmpty()) o.put("collectionParts", recsJson(collectionParts))
         if (stills.isNotEmpty()) o.put("stills", JSONArray(stills))
-        episodesLeftThisSeason?.let { o.put("episodesLeftThisSeason", it) }
         return o.toString()
     }
 
@@ -403,7 +404,8 @@ data class PlayerPanelData(
                             name = name,
                             character = c.optString("character", "").ifBlank { null },
                             profilePath = c.optString("profilePath", "").ifBlank { null },
-                            count = if (c.has("count")) c.optInt("count").takeIf { it > 1 } else null
+                            count = if (c.has("count")) c.optInt("count").takeIf { it > 1 } else null,
+                            isGuest = c.optBoolean("isGuest", false)
                         )
                     }
                 }
@@ -514,12 +516,7 @@ data class PlayerPanelData(
                     facts = facts?.takeIf { it.hasAny },
                     recommendations = recs(o.optJSONArray("recommendations")),
                     collectionParts = recs(o.optJSONArray("collectionParts")),
-                    stills = strings("stills"),
-                    episodesLeftThisSeason = if (o.has("episodesLeftThisSeason")) {
-                        o.optInt("episodesLeftThisSeason")
-                    } else {
-                        null
-                    }
+                    stills = strings("stills")
                 )
             } catch (_: Exception) {
                 null
@@ -581,6 +578,29 @@ private val PANEL_CREW_JOB_ORDER = listOf(
     "Composer"
 )
 
+/** Player A9: TMDB's full writing family canonicalizes to Writer upstream. */
+private val WRITER_FAMILY_JOBS = setOf(
+    "writer",
+    "screenplay",
+    "story",
+    "screenstory",
+    "teleplay",
+    "story by",
+    "screenplay by",
+    "written by"
+)
+
+internal fun isWriterFamilyJob(raw: String?): Boolean =
+    raw?.trim()?.lowercase(Locale.US)?.let { it in WRITER_FAMILY_JOBS } == true
+
+/** Maps a raw TMDB job to the panel's canonical crew job; Director stays exact. */
+internal fun canonicalPanelCrewJob(raw: String?): String? {
+    val job = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    if (job.equals("Director", ignoreCase = true)) return "Director"
+    if (isWriterFamilyJob(job)) return "Writer"
+    return PANEL_CREW_JOB_ORDER.firstOrNull { it.equals(job, ignoreCase = true) } ?: job
+}
+
 private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
     data class Acc(
         var name: String,
@@ -591,7 +611,8 @@ private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
     val people = LinkedHashMap<Int, Acc>()
     crew.forEachIndexed { index, member ->
         val job = member.job?.trim() ?: return@forEachIndexed
-        val canonical = PANEL_CREW_JOB_ORDER.firstOrNull { it.equals(job, ignoreCase = true) }
+        val canonical = canonicalPanelCrewJob(job)
+            ?.takeIf { it in PANEL_CREW_JOB_ORDER }
             ?: return@forEachIndexed
         val existing = people[member.id]
         if (existing == null) {
@@ -621,10 +642,9 @@ private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
 }
 
 private fun episodeCrew(credit: EpisodeCrewCredit): PlayerPanelCrew {
-    val known = PANEL_CREW_JOB_ORDER.filter { canonical ->
-        credit.jobs.any { it.trim().equals(canonical, ignoreCase = true) }
-    }
-    val unknown = credit.jobs.map { it.trim() }.filter { job ->
+    val canonicalJobs = credit.jobs.mapNotNull { canonicalPanelCrewJob(it) }.distinct()
+    val known = PANEL_CREW_JOB_ORDER.filter { canonical -> canonical in canonicalJobs }
+    val unknown = canonicalJobs.filter { job ->
         job.isNotBlank() && PANEL_CREW_JOB_ORDER.none { it.equals(job, ignoreCase = true) }
     }
     return PlayerPanelCrew(
@@ -665,7 +685,11 @@ fun buildLaunchPanelJson(
     parentType: String?,
     season: Int?,
     episode: Int?,
-    kids: Boolean
+    kids: Boolean,
+    hideUnreleased: Boolean = false,
+    profileLanguage: String = "",
+    onlyShowLanguage: String? = null,
+    hiddenTitleKeys: Set<String> = emptySet()
 ): String = buildPlayerPanel(
     routeId = parentId,
     season = season,
@@ -676,6 +700,10 @@ fun buildLaunchPanelJson(
     kids = kids,
     nextSeasonEpisodes = EpisodePanelStore.season(parentId, season?.plus(1)),
     nextSeason = season?.plus(1),
+    hideUnreleased = hideUnreleased,
+    profileLanguage = profileLanguage,
+    onlyShowLanguage = onlyShowLanguage,
+    hiddenTitleKeys = hiddenTitleKeys,
     ratings = runCatching {
         val detail = EpisodePanelStore.detail(parentId)
         val type = if (parentType.equals("movie", ignoreCase = true)) "movie" else "show"
@@ -703,8 +731,9 @@ fun buildPlayerPanel(
     ratings: MdbListRatings? = null,
     collection: TmdbCollectionDetail? = null,
     hideUnreleased: Boolean = false,
-    profileLanguage: String = Locale.getDefault().language,
-    watchedEpisodes: Set<Int> = emptySet(),
+    profileLanguage: String = "",
+    onlyShowLanguage: String? = null,
+    hiddenTitleKeys: Set<String> = emptySet(),
     today: LocalDate = LocalDate.now()
 ): PlayerPanelData {
     val episodeRow = if (!isMovie) episode?.let { n -> episodes.firstOrNull { it.episodeNumber == n } } else null
@@ -775,7 +804,8 @@ fun buildPlayerPanel(
                             id = g.id,
                             name = g.name,
                             character = g.character?.trim()?.takeIf { it.isNotBlank() },
-                            profilePath = profileUrl(g.profilePath)
+                            profilePath = profileUrl(g.profilePath),
+                            isGuest = true
                         ),
                         1
                     )
@@ -786,7 +816,7 @@ fun buildPlayerPanel(
         val out = ArrayList<PlayerPanelCast>()
         counts.values.forEach { acc ->
             if (out.size >= MAX_PANEL_CAST_TILES) return@forEach
-            out += acc.member.copy(count = acc.count.takeIf { it > 1 })
+                                out += acc.member.copy(count = acc.count.takeIf { it > 1 }, isGuest = true)
         }
         regulars.forEach { c ->
             if (out.size >= MAX_PANEL_CAST_TILES) return@forEach
@@ -860,7 +890,10 @@ fun buildPlayerPanel(
             }
         }
     }
-    val reviewRows = detail?.reviews?.results.orEmpty()
+    val reviewRows = if (kids) {
+        emptyList()
+    } else {
+        detail?.reviews?.results.orEmpty()
         .filter { !it.spoiler && it.content.isNotBlank() }
         .map { r ->
             PlayerPanelReview(
@@ -871,13 +904,17 @@ fun buildPlayerPanel(
         }
         .filter { it.content.isNotBlank() }
         .take(3)
+    }
     val review = reviewRows.firstOrNull()
     val keywords = if (kids) {
         emptyList()
     } else {
         detail?.keywords?.list().orEmpty().map { it.name.trim() }.filter { it.isNotBlank() }.distinct().take(12)
     }
-    val videos = detail?.videos?.results.orEmpty()
+    val videos = if (kids) {
+        emptyList()
+    } else {
+        detail?.videos?.results.orEmpty()
         .filter { it.site.equals("YouTube", ignoreCase = true) && it.key.isNotBlank() }
         .distinctBy { it.key }
         .sortedBy { video ->
@@ -891,6 +928,7 @@ fun buildPlayerPanel(
         }
         .take(6)
         .map { PlayerPanelVideo(key = it.key, name = it.name.orEmpty(), type = it.type, site = it.site) }
+    }
     val title = if (isMovie) detail?.title ?: detail?.name else episodeRow?.name
     val overview = if (isMovie) detail?.overview else episodeRow?.overview
     val airDate = if (isMovie) detail?.releaseDate else episodeRow?.airDate
@@ -904,7 +942,14 @@ fun buildPlayerPanel(
         val parentIsUnscripted = detail?.genres.orEmpty().any { it.id in setOf(10763, 10764, 10766, 10767) }
         detail?.recommendations?.results.orEmpty()
             .filter { keepRecommendedGenre(it.genreIds, parentIsUnscripted) }
+            .filter { onlyShowLanguage.isNullOrBlank() || it.originalLanguage.equals(onlyShowLanguage, ignoreCase = true) }
             .filterNot { hideUnreleased && (isFutureDate(it.releaseDate, today) || isFutureDate(it.firstAirDate, today)) }
+            .filterNot { item ->
+                val name = item.title ?: item.name
+                val type = if (item.title != null) "movie" else "series"
+                hiddenTitleKeys.isNotEmpty() &&
+                    HiddenTitles.hides(hiddenTitleKeys, type, name, yearOf(item.releaseDate ?: item.firstAirDate), "tmdb:${item.id}")
+            }
             .mapNotNull { item ->
                 val name = (item.title ?: item.name)?.trim()?.takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null
@@ -925,7 +970,13 @@ fun buildPlayerPanel(
         emptyList()
     } else {
         collection.parts
+            .filter { onlyShowLanguage.isNullOrBlank() || it.originalLanguage.equals(onlyShowLanguage, ignoreCase = true) }
             .filterNot { hideUnreleased && isFutureDate(it.releaseDate, today) }
+            .filterNot { part ->
+                val name = part.title ?: part.name
+                hiddenTitleKeys.isNotEmpty() &&
+                    HiddenTitles.hides(hiddenTitleKeys, "movie", name, yearOf(part.releaseDate), "tmdb:${part.id}")
+            }
             .mapNotNull { part ->
                 val name = (part.title ?: part.name)?.trim()?.takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null
@@ -986,11 +1037,6 @@ fun buildPlayerPanel(
             nextAirDate = nextEpisode?.airDate
         ).takeIf { it.hasAny }
     }
-    val episodesLeft = if (!isMovie && watchedEpisodes.isNotEmpty()) {
-        episodes.count { it.episodeNumber !in watchedEpisodes }.takeIf { it > 0 }
-    } else {
-        null
-    }
     return PlayerPanelData(
         isMovie = isMovie,
         imdbId = routeId?.takeIf { it.startsWith("tt") },
@@ -1037,7 +1083,6 @@ fun buildPlayerPanel(
         facts = facts,
         recommendations = recommendations,
         collectionParts = collectionParts,
-        stills = stills,
-        episodesLeftThisSeason = episodesLeft
+        stills = stills
     )
 }

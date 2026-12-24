@@ -350,4 +350,39 @@ class SleepTimerRulesTest {
         assertNull(SleepTimer.state.value.deadlineMs)
         assertFalse(SleepTimer.state.value.isArmed)
     }
+
+    // ── A5: session/profile scope ────────────────────────────────────────────
+
+    @Test
+    fun `the timer records the profile that armed it`() {
+        SleepTimer.select(
+            SleepTimerOption("30 min", SleepTimerMode.MINUTES, 30),
+            nowMs = 0L,
+            profileId = "adult"
+        )
+        assertEquals("adult", SleepTimer.state.value.profileId)
+    }
+
+    @Test
+    fun `switching to another profile drops the armed timer`() {
+        SleepTimer.select(
+            SleepTimerOption("30 min", SleepTimerMode.MINUTES, 30),
+            nowMs = 0L,
+            profileId = "adult"
+        )
+        SleepTimer.clearIfProfileChanged("kids")
+        assertFalse("a kids session must not inherit an adult countdown", SleepTimer.state.value.isArmed)
+    }
+
+    @Test
+    fun `the same profile and an engine switch keep the armed timer`() {
+        SleepTimer.select(
+            SleepTimerOption("45 min", SleepTimerMode.MINUTES, 45),
+            nowMs = 0L,
+            profileId = "adult"
+        )
+        SleepTimer.clearIfProfileChanged("adult")
+        assertTrue(SleepTimer.state.value.isArmed)
+        assertEquals(SleepTimerMode.MINUTES, SleepTimer.state.value.mode)
+    }
 }

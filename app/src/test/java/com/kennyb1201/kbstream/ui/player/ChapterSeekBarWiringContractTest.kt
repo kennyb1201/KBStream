@@ -327,7 +327,7 @@ class ChapterSeekBarWiringContractTest {
     fun `both engines share one strip, and its label names no engine`() {
         val row = layout("layout/player_chapter_row.xml")
         assertTrue("the strip is one row, shared", row.contains("@+id/chapter_now"))
-        assertTrue("its label is the plain word", row.contains("android:text=\"CHAPTERS\""))
+        assertTrue("its label is the plain word", row.contains("android:text=\"@string/panel_chapters\""))
         assertFalse(
             "and no engine's name is on screen (the header comment may still say which engine reads what)",
             Regex("android:text=\"[^\"]*MPV").containsMatchIn(row)

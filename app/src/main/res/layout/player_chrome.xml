@@ -112,7 +112,7 @@
                         android:layout_marginTop="8dp"
                         android:layout_marginBottom="6dp"
                         android:adjustViewBounds="true"
-                        android:contentDescription="Clear logo"
+                        android:contentDescription="@string/player_clear_logo"
                         android:scaleType="fitCenter"
                         android:visibility="gone"
                         app:layout_constraintBottom_toBottomOf="parent"
@@ -210,7 +210,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="CAST"
+                android:text="@string/player_cast"
                 android:textColor="@color/kb_accent"
                 android:textSize="10sp" />
 
@@ -285,7 +285,7 @@
                         android:gravity="center_vertical|start"
                         android:fontFamily="@font/inter_medium"
                         android:maxLines="1"
-                        android:text="00:00"
+                        android:text="@string/player_time_zero"
                         android:textColor="@color/kb_text_hi"
                         android:textSize="12sp" />
 
@@ -317,7 +317,7 @@
                         android:gravity="center_vertical|end"
                         android:fontFamily="@font/inter_medium"
                         android:maxLines="1"
-                        android:text="--:--"
+                        android:text="@string/player_time_placeholder"
                         android:textColor="@color/kb_text_hi"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -344,6 +344,17 @@
                  (spec 2026-11-12): picking an episode mid-play is the common
                  action, Source is the "this stream is wrong" one, and subtitles
                  are the more-touched of the two tracks. -->
+            <!-- A portrait phone is only 360dp wide and twelve 48dp touch
+                 targets cannot fit in it (spec E1). The bar keeps its exact
+                 single-row order and splits only when the window has the room:
+                 on a narrow window it scrolls sideways and focus brings the
+                 focused button into view. -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fillViewport="true"
+                android:overScrollMode="never"
+                android:scrollbars="none">
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -371,7 +382,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Play/Pause"
+                    android:contentDescription="@string/player_play_pause"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -386,7 +397,7 @@
                     android:layout_height="48dp"
                     android:layout_marginStart="10dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Next episode"
+                    android:contentDescription="@string/player_next_episode"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -431,7 +442,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Episodes"
+                    android:contentDescription="@string/player_episodes"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -447,7 +458,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Change source"
+                    android:contentDescription="@string/player_change_source"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -464,7 +475,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Subtitles"
+                    android:contentDescription="@string/player_subtitles"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -479,7 +490,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Audio track"
+                    android:contentDescription="@string/player_audio_track"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -494,13 +505,13 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Playback speed"
+                    android:contentDescription="@string/player_playback_speed"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:fontFamily="@font/inter_medium"
                     android:gravity="center"
                     android:nextFocusUp="@id/chrome_seekbar"
-                    android:text="1x"
+                    android:text="@string/player_speed_value"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="14sp" />
 
@@ -511,13 +522,13 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Aspect ratio"
+                    android:contentDescription="@string/player_aspect_ratio"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:fontFamily="@font/inter_medium"
                     android:gravity="center"
                     android:nextFocusUp="@id/chrome_seekbar"
-                    android:text="Fit"
+                    android:text="@string/player_aspect_fit"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="12sp" />
 
@@ -528,7 +539,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Switch player"
+                    android:contentDescription="@string/player_switch_player"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -544,7 +555,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Play in another app"
+                    android:contentDescription="@string/player_play_in_another_app"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -560,7 +571,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Stream info"
+                    android:contentDescription="@string/player_stream_info"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -574,7 +585,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:background="@drawable/mpv_control_bg"
-                    android:contentDescription="Playback settings"
+                    android:contentDescription="@string/player_playback_settings"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:nextFocusUp="@id/chrome_seekbar"
@@ -582,6 +593,7 @@
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_player_settings" />
             </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
     </LinearLayout>
 
@@ -611,6 +623,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="start|bottom"
+        android:accessibilityLiveRegion="polite"
         android:layout_marginStart="48dp"
         android:layout_marginBottom="96dp"
         android:background="@drawable/button_accent_bg"

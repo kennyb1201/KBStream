@@ -28,7 +28,7 @@
         android:id="@+id/live_osd_logo"
         android:layout_width="64dp"
         android:layout_height="64dp"
-        android:contentDescription="Channel logo"
+        android:contentDescription="@string/player_channel_logo"
         android:scaleType="fitCenter"
         android:visibility="gone" />
 
@@ -73,7 +73,7 @@
                 android:shadowDx="0"
                 android:shadowDy="1"
                 android:shadowRadius="4"
-                android:text="Now"
+                android:text="@string/player_live_now"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp"
                 android:visibility="gone" />

@@ -18,7 +18,7 @@
     <TextView
         android:id="@+id/btn_channel_up"
         android:layout_width="64dp"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:layout_marginEnd="10dp"
         android:background="@drawable/mpv_control_bg"
         android:focusable="true"
@@ -26,7 +26,7 @@
         android:fontFamily="@font/inter_semibold"
         android:nextFocusUp="@id/chrome_seekbar"
         android:gravity="center"
-        android:text="CH ▲"
+        android:text="@string/player_channel_up"
         android:textColor="@color/kb_text_hi"
         android:textSize="15sp"
         android:visibility="gone" />
@@ -34,7 +34,7 @@
     <TextView
         android:id="@+id/btn_channel_down"
         android:layout_width="64dp"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:layout_marginEnd="10dp"
         android:background="@drawable/mpv_control_bg"
         android:focusable="true"
@@ -42,7 +42,7 @@
         android:fontFamily="@font/inter_semibold"
         android:nextFocusUp="@id/chrome_seekbar"
         android:gravity="center"
-        android:text="CH ▼"
+        android:text="@string/player_channel_down"
         android:textColor="@color/kb_text_hi"
         android:textSize="15sp"
         android:visibility="gone" />
@@ -53,16 +53,16 @@
     <TextView
         android:id="@+id/btn_guide"
         android:layout_width="64dp"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:layout_marginEnd="10dp"
         android:background="@drawable/mpv_control_bg"
-        android:contentDescription="Channel guide"
+        android:contentDescription="@string/player_channel_guide"
         android:focusable="true"
         android:focusableInTouchMode="true"
         android:fontFamily="@font/inter_semibold"
         android:gravity="center"
         android:nextFocusUp="@id/chrome_seekbar"
-        android:text="GUIDE"
+        android:text="@string/player_guide"
         android:textColor="@color/kb_text_hi"
         android:textSize="13sp"
         android:visibility="gone" />

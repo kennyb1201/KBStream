@@ -1918,6 +1918,19 @@ internal fun audioTrackLabel(format: Format): String {
     val parts = mutableListOf<String>()
     format.language?.uppercase()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
 
+    // E6: two tracks in the same language and layout (an ordinary 5.1 mix and
+    // a commentary or audio-description 5.1 mix) must look different. Media3
+    // carries the role in roleFlags and any authored name in label.
+    val roles = mutableListOf<String>()
+    val flags = format.roleFlags
+    if (flags and C.ROLE_FLAG_COMMENTARY != 0) roles.add("COMMENTARY")
+    if (flags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0) roles.add("DESCRIPTIVE")
+    if (flags and C.ROLE_FLAG_CAPTION != 0) roles.add("SDH")
+    format.label?.trim()?.takeIf { it.isNotBlank() }?.let { label ->
+        if (roles.none { it.equals(label, ignoreCase = true) }) roles.add(label)
+    }
+    parts.addAll(roles)
+
     val codec = normalizeCodec(format.codecs?.takeIf { it.isNotBlank() } ?: format.sampleMimeType)
     if (codec != "—") parts.add(codec.uppercase())
 

@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -80,5 +81,39 @@ class AutoSubtitleRulesTest {
     @Test
     fun `an empty result set yields nothing`() {
         assertNull(AutoSubtitleRules.pick(emptyList(), "en"))
+    }
+
+    @Test
+    fun `addon offers rank exact language and regular tracks before forced or foreign ones`() {
+        val offers = listOf(
+            SubtitleEntry(url = "https://a.test/es.srt", lang = "es", label = "Spanish"),
+            SubtitleEntry(url = "https://a.test/en-forced.srt", lang = "en", label = "English forced"),
+            SubtitleEntry(url = "https://a.test/en-us.srt", lang = "en-US", label = "English"),
+            SubtitleEntry(url = "https://a.test/en.srt", lang = "en", label = "English")
+        )
+        val ranked = AutoSubtitleRules.rankAddonOffers(offers, "en")
+        assertEquals(
+            "exact language regular track leads, then regional, then forced; foreign language is excluded",
+            listOf("https://a.test/en.srt", "https://a.test/en-us.srt", "https://a.test/en-forced.srt"),
+            ranked.map { it.url }
+        )
+    }
+
+    @Test
+    fun `addon offers with no matching language return empty so no foreign track is tried`() {
+        val offers = listOf(SubtitleEntry(url = "https://a.test/es.srt", lang = "es", label = "Spanish"))
+        assertEquals(emptyList<SubtitleEntry>(), AutoSubtitleRules.rankAddonOffers(offers, "en"))
+    }
+
+    @Test
+    fun `addon offers prefer SDH over commentary and machine translation within the language`() {
+        val offers = listOf(
+            SubtitleEntry(url = "https://a.test/commentary.srt", lang = "en", label = "English commentary"),
+            SubtitleEntry(url = "https://a.test/sdh.srt", lang = "en", label = "English SDH"),
+            SubtitleEntry(url = "https://a.test/mt.srt", lang = "en", label = "English machine translated")
+        )
+        val ranked = AutoSubtitleRules.rankAddonOffers(offers, "en")
+        assertEquals("https://a.test/sdh.srt", ranked.first().url)
+        assertEquals("https://a.test/mt.srt", ranked.last().url)
     }
 }

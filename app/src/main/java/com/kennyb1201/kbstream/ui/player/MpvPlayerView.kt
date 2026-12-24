@@ -136,6 +136,11 @@ class MpvPlayerView @JvmOverloads constructor(
         val label: String
             get() = listOfNotNull(
                 language?.uppercase()?.takeIf { it.isNotBlank() },
+                // E6: an audio track's own title names its role ("Commentary",
+                // "Audio Description") so two same-language same-layout tracks
+                // differ. Subtitle rows add their kind separately below, so
+                // they keep the old shape.
+                if (type == "audio") title?.trim()?.takeIf { it.isNotBlank() } else null,
                 codec?.uppercase()?.takeIf { it.isNotBlank() },
                 channels?.takeIf { it > 0 }?.let { "${it}ch" }
             ).joinToString(" • ").ifBlank { title ?: "Track #$id" }

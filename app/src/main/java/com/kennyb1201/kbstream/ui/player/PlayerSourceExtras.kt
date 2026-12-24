@@ -169,13 +169,10 @@ internal fun parseSourceAddonsJson(raw: String?): List<String?> {
 /**
  * The playback speed an engine handoff carries.
  *
- * Speed is a session setting, not a per-title one (PlayerTitlePrefs deliberately
- * does not carry it), so before this extra existed a switch between engines
- * put the new session back at 1x - the viewer's 1.5x silently ended at the
- * handoff, with no cue beyond the video suddenly being the right length.
- *
- * A launch without the extra is a fresh start and keeps 1x: the reader is a
- * `takeIf { it > 0f }` onto the engine's own default.
+ * Speed is profile-scoped (G1) and normally restores from AppPreferences;
+ * this extra carries the exact session speed across an engine hand-off, so a
+ * switch cannot land on a stale value. A launch without the extra restores the
+ * profile's speed: the reader is a `takeIf { it > 0f }` fallback.
  */
 internal const val EXTRA_PLAYBACK_SPEED = "playback_speed"
 

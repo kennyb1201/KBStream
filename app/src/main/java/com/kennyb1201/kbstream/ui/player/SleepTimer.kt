@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,7 +51,9 @@ internal data class SleepTimerOption(
 internal data class SleepTimerState(
     val mode: SleepTimerMode = SleepTimerMode.OFF,
     val deadlineMs: Long? = null,
-    val label: String = ""
+    val label: String = "",
+    /** A5: the profile whose session armed this timer; null on legacy/test states. */
+    val profileId: String? = null
 ) {
     val isArmed: Boolean get() = mode != SleepTimerMode.OFF
 
@@ -133,6 +138,47 @@ internal fun sleepTimerOptions(
         endings
 }
 
+/** Localized rows for the player panels; [sleepTimerOptions] stays the English rule. */
+internal fun sleepTimerOptions(
+    context: Context,
+    isLive: Boolean,
+    isEpisode: Boolean,
+    hasProgramEnd: Boolean
+): List<SleepTimerOption> {
+    val endings = when {
+        isLive && hasProgramEnd ->
+            listOf(
+                SleepTimerOption(
+                    context.getString(R.string.player_sleep_end_program),
+                    SleepTimerMode.END_OF_PROGRAM
+                )
+            )
+
+        isLive -> emptyList()
+
+        else -> listOf(
+            SleepTimerOption(
+                context.getString(
+                    if (isEpisode) R.string.player_sleep_end_episode
+                    else R.string.player_sleep_end_movie
+                ),
+                SleepTimerMode.END_OF_EPISODE
+            )
+        )
+    }
+    return listOf(
+        SleepTimerOption(context.getString(R.string.player_sleep_off), SleepTimerMode.OFF)
+    ) +
+        SLEEP_TIMER_MINUTE_CHOICES.map {
+            SleepTimerOption(
+                context.getString(R.string.player_sleep_minutes, it),
+                SleepTimerMode.MINUTES,
+                it
+            )
+        } +
+        endings
+}
+
 /**
  * The countdown itself, rounded **up**: arming "30 min" must read "30 min" on
  * the next frame rather than dropping to 29 the moment it is pressed, and the
@@ -154,6 +200,40 @@ internal fun sleepTimerStatusText(state: SleepTimerState, nowMs: Long): String {
         "Stopping now"
     } else {
         "Sleeping in ${sleepCountdownText(remaining)}"
+    }
+}
+
+/** Localized countdown for the player UI. */
+internal fun sleepCountdownText(context: Context, remainingMs: Long): String = when {
+    remainingMs <= 0L -> context.getString(R.string.player_sleep_countdown_seconds, 0L)
+    remainingMs < 60_000L -> context.getString(
+        R.string.player_sleep_countdown_seconds,
+        (remainingMs / 1_000L).coerceAtLeast(1L)
+    )
+    else -> context.getString(
+        R.string.player_sleep_minutes,
+        (remainingMs + 59_999L) / 60_000L
+    )
+}
+
+/** Localized caption for the sleep timer section. */
+internal fun sleepTimerStatusText(
+    context: Context,
+    state: SleepTimerState,
+    nowMs: Long
+): String {
+    val off = context.getString(R.string.player_sleep_status_off)
+    if (!state.isArmed) return off
+    if (state.stopsAtEndOfItem) return context.getString(R.string.player_sleep_status_title)
+    val deadline = state.deadlineMs ?: return off
+    val remaining = deadline - nowMs
+    return if (remaining <= 0L) {
+        context.getString(R.string.player_sleep_status_now)
+    } else {
+        context.getString(
+            R.string.player_sleep_status_sleeping,
+            sleepCountdownText(context, remaining)
+        )
     }
 }
 
@@ -231,30 +311,49 @@ internal object SleepTimer {
      * offers that row when the guide has an end, so this is the case where the
      * guide data went away between drawing the row and pressing it.
      */
-    fun select(option: SleepTimerOption, nowMs: Long, programEndMs: Long? = null) {
+    fun select(
+        option: SleepTimerOption,
+        nowMs: Long,
+        programEndMs: Long? = null,
+        profileId: String? = null
+    ) {
         _state.value = when (option.mode) {
             SleepTimerMode.OFF -> SleepTimerState()
 
             SleepTimerMode.MINUTES -> SleepTimerState(
                 mode = option.mode,
                 deadlineMs = sleepDeadlineMs(nowMs, option.minutes),
-                label = option.label
+                label = option.label,
+                profileId = profileId
             )
 
             SleepTimerMode.END_OF_PROGRAM -> programEndMs?.let { end ->
                 SleepTimerState(
                     mode = option.mode,
                     deadlineMs = programSleepDeadlineMs(nowMs, end),
-                    label = option.label
+                    label = option.label,
+                    profileId = profileId
                 )
             } ?: SleepTimerState()
 
-            SleepTimerMode.END_OF_EPISODE -> SleepTimerState(mode = option.mode, label = option.label)
+            SleepTimerMode.END_OF_EPISODE -> SleepTimerState(
+                mode = option.mode,
+                label = option.label,
+                profileId = profileId
+            )
         }
     }
 
-    /** Disarms. Called when the timer fires and when the viewer picks Off. */
+    /** Disarms. Called when the timer fires, when the viewer picks Off, and on player exit. */
     fun cancel() {
         _state.value = SleepTimerState()
+    }
+
+    /** A5: drop an armed timer left by a different profile. */
+    fun clearIfProfileChanged(profileId: String?) {
+        val current = _state.value
+        if (!current.isArmed) return
+        val owner = current.profileId
+        if (owner != null && owner != profileId.orEmpty()) cancel()
     }
 }

@@ -72,7 +72,7 @@
             android:id="@+id/mpv_loading_backdrop"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Backdrop"
+            android:contentDescription="@string/detail_backdrop"
             android:scaleType="centerCrop" />
 
         <!-- The MPV engine's own copy of the splash slot: capped at the same
@@ -84,7 +84,7 @@
             android:layout_height="140dp"
             android:layout_gravity="center"
             android:adjustViewBounds="true"
-            android:contentDescription="Clear logo"
+            android:contentDescription="@string/player_clear_logo"
             android:maxWidth="420dp"
             android:scaleType="fitCenter"
             android:visibility="gone" />
@@ -133,6 +133,7 @@
         android:id="@+id/mpv_error"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:accessibilityLiveRegion="polite"
         android:background="@color/kb_void"
         android:gravity="center"
         android:orientation="vertical"
@@ -175,7 +176,7 @@
             android:fontFamily="@font/inter_semibold"
             android:paddingHorizontal="20dp"
             android:paddingVertical="10dp"
-            android:text="SWITCH PLAYER"
+            android:text="@string/player_switch_player"
             android:textColor="@color/kb_text_hi"
             android:textSize="16sp" />
 
@@ -197,7 +198,7 @@
             android:fontFamily="@font/inter_semibold"
             android:paddingHorizontal="20dp"
             android:paddingVertical="10dp"
-            android:text="RETRY"
+            android:text="@string/action_retry"
             android:textColor="@color/kb_text_hi"
             android:textSize="16sp" />
 
@@ -218,7 +219,7 @@
             android:fontFamily="@font/inter_semibold"
             android:paddingHorizontal="20dp"
             android:paddingVertical="10dp"
-            android:text="TRY NEXT SOURCE"
+            android:text="@string/player_try_next_source"
             android:textColor="@color/kb_void"
             android:textSize="16sp"
             android:visibility="gone" />
@@ -251,6 +252,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
+        android:accessibilityLiveRegion="polite"
         android:layout_marginTop="24dp"
         android:layout_marginEnd="48dp"
         android:layout_marginBottom="40dp"
@@ -264,7 +266,7 @@
             android:layout_width="150dp"
             android:layout_height="84dp"
             android:background="@color/kb_surface"
-            android:contentDescription="Next episode thumbnail"
+            android:contentDescription="@string/player_next_episode_thumb"
             android:scaleType="centerCrop" />
 
         <!-- The text column DEFINES the card's width here (see the panel
@@ -282,7 +284,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter_medium"
                 android:letterSpacing="0.18"
-                android:text="UP NEXT"
+                android:text="@string/player_up_next"
                 android:textColor="@color/kb_accent"
                 android:textSize="10sp" />
 
@@ -335,7 +337,7 @@
                     android:fontFamily="@font/inter_semibold"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="6dp"
-                    android:text="PLAY NEXT"
+                    android:text="@string/player_play_next"
                     android:textAllCaps="true"
                     android:textSize="11sp" />
 
@@ -349,7 +351,7 @@
                     android:fontFamily="@font/inter_semibold"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="6dp"
-                    android:text="EXIT"
+                    android:text="@string/app_exit"
                     android:textAllCaps="true"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -530,7 +532,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter_medium"
-                android:text="PLAYBACK SETTINGS"
+                android:text="@string/player_playback_settings"
                 android:textColor="@color/kb_accent"
                 android:textSize="16sp" />
         </LinearLayout>
@@ -583,7 +585,7 @@
                     android:layout_height="28dp"
                     android:layout_marginEnd="10dp"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Source addon icon"
+                    android:contentDescription="@string/player_info_source_icon"
                     android:visibility="gone" />
 
                 <TextView
@@ -592,7 +594,7 @@
                     android:layout_weight="1"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/inter_medium"
-                    android:text="STREAM INFO"
+                    android:text="@string/player_info_title"
                     android:textColor="@color/kb_accent"
                     android:textSize="16sp" />
             </LinearLayout>
@@ -632,7 +634,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="VIDEO"
+                android:text="@string/player_info_video"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -656,7 +658,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="PLAYBACK"
+                android:text="@string/player_info_playback"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -676,7 +678,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="AUDIO"
+                android:text="@string/player_info_audio"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -696,7 +698,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="SUBTITLE"
+                android:text="@string/player_info_subtitle"
                 android:textColor="@color/kb_accent"
                 android:textSize="12sp" />
 
@@ -716,7 +718,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter_medium"
-                android:text="Press OK or Back to close"
+                android:text="@string/player_info_close_hint"
                 android:textColor="@color/kb_text_lo"
                 android:textSize="11sp" />
         </LinearLayout>

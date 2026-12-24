@@ -44,11 +44,13 @@ internal object PickerEpisodeMarks {
         // clear must be recorded or the next season load would union the ✓
         // straight back. A mark lifts a fence left by an earlier clear. Done
         // before the write, so a concurrent load cannot slip between them.
+        val profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+            .activeProfileId(context.applicationContext).orEmpty()
         pairs.forEach { (season, numbers) ->
             if (row.marksWatched) {
-                episodes.notePickerMark(target.parentId, season, numbers)
+                episodes.notePickerMark(target.parentId, season, numbers, profileId)
             } else {
-                episodes.notePickerRemoval(target.parentId, season, numbers)
+                episodes.notePickerRemoval(target.parentId, season, numbers, profileId)
             }
         }
 

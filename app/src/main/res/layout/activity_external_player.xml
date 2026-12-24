@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="@font/inter_medium"
             android:letterSpacing="0.18"
-            android:text="PLAYING IN"
+            android:text="@string/player_playing_in"
             android:textColor="@color/kb_accent"
             android:textSize="13sp" />
 
@@ -118,7 +118,7 @@
                 android:fontFamily="@font/inter_semibold"
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
-                android:text="TRY AGAIN"
+                android:text="@string/action_try_again"
                 android:textColor="@color/kb_void"
                 android:textSize="15sp" />
 
@@ -133,7 +133,7 @@
                 android:fontFamily="@font/inter_semibold"
                 android:paddingHorizontal="20dp"
                 android:paddingVertical="10dp"
-                android:text="PLAY IN KBSTREAM"
+                android:text="@string/player_play_in_kbstream"
                 android:textColor="@color/kb_text_hi"
                 android:textSize="15sp" />
         </LinearLayout>
@@ -170,7 +170,7 @@
             android:layout_width="150dp"
             android:layout_height="84dp"
             android:background="@color/kb_surface"
-            android:contentDescription="Next episode thumbnail"
+            android:contentDescription="@string/player_next_episode_thumb"
             android:scaleType="centerCrop" />
 
         <LinearLayout
@@ -186,7 +186,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter_medium"
                 android:letterSpacing="0.18"
-                android:text="UP NEXT"
+                android:text="@string/player_up_next"
                 android:textColor="@color/kb_accent"
                 android:textSize="10sp" />
 
@@ -237,7 +237,7 @@
                     android:fontFamily="@font/inter_semibold"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="6dp"
-                    android:text="PLAY NEXT"
+                    android:text="@string/player_play_next"
                     android:textAllCaps="true"
                     android:textColor="@color/kb_void"
                     android:textSize="11sp" />
@@ -253,7 +253,7 @@
                     android:fontFamily="@font/inter_semibold"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="6dp"
-                    android:text="EXIT"
+                    android:text="@string/app_exit"
                     android:textAllCaps="true"
                     android:textColor="@color/kb_text_hi"
                     android:textSize="11sp" />

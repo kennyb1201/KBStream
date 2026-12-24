@@ -391,8 +391,8 @@ internal fun episodePeopleFor(
                 add(BlendPerson(credit.id, credit.name, BlendCreditRole.DIRECTOR))
             }
             if (credit.jobs.any {
-                    it.equals("Writer", ignoreCase = true) ||
-                        it.equals("Screenplay", ignoreCase = true)
+                    com.kennyb1201.kbstream.data.player.canonicalPanelCrewJob(it)
+                        .equals("Writer", ignoreCase = true)
                 }
             ) {
                 add(BlendPerson(credit.id, credit.name, BlendCreditRole.WRITER))
@@ -916,11 +916,16 @@ internal class BecauseYouWatchedUi(
         val backdropUrl: String?
     )
 
-    private val cards = mutableMapOf<Int, CardRefs>()
-    private val metaCache = mutableMapOf<Int, PickMeta>()
-    private val logoCache = mutableMapOf<Int, String>()
+    /** A8: BYW identity is mediaType+id everywhere, so same-id movie and series coexist. */
+    private data class BywKey(val id: Int, val mediaType: String)
+
+    private fun BywPick.key(): BywKey = BywKey(tmdbId, type.trim().lowercase(java.util.Locale.US))
+
+    private val cards = mutableMapOf<BywKey, CardRefs>()
+    private val metaCache = mutableMapOf<BywKey, PickMeta>()
+    private val logoCache = mutableMapOf<BywKey, String>()
     private val pills = mutableListOf<Pair<TextView, Boolean>>()
-    private var featured: Int? = null
+    private var featured: BywKey? = null
 
     // Retained pool and paging/hide state (spec Batch B/D).
     private var pendingPool: List<BywPick> = emptyList()
@@ -1052,7 +1057,7 @@ internal class BecauseYouWatchedUi(
      * handoff: the wordmark the per-pick fetch landed, or null when it landed
      * none (the strip then draws nothing, and so does the player's splash).
      */
-    fun clearLogoFor(pick: BywPick): String? = logoCache[pick.tmdbId]
+    fun clearLogoFor(pick: BywPick): String? = logoCache[pick.key()]
 
     /**
      * The backdrop the featured strip is showing for [pick], for the result
@@ -1065,7 +1070,7 @@ internal class BecauseYouWatchedUi(
      * one.
      */
     fun backdropFor(pick: BywPick): String? =
-        metaCache[pick.tmdbId]?.backdropUrl ?: pick.backdropUrl
+        metaCache[pick.key()]?.backdropUrl ?: pick.backdropUrl
 
     /**
      * Parks focus on the first pick in the credits row. The panel owns LEFT/RIGHT
@@ -1170,7 +1175,11 @@ internal class BecauseYouWatchedUi(
     private fun thumbView(up: Boolean): ImageView = ImageView(host).apply {
         tag = if (up) TAG_TASTE_LIKE else TAG_TASTE_DISLIKE
         id = View.generateViewId()
-        layoutParams = LinearLayout.LayoutParams(dp(36), dp(28)).apply {
+        val phone = !com.kennyb1201.kbstream.FormFactor.isTv
+        layoutParams = LinearLayout.LayoutParams(
+            if (phone) dp(48) else dp(36),
+            if (phone) dp(48) else dp(28)
+        ).apply {
             if (up) marginEnd = dp(8)
         }
         setPadding(dp(9), dp(5), dp(9), dp(5))
@@ -1295,7 +1304,7 @@ internal class BecauseYouWatchedUi(
     }
 
     private fun libraryTargetFor(pick: BywPick, imdbId: String?): LibraryAddTarget {
-        val rawImdb = imdbId ?: pick.imdbId ?: cards[pick.tmdbId]?.imdbId
+        val rawImdb = imdbId ?: pick.imdbId ?: cards[pick.key()]?.imdbId
         val imdb = rawImdb?.takeIf { it.isNotBlank() && !it.startsWith("tmdb:") }
         return LibraryAddTarget(
             mediaType = pick.type,
@@ -1420,6 +1429,7 @@ internal class BecauseYouWatchedUi(
             nextFocusUpId = likeThumb?.id ?: id
             nextFocusLeftId = id
             nextFocusRightId = id
+            ensurePhoneTouchTarget(this)
         }
         applyPill(pill, false, false)
         pill.setOnClickListener { onClick() }
@@ -1432,8 +1442,8 @@ internal class BecauseYouWatchedUi(
     }
 
     private fun hidePick(pick: BywPick, keepDetails: Boolean) {
-        val slot = currentPicks.indexOfFirst { it.tmdbId == pick.tmdbId }.coerceAtLeast(0)
-        val rawImdb = pick.imdbId ?: cards[pick.tmdbId]?.imdbId
+        val slot = currentPicks.indexOfFirst { it.key() == pick.key() }.coerceAtLeast(0)
+        val rawImdb = pick.imdbId ?: cards[pick.key()]?.imdbId
         val imdb = rawImdb?.takeIf { it.startsWith("tt") }
         val hostScope = scope()
         if (hostScope == null) {
@@ -1452,7 +1462,7 @@ internal class BecauseYouWatchedUi(
             }
         }
         if (pageIndex == 0) {
-            val at = firstPage.indexOfFirst { it.tmdbId == pick.tmdbId }
+                            val at = firstPage.indexOfFirst { it.key() == pick.key() }
             if (at >= 0) {
                 firstPage.removeAt(at)
                 if (poolAfterFirst.isNotEmpty()) {
@@ -1489,8 +1499,8 @@ internal class BecauseYouWatchedUi(
 
     private fun showActionMenu(pick: BywPick, anchor: View, returnFocus: View) {
         dismissActionMenu()
-        val focusDetails = returnFocus === cards[pick.tmdbId]?.detailsPill
-        val target = libraryTargetFor(pick, cards[pick.tmdbId]?.imdbId)
+        val focusDetails = returnFocus === cards[pick.key()]?.detailsPill
+        val target = libraryTargetFor(pick, cards[pick.key()]?.imdbId)
         val inList = runCatching { LibraryAdds.inMyList(host, target) }.getOrDefault(false)
         val density = host.resources.displayMetrics.density
         val screenWidth = host.resources.displayMetrics.widthPixels
@@ -2320,6 +2330,7 @@ internal class BecauseYouWatchedUi(
                 isFocusableInTouchMode = true
                 setPadding(dp(PILL_PADDING_DP), dp(4), dp(PILL_PADDING_DP), dp(4))
                 setTextColor(ContextCompat.getColor(host, R.color.kb_void))
+                ensurePhoneTouchTarget(this)
             }
             val details = TextView(host).apply {
                 text = host.getString(R.string.public_lists_details)
@@ -2329,6 +2340,7 @@ internal class BecauseYouWatchedUi(
                 isFocusableInTouchMode = true
                 setPadding(dp(PILL_PADDING_DP), dp(4), dp(PILL_PADDING_DP), dp(4))
                 setTextColor(ContextCompat.getColor(host, R.color.kb_text_hi))
+                ensurePhoneTouchTarget(this)
             }
             applyPill(play, true, false)
             applyPill(details, false, false)
@@ -2380,7 +2392,7 @@ internal class BecauseYouWatchedUi(
                 pick = pick,
                 imdbId = pick.imdbId
             )
-            cards[pick.tmdbId] = refs
+            cards[pick.key()] = refs
             // The card takes its width from the pair it carries, before anything
             // is laid out: the pair is the one child with no width of its own,
             // so it is the one a measure can squeeze (see [applyCardWidth]).
@@ -2478,8 +2490,8 @@ internal class BecauseYouWatchedUi(
         // Focus lands after the row is built: a replacement/hide page keeps the
         // same slot's PLAY or DETAILS pill, paging lands the first card's PLAY.
         row.post {
-            val target = picks.getOrNull(focusTargetIndex)?.let { cards[it.tmdbId] }
-                ?: picks.firstOrNull()?.let { cards[it.tmdbId] }
+            val target = picks.getOrNull(focusTargetIndex)?.let { cards[it.key()] }
+                ?: picks.firstOrNull()?.let { cards[it.key()] }
             target?.let { refs ->
                 val pill = if (focusTargetDetails) refs.detailsPill else refs.playPill
                 pill.requestFocus()
@@ -2510,7 +2522,7 @@ internal class BecauseYouWatchedUi(
                     val detail = answer.first
                     val imdb = answer.second
                     withContext(Dispatchers.Main) {
-                        val refs = cards[pick.tmdbId] ?: return@withContext
+                        val refs = cards[pick.key()] ?: return@withContext
                         imdb?.let {
                             refs.imdbId = it
                             updatePillDescriptions(refs)
@@ -2527,11 +2539,11 @@ internal class BecauseYouWatchedUi(
                                         ?.let { TmdbRepository.BACKDROP_BASE + it }
                             )
                             if (!logo.isNullOrBlank()) {
-                                logoCache[pick.tmdbId] = TmdbRepository.LOGO_BASE + logo
+                                logoCache[pick.key()] = TmdbRepository.LOGO_BASE + logo
                             }
-                            metaCache[pick.tmdbId] = meta
+                            metaCache[pick.key()] = meta
                             refs.metaView?.text = meta.cardLine.orEmpty()
-                            if (featured == pick.tmdbId) feature(pick)
+                            if (featured == pick.key()) feature(pick)
                         }
                     }
                 }
@@ -2541,7 +2553,7 @@ internal class BecauseYouWatchedUi(
 
     /** The imdb id PLAY / DETAILS hand back for a pick. */
     private fun imdbFor(pick: BywPick): String =
-        pick.imdbId ?: cards[pick.tmdbId]?.imdbId ?: "tmdb:${pick.tmdbId}"
+        pick.imdbId ?: cards[pick.key()]?.imdbId ?: "tmdb:${pick.tmdbId}"
 
     /**
      * PLAY for one card: hand the pick straight over, unresolved.
@@ -2565,7 +2577,7 @@ internal class BecauseYouWatchedUi(
      * resource is needed.
      */
     private fun feature(pick: BywPick) {
-        featured = pick.tmdbId
+        featured = pick.key()
         // The panel is: kicker, title, taste row, [featured strip], row scroll,
         // hint - the strip is inserted programmatically at its own index when
         // missing, one slot BELOW the thumbs row the header already carries.
@@ -2651,7 +2663,7 @@ internal class BecauseYouWatchedUi(
         // Metadata arrives with the same per-pick fetch as the logo, so the strip
         // shows what it has and fills in when the answer lands (feature is called
         // again for the still-focused card).
-        val fetched = metaCache[pick.tmdbId]
+        val fetched = metaCache[pick.key()]
         meta.text = fetched?.metaLine.orEmpty()
         meta.visibility =
             if (fetched?.metaLine.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -2661,7 +2673,7 @@ internal class BecauseYouWatchedUi(
         // Logo: from the per-pick logo pass if it landed already.
         // A clearlogo on transparency: 8888 (see [logoRequest]), never the 565
         // default - that is the decode that draws the wordmark as a block.
-        logoCache[pick.tmdbId]?.let { logo.load(logoRequest(logo.context, it)) }
+        logoCache[pick.key()]?.let { logo.load(logoRequest(logo.context, it)) }
             ?: run { logo.setImageDrawable(null) }
     }
 

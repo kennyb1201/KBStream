@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -131,6 +132,40 @@ internal fun nativeSubtitleTrackListed(formatId: String?): Boolean =
 internal fun mpvSubtitleTrackRows(tracks: List<MpvPlayerView.Track>): List<MpvPlayerView.Track> =
     tracks.filterNot { it.external }
 
+/**
+ * F5: one TalkBack sentence for a picker row: its name, badges/chips, and the
+ * episode fields when present. The row's selected state rides the view's own
+ * isSelected flag, which TalkBack appends to this description.
+ */
+internal fun pickerItemAccessibilityDescription(
+    item: PickerItem,
+    formattedRating: String? = null,
+    ratingLabel: String = PickerAdapter.RATING_PLATE_LABEL,
+    nowPlayingLabel: String = PickerAdapter.NOW_PLAYING_LABEL,
+    unavailableLabel: String = PickerAdapter.UNAVAILABLE_LABEL
+): String = buildList {
+    item.label.trim().takeIf { it.isNotEmpty() }?.let(::add)
+    item.badges.map { it.name.trim() }.filter { it.isNotEmpty() }.forEach(::add)
+    formattedRating?.trim()?.takeIf { it.isNotEmpty() }?.let { add("$ratingLabel $it") }
+    if (item.nowPlaying) add(nowPlayingLabel)
+    if (item.unavailable) add(unavailableLabel)
+    item.date?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+    item.description?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+}.joinToString(", ")
+
+/** Localized row sentence for the picker's merged TalkBack description. */
+internal fun pickerItemAccessibilityDescription(
+    context: Context,
+    item: PickerItem,
+    formattedRating: String? = null
+): String = pickerItemAccessibilityDescription(
+    item = item,
+    formattedRating = formattedRating,
+    ratingLabel = context.getString(R.string.player_picker_tmdb),
+    nowPlayingLabel = context.getString(R.string.player_picker_now_playing),
+    unavailableLabel = context.getString(R.string.player_picker_unavailable)
+)
+
 class PickerAdapter(
     private var items: List<PickerItem>
 ) : RecyclerView.Adapter<PickerAdapter.ViewHolder>() {
@@ -211,6 +246,9 @@ class PickerAdapter(
         // cannot keep a previous theme's drawable, then let the shared walk
         // paint the current accent ring, ripple and surfaces.
         holder.itemView.setBackgroundResource(R.drawable.picker_item_bg)
+        if (!com.kennyb1201.kbstream.FormFactor.isTv) {
+            holder.itemView.minimumHeight = (48f * context.resources.displayMetrics.density + 0.5f).toInt()
+        }
         // The watched mark rides the label: one row, one line, and the check
         // reads before the episode's own name rather than after it.
         holder.label.text = if (item.watched) "\u2713 ${item.label}" else item.label
@@ -256,7 +294,32 @@ class PickerAdapter(
         bindStill(holder, item)
         bindDate(holder.date, item.date)
         bindDescription(holder.description, item.description)
+        bindAccessibility(holder, item)
         retintPlayerChrome(holder.itemView, context)
+    }
+
+    /**
+     * F5: the row is ONE TalkBack stop. Its content description carries the
+     * source and its quality badges, while the badge chips and label are no
+     * longer separate stops. The row's selected state is announced by
+     * TalkBack from [PickerItem.isSelected] on the same node.
+     */
+    private fun bindAccessibility(holder: ViewHolder, item: PickerItem) {
+        val rating = item.rating?.let {
+            holder.itemView.context.getString(R.string.picker_rating_format, it)
+        }
+        holder.itemView.contentDescription = pickerItemAccessibilityDescription(
+            holder.itemView.context,
+            item,
+            rating
+        )
+        holder.itemView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        holder.label.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        holder.badges.importantForAccessibility =
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        holder.thumb.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        holder.date.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        holder.description.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     /**
@@ -318,7 +381,7 @@ class PickerAdapter(
         val context = row.context
         val density = context.resources.displayMetrics.density
         val chip = TextView(context).apply {
-            text = UNAVAILABLE_LABEL
+            text = context.getString(R.string.player_picker_unavailable)
             textSize = 11f
             setTextColor(ContextCompat.getColor(context, R.color.kb_text_lo))
             typeface = runCatching {
@@ -357,7 +420,7 @@ class PickerAdapter(
         val context = row.context
         val density = context.resources.displayMetrics.density
         val chip = TextView(context).apply {
-            text = NOW_PLAYING_LABEL
+            text = context.getString(R.string.player_picker_now_playing)
             textSize = 11f
             setTextColor(ContextCompat.getColor(context, R.color.kb_void))
             typeface = runCatching {
@@ -428,7 +491,7 @@ class PickerAdapter(
             val context = row.context
             val density = context.resources.displayMetrics.density
             val plate = TextView(context).apply {
-                text = RATING_PLATE_LABEL
+                text = context.getString(R.string.player_picker_tmdb)
                 textSize = RATING_PLATE_SIZE_SP
                 setTextColor(android.graphics.Color.BLACK)
                 typeface = runCatching {

@@ -391,13 +391,13 @@ class UiUniformityBatchFContractTest {
                 "before a duration exists, and a 00:00 default read as a zero-length " +
                 "title",
             chromeLayout.substring(chromeLayout.indexOf("@+id/chrome_duration")).take(600)
-                .contains("android:text=\"--:--\"")
+                .contains("android:text=\"@string/player_time_placeholder\"")
         )
         assertTrue(
             "while the position label beside it keeps a real 00:00 - a position of " +
                 "zero is a fact, not a missing value",
             chromeLayout.substring(chromeLayout.indexOf("@+id/chrome_position")).take(600)
-                .contains("android:text=\"00:00\"")
+                .contains("android:text=\"@string/player_time_zero\"")
         )
     }
 }

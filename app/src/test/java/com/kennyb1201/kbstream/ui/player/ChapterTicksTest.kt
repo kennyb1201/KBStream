@@ -46,6 +46,21 @@ class ChapterTicksTest {
     }
 
     @Test
+    fun `a mark in an RTL layout mirrors across the track`() {
+        // SeekBar mirrors its progress in RTL, so its chapter ticks must too
+        // (G8): a mark at 25% lands 75% across from the left edge.
+        val x = ChapterTicks.tickX(
+            2_500L, 10_000L, trackLeft = 10f, trackRight = 210f, rtl = true
+        )
+        assertEquals(160f, x!!, 0.001f)
+        assertEquals(
+            10f,
+            ChapterTicks.tickX(10_000L, 10_000L, 10f, 210f, rtl = true)!!,
+            0.001f
+        )
+    }
+
+    @Test
     fun `an unknown duration draws nothing`() {
         assertNull(ChapterTicks.tickX(1_000L, 0L, 0f, 100f))
         assertNull(ChapterTicks.tickX(1_000L, -1L, 0f, 100f))

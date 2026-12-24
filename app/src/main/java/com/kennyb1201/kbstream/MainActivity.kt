@@ -573,6 +573,11 @@ sealed class Screen {
         val cast: List<PlayerCastMember> = emptyList(),
         val startPositionMs: Long,
         /**
+         * B1: guide catch-up recording. Carries a VOD identity while the
+         * channel parent route is retained for artwork/history lookup.
+         */
+        val catchUp: Boolean = false,
+        /**
          * The launch explicitly asked for the beginning (Home's long-press
          * "Play from Beginning"). [startPositionMs] is 0 either way, so this
          * is what stops the player falling back to the saved history
@@ -5259,7 +5264,8 @@ fun AppRoot(
                             )
                         ),
                         streamHeaders = channel.headers,
-                        returnTo = Screen.Guide
+                        returnTo = Screen.Guide,
+                        catchUp = true
                     )
                 }
             )
@@ -5372,8 +5378,9 @@ fun AppRoot(
 
             // Keep only a few recent Detail view models (spec 2026-12-23, G1).
             val detailVmKey = "detail_${current.type}_${current.id}"
+            val application = context.applicationContext as? android.app.Application
             val detailVmOwner = remember(detailVmKey) {
-                DetailViewModelRetention.ownerFor(detailVmKey)
+                DetailViewModelRetention.ownerFor(detailVmKey, application)
             }
             CompositionLocalProvider(LocalViewModelStoreOwner provides detailVmOwner) {
             DetailScreen(
@@ -6411,7 +6418,8 @@ fun AppRoot(
 
                 // B1: live TV always uses ExoPlayer. Stored MPV/external
                 // preferences stay untouched and apply to VOD only.
-                val liveSession = current.parentType == "channel"
+                val liveSession = com.kennyb1201.kbstream.ui.player.PlaybackContentKind
+                    .isLive(current.parentType, current.catchUp)
                 val mpvPreferredForLaunch = current.drmLicenseUrl == null &&
                     PlayerEngine.prefersMpvForLaunch(
                         context = context,
@@ -6467,6 +6475,12 @@ fun AppRoot(
                     current.audioUrl?.let { putExtra("audio_url", it) }
                     putExtra("parent_id", current.parentId)
                     putExtra("parent_type", current.parentType)
+                    if (current.catchUp) {
+                        putExtra(
+                            com.kennyb1201.kbstream.ui.player.PlaybackContentKind.EXTRA_CATCH_UP,
+                            true
+                        )
+                    }
                     // The profile this session belongs to, pinned at launch: a
                     // profile switch during playback (PiP makes that routine)
                     // must not re-file this session's progress under the new
@@ -6575,7 +6589,14 @@ fun AppRoot(
                     val bandCast = episodeBandCast(storedEpisode, current.cast)
                     launchPayloads["panel_json"] = buildLaunchPanelJson(
                         current.parentId, current.parentType, current.season, current.episode,
-                        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null
+                        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null,
+                        hideUnreleased = com.kennyb1201.kbstream.data.settings.AppPreferences
+                            .getHomeRailHideUpcoming(context),
+                        profileLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                            .metadataLanguageTag(context),
+                        onlyShowLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+                            .browseFilter(context),
+                        hiddenTitleKeys = com.kennyb1201.kbstream.data.library.HiddenTitles.keys(context)
                     )
                     val castArray = JSONArray()
                     bandCast.forEach { member ->

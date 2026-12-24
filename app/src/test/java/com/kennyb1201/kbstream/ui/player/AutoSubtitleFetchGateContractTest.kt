@@ -163,7 +163,7 @@ class AutoSubtitleFetchGateContractTest {
         // "Subtitle loaded" line, so neither runs for a bad body.
         val mpvCheck = mpvManual.indexOf(gate)
         val mpvAttach = mpvManual.indexOf("applyDownloadedSubtitle(hit, uri)")
-        val mpvLoaded = mpvManual.indexOf("\"Subtitle loaded:")
+        val mpvLoaded = mpvManual.indexOf("R.string.player_toast_subtitle_loaded")
         assertTrue("mpv must gate before attaching", mpvCheck in 0 until mpvAttach)
         assertTrue("mpv must gate before claiming success", mpvCheck in 0 until mpvLoaded)
         val mpvReject = mpvManual.substring(mpvCheck, mpvAttach)
@@ -189,7 +189,7 @@ class AutoSubtitleFetchGateContractTest {
         // announcement has to come after the check.
         val mpvCheck = mpvAuto.indexOf(gate)
         val mpvAttach = mpvAuto.indexOf("applyDownloadedSubtitle(pick, uri)")
-        val mpvToast = mpvAuto.lastIndexOf("\"Subtitles: ")
+        val mpvToast = mpvAuto.lastIndexOf("R.string.player_toast_subtitles_named")
         assertTrue("mpv must gate before attaching", mpvCheck in 0 until mpvAttach)
         assertTrue("mpv must gate before announcing its own download", mpvCheck in 0 until mpvToast)
         val mpvReject = mpvAuto.substring(mpvCheck, mpvAttach)

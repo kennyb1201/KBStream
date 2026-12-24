@@ -62,7 +62,7 @@ internal object NextSourcePrewarm {
     ): Boolean {
         if (!enabled || alreadyWarmed) return false
         if (contentType.isNullOrBlank() || streamId.isNullOrBlank()) return false
-        return contentType != "channel"
+        return PlaybackContentKind.isVod(contentType)
     }
 
     /**

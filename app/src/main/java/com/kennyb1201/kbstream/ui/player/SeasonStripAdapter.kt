@@ -119,6 +119,7 @@ class SeasonStripAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.itemView.findViewById<TextView>(R.id.picker_season_chip)?.let { ensurePhoneTouchTarget(it) }
         val item = items[position]
         val chip = holder.chip
         // THE CHIP IS STYLED FROM THE ADAPTER'S STATE, NOT FROM `chip.isFocused`

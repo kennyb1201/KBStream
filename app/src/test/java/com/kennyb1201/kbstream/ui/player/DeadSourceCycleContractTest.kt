@@ -66,7 +66,7 @@ class DeadSourceCycleContractTest {
     fun `the walk skips an ended host before spending an attempt on it`() {
         val activity = source(MPV)
         val walk = activity
-            .substringAfter("private fun nextSourceOrNull(tab: String?): Stream? {")
+            .substringAfter("private fun nextSourceOrNull(tab: String?, downshiftFrom: Stream? = null): Stream? {")
             .substringBefore("/**\n     * Runs once per source")
         val skip = walk.indexOf("MpvHostTally.isEnded(mpvHostFails")
         val handOver = walk.indexOf("return stream")

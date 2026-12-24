@@ -123,7 +123,7 @@ class SourceSwitchSplashContractTest {
         // dive S-F2), so the pick is read from the row rather than from one
         // exact onClick line.
         val manual = readSource(NATIVE)
-            .substringAfter("isSelected = stream.url == currentUrl")
+            .substringAfter("isSelected = index == currentSourceIndex")
             .take(1_200)
         assertFalse(
             "a manual pick must not be marked automatic",

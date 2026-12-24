@@ -82,18 +82,20 @@ class PlayerMinorsContractTest {
     fun `the sleep suffix rides the clock when the estimate is hidden`() {
         assertTrue(
             "F1: the suffix is one shared function, because both writers paint the clock text",
-            chrome.contains("internal fun playerSleepSuffix(): String") &&
+            chrome.contains("internal fun playerSleepSuffix(context: Context): String") &&
                 chrome.contains("val sleep = SleepTimer.state.value")
         )
         assertTrue(
             "F1: the chrome's hidden branch still shows it, on the clock line",
             chrome.contains("clockView.text = DateFormats.now(formatter) + suffix") &&
-                chrome.contains("val suffix = playerSleepSuffix()")
+                chrome.contains("val suffix = playerSleepSuffix(root.context)")
         )
         assertTrue(
             "F1: and so does the activity's, which would otherwise wipe it a second later",
-            chrome.contains("playerSleepSuffix()") &&
-                exo.contains("playerClock.text = DateFormats.now(formatter) + playerSleepSuffix()")
+            chrome.contains("playerSleepSuffix(root.context)") &&
+                exo.contains(
+                    "playerClock.text = DateFormats.now(formatter) + playerSleepSuffix(this)"
+                )
         )
         assertTrue(
             "F1: while a known duration appends it to the ends line, as before",

@@ -104,6 +104,8 @@ internal object SeasonChipStyle {
             ?: Typeface.create(Typeface.DEFAULT, if (focused) Typeface.BOLD else Typeface.NORMAL)
 
     fun apply(chip: TextView, selected: Boolean, focused: Boolean) {
+        // TalkBack reads the platform selected state, not the fill (F1).
+        chip.isSelected = selected
         val context = chip.context
         val density = context.resources.displayMetrics.density
         val fill = fillFor(context, selected, focused)

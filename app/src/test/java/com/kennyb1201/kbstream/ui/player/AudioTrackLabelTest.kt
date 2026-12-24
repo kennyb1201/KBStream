@@ -2,6 +2,7 @@
 
 package com.kennyb1201.kbstream.ui.player
 
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -28,11 +29,15 @@ class AudioTrackLabelTest {
         mime: String? = "audio/eac3",
         codecs: String? = null,
         channels: Int = 6,
-        bitrate: Int = 640_000
+        bitrate: Int = 640_000,
+        label: String? = null,
+        roleFlags: Int = 0
     ) = Format.Builder()
         .setLanguage(language)
         .setSampleMimeType(mime)
         .setCodecs(codecs)
+        .setLabel(label)
+        .setRoleFlags(roleFlags)
         .setChannelCount(channels)
         // media3's builder has no setBitrate: Format.bitrate is the deprecated
         // alias of averageBitrate, which is what extractors fill in.
@@ -116,5 +121,41 @@ class AudioTrackLabelTest {
             "EN • AUDIO/X-CUSTOM • 2ch",
             audioTrackLabel(format(mime = "audio/x-custom", channels = 2, bitrate = 0))
         )
+    }
+
+    @Test
+    fun `a commentary or descriptive track is named by its role flags`() {
+        val commentary = format(roleFlags = C.ROLE_FLAG_COMMENTARY)
+        val descriptive = format(roleFlags = C.ROLE_FLAG_DESCRIBES_VIDEO)
+        assertEquals("EN • COMMENTARY • EAC3 • 6ch • 640 kbps", audioTrackLabel(commentary))
+        assertEquals("EN • DESCRIPTIVE • EAC3 • 6ch • 640 kbps", audioTrackLabel(descriptive))
+        assertNotEquals(audioTrackLabel(format()), audioTrackLabel(commentary))
+    }
+
+    @Test
+    fun `an authored audio track label is shown so same-layout tracks differ`() {
+        val named = format(label = "English 5.1 Surround")
+        assertEquals("EN • English 5.1 Surround • EAC3 • 6ch • 640 kbps", audioTrackLabel(named))
+        assertNotEquals(audioTrackLabel(format()), audioTrackLabel(named))
+    }
+
+    @Test
+    fun `mpv audio rows include the track title and keep subtitle rows unchanged`() {
+        fun track(type: String, title: String?) = MpvPlayerView.Track(
+            id = 1,
+            type = type,
+            language = "eng",
+            title = title,
+            codec = "eac3",
+            channels = 6,
+            selected = false
+        )
+        assertEquals("ENG • EAC3 • 6ch", track("audio", null).label)
+        assertEquals("ENG • Commentary • EAC3 • 6ch", track("audio", "Commentary").label)
+        assertNotEquals(
+            track("audio", null).label,
+            track("audio", "Commentary").label
+        )
+        assertEquals("ENG • EAC3 • 6ch", track("sub", "English (SDH)").label)
     }
 }

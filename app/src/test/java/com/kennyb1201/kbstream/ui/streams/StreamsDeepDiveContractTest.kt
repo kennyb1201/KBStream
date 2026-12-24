@@ -408,7 +408,7 @@ class StreamsDeepDiveContractTest {
         assertTrue(
             "the open-failure advance and the rebuffer downshift are recovery: merged",
             mpv.contains("tryNextSource(tab = null)") &&
-                mpv.contains("val next = nextSourceOrNull(tab = null)")
+                mpv.contains("val next = nextSourceOrNull(tab = null, downshiftFrom = downshiftFrom)")
         )
         assertTrue(
             "the card's button VISIBILITY stays merged, or a tab-exhausted viewer loses it",

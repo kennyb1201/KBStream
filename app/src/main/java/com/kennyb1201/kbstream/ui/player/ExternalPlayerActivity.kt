@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -292,6 +293,9 @@ class ExternalPlayerActivity : ComponentActivity() {
     private var trackersMarkedWatched = false
     private var switchStarted = false
 
+    /** A5: next-episode chaining keeps the sleep timer; leaving clears it. */
+    private var nextEpisodeHandoffStarted = false
+
     // ── Views ───────────────────────────────────────────────────────────────
 
     private var handoffCard: LinearLayout? = null
@@ -497,12 +501,13 @@ class ExternalPlayerActivity : ComponentActivity() {
 
         // Live TV has no runtime and nothing to chain into, so it is played and
         // left at that: no history row, no scrobbble, no panels.
-        isLiveChannel = parentType.equals("channel", ignoreCase = true)
+        val catchUpSession = intent?.getBooleanExtra(PlaybackContentKind.EXTRA_CATCH_UP, false) == true
+        isLiveChannel = PlaybackContentKind.isLive(parentType, catchUpSession)
 
         if (currentUrl.isBlank()) {
             showRefused(
-                "Nothing to play",
-                "This session arrived without a stream URL."
+                getString(R.string.player_nothing_to_play),
+                getString(R.string.player_nothing_to_play_body)
             )
             return
         }
@@ -510,9 +515,8 @@ class ExternalPlayerActivity : ComponentActivity() {
         if (drmLicenseUrl != null) {
             // A DRM session's keys are ours; another app cannot be handed them.
             showRefused(
-                "This source is DRM-protected",
-                "Protected streams can only be played inside KBStream, where the license " +
-                    "is requested. Play it here instead."
+                getString(R.string.player_drm_blocked_title),
+                getString(R.string.player_drm_blocked_body)
             )
             return
         }
@@ -551,6 +555,15 @@ class ExternalPlayerActivity : ComponentActivity() {
      * one - the other app has not been up yet - and concluding there would end
      * the session before anything had played.
      */
+    override fun onStart() {
+        super.onStart()
+        // A5: a sleep timer belongs to the session/profile that armed it.
+        SleepTimer.clearIfProfileChanged(
+            com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .activeProfileId(applicationContext).orEmpty()
+        )
+    }
+
     override fun onResume() {
         super.onResume()
         if (!leftForHandoff) return
@@ -560,6 +573,16 @@ class ExternalPlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             concludeFromMeasurement(reportedPosition = null, reportedDuration = null)
         }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        noteStillThereInteraction(this)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        noteStillThereInteraction(this)
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {
@@ -595,6 +618,11 @@ class ExternalPlayerActivity : ComponentActivity() {
         // (token-guarded: a successor that already armed is left alone).
         playbackDeathToken?.let { PlaybackDeathMarker.clear(this, it) }
         nextUpCountdownHandler.removeCallbacksAndMessages(null)
+        // A5: leaving the player clears its sleep timer; engine switches and
+        // the next-episode chain are the same session and keep it.
+        if (!switchStarted && !nextEpisodeHandoffStarted) {
+            SleepTimer.cancel()
+        }
         if (!concluded && !isLiveChannel && positionMs > 0L) {
             saveProgress(forceCompleted = false)
         }
@@ -690,6 +718,9 @@ class ExternalPlayerActivity : ComponentActivity() {
         nextUpCountdown = findViewById(R.id.ext_next_up_countdown)
         btnNextPlay = findViewById(R.id.ext_btn_next_play)
         btnNextDismiss = findViewById(R.id.ext_btn_next_dismiss)
+        // G2: phone touch targets reach 48dp; TV keeps its compact geometry.
+        listOfNotNull(errorRetry, errorSwitch, btnNextPlay, btnNextDismiss)
+            .forEach { ensurePhoneTouchTarget(it) }
 
         bywPanel = findViewById(R.id.ext_byw_panel)
         bywTitle = findViewById(R.id.ext_byw_title)
@@ -716,9 +747,8 @@ class ExternalPlayerActivity : ComponentActivity() {
     private fun startHandoff() {
         if (!ExternalPlayer.isAvailable(this)) {
             showRefused(
-                "No external player found",
-                "Install any video player app (VLC, MX Player, Kodi, Just Player, …) " +
-                    "and pick it in Settings, or play this title in KBStream's own player."
+                getString(R.string.player_no_external_player_title),
+                getString(R.string.player_no_external_player_body)
             )
             return
         }
@@ -730,7 +760,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         val target = if (prompt) null else ExternalPlayer.target(this)
         val playerName = target?.label
             ?: ExternalPlayer.rememberedLabel(this)
-            ?: "a video player"
+            ?: getString(R.string.player_external_generic_name)
 
         val skipSettings = AutoSkipRules.Settings(
             skipIntros = AppPreferences.getAutoSkipIntro(this),
@@ -816,7 +846,12 @@ class ExternalPlayerActivity : ComponentActivity() {
             // The Anime Skip client id goes too: that leg cannot ask anything
             // without it, and a blank one simply stops the chain after AniSkip.
             val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this@ExternalPlayerActivity)
-            val lookupDurationMs = durationMs.takeIf { it > 0L }
+            // G4: first pass uses the duration whenever it can be resolved
+            // (launch runtime minutes first, TMDB fallback), so SkipDB is not
+            // asked blind and a known intro is offered before hand-off.
+            val lookupDurationMs = withTimeoutOrNull(SEGMENT_LOOKUP_TIMEOUT_MS) {
+                ensureDurationMs()
+            }?.takeIf { it > 0L } ?: durationMs.takeIf { it > 0L }
             val showTitle = itemName.takeIf { it.isNotBlank() }
             val identity = IntroDbIdentityResolver.resolve(
                 context = this@ExternalPlayerActivity,
@@ -875,18 +910,25 @@ class ExternalPlayerActivity : ComponentActivity() {
     private fun showHandoffCard(
         prompt: Boolean,
         playerName: String,
-        skipped: IntroDbMarkerType?
+        skipped: IntroDbMarkerType?,
+        subtitleDropped: Boolean = false
     ) {
         handoffPlayer?.text = playerName
         handoffTitle?.text = itemTitle()
         val base = if (prompt) {
-            "Pick a player, then press BACK in it when you are done"
+            getString(R.string.player_external_pick_hint)
         } else {
-            "Press BACK in $playerName when you are done"
+            getString(R.string.player_external_back_hint, playerName)
         }
-        val audioNote = "External player chooses its own audio track"
-        val withAudio = "$base \u2022 $audioNote"
-        handoffHint?.text = skipped?.let { "Skipped ${it.skippedLabel()} \u2022 $withAudio" } ?: withAudio
+        val audioNote = getString(R.string.player_external_audio_note)
+        val notes = buildList {
+            add(audioNote)
+            if (subtitleDropped) add(getString(R.string.player_external_scheme_note))
+        }
+        val withAudio = (listOf(base) + notes).joinToString(" \u2022 ")
+        handoffHint?.text = skipped?.let {
+            getString(R.string.player_external_skipped, it.skippedLabel(), withAudio)
+        } ?: withAudio
         handoffCard?.visibility = View.VISIBLE
     }
 
@@ -907,7 +949,13 @@ class ExternalPlayerActivity : ComponentActivity() {
         skipped: IntroDbMarkerType?,
         subtitle: HandoffSubtitle
     ) {
-        showHandoffCard(prompt, playerName, skipped)
+        val forwardsSubtitle = target?.scheme == null
+        showHandoffCard(
+            prompt,
+            playerName,
+            skipped,
+            subtitleDropped = subtitle is HandoffSubtitle.Resolved && !forwardsSubtitle
+        )
         // A fresh hand-off: nothing has left yet, and no card is up.
         leftForHandoff = false
         refused = false
@@ -916,7 +964,6 @@ class ExternalPlayerActivity : ComponentActivity() {
         revokeSubtitleGrant()
         // A scheme-only hand-off (VidHub) has no subtitle field, so nothing is
         // shared and no read grant is handed out for a URI it will never get.
-        val forwardsSubtitle = target?.scheme == null
         val forwarded =
             if (forwardsSubtitle) {
                 (subtitle as? HandoffSubtitle.Resolved)?.let { resolved ->
@@ -1015,8 +1062,9 @@ class ExternalPlayerActivity : ComponentActivity() {
             // No activity answered after all (the app was uninstalled between
             // the query and the launch). Report it instead of dying silently.
             showRefused(
-                "Could not open $playerName",
-                launched.exceptionOrNull()?.message ?: "The app refused to start."
+                getString(R.string.player_external_could_not_open, playerName),
+                launched.exceptionOrNull()?.message
+                    ?: getString(R.string.player_external_refused_body)
             )
         }
     }
@@ -1077,28 +1125,27 @@ class ExternalPlayerActivity : ComponentActivity() {
         val preferred = preferredSubtitleLanguage()
         if (preferred.isBlank()) return HandoffSubtitle.None("no-preference")
 
-        // F1: the addon offer the in-app controller pre-downloads and arms -
-        // the FIRST offer whose language matches, never the most-downloaded
-        // other language, because a stated preference is a requirement.
+        // G5: rank every matching addon offer best-first and try each until one
+        // downloads. A failed first offer no longer drops straight to the
+        // OpenSubtitles leg while another same-language offer was available.
         var reason = "no-offer"
         val offers = addonHandoffOffers()
-        if (offers.isNotEmpty()) {
-            val offer = offers.firstOrNull { addonSubtitleMatchesLanguage(it.lang, preferred) }
-            if (offer == null) {
-                reason = "no-language-match"
-            } else {
-                val file = downloadAddonSubtitle(offer.url)
-                if (file != null) {
-                    return HandoffSubtitle.Resolved(
-                        uri = file,
-                        language = offer.lang?.trim()?.takeIf { it.isNotBlank() } ?: preferred,
-                        label = addonSubtitleRowLabel(offer),
-                        fileName = file.lastPathSegment ?: "subtitle",
-                        leg = "addon"
-                    )
-                }
-                reason = "download-failed"
+        val candidates = AutoSubtitleRules.rankAddonOffers(offers, preferred)
+        if (offers.isNotEmpty() && candidates.isEmpty()) {
+            reason = "no-language-match"
+        }
+        for (offer in candidates) {
+            val file = downloadAddonSubtitle(offer.url)
+            if (file != null) {
+                return HandoffSubtitle.Resolved(
+                    uri = file,
+                    language = offer.lang?.trim()?.takeIf { it.isNotBlank() } ?: preferred,
+                    label = addonSubtitleRowLabel(offer),
+                    fileName = file.lastPathSegment ?: "subtitle",
+                    leg = "addon"
+                )
             }
+            reason = "download-failed"
         }
 
         // F2: OpenSubtitles only when the addon leg left no track, and only
@@ -1121,7 +1168,7 @@ class ExternalPlayerActivity : ComponentActivity() {
 
     /** This session's addon subtitle offers, or none when nothing answers. */
     private suspend fun addonHandoffOffers(): List<SubtitleEntry> {
-        if (parentType == "channel") return emptyList()
+        if (isLiveChannel) return emptyList()
         val contentType = if (parentType == "series") "series" else "movie"
         val videoId =
             addonSubtitleVideoId(
@@ -1276,13 +1323,15 @@ class ExternalPlayerActivity : ComponentActivity() {
     }
 
     /** "the intro", "the credits" - the segment as the card names it. */
-    private fun IntroDbMarkerType.skippedLabel(): String = when (this) {
-        IntroDbMarkerType.Intro -> "the intro"
-        IntroDbMarkerType.Recap -> "the recap"
-        IntroDbMarkerType.Outro -> "the outro"
-        IntroDbMarkerType.Credits -> "the credits"
-        else -> "the segment"
-    }
+    private fun IntroDbMarkerType.skippedLabel(): String = getString(
+        when (this) {
+            IntroDbMarkerType.Intro -> R.string.player_external_skip_intro_the_intro
+            IntroDbMarkerType.Recap -> R.string.player_external_skip_intro_the_recap
+            IntroDbMarkerType.Outro -> R.string.player_external_skip_intro_the_outro
+            IntroDbMarkerType.Credits -> R.string.player_external_skip_intro_the_credits
+            else -> R.string.player_external_skip_intro_the_segment
+        }
+    )
 
     /**
      * The viewer is back. Works out where they got to, records it, and either
@@ -1326,22 +1375,25 @@ class ExternalPlayerActivity : ComponentActivity() {
             // immediate bounce with no playhead reported is the equivalent
             // evidence. A viewer who watched and then left keeps the entry.
             invalidateCachedLink()
-            val label = ExternalPlayer.target(this)?.label ?: "The external player"
+            val label = ExternalPlayer.target(this)?.label
+                ?: getString(R.string.player_external_fallback_name_title)
             // Name the most likely cause instead of leaving the viewer to guess.
             // A source that carries request headers is the case the External
             // engine cannot fix: the extras we send are the MX Player / VLC
             // convention, and a player that ignores them makes its own bare
             // request, gets a 403 and bounces. That is worth saying outright.
             val hint = if (streamHeaders.isNotEmpty()) {
-                "It may not support this source. This one needs request headers " +
-                    "(${streamHeaders.keys.joinToString(", ")}), which external players " +
-                    "often ignore - so it may have been refused for that alone. Play it in " +
-                    "KBStream's own player, which sends them."
+                getString(
+                    R.string.player_external_needs_headers_body,
+                    streamHeaders.keys.joinToString(", ")
+                )
             } else {
-                "It may not support this source. Try again, or play it in KBStream's own " +
-                    "player - the other engine can use the request headers this source needs."
+                getString(R.string.player_external_refused_default)
             }
-            showRefused("$label closed straight away", hint)
+            showRefused(
+                getString(R.string.player_external_closed_immediately, label),
+                hint
+            )
             return
         }
 
@@ -1590,7 +1642,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         // The same sentence the in-app engines show, and the only visible timer
         // signal here: this activity builds no PlayerChrome, so there is no
         // clock line for the countdown to ride on.
-        showPillToast(this, "Sleep timer - playback stopped")
+        showPillToast(this, getString(R.string.player_toast_sleep_stopped))
         finish()
     }
 
@@ -1935,6 +1987,7 @@ class ExternalPlayerActivity : ComponentActivity() {
      * configured engine - which is this one again, so a binge stays external.
      */
     private fun launchNextEpisode(targetSeason: Int, targetEpisode: Int) {
+        nextEpisodeHandoffStarted = true
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         val label = buildString {
             // Same segment as the in-app engines (audit 2026-11-30, P2).
@@ -2855,7 +2908,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
         }
         return when {
-            itemName.isBlank() -> "Playback"
+            itemName.isBlank() -> getString(R.string.player_external_playback_title)
             episodeSegment != null && !episodeTitle.isNullOrBlank() ->
                 "$itemName \u2014 $episodeSegment \u00b7 $episodeTitle"
 

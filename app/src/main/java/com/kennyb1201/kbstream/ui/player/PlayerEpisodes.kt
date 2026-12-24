@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedKeysRebuild
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.namedEpisodesOnly
@@ -52,6 +53,9 @@ import kotlinx.coroutines.withContext
  * below is process-wide for the same reason it always was - a season switch
  * must not re-read three trackers - and a @Singleton class keeps that.
  */
+/** A2: bounded TTL for cached tracker legs; a failed read is never cached. */
+private const val WATCHED_LEGS_TTL_MS = 5 * 60_000L
+
 @Singleton
 class PlayerEpisodes @Inject constructor(
     private val tmdbRepository: TmdbRepository,
@@ -151,7 +155,8 @@ class PlayerEpisodes @Inject constructor(
             simklWatchedEpisodes = emptySet(),
             watchedEpisodeKeys = unionKeys(
                 parentId,
-                watchedInputs(context, parentId, parentType, waitForTrackerLegs)
+                watchedInputs(context, parentId, parentType, waitForTrackerLegs),
+                profileId(context)
             )
         )
     }
@@ -175,7 +180,7 @@ class PlayerEpisodes @Inject constructor(
         val localPairs = completedPairs(inputs.completed)
         val paired =
             localPairs + inputs.legs.simkl + inputs.legs.mdbList + inputs.legs.trakt
-        paired - fencedPairs(parentId, localPairs)
+        paired - fencedPairs(parentId, localPairs, profileId(context))
     }
 
     // ── The union's inputs ────────────────────────────────────────────────
@@ -194,7 +199,21 @@ class PlayerEpisodes @Inject constructor(
     private class WatchedLegs(
         val simkl: Set<Pair<Int, Int>>,
         val mdbList: Set<Pair<Int, Int>>,
-        val trakt: Set<Pair<Int, Int>>
+        val trakt: Set<Pair<Int, Int>>,
+        val failed: Boolean = false
+    )
+
+    /** A2: cache identity is profile + show + connected tracker identity. */
+    private data class WatchedLegsKey(
+        val profileId: String,
+        val parentId: String,
+        val traktAccount: String?,
+        val simklAccount: String?
+    )
+
+    private class CachedWatchedLegs(
+        val legs: WatchedLegs,
+        val cachedAtMs: Long
     )
 
     /**
@@ -208,7 +227,17 @@ class PlayerEpisodes @Inject constructor(
      * read so the second caller waits for the first instead of starting one.
      */
     private val legsMutex = Mutex()
-    private val legsByParent = HashMap<String, WatchedLegs>()
+    private val legsByParent = HashMap<WatchedLegsKey, CachedWatchedLegs>()
+
+    private fun profileId(context: Context): String =
+        ProfileStorage.activeProfileId(context.applicationContext).orEmpty()
+
+    private fun legsKey(context: Context, parentId: String): WatchedLegsKey = WatchedLegsKey(
+        profileId = profileId(context),
+        parentId = parentId,
+        traktAccount = runCatching { traktRepository.accountSlug() }.getOrNull(),
+        simklAccount = runCatching { simklRepository.accountName() }.getOrNull()
+    )
 
     private suspend fun watchedLegs(
         context: Context,
@@ -216,9 +245,25 @@ class PlayerEpisodes @Inject constructor(
         historyIds: List<String>,
         tmdbId: Int?
     ): WatchedLegs = legsMutex.withLock {
-        legsByParent[parentId]
-            ?: readWatchedLegs(context, parentId, historyIds, tmdbId)
-                .also { legs -> legsByParent[parentId] = legs }
+        val key = legsKey(context, parentId)
+        val now = System.currentTimeMillis()
+        val cached = legsByParent[key]
+        if (cached != null &&
+            !cached.legs.failed &&
+            now - cached.cachedAtMs in 0 until WATCHED_LEGS_TTL_MS
+        ) {
+            return@withLock cached.legs
+        }
+        val legs = readWatchedLegs(context, parentId, historyIds, tmdbId)
+        // A failed leg read is not kept: the next open retries it. A complete
+        // answer is cached for a bounded TTL so a tracker reconnect or a mark
+        // made on another device lands on the next open instead of a restart.
+        if (!legs.failed) {
+            legsByParent[key] = CachedWatchedLegs(legs, now)
+        } else {
+            legsByParent.remove(key)
+        }
+        legs
     }
 
     /**
@@ -234,7 +279,7 @@ class PlayerEpisodes @Inject constructor(
         historyIds: List<String>,
         tmdbId: Int?
     ): WatchedLegs {
-        val simkl = runCatchingCancellable {
+        val simklResult = runCatchingCancellable {
             val repository = simklRepository
             if (!repository.isConfigured() || !repository.hasToken()) {
                 emptySet<Pair<Int, Int>>()
@@ -247,8 +292,8 @@ class PlayerEpisodes @Inject constructor(
             // Null is "no answer" (spec 2026-11-23, F1). The picker unions
             // whatever the legs have, so no answer contributes nothing - it
             // has no complete set of its own to protect.
-        }.getOrNull().orEmpty()
-        val mdbList = runCatchingCancellable {
+        }
+        val mdbListResult = runCatchingCancellable {
             if (!MdbListClient.isConfigured(context)) {
                 emptySet<Pair<Int, Int>>()
             } else {
@@ -257,16 +302,21 @@ class PlayerEpisodes @Inject constructor(
                     showKeys = historyIds
                 )
             }
-        }.getOrNull().orEmpty()
-        val trakt = runCatchingCancellable {
+        }
+        val traktResult = runCatchingCancellable {
             val repository = traktRepository
             if (!repository.isConfigured() || !repository.hasToken()) {
                 emptySet<Pair<Int, Int>>()
             } else {
                 repository.watchedEpisodesForShow(showKeys = historyIds)
             }
-        }.getOrNull().orEmpty()
-        return WatchedLegs(simkl = simkl, mdbList = mdbList, trakt = trakt)
+        }
+        return WatchedLegs(
+            simkl = simklResult.getOrNull().orEmpty(),
+            mdbList = mdbListResult.getOrNull().orEmpty(),
+            trakt = traktResult.getOrNull().orEmpty(),
+            failed = simklResult.isFailure || mdbListResult.isFailure || traktResult.isFailure
+        )
     }
 
     private suspend fun watchedInputs(
@@ -299,14 +349,23 @@ class PlayerEpisodes @Inject constructor(
             } else {
                 // Already read for this show? Use them - a warm picker paints
                 // the full union on its first frame. Never read here.
-                cachedWatchedLegs(parentId) ?: noWatchedLegs
+                cachedWatchedLegs(context, parentId) ?: noWatchedLegs
             }
         )
     }
 
-    /** The legs already read for [parentId], or null. Never fetches. */
-    private suspend fun cachedWatchedLegs(parentId: String): WatchedLegs? =
-        legsMutex.withLock { legsByParent[parentId] }
+    /** The legs already read for [parentId] in this profile, or null. Never fetches. */
+    private suspend fun cachedWatchedLegs(context: Context, parentId: String): WatchedLegs? =
+        legsMutex.withLock {
+            val key = legsKey(context, parentId)
+            val cached = legsByParent[key] ?: return@withLock null
+            val now = System.currentTimeMillis()
+            if (cached.legs.failed || now - cached.cachedAtMs !in 0 until WATCHED_LEGS_TTL_MS) {
+                null
+            } else {
+                cached.legs
+            }
+        }
 
     /** What a leg that has not been read yet contributes: nothing at all. */
     private val noWatchedLegs = WatchedLegs(
@@ -321,7 +380,11 @@ class PlayerEpisodes @Inject constructor(
      * Trakt are keyed the same way - and the picker's removal fence is applied
      * through the same merge the rebuild uses.
      */
-    private fun unionKeys(parentId: String, inputs: WatchedInputs): Set<String> {
+    private fun unionKeys(
+        parentId: String,
+        inputs: WatchedInputs,
+        profileId: String = ""
+    ): Set<String> {
         val built = WatchedEpisodeState.buildMergedWatchedKeys(
             parentId = parentId,
             localCompletedEntries = inputs.completed,
@@ -333,7 +396,7 @@ class PlayerEpisodes @Inject constructor(
         return WatchedKeysRebuild.merge(
             built = built,
             addedInFlight = emptySet(),
-            removedInFlight = trackedKeys(parentId, fencedPairs(parentId, localPairs))
+            removedInFlight = trackedKeys(parentId, fencedPairs(parentId, localPairs, profileId))
         )
     }
 
@@ -367,32 +430,46 @@ class PlayerEpisodes @Inject constructor(
     private val pickerRemovalLock = Any()
     private val pickerRemovals = HashMap<String, MutableSet<Pair<Int, Int>>>()
 
+    private fun removalKey(profileId: String, parentId: String): String =
+        profileId + "|" + parentId
+
     /** Records a clear from the picker's menu, for the fence above. */
-    fun notePickerRemoval(parentId: String, season: Int, episodes: Collection<Int>) {
+    fun notePickerRemoval(
+        parentId: String,
+        season: Int,
+        episodes: Collection<Int>,
+        profileId: String = ""
+    ) {
         if (parentId.isBlank() || season < 0) return
         val pairs = episodes.filter { it > 0 }.map { episode -> season to episode }
         if (pairs.isEmpty()) return
         synchronized(pickerRemovalLock) {
-            pickerRemovals.getOrPut(parentId) { mutableSetOf() }.addAll(pairs)
+            pickerRemovals.getOrPut(removalKey(profileId, parentId)) { mutableSetOf() }.addAll(pairs)
         }
     }
 
     /** Records a mark from the picker's menu: the episode is no longer fenced. */
-    fun notePickerMark(parentId: String, season: Int, episodes: Collection<Int>) {
+    fun notePickerMark(
+        parentId: String,
+        season: Int,
+        episodes: Collection<Int>,
+        profileId: String = ""
+    ) {
         if (parentId.isBlank() || season < 0) return
         val pairs = episodes.filter { it > 0 }.map { episode -> season to episode }
         if (pairs.isEmpty()) return
         synchronized(pickerRemovalLock) {
-            pickerRemovals[parentId]?.removeAll(pairs.toSet())
+            pickerRemovals[removalKey(profileId, parentId)]?.removeAll(pairs.toSet())
         }
     }
 
     private fun fencedPairs(
         parentId: String,
-        localPairs: Set<Pair<Int, Int>>
+        localPairs: Set<Pair<Int, Int>>,
+        profileId: String = ""
     ): Set<Pair<Int, Int>> {
         val removed = synchronized(pickerRemovalLock) {
-            pickerRemovals[parentId]?.toSet().orEmpty()
+            pickerRemovals[removalKey(profileId, parentId)]?.toSet().orEmpty()
         }
         return removed.filterNot { pair -> pair in localPairs }.toSet()
     }

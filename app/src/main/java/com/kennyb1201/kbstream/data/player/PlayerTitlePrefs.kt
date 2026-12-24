@@ -94,7 +94,7 @@ internal object PlayerTitlePrefs {
          * row stays the default for everything without an override - the same
          * split the languages already use.
          */
-        val aspectRatio: Int = -1
+        val aspectRatio: Int = -1,
     ) {
         /** True when nothing differs from the global defaults. */
         val isEmpty: Boolean

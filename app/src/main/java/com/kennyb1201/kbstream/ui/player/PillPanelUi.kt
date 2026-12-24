@@ -67,6 +67,7 @@ internal class PillPanelUi(private val context: Context) {
         // Same look as applyPillState() in the activity: selection color plus a
         // distinct focused state, so a D-pad user can see where they are.
         setOnFocusChangeListener { v, _ -> stylePill(v as TextView, isSelected(v)) }
+        ensurePhoneTouchTarget(this)
     }
 
     /**
@@ -136,12 +137,13 @@ internal class PillPanelUi(private val context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(topMarginDp) }
         }
-        fun pad(text: String, onClick: () -> Unit): TextView = pill(text).apply {
+        fun pad(text: String, label: String, onClick: () -> Unit): TextView = pill(text).apply {
             gravity = android.view.Gravity.CENTER
             setPadding(0, dp(6), 0, dp(6))
+            contentDescription = label
             id = View.generateViewId()
             layoutParams = LinearLayout.LayoutParams(
-                dp(40),
+                dp(if (com.kennyb1201.kbstream.FormFactor.isTv) 40 else 48),
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             setOnClickListener { onClick() }
@@ -151,14 +153,15 @@ internal class PillPanelUi(private val context: Context) {
             runCatching { typeface = ResourcesCompat.getFont(context, R.font.inter_medium) }
             setTextColor(ContextCompat.getColor(context, R.color.kb_text_hi))
             gravity = android.view.Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f
             )
         }
-        val minusPad = pad("-", onMinus)
-        val plusPad = pad("+", onPlus)
+        val minusPad = pad("-", context.getString(R.string.player_stepper_decrease), onMinus)
+        val plusPad = pad("+", context.getString(R.string.player_stepper_increase), onPlus)
         // LEFT/RIGHT is pinned between the two pads by id instead of being left
         // to the geometric focus search. They are the row's only focusables (the
         // level between them is a readout, so it is deliberately not one), and
@@ -179,6 +182,8 @@ internal class PillPanelUi(private val context: Context) {
 
     fun stylePill(view: TextView, selected: Boolean) {
         view.tag = selected
+        // TalkBack reads the platform selected state (F1).
+        view.isSelected = selected
         // Every state is built from the theme at call time (see
         // [applyPillLook]): the fixed XML drawables kept the default brass
         // on a chosen accent - and their focused variants were layer-lists the

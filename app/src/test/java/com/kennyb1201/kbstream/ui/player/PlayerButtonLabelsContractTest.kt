@@ -36,18 +36,18 @@ class PlayerButtonLabelsContractTest {
         xml.substringAfter("@+id/$id").substringBefore("/>")
 
     private val labelled = listOf(
-        "chrome_btn_play_pause" to "Play/Pause",
-        "chrome_btn_next" to "Next episode",
-        "chrome_btn_source" to "Change source",
-        "chrome_btn_episodes" to "Episodes",
-        "chrome_btn_audio" to "Audio track",
-        "chrome_btn_subtitle" to "Subtitles",
-        "chrome_btn_speed" to "Playback speed",
-        "chrome_btn_aspect" to "Aspect ratio",
-        "chrome_btn_player_switch" to "Switch player",
-        "chrome_btn_player_external" to "Play in another app",
-        "chrome_btn_info" to "Stream info",
-        "chrome_btn_settings" to "Playback settings"
+        "chrome_btn_play_pause" to "@string/player_play_pause",
+        "chrome_btn_next" to "@string/player_next_episode",
+        "chrome_btn_source" to "@string/player_change_source",
+        "chrome_btn_episodes" to "@string/player_episodes",
+        "chrome_btn_audio" to "@string/player_audio_track",
+        "chrome_btn_subtitle" to "@string/player_subtitles",
+        "chrome_btn_speed" to "@string/player_playback_speed",
+        "chrome_btn_aspect" to "@string/player_aspect_ratio",
+        "chrome_btn_player_switch" to "@string/player_switch_player",
+        "chrome_btn_player_external" to "@string/player_play_in_another_app",
+        "chrome_btn_info" to "@string/player_stream_info",
+        "chrome_btn_settings" to "@string/player_playback_settings"
     )
 
     // ── F1/F7: one label per button, and it is the announced one ─────────
@@ -65,7 +65,10 @@ class PlayerButtonLabelsContractTest {
 
     @Test
     fun `speed and aspect stop being unlabelled`() {
-        listOf("chrome_btn_speed" to "Playback speed", "chrome_btn_aspect" to "Aspect ratio")
+        listOf(
+            "chrome_btn_speed" to "@string/player_playback_speed",
+            "chrome_btn_aspect" to "@string/player_aspect_ratio"
+        )
             .forEach { (id, label) ->
                 assertTrue(
                     "$id is one of the two that had no contentDescription at all, so " +
@@ -96,7 +99,7 @@ class PlayerButtonLabelsContractTest {
     fun `play pause names the action the press will perform`() {
         assertTrue(
             "the label is written from the host's state",
-            code.contains("val label = if (host.chromeIsPlaying()) \"Pause\" else \"Play\"")
+            code.contains("if (host.chromeIsPlaying()) R.string.player_pause else R.string.player_play")
         )
         assertTrue(
             "contentDescription and tooltip move together, so F7 holds on a state change too",
