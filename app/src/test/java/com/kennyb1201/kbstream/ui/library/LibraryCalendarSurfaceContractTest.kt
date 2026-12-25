@@ -143,7 +143,7 @@ class LibraryCalendarSurfaceContractTest {
         assertTrue(
             "each resolved show files what it found and paints at once",
             viewModel.contains("private fun noteResolved(") &&
-                viewModel.contains("for ((day, episodes) in calendarEpisodesFor(month, show, LocalDate.now()))") &&
+                viewModel.contains("for ((day, episodes) in calendarEpisodesFor(month, show, today))") &&
                 viewModel.contains("days = build.sortedDaysForPublish()") &&
                 viewModel.contains("loading = false")
         )

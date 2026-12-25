@@ -65,6 +65,7 @@ import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import android.content.Context
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
+import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBFeedbackState
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
@@ -162,6 +163,7 @@ internal fun LibraryCalendarPane(
         onPageMonth = viewModel::pageMonth,
         onGoToToday = viewModel::goToToday,
         onRetryShows = viewModel::retryShowSet,
+        onRetryMonth = viewModel::retryMonth,
         modifier = modifier
     )
 }
@@ -178,6 +180,7 @@ internal fun LibraryCalendarPaneContent(
     onPageMonth: (Int) -> Unit,
     onGoToToday: () -> Unit,
     onRetryShows: () -> Unit,
+    onRetryMonth: () -> Unit = onRetryShows,
     modifier: Modifier = Modifier,
     takeInitialFocus: Boolean = false,
     focusRequestSignal: Int = 0,
@@ -300,7 +303,7 @@ internal fun LibraryCalendarPaneContent(
         onPageMonth(delta)
     }
 
-    val today = LocalDate.now()
+    val today = state.today
 
     CalendarPaneLayout(
         state = state,
@@ -319,6 +322,7 @@ internal fun LibraryCalendarPaneContent(
         onEnterDayList = { listLandRequest++ },
         onOpenDetails = onOpenDetails,
         onRetryShows = onRetryShows,
+        onRetryMonth = onRetryMonth,
         onUpToSort = onUpToSort,
         focusObservation = focusObservation,
         modifier = modifier
@@ -349,6 +353,8 @@ private fun CalendarPaneLayout(
     onOpenDetails: (String) -> Unit,
     /** The shows could not be loaded: ask again without leaving the tab. */
     onRetryShows: () -> Unit,
+    /** Batch B5: retry a partial month's failed shows. */
+    onRetryMonth: () -> Unit,
     onUpToSort: (() -> Unit)?,
     focusObservation: LibraryFocusObservation?,
     modifier: Modifier
@@ -397,6 +403,7 @@ private fun CalendarPaneLayout(
                     onOpenDetails = onOpenDetails,
                     onEpisodeMenu = onEpisodeMenu,
                     onRetryShows = onRetryShows,
+                    onRetryMonth = onRetryMonth,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -433,6 +440,7 @@ private fun CalendarPaneLayout(
                     onOpenDetails = onOpenDetails,
                     onEpisodeMenu = onEpisodeMenu,
                     onRetryShows = onRetryShows,
+                    onRetryMonth = onRetryMonth,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -974,6 +982,7 @@ private fun CalendarDayList(
     onEpisodeMenu: (CalendarEpisode) -> Unit,
     /** The shows could not be loaded: ask again without leaving the tab. */
     onRetryShows: () -> Unit,
+    onRetryMonth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Nothing to draw because every leg that was asked failed: this is a load
@@ -982,10 +991,26 @@ private fun CalendarDayList(
     // The retry re-reads the show set in place - the same path leaving and
     // re-entering the tab takes - so recovery no longer needs a tab change, and
     // the card is the app's own focus-grabbing error state (D-pad reaches it).
+    val retryRequester = remember { FocusRequester() }
+    var wasRetrying by remember { mutableStateOf(false) }
+    LaunchedEffect(state.retrying) {
+        if (state.retrying) {
+            wasRetrying = true
+        } else if (wasRetrying) {
+            wasRetrying = false
+            if (state.partial || state.showSetPartial || state.showSetFailed) {
+                landFocusOn(retryRequester)
+            }
+        }
+    }
+    val partial = state.partial || state.showSetPartial
+
     if (!state.hasShows && !state.loading && state.showSetFailed) {
         KBStatusMessage(
             message = stringResource(R.string.library_couldnt_load_your_shows_check_your_connection),
-            onRetry = onRetryShows,
+            loading = state.retrying,
+            onRetry = if (state.retrying) null else onRetryShows,
+            retryFocusRequester = retryRequester,
             modifier = modifier
         )
         return
@@ -999,19 +1024,40 @@ private fun CalendarDayList(
         return
     }
 
-    if (state.loading) {
+    if (state.loading || (state.monthIsEmpty && !state.resolved)) {
         CalendarNotice("Loading this month…", modifier = modifier)
         return
     }
 
     if (state.monthIsEmpty) {
-        CalendarNotice("Nothing scheduled this month.", modifier = modifier)
+        if (partial) {
+            CalendarPartialNotice(
+                text = stringResource(R.string.detail_couldnt_load_episodes),
+                busy = state.retrying,
+                requester = retryRequester,
+                onRetry = onRetryMonth,
+                modifier = modifier
+            )
+        } else {
+            CalendarNotice("Nothing scheduled this month.", modifier = modifier)
+        }
         return
     }
 
     val episodes = state.episodesOn(state.selected)
 
     Column(modifier = modifier) {
+        if (partial) {
+            CalendarPartialNotice(
+                text = stringResource(R.string.detail_couldnt_load_episodes),
+                busy = state.retrying,
+                requester = retryRequester,
+                onRetry = onRetryMonth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = calendarDayLabel(state.selected),
@@ -1117,6 +1163,42 @@ private fun CalendarNotice(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodyMedium,
         modifier = modifier.padding(top = 8.dp)
     )
+}
+
+/** Batch B5: compact partial-failure notice with a busy-aware retry control. */
+@Composable
+private fun CalendarPartialNotice(
+    text: String,
+    busy: Boolean,
+    requester: FocusRequester,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
+        )
+        KBCard(
+            onClick = { if (!busy) onRetry() },
+            shape = KBShapeCard,
+            modifier = Modifier.focusRequester(requester)
+        ) {
+            Text(
+                text = stringResource(
+                    if (busy) R.string.library_loading else R.string.action_retry
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1
+            )
+        }
+    }
 }
 
 /**

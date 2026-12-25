@@ -32,6 +32,18 @@ internal class CalendarLegLedger {
         synchronized(lock) { failures++ }
     }
 
+    /** Batch B2: how many legs failed, so partial failures reach the UI. */
+    val failedCount: Int
+        get() = synchronized(lock) { failures }
+
+    val attemptCount: Int
+        get() = synchronized(lock) { attempts }
+
+    /** True when at least one requested leg failed (partial failure). */
+    fun someAttemptedFailed(): Boolean = synchronized(lock) {
+        attempts > 0 && failures > 0
+    }
+
     /**
      * True when at least one leg was asked and none of them answered.
      *

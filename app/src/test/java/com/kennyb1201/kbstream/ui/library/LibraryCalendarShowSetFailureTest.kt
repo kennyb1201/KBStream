@@ -171,7 +171,7 @@ class LibraryCalendarShowSetFailureTest {
             "the failure state is the app's focus-grabbing card with a retry, not " +
                 "a bare sentence",
             pane.contains("KBStatusMessage(") &&
-                pane.contains("onRetry = onRetryShows")
+                pane.contains("onRetry = if (state.retrying) null else onRetryShows")
         )
         assertTrue(
             "and the retry asks the ViewModel without leaving the tab",

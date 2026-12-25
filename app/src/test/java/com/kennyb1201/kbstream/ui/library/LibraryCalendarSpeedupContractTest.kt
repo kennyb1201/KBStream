@@ -187,13 +187,14 @@ class LibraryCalendarSpeedupContractTest {
                 show.contains("async {")
         )
         assertTrue(
-            "awaited, so a failed season cannot fail the show",
+            "awaited; Batch B2 makes a failed season fail the show so the month is not cached as complete",
             show.contains(".awaitAll()") &&
-                show.contains("}.getOrNull().orEmpty()")
+                show.contains("result.isFailure") &&
+                show.contains("return Result.failure(")
         )
         assertTrue(
             "and assembled by the INPUT order, never by completion order",
-            show.contains("for ((season, episodes) in fetched)") &&
+            show.contains("for ((season, result) in fetchedSeasons)") &&
                 show.contains("val ordered = LinkedHashMap<Int, List<ResolvedEpisode>>()")
         )
         assertTrue(

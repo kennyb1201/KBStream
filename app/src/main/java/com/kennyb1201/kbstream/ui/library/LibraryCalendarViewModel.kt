@@ -53,10 +53,12 @@ import com.kennyb1201.kbstream.ui.home.mdbListCaughtUpCandidates
 import com.kennyb1201.kbstream.ui.home.mdbListEpisodePairsByShow
 import com.kennyb1201.kbstream.ui.home.traktCaughtUpCandidates
 import com.kennyb1201.kbstream.ui.home.upNextIdentities
+import com.kennyb1201.kbstream.ui.home.untilNextLocalMidnightMs
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +84,8 @@ import javax.inject.Inject
 data class LibraryCalendarUiState(
     val month: YearMonth = YearMonth.now(),
     val selected: LocalDate = LocalDate.now(),
+    /** Batch B4: the device-local day the pane is painting; rolls at midnight. */
+    val today: LocalDate = LocalDate.now(),
     val days: Map<LocalDate, List<CalendarEpisode>> = emptyMap(),
     val watched: Set<String> = emptySet(),
     /**
@@ -102,7 +106,19 @@ data class LibraryCalendarUiState(
      * keep being told to connect one, which is the copy this flag exists to stop
      * showing to a connected profile whose reads all failed.
      */
-    val showSetFailed: Boolean = false
+    val showSetFailed: Boolean = false,
+    /**
+     * Batch B1/B2: true only after the month resolution COMPLETED (never on an
+     * early 180ms tick while shows are still resolving), so "Nothing scheduled
+     * this month" cannot paint as final while the answer is still arriving.
+     */
+    val resolved: Boolean = false,
+    /** At least one show/season leg failed; the month is partial and retryable. */
+    val partial: Boolean = false,
+    /** Some show-set legs failed while others answered. */
+    val showSetPartial: Boolean = false,
+    /** Batch B5: retry in flight; busy state for the retry control. */
+    val retrying: Boolean = false
 ) {
     fun episodesOn(day: LocalDate): List<CalendarEpisode> = days[day].orEmpty()
 
@@ -150,7 +166,8 @@ class LibraryCalendarViewModel @Inject constructor(
      * once - by the first, in AniList/Kitsu/MAL order (spec 2026-11-29).
      */
     private suspend fun animeCaughtUpCandidates(
-        known: Set<String> = emptySet()
+        known: Set<String> = emptySet(),
+        ledger: CalendarLegLedger? = null
     ): List<CaughtUpShowCandidate> {
         val reads =
             listOf(
@@ -186,11 +203,22 @@ class LibraryCalendarViewModel @Inject constructor(
         for ((source, read) in reads) {
             val entries =
                 try {
-                    (read() as? AnimeTrackerRead.Ok)?.entries.orEmpty()
+                    val answer = read()
+                    when (answer) {
+                        is AnimeTrackerRead.Ok -> ledger?.attempted()
+                        is AnimeTrackerRead.Failed -> {
+                            ledger?.attempted()
+                            ledger?.failed()
+                        }
+                        else -> Unit
+                    }
+                    (answer as? AnimeTrackerRead.Ok)?.entries.orEmpty()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     android.util.Log.w("CALENDAR", "$source read failed: ${e.message}", e)
+                    ledger?.attempted()
+                    ledger?.failed()
                     emptyList()
                 }
 
@@ -224,7 +252,9 @@ class LibraryCalendarViewModel @Inject constructor(
      * this half (the caught-up half already made one). Home pays nothing extra -
      * it derives both lists from one set of reads.
      */
-    private suspend fun animeInProgressCandidates(): List<CaughtUpShowCandidate> {
+    private suspend fun animeInProgressCandidates(
+        ledger: CalendarLegLedger? = null
+    ): List<CaughtUpShowCandidate> {
         val reads =
             listOf(
                 "anilist" to suspend {
@@ -251,11 +281,22 @@ class LibraryCalendarViewModel @Inject constructor(
         for ((source, read) in reads) {
             val entries =
                 try {
-                    (read() as? AnimeTrackerRead.Ok)?.entries.orEmpty()
+                    val answer = read()
+                    when (answer) {
+                        is AnimeTrackerRead.Ok -> ledger?.attempted()
+                        is AnimeTrackerRead.Failed -> {
+                            ledger?.attempted()
+                            ledger?.failed()
+                        }
+                        else -> Unit
+                    }
+                    (answer as? AnimeTrackerRead.Ok)?.entries.orEmpty()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     android.util.Log.w("CALENDAR", "$source read failed: ${e.message}", e)
+                    ledger?.attempted()
+                    ledger?.failed()
                     emptyList()
                 }
 
@@ -444,6 +485,9 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     private var showSetFailed = false
 
+    /** Batch B2: at least one show-set leg failed while another answered. */
+    private var showSetPartial = false
+
     /**
      * The BingeCat feed read for [showIds], held so the watched tinting does not
      * page it a second time.
@@ -554,6 +598,8 @@ class LibraryCalendarViewModel @Inject constructor(
     init {
         observeProfileSwitches()
         observeHiddenTitles()
+        observeAirDateUpdates()
+        observeLocalMidnight()
         // The calendar is the one pane that walks a viewer through month after
         // month of a library, and each month it keeps is a month of resolved
         // shows. Registered like every other browsing cache, so a tight heap (or
@@ -630,12 +676,16 @@ class LibraryCalendarViewModel @Inject constructor(
             if (showIds == previousIds && priorityIds == previousPriority) {
                 // Same set, different reason it is empty: the pane's copy is the
                 // one thing that changed, so publish it and keep the month
-                // (spec 2026-11-30, audit L5).
-                if (showSetFailed != previousFailed) {
-                    _uiState.value = _uiState.value.copy(showSetFailed = showSetFailed)
-                }
+                // (spec 2026-11-30, audit L5). Batch B5: the retry busy state
+                // ends here when the set did not change.
+                _uiState.value = _uiState.value.copy(showSetFailed = showSetFailed)
+                _uiState.value = _uiState.value.copy(
+                    showSetPartial = showSetPartial,
+                    retrying = false
+                )
                 return@launch
             }
+            _uiState.value = _uiState.value.copy(showSetPartial = showSetPartial)
 
             val month = _uiState.value.month
             // The month's own build is dropped so the new set is actually
@@ -655,7 +705,56 @@ class LibraryCalendarViewModel @Inject constructor(
      * nothing to dismiss first.
      */
     fun retryShowSet() {
+        if (_uiState.value.retrying) return
+        _uiState.value = _uiState.value.copy(retrying = true)
         refreshShowIdsInBackground()
+    }
+
+    /** Batch B5: retry a partial month's failed shows in place. */
+    fun retryMonth() {
+        if (_uiState.value.retrying) return
+        _uiState.value = _uiState.value.copy(retrying = true)
+        loadMonth(_uiState.value.month, landingDay = _uiState.value.selected)
+    }
+
+    /** Batch B4: TVmaze corrections invalidate the cached month so the fix paints. */
+    private fun observeAirDateUpdates() {
+        viewModelScope.launch {
+            airDateRepository.updates.collect {
+                invalidateMonthsForExternalChange(clearDetails = false)
+                loadMonth(_uiState.value.month, landingDay = _uiState.value.selected)
+            }
+        }
+    }
+
+    /** Batch B4: local midnight rolls the cached months and `today`. */
+    private fun observeLocalMidnight() {
+        viewModelScope.launch {
+            while (true) {
+                delay(untilNextLocalMidnightMs())
+                val today = LocalDate.now()
+                invalidateMonthsForExternalChange(clearDetails = true)
+                _uiState.value = _uiState.value.copy(
+                    today = today,
+                    selected = today,
+                    resolved = false,
+                    partial = false,
+                    loading = _uiState.value.days.isEmpty()
+                )
+                loadMonth(_uiState.value.month, landingDay = today)
+            }
+        }
+    }
+
+    private fun invalidateMonthsForExternalChange(clearDetails: Boolean) {
+        calendarGeneration += 1
+        buildJob?.cancel()
+        buildJob = null
+        watchedJob?.cancel()
+        watchedJob = null
+        monthCache.clear()
+        progress.clear()
+        if (clearDetails) details.clear()
     }
 
     /** A day was focused or tapped: select it, so the list below follows. */
@@ -766,7 +865,11 @@ class LibraryCalendarViewModel @Inject constructor(
      * with the full union. The replace is what picks up an un-mark made in
      * Detail; a union there would mask it forever.
      */
-    private fun publishWatched(keys: Set<String>, generation: Int = calendarGeneration) {
+    private fun publishWatched(keys: Set<String>) {
+        publishWatched(keys, calendarGeneration)
+    }
+
+    private fun publishWatched(keys: Set<String>, generation: Int) {
         // Batch A1: the generation gate is HERE, at the write site.
         if (generation != calendarGeneration) return
         _uiState.value = _uiState.value.copy(watched = keys)
@@ -939,6 +1042,7 @@ class LibraryCalendarViewModel @Inject constructor(
 
     /** Drops every per-profile fact this session gathered. */
     private fun forgetEverything() {
+        showSetPartial = false
         // Batch A1: cancel in-flight work and bump both generations so nothing
         // built for the profile being left can publish, tint, or cache onto the
         // incoming one.
@@ -1223,7 +1327,8 @@ class LibraryCalendarViewModel @Inject constructor(
         val animeCaughtUp = animeCaughtUpCandidates(
             known = upNextIdentities(
                 localCaughtUp + mdbListCaughtUp + traktCaughtUp + bingeCatCaughtUp
-            )
+            ),
+            ledger = legs
         )
 
         val caughtUp = caughtUpPriorityShows(
@@ -1236,7 +1341,7 @@ class LibraryCalendarViewModel @Inject constructor(
             // the only way it reaches the month - and priority ids are exempt
             // from MAX_CALENDAR_SHOWS, which is why this belongs here rather
             // than as a sixth source list.
-            animeInProgressCandidates() +
+            animeInProgressCandidates(ledger = legs) +
                 animeCaughtUp +
                 localCaughtUp +
                 mdbListCaughtUp +
@@ -1301,6 +1406,7 @@ class LibraryCalendarViewModel @Inject constructor(
         // also "could not ask" rather than "nothing tracked" (spec 2026-11-30,
         // audit L5).
         showSetFailed = showIds.isEmpty() && legs.allAttemptedFailed()
+        showSetPartial = legs.someAttemptedFailed() && !showSetFailed
         showsLoadedAt = System.currentTimeMillis()
         return generation
     }
@@ -1513,7 +1619,10 @@ class LibraryCalendarViewModel @Inject constructor(
             selected = landingDayFor(month, landingDay, build.days),
             loading = build.days.isEmpty(),
             hasShows = showIds.isNotEmpty(),
-            showSetFailed = showSetFailed
+            showSetFailed = showSetFailed,
+            showSetPartial = showSetPartial,
+            resolved = false,
+            partial = build.failed > 0
         )
 
         buildJob = viewModelScope.launch {
@@ -1536,6 +1645,7 @@ class LibraryCalendarViewModel @Inject constructor(
     ) {
         if (generation != calendarGeneration) return
         val ceiling = calendarCeiling
+        val today = _uiState.value.today
         val remaining = showIds.filterNot { it in build.resolved }
         // Only this attempt's failures decide whether the month may be cached;
         // a previous attempt's count is spent (its candidates are in
@@ -1560,7 +1670,7 @@ class LibraryCalendarViewModel @Inject constructor(
                         val show = runCatchingCancellable {
                             calendarShowFor(id, month, hiddenKeys, generation, ceiling)
                         }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
-                        noteResolved(month, build, id, show, generation)
+                        noteResolved(month, build, id, show, generation, today)
                     }
                 }
             }.awaitAll()
@@ -1589,7 +1699,13 @@ class LibraryCalendarViewModel @Inject constructor(
         // wins over the one the month would have chosen for them.
         val moved = _uiState.value.selected
             .takeIf { _uiState.value.month == month && it != selectedWhenStarted }
-        publish(built, landingDay, keepSelection = moved, generation = generation)
+        publish(built, landingDay, keepSelection = moved)
+        if (generation == calendarGeneration) {
+            _uiState.value = _uiState.value.copy(
+                partial = build.failed > 0,
+                retrying = false
+            )
+        }
         // Terminal pass: it REPLACES the set with the full five-source union, so
         // an un-mark made while the build ran is not masked by anything Pass A
         // unioned in (see [publishWatched]).
@@ -1613,7 +1729,8 @@ class LibraryCalendarViewModel @Inject constructor(
         build: MonthProgress,
         candidateId: String,
         result: Result<CalendarShow?>,
-        generation: Int = calendarGeneration
+        generation: Int = calendarGeneration,
+        today: LocalDate = _uiState.value.today
     ) {
         // Batch A1: a stale build must not count a resolved row, tint, or paint
         // into the incoming profile's state.
@@ -1629,7 +1746,7 @@ class LibraryCalendarViewModel @Inject constructor(
         // MonthProgress.shows). A repeat is still marked resolved so it is not
         // asked about again.
         if (show != null && build.shows.add(show.showId)) {
-            for ((day, episodes) in calendarEpisodesFor(month, show, LocalDate.now())) {
+            for ((day, episodes) in calendarEpisodesFor(month, show, today)) {
                 build.days.getOrPut(day) { ArrayList() } += episodes
                 build.dirtyDays += day
             }
@@ -1649,7 +1766,10 @@ class LibraryCalendarViewModel @Inject constructor(
             days = build.sortedDaysForPublish(),
             loading = false,
             hasShows = showIds.isNotEmpty(),
-            showSetFailed = showSetFailed
+            showSetFailed = showSetFailed,
+            showSetPartial = showSetPartial,
+            resolved = false,
+            partial = build.failed > 0
         )
         // Ride the publish gate: the rows that just landed get their local
         // badges now, instead of waiting for the last show of the month.
@@ -1661,7 +1781,8 @@ class LibraryCalendarViewModel @Inject constructor(
         month: CalendarMonth,
         landingDay: LocalDate?,
         keepSelection: LocalDate? = null,
-        generation: Int = calendarGeneration
+        generation: Int = calendarGeneration,
+        partial: Boolean = false
     ) {
         // Batch A1: the generation check sits at the publish site, so no caller
         // can bypass it. A month built for the outgoing profile never paints.
@@ -1672,7 +1793,11 @@ class LibraryCalendarViewModel @Inject constructor(
             selected = landingDayFor(month.month, landingDay, month.days, keepSelection),
             hasShows = showIds.isNotEmpty(),
             showSetFailed = showSetFailed,
-            loading = false
+            showSetPartial = showSetPartial,
+            loading = false,
+            resolved = true,
+            partial = partial,
+            retrying = false
         )
     }
 
@@ -1683,7 +1808,7 @@ class LibraryCalendarViewModel @Inject constructor(
         days: Map<LocalDate, List<CalendarEpisode>>,
         keepSelection: LocalDate? = null
     ): LocalDate {
-        val today = LocalDate.now()
+        val today = _uiState.value.today
         return when {
             keepSelection != null && YearMonth.from(keepSelection) == month -> keepSelection
             landingDay != null && YearMonth.from(landingDay) == month -> landingDay
@@ -1775,25 +1900,30 @@ class LibraryCalendarViewModel @Inject constructor(
         // assembly is by the INPUT order, never by completion order, so nothing
         // downstream (the premiere/finale numbering, the payload order the
         // calendar sorts itself) can observe the change.
-        val seasons = coroutineScope {
-            val fetched = seasonNumbers.map { season ->
+        val fetchedSeasons = coroutineScope {
+            seasonNumbers.map { season ->
                 async {
                     season to runCatchingCancellable {
                         tmdbRepository.getSeasonEpisodes(detail.id, season, imdbId ?: candidateId)
-                    }.getOrNull().orEmpty()
+                    }
                 }
             }.awaitAll()
-            val ordered = LinkedHashMap<Int, List<ResolvedEpisode>>()
-            for ((season, episodes) in fetched) {
-                // Stored as the payload sent it: the premiere/finale badges read
-                // a season's NUMBERING, and [calendarEpisodesFor] sorts by
-                // episode number itself rather than trusting this order. A season
-                // that failed or came back empty contributes nothing and does
-                // not fail the show.
-                if (episodes.isNotEmpty()) ordered[season] = episodes
-            }
-            ordered
         }
+        // Batch B2: a failed season fetch is NOT an empty season. Return a
+        // failure so the show stays unresolved and the month is not cached as
+        // complete; the next open retries exactly this show.
+        fetchedSeasons.firstOrNull { (_, result) -> result.isFailure }?.let { (_, result) ->
+            return Result.failure(result.exceptionOrNull() ?: IllegalStateException("season fetch failed"))
+        }
+        val ordered = LinkedHashMap<Int, List<ResolvedEpisode>>()
+        for ((season, result) in fetchedSeasons) {
+            // Stored as the payload sent it: the premiere/finale badges read
+            // a season's NUMBERING, and [calendarEpisodesFor] sorts by
+            // episode number itself rather than trusting this order.
+            val episodes = result.getOrDefault(emptyList())
+            if (episodes.isNotEmpty()) ordered[season] = episodes
+        }
+        val seasons = ordered
 
         // The detail's next_episode_to_air is a second, independent statement
         // about the schedule - the one the Home Upcoming rail builds its card
@@ -1922,8 +2052,8 @@ class LibraryCalendarViewModel @Inject constructor(
             }
         }
 
-        resolved.getOrNull()?.let {
-            if (generation == calendarGeneration) details[candidateId] = it
+        if (generation == calendarGeneration) {
+            resolved.getOrNull()?.let { details[candidateId] = it }
         }
         return resolved
     }

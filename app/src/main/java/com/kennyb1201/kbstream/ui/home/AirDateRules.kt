@@ -15,6 +15,25 @@ import java.time.temporal.ChronoUnit
  * class's state and can be checked on their own.
  */
 
+/**
+ * Batch B4: milliseconds until the next local midnight, at least one second so
+ * a ticker can never spin on a clock that lands exactly on the boundary. Shared
+ * by Home's Upcoming rebuild and Calendar's cached-month rollover.
+ */
+internal fun untilNextLocalMidnightMs(
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault()
+): Long {
+    val nextMidnight = java.time.Instant.ofEpochMilli(nowMs)
+        .atZone(zone)
+        .toLocalDate()
+        .plusDays(1)
+        .atStartOfDay(zone)
+        .toInstant()
+        .toEpochMilli()
+    return (nextMidnight - nowMs).coerceAtLeast(1_000L)
+}
+
 internal fun parseTimestampMillis(
     value: String?
 ): Long {

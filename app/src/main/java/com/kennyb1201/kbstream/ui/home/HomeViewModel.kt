@@ -146,6 +146,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
@@ -1128,8 +1129,13 @@ class HomeViewModel @Inject constructor(
         _upcomingSchedule.asStateFlow()
 
     /** Batch A2: bumped when the active profile's kids ceiling changes so a
-     * TTL-fresh leg cache cannot keep an above-ceiling card painted. */
+     * TTL-fresh leg cache cannot keep an above-ceiling card painted. Batch B4:
+     * also bumped at local midnight so relative labels roll. */
     private val upcomingInvalidation = MutableStateFlow(0L)
+
+    /** Batch B3: true when the last local Upcoming leg had a failed read. */
+    @Volatile
+    private var localUpcomingLegFailed = false
 
     /**
      * Bumped by a profile switch; a build from before it must not publish.
@@ -1388,12 +1394,15 @@ class HomeViewModel @Inject constructor(
                                 stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs
                                 val simkl = simklDeferred.await()
                                 val local = localDeferred.await()
-                                if (local.isNotEmpty() && upcomingProfileId.isNotBlank()) {
+                                if (
+                                    upcomingProfileId.isNotBlank() &&
+                                    !localUpcomingLegFailed &&
+                                    epochAtStart == upcomingBuildEpoch
+                                ) {
                                     // Next launch's early publish (F4). Written behind
-                                    // the rail: a save can never hold a card, and an
-                                    // empty answer clears the set (the store's own
-                                    // rule) rather than repainting what the leg just
-                                    // dropped.
+                                    // the rail: a save can never hold a card. Batch B3:
+                                    // a LEGITIMATELY EMPTY answer also saves, clearing
+                                    // the snapshot, while a failed leg leaves it alone.
                                     viewModelScope.launch {
                                         LocalNextUpSnapshot.save(
                                             getApplication(),
@@ -6987,10 +6996,12 @@ Log.d(
             return kidsFilterUpNext(localCaughtUpUpcomingCache(profileId, cacheKey))
         }
 
-        val candidates =
+        val localLoad =
             withContext(Dispatchers.IO) {
                 loadLocalCaughtUpCandidates()
             }
+        val candidates = localLoad.candidates
+        localUpcomingLegFailed = localLoad.failed
 
         if (
             UPCOMING_DIAGNOSTICS
@@ -7087,6 +7098,14 @@ Log.d(
             UpcomingDiagTrace.note(localCardsLine)
         }
 
+        // Batch B3: a fail-soft leg converting failure to empty never replaces
+        // last-good or re-stamps the TTL. Keep the previous good answer (same
+        // profile/ceiling) when there is one; otherwise return this build's
+        // partial cards without caching them.
+        if (localLoad.failed) {
+            return localCaughtUpUpcomingCache(profileId, cacheKey).ifEmpty { cards }
+        }
+
         // Batch A3: guard the cache write with the same epoch/profile/ceiling
         // stamp the Simkl leg uses.
         if (
@@ -7132,13 +7151,19 @@ Log.d(
      * Both halves fail soft - no rows, no snapshot, no key set, no budget left
      * - and the rail simply has fewer cards rather than an error.
      */
-    private suspend fun loadLocalCaughtUpCandidates():
-        List<CaughtUpShowCandidate> {
+    /** Batch B3: candidate list plus whether any leg failed to answer. */
+    private data class LocalCaughtUpLoad(
+        val candidates: List<CaughtUpShowCandidate>,
+        val failed: Boolean
+    )
 
+    private suspend fun loadLocalCaughtUpCandidates(): LocalCaughtUpLoad {
+        var failed = false
         val rows =
             try {
                 historyDao.getCompletedSeriesRows()
             } catch (e: Exception) {
+                failed = true
                 Log.w(
                     "HOME_UPNEXT",
                     "local caught-up rows failed: ${e.message}",
@@ -7160,9 +7185,12 @@ Log.d(
             if (
                 MdbListClient.isConfigured(getApplication())
             ) {
-                runCatchingCancellable {
-                    MdbListClient.getWatchedSnapshot(getApplication())
-                }.getOrNull()
+                val snapshot =
+                    runCatchingCancellable {
+                        MdbListClient.getWatchedSnapshot(getApplication())
+                    }.onFailure { failed = true }.getOrNull()
+                if (snapshot == null) failed = true
+                snapshot
                     ?.let { snapshot ->
                         // The local leg is computed above, so a show it already
                         // proved costs the cap no slot - the slot goes to a
@@ -7203,9 +7231,12 @@ Log.d(
                 traktRepository.isConfigured() &&
                 traktRepository.hasToken()
             ) {
-                runCatchingCancellable {
-                    traktRepository.watchedSnapshot()
-                }.getOrNull()
+                val snapshot =
+                    runCatchingCancellable {
+                        traktRepository.watchedSnapshot()
+                    }.onFailure { failed = true }.getOrNull()
+                if (snapshot == null) failed = true
+                snapshot
                     ?.let { snapshot ->
                         // Local + MDBList are computed above, so a show they
                         // already proved costs this cap no slot - the slot goes
@@ -7234,11 +7265,18 @@ Log.d(
         // already exposes (`watchedHistorySnapshot`), gated on its own read
         // scope and failing soft like the other two: no token, no `history:read`,
         // a failed page - an empty half.
+        val bingecatSnapshot =
+            if (bingecatRepository.isReady()) {
+                val snapshot = runCatchingCancellable {
+                    bingecatRepository.watchedHistorySnapshot()
+                }.onFailure { failed = true }.getOrNull()
+                if (snapshot == null) failed = true
+                snapshot
+            } else {
+                null
+            }
         val bingecat =
-            runCatchingCancellable {
-                bingecatRepository
-                    .watchedHistorySnapshot()
-            }.getOrNull()
+            bingecatSnapshot
                 ?.let { snapshot ->
                     val known = upNextIdentities(local + mdbList + trakt)
                     bingeCatCaughtUpCandidates(
@@ -7280,13 +7318,17 @@ Log.d(
                     known = upNextIdentities(local + mdbList + trakt + bingecat)
                 )
             }.getOrElse { error ->
+                failed = true
                 Log.w("HOME_UPNEXT", "anime caught-up candidates failed: ${error.message}", error)
                 emptyList()
             }
 
-        return mergeCaughtUpCandidates(
-            local = local,
-            trackers = mdbList + trakt + bingecat + anime
+        return LocalCaughtUpLoad(
+            candidates = mergeCaughtUpCandidates(
+                local = local,
+                trackers = mdbList + trakt + bingecat + anime
+            ),
+            failed = failed
         )
     }
 
@@ -22624,6 +22666,15 @@ private suspend fun calculateEpisodesRemaining(
         observeUpNext()
 
         observeUpcomingSchedule()
+
+        // Batch B4: local midnight rolls Upcoming's relative labels and rebuilds
+        // the rail without a restart (the CW filter has its own ticker in UI).
+        viewModelScope.launch {
+            while (true) {
+                delay(untilNextLocalMidnightMs())
+                upcomingInvalidation.value += 1
+            }
+        }
 
         // F3.1/F5 (smoothness round 2): background revalidation republishes
         // the rails once the fresh answer lands.

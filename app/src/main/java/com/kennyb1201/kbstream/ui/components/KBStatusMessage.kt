@@ -89,6 +89,9 @@ fun KBStatusMessage(
     // focus-grabbing card below would be the thing that drifts. The callback
     // keeps its onRetry name so retry-only call sites need no change.
     actionLabel: String? = null,
+    // Batch B5: optional external requester so a caller can hand focus BACK to
+    // the retry control after a busy state finishes (null keeps the internal one).
+    retryFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier.fillMaxSize()
 ) {
     val retryRequester = remember { FocusRequester() }
@@ -208,7 +211,7 @@ fun KBStatusMessage(
                     shape = KBShapePill,
                     modifier = Modifier
                         .padding(top = 14.dp)
-                        .focusRequester(retryRequester)
+                        .focusRequester(retryFocusRequester ?: retryRequester)
                 ) {
                     Text(actionLabel ?: stringResource(R.string.action_retry))
                 }
