@@ -3113,4 +3113,15 @@
     <string name="addons_a11y_online">en línea</string>
     <string name="addons_a11y_offline">sin conexión</string>
     <string name="addons_a11y_timeout">tiempo agotado</string>
+    <string name="addons_untitled_collection">Colección sin título</string>
+    <string name="addons_enter_https_url">Introduce una URL https://</string>
+    <string name="addons_importing">Importando…</string>
+    <string name="addons_collections_imported">Colecciones importadas</string>
+    <string name="addons_import_failed_profile">Error de importación — no es un perfil de colecciones de KB</string>
+    <string name="addons_pick_json_profile">Elige un perfil de colecciones .json</string>
+    <string name="addons_importing_file">Importando archivo…</string>
+    <string name="addons_collections_file_imported">Archivo de colecciones importado</string>
+    <string name="addons_could_not_read_file">No se pudo leer el archivo seleccionado</string>
+    <string name="addons_no_file_picker">Este dispositivo no tiene selector de archivos — pega una URL https:// arriba o importa en tu teléfono/tableta y sincroniza</string>
+    <string name="addons_collection_source_removed">Fuente de colección eliminada</string>
 </resources>

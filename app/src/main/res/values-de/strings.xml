@@ -3113,4 +3113,15 @@
     <string name="addons_a11y_online">online</string>
     <string name="addons_a11y_offline">offline</string>
     <string name="addons_a11y_timeout">Zeitüberschreitung</string>
+    <string name="addons_untitled_collection">Unbenannte Sammlung</string>
+    <string name="addons_enter_https_url">Gib eine https://-URL ein</string>
+    <string name="addons_importing">Wird importiert…</string>
+    <string name="addons_collections_imported">Sammlungen importiert</string>
+    <string name="addons_import_failed_profile">Import fehlgeschlagen — kein KB-Sammlungsprofil</string>
+    <string name="addons_pick_json_profile">Wähle ein .json-Sammlungsprofil</string>
+    <string name="addons_importing_file">Datei wird importiert…</string>
+    <string name="addons_collections_file_imported">Sammlungsdatei importiert</string>
+    <string name="addons_could_not_read_file">Die ausgewählte Datei konnte nicht gelesen werden</string>
+    <string name="addons_no_file_picker">Auf diesem Gerät gibt es keine Dateiauswahl — füge oben eine https://-URL ein oder importiere auf Handy/Tablet und synchronisiere</string>
+    <string name="addons_collection_source_removed">Sammlungsquelle entfernt</string>
 </resources>

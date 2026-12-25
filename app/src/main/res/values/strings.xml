@@ -3318,4 +3318,15 @@
     <string name="addons_a11y_online">online</string>
     <string name="addons_a11y_offline">offline</string>
     <string name="addons_a11y_timeout">timed out</string>
+    <string name="addons_untitled_collection">Untitled collection</string>
+    <string name="addons_enter_https_url">Enter an https:// URL</string>
+    <string name="addons_importing">Importing…</string>
+    <string name="addons_collections_imported">Collections imported</string>
+    <string name="addons_import_failed_profile">Import failed — not a KB collections profile</string>
+    <string name="addons_pick_json_profile">Pick a .json collections profile</string>
+    <string name="addons_importing_file">Importing file…</string>
+    <string name="addons_collections_file_imported">Collections file imported</string>
+    <string name="addons_could_not_read_file">Could not read the selected file</string>
+    <string name="addons_no_file_picker">No file picker on this device — paste an https:// URL above, or import on your phone/tablet then sync</string>
+    <string name="addons_collection_source_removed">Collection source removed</string>
 </resources>

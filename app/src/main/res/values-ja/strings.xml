@@ -3089,4 +3089,15 @@
     <string name="addons_a11y_online">オンライン</string>
     <string name="addons_a11y_offline">オフライン</string>
     <string name="addons_a11y_timeout">タイムアウト</string>
+    <string name="addons_untitled_collection">無題のコレクション</string>
+    <string name="addons_enter_https_url">https:// のURLを入力してください</string>
+    <string name="addons_importing">インポート中…</string>
+    <string name="addons_collections_imported">コレクションをインポートしました</string>
+    <string name="addons_import_failed_profile">インポートに失敗しました — KBコレクションプロフィールではありません</string>
+    <string name="addons_pick_json_profile">.json コレクションプロフィールを選択してください</string>
+    <string name="addons_importing_file">ファイルをインポート中…</string>
+    <string name="addons_collections_file_imported">コレクションファイルをインポートしました</string>
+    <string name="addons_could_not_read_file">選択したファイルを読み込めませんでした</string>
+    <string name="addons_no_file_picker">このデバイスにはファイル選択画面がありません — 上に https:// のURLを貼るか、スマートフォン/タブレットでインポートして同期してください</string>
+    <string name="addons_collection_source_removed">コレクションのソースを削除しました</string>
 </resources>

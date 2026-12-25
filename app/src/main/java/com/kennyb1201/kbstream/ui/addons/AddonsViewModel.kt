@@ -306,7 +306,7 @@ class AddonsViewModel @Inject constructor(
                     )
                     ManagedCollection(
                         key = key,
-                        title = collection.title.ifBlank { "Untitled collection" },
+                        title = collection.title.ifBlank { str(R.string.addons_untitled_collection) },
                         folderCount = collection.folders.size,
                         isPinned = key in prefs.pinned,
                         isHidden = key in prefs.hiddenSet || key !in arranged
@@ -327,13 +327,13 @@ class AddonsViewModel @Inject constructor(
         val context = getApplication<Application>()
         if (!KBRepository.isPlausibleUrl(url)) {
             _collections.value = _collections.value.copy(
-                statusMessage = "Enter an https:// URL"
+                statusMessage = str(R.string.addons_enter_https_url)
             )
             return
         }
         viewModelScope.launch {
             _collections.value = _collections.value.copy(
-                statusMessage = "Importing…"
+                statusMessage = str(R.string.addons_importing)
             )
             val ok = runCatchingCancellable {
                 KBProfilePrefs.addProfileUrl(context, url) &&
@@ -341,14 +341,14 @@ class AddonsViewModel @Inject constructor(
             }.getOrElse { false }
             if (ok) {
                 _collections.value = _collections.value.copy(
-                    statusMessage = "Collections imported"
+                    statusMessage = str(R.string.addons_collections_imported)
                 )
                 refresh()
             } else {
                 KBProfilePrefs.removeProfileUrl(context, url)
                 kbRepository.evict(url)
                 _collections.value = _collections.value.copy(
-                    statusMessage = "Import failed — not a KB collections profile"
+                    statusMessage = str(R.string.addons_import_failed_profile)
                 )
             }
         }
@@ -363,13 +363,13 @@ class AddonsViewModel @Inject constructor(
     fun importCollectionProfileJson(jsonText: String) {
         if (jsonText.isBlank()) {
             _collections.value = _collections.value.copy(
-                statusMessage = "Pick a .json collections profile"
+                statusMessage = str(R.string.addons_pick_json_profile)
             )
             return
         }
         viewModelScope.launch {
             _collections.value = _collections.value.copy(
-                statusMessage = "Importing file…"
+                statusMessage = str(R.string.addons_importing_file)
             )
             val result = runCatchingCancellable {
                 val pseudoUrl = kbRepository.importLocalProfile(jsonText)
@@ -383,11 +383,10 @@ class AddonsViewModel @Inject constructor(
             }.getOrElse { null }
 
             _collections.value = _collections.value.copy(
-                statusMessage = if (result != null) {
-                    "Collections file imported"
-                } else {
-                    "Import failed — not a KB collections profile"
-                }
+                statusMessage = str(
+                    if (result != null) R.string.addons_collections_file_imported
+                    else R.string.addons_import_failed_profile
+                )
             )
             if (result != null) refresh()
         }
@@ -395,7 +394,7 @@ class AddonsViewModel @Inject constructor(
 
     fun onCollectionImportFileError() {
         _collections.value = _collections.value.copy(
-            statusMessage = "Couldn't read the selected file"
+            statusMessage = str(R.string.addons_could_not_read_file)
         )
     }
 
@@ -407,9 +406,7 @@ class AddonsViewModel @Inject constructor(
      */
     fun onCollectionImportNoFilePicker() {
         _collections.value = _collections.value.copy(
-            statusMessage =
-                "No file picker on this device — paste an https:// URL above, " +
-                    "or import on your phone/tablet then sync"
+            statusMessage = str(R.string.addons_no_file_picker)
         )
     }
 
@@ -418,7 +415,7 @@ class AddonsViewModel @Inject constructor(
         KBProfilePrefs.removeProfileUrl(context, url)
         viewModelScope.launch { kbRepository.evict(url) }
         _collections.value = _collections.value.copy(
-            statusMessage = "Collection source removed"
+            statusMessage = str(R.string.addons_collection_source_removed)
         )
         refresh()
     }
