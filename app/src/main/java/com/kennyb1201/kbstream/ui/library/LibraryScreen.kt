@@ -564,7 +564,9 @@ internal data class LibraryCalendarHostSlot(
     val focusObservation: LibraryFocusObservation,
     val sortRequester: FocusRequester,
     val landingGeneration: () -> Int,
-    val onUpToSort: () -> Unit
+    val onUpToSort: () -> Unit,
+    val returnTarget: BrowseReturnTarget? = null,
+    val onReturnHandled: ((Boolean) -> Unit)? = null
 )
 
 /**
@@ -1254,7 +1256,9 @@ internal fun LibraryScreenContent(
                     landingGeneration = { focusLandingGeneration },
                     onUpToSort = {
                         scope.launch { stripFocus.landOnFilterChip(state.filter) }
-                    }
+                    },
+                    returnTarget = returnTarget,
+                    onReturnHandled = onReturnHandled
                 )
                 if (calendarPane != null) {
                     calendarPane(slot)
@@ -1270,6 +1274,8 @@ internal fun LibraryScreenContent(
                         focusObservation = slot.focusObservation,
                         sortRequester = slot.sortRequester,
                         landingGeneration = slot.landingGeneration,
+                        returnTarget = slot.returnTarget,
+                        onReturnHandled = slot.onReturnHandled,
                         modifier = slot.modifier
                     )
                 }

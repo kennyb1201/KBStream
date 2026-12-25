@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +46,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -52,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -75,6 +82,8 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
+import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
+import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.home.formatAirDateLabel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -145,6 +154,8 @@ internal fun LibraryCalendarPane(
     focusObservation: LibraryFocusObservation? = null,
     sortRequester: FocusRequester? = null,
     landingGeneration: () -> Int = { 0 },
+    returnTarget: BrowseReturnTarget? = null,
+    onReturnHandled: ((Boolean) -> Unit)? = null,
     viewModel: LibraryCalendarViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -159,6 +170,8 @@ internal fun LibraryCalendarPane(
         focusObservation = focusObservation,
         sortRequester = sortRequester,
         landingGeneration = landingGeneration,
+        returnTarget = returnTarget,
+        onReturnHandled = onReturnHandled,
         onSelect = viewModel::select,
         onPageMonth = viewModel::pageMonth,
         onGoToToday = viewModel::goToToday,
@@ -188,7 +201,9 @@ internal fun LibraryCalendarPaneContent(
     sort: LibrarySort = LibrarySort.ADDED,
     focusObservation: LibraryFocusObservation? = null,
     sortRequester: FocusRequester? = null,
-    landingGeneration: () -> Int = { 0 }
+    landingGeneration: () -> Int = { 0 },
+    returnTarget: BrowseReturnTarget? = null,
+    onReturnHandled: ((Boolean) -> Unit)? = null
 ) {
     val touch = !FormFactor.isTv
 
@@ -213,6 +228,7 @@ internal fun LibraryCalendarPaneContent(
      * answered false and the list could not be entered at all.
      */
     val firstEpisodeRequester = remember { FocusRequester() }
+    val headerRequester = remember { FocusRequester() }
 
     // The day the D-pad should be on, once the month it belongs to has landed.
     var landDay by remember { mutableStateOf(LocalDate.now()) }
@@ -241,25 +257,23 @@ internal fun LibraryCalendarPaneContent(
         // landing on the filter chip.
         if (focusRequestSignal == handledFocusSignal) return@LaunchedEffect
         handledFocusSignal = focusRequestSignal
-        val current = latestState.value
-        val token = landingGeneration()
-        val context = LibraryFocusPressContext(
-            event = "sort-down",
-            filter = LibraryFilter.CALENDAR,
-            sort = sort,
-            items = current.days.values.sumOf { it.size },
-            cancelled = { landingGeneration() != token }
-        )
-        landLibraryCalendarDay(
-            context = context,
-            currentState = { latestState.value },
-            currentRequesters = { latestRequesters.value },
-            observation = observation,
-            sortRequester = sortRequester,
-            focusManager = focusManager,
-            loadingWait = true,
-            recordTrace = true
-        )
+        // Batch C4: painted order puts the month header (prev / month / next /
+        // today) between the strip and the grid, so Sort Down lands on the
+        // header control rather than jumping over it to a day cell.
+        landFocusOn(headerRequester)
+    }
+
+    // Batch C3: returning from Detail restores the selected day so the row
+    // effect below can put the list back on the episode that was opened.
+    LaunchedEffect(returnTarget, state.month, state.resolved) {
+        val target = returnTarget ?: return@LaunchedEffect
+        if (target.screenKey != LIBRARY_BROWSE_SCREEN_KEY) return@LaunchedEffect
+        val day = target.calendarDay
+            ?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }
+            ?: return@LaunchedEffect
+        if (state.month == YearMonth.from(day) && state.selected != day) {
+            onSelect(day)
+        }
     }
 
     LaunchedEffect(listLandRequest) {
@@ -298,7 +312,7 @@ internal fun LibraryCalendarPaneContent(
     fun page(delta: Int) {
         // The landing day belongs to the month being LEFT, so the incoming one
         // decides its own (today, or its first episode day).
-        landDay = LocalDate.now()
+        landDay = state.today
         landRequest++
         onPageMonth(delta)
     }
@@ -315,7 +329,7 @@ internal fun LibraryCalendarPaneContent(
         onPrevMonth = { page(-1) },
         onNextMonth = { page(1) },
         onToday = {
-            landDay = LocalDate.now()
+            landDay = state.today
             landRequest++
             onGoToToday()
         },
@@ -325,6 +339,9 @@ internal fun LibraryCalendarPaneContent(
         onRetryMonth = onRetryMonth,
         onUpToSort = onUpToSort,
         focusObservation = focusObservation,
+        headerRequester = headerRequester,
+        returnTarget = returnTarget,
+        onReturnHandled = onReturnHandled,
         modifier = modifier
     )
 }
@@ -357,8 +374,13 @@ private fun CalendarPaneLayout(
     onRetryMonth: () -> Unit,
     onUpToSort: (() -> Unit)?,
     focusObservation: LibraryFocusObservation?,
+    headerRequester: FocusRequester,
+    returnTarget: BrowseReturnTarget?,
+    onReturnHandled: ((Boolean) -> Unit)?,
     modifier: Modifier
 ) {
+    val configuration = LocalConfiguration.current
+    val phoneLandscape = touch && configuration.screenWidthDp > configuration.screenHeightDp
     val backToGrid = {
         if (!touch) {
             runCatching { dayRequesters[state.selected]?.requestFocus() ?: false }
@@ -375,7 +397,7 @@ private fun CalendarPaneLayout(
     val onEpisodeMenu: (CalendarEpisode) -> Unit = { reminderEpisode = it }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (touch) {
+        if (touch && !phoneLandscape) {
             Column(modifier = Modifier.fillMaxSize()) {
                 CalendarMonthSection(
                     state = state,
@@ -390,6 +412,8 @@ private fun CalendarPaneLayout(
                     onEnterDayList = onEnterDayList,
                     onUpToSort = onUpToSort,
                     focusObservation = focusObservation,
+                    headerRequester = headerRequester,
+                    fillAvailableHeight = false,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -404,6 +428,8 @@ private fun CalendarPaneLayout(
                     onEpisodeMenu = onEpisodeMenu,
                     onRetryShows = onRetryShows,
                     onRetryMonth = onRetryMonth,
+                    returnTarget = returnTarget,
+                    onReturnHandled = onReturnHandled,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -411,7 +437,7 @@ private fun CalendarPaneLayout(
             }
         } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (touch) 12.dp else 22.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 CalendarMonthSection(
@@ -427,6 +453,8 @@ private fun CalendarPaneLayout(
                     onEnterDayList = onEnterDayList,
                     onUpToSort = onUpToSort,
                     focusObservation = focusObservation,
+                    headerRequester = headerRequester,
+                    fillAvailableHeight = true,
                     modifier = Modifier
                         .weight(1.1f)
                         .fillMaxHeight()
@@ -441,6 +469,8 @@ private fun CalendarPaneLayout(
                     onEpisodeMenu = onEpisodeMenu,
                     onRetryShows = onRetryShows,
                     onRetryMonth = onRetryMonth,
+                    returnTarget = returnTarget,
+                    onReturnHandled = onReturnHandled,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -476,34 +506,76 @@ private fun CalendarMonthSection(
     onEnterDayList: () -> Unit,
     onUpToSort: (() -> Unit)? = null,
     focusObservation: LibraryFocusObservation? = null,
+    headerRequester: FocusRequester? = null,
+    fillAvailableHeight: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
     Column(modifier = modifier) {
         CalendarHeader(
             month = state.month,
             touch = touch,
+            headerRequester = headerRequester,
             onPrev = onPrevMonth,
             onNext = onNextMonth,
             onToday = onToday,
-            onUpToSort = onUpToSort
+            onUpToSort = onUpToSort,
+            onDownToGrid = {
+                if (!touch) {
+                    runCatching { dayRequesters[state.selected]?.requestFocus() ?: false }
+                }
+            }
         )
 
         CalendarWeekdayRow()
 
-        CalendarGrid(
-            month = state.month,
-            days = state.days,
-            selected = state.selected,
-            today = today,
-            touch = touch,
-            dayRequesters = dayRequesters,
-            onSelect = onSelect,
-            onOpenDay = onOpenDay,
-            onPrevMonth = onPrevMonth,
-            onNextMonth = onNextMonth,
-            onEnterDayList = onEnterDayList,
-            focusObservation = focusObservation
-        )
+        if (fillAvailableHeight) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val rows = remember(state.month) { calendarCells(state.month).chunked(7).size.coerceAtLeast(1) }
+                val fit = ((maxHeight - 16.dp - (rows * 4).dp) / rows)
+                    .coerceIn(CALENDAR_CELL_MIN_HEIGHT, CALENDAR_CELL_HEIGHT)
+                // Batch C2: in phone landscape a 48dp touch target can be taller
+                // than six rows allow; keep the target and let the grid scroll
+                // rather than shrink the tap area.
+                val touchScroll = touch && fit < 48.dp
+                val compact = fit < 44.dp || density.fontScale > 1.15f
+                CalendarGrid(
+                    month = state.month,
+                    days = state.days,
+                    selected = state.selected,
+                    today = today,
+                    touch = touch,
+                    dayRequesters = dayRequesters,
+                    cellHeight = if (touchScroll) CALENDAR_CELL_HEIGHT else fit,
+                    compact = compact,
+                    scrollable = touchScroll,
+                    onSelect = onSelect,
+                    onOpenDay = onOpenDay,
+                    onPrevMonth = onPrevMonth,
+                    onNextMonth = onNextMonth,
+                    onEnterDayList = onEnterDayList,
+                    focusObservation = focusObservation,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            CalendarGrid(
+                month = state.month,
+                days = state.days,
+                selected = state.selected,
+                today = today,
+                touch = touch,
+                dayRequesters = dayRequesters,
+                cellHeight = CALENDAR_CELL_HEIGHT,
+                compact = density.fontScale > 1.15f,
+                onSelect = onSelect,
+                onOpenDay = onOpenDay,
+                onPrevMonth = onPrevMonth,
+                onNextMonth = onNextMonth,
+                onEnterDayList = onEnterDayList,
+                focusObservation = focusObservation
+            )
+        }
     }
 }
 
@@ -512,10 +584,12 @@ private fun CalendarMonthSection(
 private fun CalendarHeader(
     month: YearMonth,
     touch: Boolean,
+    headerRequester: FocusRequester? = null,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onToday: () -> Unit,
-    onUpToSort: (() -> Unit)? = null
+    onUpToSort: (() -> Unit)? = null,
+    onDownToGrid: (() -> Unit)? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -523,28 +597,25 @@ private fun CalendarHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .then(
-                if (onUpToSort == null) {
-                    Modifier
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else if (event.key == Key.DirectionUp && onUpToSort != null) {
+                    onUpToSort?.invoke()
+                    true
+                } else if (event.key == Key.DirectionDown && onDownToGrid != null) {
+                    onDownToGrid?.invoke()
+                    true
                 } else {
-                    Modifier.onPreviewKeyEvent { event ->
-                        if (
-                            event.type == KeyEventType.KeyDown &&
-                            event.key == Key.DirectionUp
-                        ) {
-                            onUpToSort()
-                            true
-                        } else {
-                            false
-                        }
-                    }
+                    false
                 }
-            )
+            }
     ) {
         CalendarChip(
             label = "‹",
             touch = touch,
             description = stringResource(R.string.library_previous_month),
+            requester = headerRequester,
             onClick = onPrev
         )
         Text(
@@ -602,6 +673,7 @@ private fun CalendarChip(
     label: String,
     touch: Boolean,
     description: String? = null,
+    requester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -636,6 +708,9 @@ private fun CalendarChip(
         ),
         modifier = Modifier
             .testTag("library-calendar-chip")
+            .then(
+                if (requester == null) Modifier else Modifier.focusRequester(requester)
+            )
             .onFocusChanged { focused = it.isFocused }
             .then(accessibility)
     ) {
@@ -677,18 +752,24 @@ private fun CalendarGrid(
     today: LocalDate,
     touch: Boolean,
     dayRequesters: Map<LocalDate, FocusRequester>,
+    cellHeight: Dp = CALENDAR_CELL_HEIGHT,
+    compact: Boolean = false,
+    scrollable: Boolean = false,
     onSelect: (LocalDate) -> Unit,
     onOpenDay: () -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onEnterDayList: () -> Unit,
-    focusObservation: LibraryFocusObservation? = null
+    focusObservation: LibraryFocusObservation? = null,
+    modifier: Modifier = Modifier
 ) {
     val rows = remember(month) { calendarCells(month).chunked(7) }
+    val scrollState = rememberScrollState()
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
             .shadow(12.dp, KBShapePanel, clip = false)
             .background(
                 KBSurfaceRaised.copy(alpha = 0.82f),
@@ -710,7 +791,7 @@ private fun CalendarGrid(
                             .padding(2.dp)
                     ) {
                         if (day == null) {
-                            Box(modifier = Modifier.fillMaxWidth().height(CALENDAR_CELL_HEIGHT))
+                            Box(modifier = Modifier.fillMaxWidth().height(cellHeight))
                         } else {
                             CalendarDayCell(
                                 day = day,
@@ -718,6 +799,8 @@ private fun CalendarGrid(
                                 selected = day == selected,
                                 isToday = day == today,
                                 touch = touch,
+                                cellHeight = cellHeight,
+                                compact = compact,
                                 isFirstColumn = column == 0,
                                 isLastColumn = column == 6,
                                 isLastRow = rowIndex == rows.lastIndex,
@@ -771,6 +854,8 @@ private fun CalendarDayCell(
     selected: Boolean,
     isToday: Boolean,
     touch: Boolean,
+    cellHeight: Dp = CALENDAR_CELL_HEIGHT,
+    compact: Boolean = false,
     isFirstColumn: Boolean,
     isLastColumn: Boolean,
     isLastRow: Boolean,
@@ -795,7 +880,7 @@ private fun CalendarDayCell(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(CALENDAR_CELL_HEIGHT)
+                .height(cellHeight)
                 .clip(KBShapeCard)
                 .background(plate)
                 .border(
@@ -809,7 +894,8 @@ private fun CalendarDayCell(
                 day = day,
                 episodeCount = episodeCount,
                 selected = selected,
-                labelColor = labelColor
+                labelColor = labelColor,
+                compact = compact
             )
         }
         return
@@ -855,7 +941,7 @@ private fun CalendarDayCell(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(CALENDAR_CELL_HEIGHT)
+            .height(cellHeight)
             .then(
                 if (requester == null) Modifier else Modifier.focusRequester(requester)
             )
@@ -885,13 +971,14 @@ private fun CalendarDayCell(
                     false
                 } else {
                     when {
-                        event.key == Key.DirectionLeft && isFirstColumn -> {
-                            onPrevMonth()
-                            true
-                        }
+                        // Batch C4: month paging is the header's named controls.
+                        // Left on the first column is consumed (no escape to a
+                        // neighbouring rail) and Right on the last column enters
+                        // the day list instead of paging the month.
+                        event.key == Key.DirectionLeft && isFirstColumn -> true
 
                         event.key == Key.DirectionRight && isLastColumn -> {
-                            onNextMonth()
+                            onEnterDayList()
                             true
                         }
 
@@ -919,7 +1006,8 @@ private fun CalendarDayCell(
             day = day,
             episodeCount = episodeCount,
             selected = selected,
-            labelColor = labelColor
+            labelColor = labelColor,
+            compact = compact
         )
     }
 }
@@ -930,8 +1018,36 @@ private fun CalendarDayCellContent(
     day: LocalDate,
     episodeCount: Int,
     selected: Boolean,
-    labelColor: Color
+    labelColor: Color,
+    compact: Boolean = false
 ) {
+    if (compact) {
+        // Batch C1: six-week months at large font scale compact each cell to one
+        // line so the day number and count never clip. The full two-line layout
+        // stays for every cell with room.
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = day.dayOfMonth.toString(),
+                color = labelColor,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+            if (episodeCount > 0) {
+                Text(
+                    text = "·$episodeCount",
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+            }
+        }
+        return
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -983,8 +1099,11 @@ private fun CalendarDayList(
     /** The shows could not be loaded: ask again without leaving the tab. */
     onRetryShows: () -> Unit,
     onRetryMonth: () -> Unit,
+    returnTarget: BrowseReturnTarget? = null,
+    onReturnHandled: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val listState = rememberLazyListState()
     // Nothing to draw because every leg that was asked failed: this is a load
     // failure, not an empty profile, and telling a connected viewer to "connect
     // a tracker" was the wrong sentence for it (spec 2026-11-30, audit L5).
@@ -1090,8 +1209,42 @@ private fun CalendarDayList(
         }
 
         val rowKeys = remember(episodes) { calendarRowKeys(episodes) }
+        val rowRequesters = remember(rowKeys) {
+            rowKeys.associateWith { FocusRequester() }
+        }
+        LaunchedEffect(returnTarget, episodes, state.selected, state.month, state.resolved) {
+            val target = returnTarget ?: return@LaunchedEffect
+            if (target.screenKey != LIBRARY_BROWSE_SCREEN_KEY) return@LaunchedEffect
+            val rawDay = target.calendarDay ?: return@LaunchedEffect
+            val day = runCatching { LocalDate.parse(rawDay) }.getOrNull()
+                ?: return@LaunchedEffect
+            val targetMonth = target.calendarMonth
+                ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+                ?: YearMonth.from(day)
+            if (state.month != targetMonth || !state.resolved) return@LaunchedEffect
+            if (state.selected != day) return@LaunchedEffect
+            if (episodes.isEmpty()) {
+                onReturnHandled?.invoke(false)
+                return@LaunchedEffect
+            }
+            val keyIndex = target.calendarEpisodeKey
+                ?.let { wanted -> rowKeys.indexOf(wanted) }
+                ?: -1
+            val index = keyIndex
+                .takeIf { it >= 0 }
+                ?: target.calendarRowIndex.coerceIn(0, episodes.lastIndex)
+            runCatching { listState.scrollToItem(index) }
+            val requester = if (index == 0) {
+                firstEpisodeRequester
+            } else {
+                rowRequesters[rowKeys[index]]
+            }
+            val landed = if (touch) true else landFocusOn(requester)
+            onReturnHandled?.invoke(landed)
+        }
 
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             // The vertical inset is the room a focused row needs INSIDE the
             // list's own clips-to-bounds viewport (see KBFocusRowInset). With
@@ -1137,17 +1290,37 @@ private fun CalendarDayList(
                         ) { reminderArmed = it }
                     }
                 }
+                val rowKey = rowKeys[index]
                 CalendarEpisodeRow(
                     episode = episode,
                     watched = state.isWatched(episode),
                     touch = touch,
-                    onClick = { onOpenDetails(episode.openId) },
+                    onClick = {
+                        // Batch C3: record the exact episode row/list place before
+                        // opening Detail, under the same return contract every
+                        // poster grid uses.
+                        BrowseReturnFocus.record(
+                            BrowseReturnTarget(
+                                screenKey = LIBRARY_BROWSE_SCREEN_KEY,
+                                itemId = rowKey,
+                                position = index,
+                                railKey = state.selected.toString(),
+                                calendarDay = state.selected.toString(),
+                                calendarMonth = state.month.toString(),
+                                calendarEpisodeKey = rowKey,
+                                calendarRowIndex = index,
+                                calendarRowOffset = listState.firstVisibleItemScrollOffset
+                            )
+                        )
+                        onOpenDetails(episode.openId)
+                    },
                     onLongPress = { onEpisodeMenu(episode) },
                     semanticsActions = episodeActions,
-                    // Only the first row carries the entry request; the rest
-                    // are ordinary focus stops between it and the bottom.
-                    requester = if (index == 0) firstEpisodeRequester else null,
-                    onUpPressed = if (index == 0 && !touch) onUpToGrid else null
+                    // Every row has its own requester so a Detail return can land
+                    // on the exact row; index 0 keeps the entry requester.
+                    requester = if (index == 0) firstEpisodeRequester else rowRequesters[rowKey],
+                    onUpPressed = if (index == 0 && !touch) onUpToGrid else null,
+                    onLeftPressed = if (!touch) onUpToGrid else null
                 )
             }
         }
@@ -1232,6 +1405,7 @@ internal fun CalendarEpisodeRow(
     onLongPress: () -> Unit,
     requester: FocusRequester?,
     onUpPressed: (() -> Unit)?,
+    onLeftPressed: (() -> Unit)? = null,
     semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1291,11 +1465,14 @@ internal fun CalendarEpisodeRow(
             .onFocusChanged { focused = it.isFocused }
             .then(holdToMenu)
             .onPreviewKeyEvent { event ->
-                if (
-                    onUpPressed != null &&
-                    event.type == KeyEventType.KeyDown &&
-                    event.key == Key.DirectionUp
-                ) {
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else if (event.key == Key.DirectionLeft && onLeftPressed != null) {
+                    // Batch C4: Left from an episode row returns to the same day
+                    // cell in the grid.
+                    onLeftPressed()
+                    true
+                } else if (event.key == Key.DirectionUp && onUpPressed != null) {
                     onUpPressed()
                     true
                 } else {
@@ -1464,16 +1641,34 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
         watched = false,
         started = false
     )
-    AsyncImage(
-        model = episode.poster ?: episode.backdrop,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
+    val artUrl = episode.poster ?: episode.backdrop
+    Box(
         modifier = Modifier
             .width(46.dp)
             .height(64.dp)
             .clip(KBShapeCard)
-            .background(KBSurfaceRaised)
-    )
+            .background(KBSurfaceRaised),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!artUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = artUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            // Batch C5: a named placeholder, never a blank box.
+            Text(
+                text = stringResource(R.string.poster_no_image),
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1497,26 +1692,35 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-
-    if (episode.isPremiere) CalendarBadge("PREMIERE")
-    if (episode.isFinale) CalendarBadge("FINALE")
-    if (watched) {
+        // Batch C5: badges live in the title column so they can never squeeze
+        // the title to nothing; the date gets its own compact trailing line.
+        if (episode.isPremiere || episode.isFinale || watched) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (episode.isPremiere) CalendarBadge("PREMIERE")
+                if (episode.isFinale) CalendarBadge("FINALE")
+                if (watched) {
+                    Text(
+                        text = stringResource(R.string.library_watched),
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
         Text(
-            text = stringResource(R.string.library_watched),
-            color = KBAccent,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1
+            text = formatAirDateLabel(episode.airDate.toString()),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.End
         )
     }
-    Text(
-        text = formatAirDateLabel(episode.airDate.toString()),
-        color = KBTextLo,
-        style = MaterialTheme.typography.labelMedium,
-        maxLines = 1,
-        modifier = Modifier.width(96.dp),
-        textAlign = TextAlign.End
-    )
 }
 
 /** A small all-caps tag: PREMIERE / FINALE. */
@@ -1536,3 +1740,6 @@ private fun calendarDayLabel(day: LocalDate): String =
 
 /** A day cell's height: the day number plus the episode count, both legible. */
 private val CALENDAR_CELL_HEIGHT = 48.dp
+
+/** Smallest compact cell a bounded six-week grid shrinks to before clipping. */
+private val CALENDAR_CELL_MIN_HEIGHT = 30.dp

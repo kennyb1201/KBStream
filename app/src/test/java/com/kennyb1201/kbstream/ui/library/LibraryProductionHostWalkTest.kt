@@ -166,6 +166,9 @@ class LibraryProductionHostWalkTest {
         val actions = TestLibraryActions(state)
         composeRule.composeProductionHost(state, actions, calendar = calendar)
         composeRule.awaitFocusedTag("library-filter-CALENDAR")
+        // Batch C4: the month header is always the first stop below the strip.
+        composeRule.press(Key.DirectionDown)
+        composeRule.awaitFocusedTag("library-calendar-chip")
         composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-calendar-day-$selectedDay")
         composeRule.press(Key.DirectionUp)

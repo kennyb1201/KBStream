@@ -43,7 +43,17 @@ data class BrowseReturnTarget(
      */
     val railKey: String? = null,
     /** Where that rail sat in the list, so it can be put back. */
-    val railIndex: Int = 0
+    val railIndex: Int = 0,
+    /** Batch C3: the selected calendar day (ISO date) when opened from Calendar. */
+    val calendarDay: String? = null,
+    /** Batch C3: the calendar month (ISO year-month) to restore. */
+    val calendarMonth: String? = null,
+    /** Batch C3: the calendar episode row key that was pressed. */
+    val calendarEpisodeKey: String? = null,
+    /** Batch C3: row index fallback when the key is no longer present. */
+    val calendarRowIndex: Int = 0,
+    /** Batch C3: list scroll offset before Detail opened. */
+    val calendarRowOffset: Int = 0
 )
 
 /**

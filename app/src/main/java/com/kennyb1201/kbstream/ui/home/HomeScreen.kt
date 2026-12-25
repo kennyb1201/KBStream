@@ -3491,6 +3491,9 @@ private fun UpcomingEpisodeCard(
         spotlightType = upcoming.parentType,
         spotlightExpandable = false,
         isWatched = false,
+        // Batch C5: the overlay always paints the title once; the tile's own
+        // fallback would paint it a second time behind the overlay.
+        showFallbackText = false,
         // An Upcoming card is an UNAIRED episode by construction, and the panel
         // must not offer PLAY for it (Detail's UNAVAILABLE rule).
         airDate = java.time.Instant.ofEpochMilli(upcoming.airDateEpochMs)
@@ -5254,6 +5257,9 @@ private fun BuiltinUpcomingRail(
      * by hand - the same landing [BuiltinContinueWatchingRail] makes.
      */
     landOnHeadSignal: Int = 0,
+    /** Batch C5: after Hide, land on the successor row, not the rail head. */
+    landOnSuccessorSignal: Int = 0,
+    landOnSuccessorIndex: Int = 0,
     // Non-null only when this rail is the one Home draws first (see
     // [homeTopRailUpHook]).
     onUpPressed: ((FocusRequester) -> Unit)? = null,
@@ -5276,6 +5282,29 @@ private fun BuiltinUpcomingRail(
     var viewerWalkedRail by remember { mutableStateOf(false) }
     val headId = episodes.firstOrNull()?.id
     var answeredLandingSignal by remember { mutableStateOf(landOnHeadSignal) }
+    val latestEpisodes = rememberUpdatedState(episodes)
+    val latestSuccessorIndex = rememberUpdatedState(landOnSuccessorIndex)
+
+    LaunchedEffect(landOnSuccessorSignal) {
+        if (landOnSuccessorSignal == 0) return@LaunchedEffect
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < CONTINUE_WATCHING_LANDING_ATTEMPTS) {
+            awaitFrame()
+            val list = latestEpisodes.value
+            if (list.isEmpty()) return@LaunchedEffect
+            val index = latestSuccessorIndex.value.coerceIn(0, list.lastIndex)
+            val target = list[index]
+            val key = UPCOMING_CARD_KEY_PREFIX + target.id
+            val requester = cardFocusRequesters[key]
+            if (requester != null) {
+                runCatching { railState.scrollToItem(index) }
+                awaitFrame()
+                landed = runCatching { requester.requestFocus() }.getOrDefault(false)
+            }
+            attempts++
+        }
+    }
 
     LaunchedEffect(headId, railHasFocus, landOnHeadSignal) {
         if (headId == null) return@LaunchedEffect
@@ -5302,6 +5331,36 @@ private fun BuiltinUpcomingRail(
         }
     }
 
+    val headUpcoming = episodes.firstOrNull()
+    val onHeaderFocused: (() -> Unit)? = headUpcoming?.let { head ->
+        {
+            val heroItem = UpNextItem(
+                id = head.id,
+                title = head.title,
+                poster = head.poster,
+                badge = UpNextBadge.NEXT_UP,
+                backdrop = head.backdrop,
+                parentId = head.parentId,
+                parentType = head.parentType,
+                airDateLabel = head.airDateLabel,
+                airDateFull = head.airDateFull,
+                season = head.season,
+                episode = head.episode,
+                episodeTitle = head.episodeTitle
+            )
+            onSelectHero(
+                MetaPreview(
+                    id = head.parentId,
+                    type = head.parentType,
+                    name = head.title,
+                    poster = head.poster,
+                    background = head.backdrop
+                ),
+                heroItem
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .padding(
@@ -5313,7 +5372,12 @@ private fun BuiltinUpcomingRail(
             // window while one of its cards holds a gliding focus.
             .then(Modifier.keepComposedWhileFocused())
     ) {
-        SectionTitle(title, onHeight = onTitleHeight, onClick = onOpenCalendar)
+        SectionTitle(
+            title,
+            onHeight = onTitleHeight,
+            onClick = onOpenCalendar ?: {},
+            onFocused = onHeaderFocused
+        )
 
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides bringIntoViewSpec
@@ -5441,7 +5505,8 @@ private fun SectionTitle(
      * would press. Every other rail's title stays a plain heading, so nothing
      * else on Home gains a focus stop.
      */
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    onFocused: (() -> Unit)? = null
 ) {
     // Home's rail titles are the app's section heading (KBSectionHeader), not a
     // style of their own: they were the one place that drew titleMedium at 94%
@@ -5476,6 +5541,13 @@ private fun SectionTitle(
         // the one rail title in Home that is also a door.
         Surface(
             onClick = onClick,
+            modifier = measured.then(
+                if (onFocused == null) {
+                    Modifier
+                } else {
+                    Modifier.onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+                }
+            ),
             shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(
                 shape = KBShapePill
             ),
@@ -5499,8 +5571,7 @@ private fun SectionTitle(
                     border = androidx.compose.foundation.BorderStroke(1.dp, KBAccent),
                     shape = KBShapePill
                 )
-            ),
-            modifier = measured
+            )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -7108,6 +7179,12 @@ fun HomeScreen(
     var upcomingLandOnHeadSignal by remember {
         mutableStateOf(0)
     }
+    var upcomingLandOnSuccessorSignal by remember {
+        mutableStateOf(0)
+    }
+    var upcomingLandOnSuccessorIndex by remember {
+        mutableStateOf(0)
+    }
 
     fun dismissUpcomingMenu() {
         upcomingMenu = null
@@ -7822,6 +7899,8 @@ fun HomeScreen(
                         upcomingMenu = episode
                     },
                     landOnHeadSignal = upcomingLandOnHeadSignal,
+                    landOnSuccessorSignal = upcomingLandOnSuccessorSignal,
+                    landOnSuccessorIndex = upcomingLandOnSuccessorIndex,
                     onUpPressed = upHook,
                     onHeadLeftPressed = headLeftHook,
                     onOpenCalendar = onOpenCalendar
@@ -9538,11 +9617,21 @@ fun HomeScreen(
                     }
                 ),
                 onBeforeHide = {
-                    // The card is about to leave the screen. Bump the rail's
-                    // landing signal so it puts focus on its new head after
-                    // the recomposition, rather than on the deleted card's
-                    // requester - which has nothing to attach to.
-                    upcomingLandOnHeadSignal++
+                    // Batch C5: the card is about to leave the screen. Land on
+                    // the successor row (same index, or the previous row when
+                    // the last card was hidden), not the rail head.
+                    val hiddenIndex = upcomingSchedule.indexOfFirst {
+                        it.id == episode.id
+                    }
+                    val nextIndex = if (hiddenIndex < 0) {
+                        0
+                    } else if (hiddenIndex >= upcomingSchedule.lastIndex) {
+                        (hiddenIndex - 1).coerceAtLeast(0)
+                    } else {
+                        hiddenIndex
+                    }
+                    upcomingLandOnSuccessorIndex = nextIndex
+                    upcomingLandOnSuccessorSignal++
                 },
                 onDismiss = {
                     dismissUpcomingMenu()

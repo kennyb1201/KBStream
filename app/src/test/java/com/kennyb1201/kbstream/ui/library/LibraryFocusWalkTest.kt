@@ -181,6 +181,10 @@ class LibraryFocusWalkTest {
             }
         }
         composeRule.landInitialFocus(focus, "library-filter-CALENDAR")
+        // Batch C4: painted order puts the month header controls between the
+        // filter strip and the grid.
+        composeRule.press(Key.DirectionDown)
+        composeRule.awaitFocusedTag("library-calendar-chip")
         composeRule.press(Key.DirectionDown)
         composeRule.awaitFocusedTag("library-calendar-day-$selectedDay")
         composeRule.press(Key.DirectionUp)

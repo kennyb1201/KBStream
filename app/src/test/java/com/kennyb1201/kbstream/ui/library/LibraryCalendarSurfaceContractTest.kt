@@ -78,7 +78,7 @@ class LibraryCalendarSurfaceContractTest {
         assertTrue(
             "the FIRST row is the list's entry point, because a Column is not a " +
                 "focus target and the requester used to sit on one",
-            pane.contains("requester = if (index == 0) firstEpisodeRequester else null") &&
+            pane.contains("requester = if (index == 0) firstEpisodeRequester else rowRequesters[rowKey]") &&
                 pane.contains("if (requester == null) Modifier else Modifier.focusRequester(requester)")
         )
         assertTrue(
@@ -200,11 +200,11 @@ class LibraryCalendarSurfaceContractTest {
         assertTrue(
             "and the first press still does the thing - no arm was removed to " +
                 "make that true",
-            pane.contains("event.key == Key.DirectionLeft && isFirstColumn") &&
-                pane.contains("event.key == Key.DirectionRight && isLastColumn") &&
+            pane.contains("event.key == Key.DirectionLeft && isFirstColumn -> true") &&
+                pane.contains("event.key == Key.DirectionRight && isLastColumn -> {") &&
                 pane.contains("event.key == Key.DirectionDown && isLastRow -> {") &&
-                pane.contains("onPrevMonth() true") &&
-                pane.contains("onNextMonth() true") &&
+                !pane.contains("onPrevMonth() true") &&
+                !pane.contains("onNextMonth() true") &&
                 pane.contains("onEnterDayList() true")
         )
     }

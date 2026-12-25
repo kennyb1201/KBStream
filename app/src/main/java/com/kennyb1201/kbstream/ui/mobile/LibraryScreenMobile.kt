@@ -662,7 +662,9 @@ fun LibraryScreenMobile(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(viewportHeight * 0.78f),
-                            takeInitialFocus = false
+                            takeInitialFocus = false,
+                            returnTarget = returnTarget,
+                            onReturnHandled = { returnTarget = null }
                         )
                     }
                 }
