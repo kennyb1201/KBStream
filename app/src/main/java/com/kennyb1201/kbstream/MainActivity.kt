@@ -2559,6 +2559,14 @@ fun AppRoot(
             resumePositionMs = 0L,
             randomEpisodes = current.randomEpisodes
         )
+        val pickerCast = current.cast.map { member ->
+            TmdbCastMember(
+                id = member.id,
+                name = member.name,
+                character = member.character,
+                profilePath = member.profilePath?.removePrefix(TmdbRepository.PROFILE_BASE)
+            )
+        }
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
             "handoff: drop action=picker reason=identity-mismatch " +
                 "pending=$pendingShow live=${current.parentId} id=$pendingStreamId"
@@ -2572,7 +2580,7 @@ fun AppRoot(
             backdropUrl = current.backdropUrl,
             clearLogoUrl = current.clearLogoUrl,
             overview = current.overview,
-            cast = current.cast
+            cast = pickerCast
         )
     }
 
