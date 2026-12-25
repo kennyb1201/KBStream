@@ -213,7 +213,7 @@ class PinnedRailHeldWarningContractTest {
                 assertEquals(
                     "$locale $key must keep one name placeholder",
                     1,
-                    Regex("%1\\$s").findAll(line).count()
+                    line.split("%1\$s").size - 1
                 )
             }
         }
