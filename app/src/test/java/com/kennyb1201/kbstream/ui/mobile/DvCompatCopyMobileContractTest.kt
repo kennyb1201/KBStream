@@ -199,7 +199,8 @@ class DvCompatCopyMobileContractTest {
         assertTrue(
             "a locked row must not move: the switch takes input only when enabled",
             mobile.contains("role = Role.Switch,") &&
-                mobile.contains("onValueChange = onChange")
+                mobile.contains("enabled = enabled,") &&
+                mobile.contains("kidsGate.gate(searchEntry?.key)")
         )
         assertTrue(
             "and the key it writes is still the same one",

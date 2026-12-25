@@ -333,8 +333,10 @@ class PortraitBrowseContractTest {
             "com/kennyb1201/kbstream/ui/components/touch/TouchDialog.kt"
         )
         assertTrue(
-            "the touch dialog fills the width and caps it",
-            dialog.contains(".fillMaxWidth()") && dialog.contains(".widthIn(max = width)")
+            "the touch dialog fills the width and caps it to the safe screen",
+            dialog.contains(".fillMaxWidth()") &&
+                dialog.contains(".widthIn(max = panelWidth)") &&
+                dialog.contains("minOf(width, (screenWidthDp - 24).coerceAtLeast(0).dp)")
         )
         val menu = flat(
             "com/kennyb1201/kbstream/ui/components/touch/TouchContextMenu.kt"

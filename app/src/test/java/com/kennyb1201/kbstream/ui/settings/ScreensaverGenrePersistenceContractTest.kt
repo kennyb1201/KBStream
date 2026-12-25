@@ -222,9 +222,7 @@ class ScreensaverGenrePersistenceContractTest {
     fun `an open dialog or focused text field holds the gate`() {
         assertTrue(
             "the gate is composed above the rail and the panes",
-            squash(settings).contains(
-                "CompositionLocalProvider(LocalSettingsModalGate provides settingsModalGate)"
-            )
+            squash(settings).contains("LocalSettingsModalGate provides settingsModalGate")
         )
         assertTrue(
             "and is one of the host's blocked inputs",

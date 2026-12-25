@@ -116,7 +116,7 @@ class BackupSafetyImprovementsTest {
             assertTrue(
                 "$surface aborts encrypted intent when the passphrase is missing",
                 source.contains("secret.isNullOrEmpty() ->") &&
-                    source.contains("No file was written.")
+                    source.contains("R.string.settings_export_cancelled_passphrase_lost")
             )
         }
         assertTrue(

@@ -129,7 +129,7 @@ class AddonsScreenMobileContractTest {
             "refreshAllManifests",
             "checkHealth",
             "addAddon(",
-            "removeAddon(",
+            "removeAddonAtManifest(",
             "renameAddon(",
             "setAddonEnabled(",
             "moveAddonUp(",

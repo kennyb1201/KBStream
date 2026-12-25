@@ -3831,9 +3831,7 @@ object SupabaseSync {
                 }
                 if (secret && owner != null) {
                     if (RealtimePrefRules.ownerAllowed(owner, known, gone)) {
-                        PrefsPayloadApplier.applyForProfile(
-                            context, owner, bare, row.payload
-                        )
+                        PrefsPayloadApplier.applyForProfile(context, owner, unscopedKey(storedKey), row.payload)
                     } else {
                         Log.i(
                             TAG,

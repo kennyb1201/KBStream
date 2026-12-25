@@ -22,13 +22,18 @@ class HomeFourIssueMarkerContractTest {
         val mobile = source(MOBILE_HOME)
         assertFalse("phone billboard paints no watched badge", mobile.contains("WatchedCheckBadge("))
         assertFalse("phone billboard paints no eye badge", mobile.contains("WatchedEyeBadge("))
+        val billboard = mobile.substring(
+            mobile.indexOf("internal fun MobileBillboard("),
+            mobile.indexOf("private fun BillboardAction(")
+        )
         assertFalse(
             "MobileHero carries no marker flags",
-            mobile.contains("isPartiallyWatched: Boolean = false")
+            billboard.contains("isPartiallyWatched: Boolean = false") ||
+                billboard.contains("isWatched = isWatched(page.preview)")
         )
         assertFalse(
             "MobileBillboard carries no marker lambdas",
-            mobile.contains("isWatched: (MetaPreview) -> Boolean")
+            billboard.contains("isWatched: (MetaPreview) -> Boolean")
         )
 
         val spotlight = source(SPOTLIGHT_PREVIEW)
@@ -56,7 +61,7 @@ class HomeFourIssueMarkerContractTest {
         val home = source(HOME)
         val topBar = home.substring(
             home.indexOf("internal fun TopActionBar("),
-            home.indexOf("private fun TopBarItem(")
+            home.indexOf("private fun heroSourceOrigin(")
         )
         assertFalse("TV top bar has no Manage Rails parameter", topBar.contains("onManageRails"))
         assertFalse("TV top bar paints no Manage Rails item", topBar.contains("library_manage_rails"))

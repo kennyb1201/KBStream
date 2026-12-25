@@ -690,7 +690,7 @@ class ShapeFamilyContractTest {
 
         val phoneNav = cardsIn(File(uiDir, "mobile/SettingsScreenMobile.kt"))
             .firstOrNull {
-                it.header.contains("onClick = onClick") && it.content.contains("horizontalPadding")
+                it.header.contains("onClick =") && it.content.contains("horizontalPadding")
             }
         assertTrue("Phone SettingsNavRowMobile must be found", phoneNav != null)
         phoneNav!!

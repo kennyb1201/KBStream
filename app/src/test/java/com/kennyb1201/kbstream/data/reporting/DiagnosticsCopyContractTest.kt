@@ -188,7 +188,10 @@ class DiagnosticsCopyContractTest {
         )
         assertTrue(
             "the status comes from the outcome, never from having survived to the next line",
-            press.contains("when (val outcome = copyToClipboard(context, clipped.text))")
+            press.contains("val outcome = withContext(Dispatchers.Main)") &&
+                press.contains("copyToClipboard(context, clipped.text)") &&
+                press.contains("when (outcome)") &&
+                press.contains("is CopyResult.Failed ->")
         )
         assertTrue(
             "logcat stays untouched: it is written inside build(), on every press",

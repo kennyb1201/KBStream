@@ -215,7 +215,7 @@ class LocalNextUpRulesTest {
                 resumeRow("r", "tmdb:123", 2, 9, touchedAt = 10)
             ),
             completedRows = listOf(
-                completedRow("c", "tt123", 2, 9, completedAt = 100)
+                completedRow("c", "123", 2, 9, completedAt = 100)
             )
         )
 
@@ -226,10 +226,10 @@ class LocalNextUpRulesTest {
     fun `a deliberate rewatch after a same-episode completion keeps the resume row`() {
         val superseded = supersededResumeRowIds(
             resumeRows = listOf(
-                resumeRow("r", "tt123", 2, 9, touchedAt = 500)
+                resumeRow("r", "tmdb:123", 2, 9, touchedAt = 500)
             ),
             completedRows = listOf(
-                completedRow("c", "tt123", 2, 9, completedAt = 100)
+                completedRow("c", "123", 2, 9, completedAt = 100)
             )
         )
 

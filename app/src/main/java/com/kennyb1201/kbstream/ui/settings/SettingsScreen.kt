@@ -805,7 +805,7 @@ fun SettingsScreen(
     var use24hClock by remember(syncedRevision) {
         LazySeed { AppPreferences.getUse24HourClock(context) }
     }
-    var resumeAuthority by remember(profileRowKey, syncedRevision) {
+    var resumeAuthority by remember(syncedRevision) {
         LazySeed { AppPreferences.getResumeAuthority(context) }
     }
     // The pack's OWN revision, not the broad synced one: this field is typed
@@ -983,7 +983,7 @@ fun SettingsScreen(
     var preferDescriptiveAudio by remember(syncedRevision) {
         LazySeed { AppPreferences.getPreferDescriptiveAudio(context) }
     }
-    var youtubePoToken by remember(syncedRevision) {
+    var youtubePoToken by remember(profileRowKey) {
         LazySeed { AppPreferences.getYouTubePoTokenEnabled(context) }
     }
     var subtitleMode by remember(syncedRevision) {
@@ -1001,12 +1001,10 @@ fun SettingsScreen(
     // press could correct it (reported 2026-10-22). The getters are the same
     // chain ratings, Verify and the sync blob read, so the card cannot disagree
     // with what the app actually uses.
-    var mdbListKeyInput by remember(profileRowKey, syncedRevision) {
+    var mdbListKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getMdbListApiKey(context) }
     }
-    var mdbListKeySaved by remember(profileRowKey, syncedRevision) {
-        mutableStateOf(AppPreferences.getMdbListApiKey(context).isNotBlank())
-    }
+    var mdbListKeySaved by remember(profileRowKey) { mutableStateOf(AppPreferences.getMdbListApiKey(context).isNotBlank()) }
     // Why the last save was refused (follow-up 4, 2026-12-15), or null. Drawn
     // under the field; the field has already gone back to the stored key.
     var mdbListKeyRefused by remember { mutableStateOf<String?>(null) }
@@ -1020,47 +1018,41 @@ fun SettingsScreen(
     // TorBox's probe is not a nicety: both of its features fail soft, so a key
     // it rejects produced no chip and no library rows with nothing said. See
     // TorBoxClient.verifyKey.
-    var subsKeyInput by remember(profileRowKey, syncedRevision) {
+    var subsKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getOpensubtitlesApiKey(context) }
     }
-    var subsKeySaved by remember(profileRowKey, syncedRevision) {
-        mutableStateOf(AppPreferences.getOpensubtitlesApiKey(context).isNotBlank())
-    }
+    var subsKeySaved by remember(profileRowKey) { mutableStateOf(AppPreferences.getOpensubtitlesApiKey(context).isNotBlank()) }
     var subsKeyRefused by remember { mutableStateOf<String?>(null) }
-    var torboxKeyInput by remember(profileRowKey, syncedRevision) {
+    var torboxKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getTorboxApiKey(context) }
     }
-    var torboxKeySaved by remember(profileRowKey, syncedRevision) {
-        mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
-    }
+    var torboxKeySaved by remember(profileRowKey) { mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank()) }
     var torboxKeyRefused by remember { mutableStateOf<String?>(null) }
     // OMDb key: awards text on the detail screen. Saved-only feedback like the
     // OpenSubtitles/TorBox fields — OMDb has no cheap verification endpoint, so
     // this does not claim a connection it has not tested.
-    var omdbKeyInput by remember(profileRowKey, syncedRevision) {
+    var omdbKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getOmdbApiKey(context) }
     }
-    var omdbKeySaved by remember(profileRowKey, syncedRevision) {
-        mutableStateOf(AppPreferences.getOmdbApiKey(context).isNotBlank())
-    }
+    var omdbKeySaved by remember(profileRowKey) { mutableStateOf(AppPreferences.getOmdbApiKey(context).isNotBlank()) }
     var omdbKeyRefused by remember { mutableStateOf<String?>(null) }
     // Anime Skip client id: not a key this app ships, and blank is the normal
     // state. A blank field means the fifth skip source never runs, which is not
     // an error - so the card says "Not set" rather than anything alarming.
-    var animeSkipKeyInput by remember(profileRowKey, syncedRevision) {
+    var animeSkipKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getAnimeSkipClientId(context) }
     }
-    var animeSkipKeySaved by remember(profileRowKey, syncedRevision) {
+    var animeSkipKeySaved by remember(profileRowKey) {
         LazySeed { AppPreferences.getAnimeSkipClientId(context).isNotBlank() }
     }
     var animeSkipKeyRefused by remember { mutableStateOf<String?>(null) }
     // TheSportsDB's OPTIONAL personal key. Blank is the normal state: the Hub
     // ships the published free test key, and the field only buys a viewer's own
     // rate limit (and more of each league's table) from a paid key.
-    var theSportsDbKeyInput by remember(profileRowKey, syncedRevision) {
+    var theSportsDbKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getTheSportsDbKey(context) }
     }
-    var theSportsDbKeySaved by remember(profileRowKey, syncedRevision) {
+    var theSportsDbKeySaved by remember(profileRowKey) {
         LazySeed { AppPreferences.getTheSportsDbKey(context).isNotBlank() }
     }
     var theSportsDbKeyRefused by remember { mutableStateOf<String?>(null) }
@@ -1069,16 +1061,16 @@ fun SettingsScreen(
     // setters had no caller and no row. Blank is the normal state for both - a
     // blank key means the build's own project key is used, and that key needs
     // no PIN.
-    var tvdbKeyInput by remember(profileRowKey, syncedRevision) {
+    var tvdbKeyInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getTvdbApiKey(context) }
     }
-    var tvdbKeySaved by remember(profileRowKey, syncedRevision) {
+    var tvdbKeySaved by remember(profileRowKey) {
         LazySeed { AppPreferences.getTvdbApiKey(context).isNotBlank() }
     }
-    var tvdbPinInput by remember(profileRowKey, syncedRevision) {
+    var tvdbPinInput by remember(profileRowKey) {
         LazySeed { AppPreferences.getTvdbPin(context) }
     }
-    var tvdbPinSaved by remember(profileRowKey, syncedRevision) {
+    var tvdbPinSaved by remember(profileRowKey) {
         LazySeed { AppPreferences.getTvdbPin(context).isNotBlank() }
     }
     // The remembered probe verdict for the credentials now stored (spec
@@ -2587,11 +2579,11 @@ fun SettingsScreen(
                 // screen: the API-key store is per profile (see
                 // AppPreferences.apiKeyPrefs), even though the key itself
                 // travels with the account's key blob.
-                var fanartKeyInput by remember(profileRowKey, syncedRevision) {
+                var fanartKeyInput by remember(profileRowKey) {
                     mutableStateOf(AppPreferences.getFanartClientKey(context))
                 }
                 // B4: saved status reads the real stored state, not always false.
-                var fanartKeySaved by remember(profileRowKey, syncedRevision) {
+                var fanartKeySaved by remember(profileRowKey) {
                     mutableStateOf(AppPreferences.getFanartClientKey(context).isNotBlank())
                 }
                 var fanartKeyRefused by remember(profileRowKey) { mutableStateOf<String?>(null) }
@@ -9105,7 +9097,7 @@ private fun isFlashingSetting(entry: SettingSearchEntry?): Boolean {
  * The requester lives on the index entry rather than the row so it survives
  * the pane being closed, which is exactly the case a search jump is in.
  */
-internal fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
+private fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
     if (entry == null) this else this.bringIntoViewRequester(entry.anchor)
 
 /**

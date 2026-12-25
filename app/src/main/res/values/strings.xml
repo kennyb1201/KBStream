@@ -1161,7 +1161,7 @@
     <string name="settings_pick_the_app_by_hand">Pick the app by hand</string>
     <string name="settings_picture_in_picture">Picture-in-Picture</string>
     <string name="settings_play_24_fps_titles_in_mpv">Play 24 fps titles in MPV</string>
-    <string name="settings_play_24_fps_titles_in_mpv_for">Play 24 fps titles at 1080p and below in MPV for smooth motion on panels without a 24 Hz mode. Dolby Vision titles are not routed.</string>
+    <string name="settings_play_24_fps_titles_in_mpv_for">Play 24 fps titles at 1080p and below in MPV; Dolby Vision titles skip MPV.</string>
     <string name="settings_prefer_descriptive_audio">Descriptive Audio</string>
     <string name="settings_prefer_descriptive_audio_desc">Prefer a descriptive-audio track when the file has one, after the audio language.</string>
     <string name="settings_youtube_po_token">YouTube PO Token</string>

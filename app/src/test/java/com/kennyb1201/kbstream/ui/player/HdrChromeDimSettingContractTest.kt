@@ -126,9 +126,9 @@ class HdrChromeDimSettingContractTest {
             .map { it.name }
             .toSet()
         assertEquals(
-            "the key is written somewhere besides the pref declaration and the sync " +
-                "list, which is how a default would stop being off",
-            setOf("AppPreferences.kt", "SyncPrefsPayload.kt"),
+            "the key is written somewhere besides the pref declaration, sync list " +
+                "and backup allowlist, which is how a default would stop being off",
+            setOf("AppPreferences.kt", "SyncPrefsPayload.kt", "BackupDocument.kt"),
             mentions
         )
         assertFalse(

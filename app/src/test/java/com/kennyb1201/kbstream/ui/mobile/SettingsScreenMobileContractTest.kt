@@ -340,7 +340,7 @@ class SettingsScreenMobileContractTest {
         assertTrue(
             "the badge pack import is a coroutine and reports the imported count",
             mobile.contains("badgeScope.launch {") &&
-                mobile.contains("filters active")
+                mobile.contains("R.string.settings_badge_pack_imported_filters")
         )
     }
 

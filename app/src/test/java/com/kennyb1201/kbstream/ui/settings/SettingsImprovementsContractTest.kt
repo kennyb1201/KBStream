@@ -38,7 +38,7 @@ class SettingsImprovementsContractTest {
         assertTrue(
             "toggle and navigation rows gate on both surfaces",
             tv.contains("kidsGate?.gate(searchEntry?.key)") &&
-                mobile.contains("gate.gate(searchEntry?.key)") &&
+                mobile.contains("kidsGate.gate(searchEntry?.key)") &&
                 mobile.contains("kidsGate?.gate(searchEntry?.key)")
         )
         assertFalse("no second verification implementation in Settings", tv.contains("verifyParentPin("))
@@ -64,7 +64,7 @@ class SettingsImprovementsContractTest {
         )
         assertTrue(
             "TV Back clears the query before leaving",
-            tv.contains("if (settingsSearchQuery.isNotBlank()) {\n            settingsSearchQuery = \"\"")
+            tv.contains("settingsSearchQuery.isNotBlank() -> settingsSearchQuery = \"\"")
         )
         assertTrue(mobile.contains("BackHandler(enabled = query.isNotBlank()) { query = \"\" }"))
         assertTrue(mobile.contains("R.string.setup_clear"))

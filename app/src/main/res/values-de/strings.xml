@@ -1055,7 +1055,7 @@
     <string name="settings_pick_the_app_by_hand">Wählen Sie die App manuell aus</string>
     <string name="settings_picture_in_picture">Bild-in-Bild</string>
     <string name="settings_play_24_fps_titles_in_mpv">Spielen Sie 24-fps-Titel in MPV</string>
-    <string name="settings_play_24_fps_titles_in_mpv_for">Spielen Sie 24-fps-Titel bis 1080p in MPV ab, um flüssige Bewegungen auf Panels ohne 24-Hz-Modus zu erzielen. Dolby-Vision-Titel werden nicht umgeleitet.</string>
+    <string name="settings_play_24_fps_titles_in_mpv_for">Spielen Sie 24-fps-Titel bis 1080p in MPV ab, um flüssige Bewegungen auf Panels ohne 24-Hz-Modus zu erzielen. Dolby Vision Titel werden nicht umgeleitet.</string>
     <string name="settings_prefer_descriptive_audio">Audiodeskription</string>
     <string name="settings_prefer_descriptive_audio_desc">Bevorzugt eine Audiodeskriptionsspur, wenn die Datei eine enthält, nach der Audiosprache.</string>
     <string name="settings_youtube_po_token">YouTube-PO-Token</string>

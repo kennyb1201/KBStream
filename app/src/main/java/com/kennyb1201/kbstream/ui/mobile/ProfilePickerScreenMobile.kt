@@ -675,7 +675,7 @@ private fun TileBadgeMobile(label: String) {
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
         modifier = Modifier
-            .background(com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised, androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .background(com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised, com.kennyb1201.kbstream.ui.theme.KBShapePill)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     )
 }

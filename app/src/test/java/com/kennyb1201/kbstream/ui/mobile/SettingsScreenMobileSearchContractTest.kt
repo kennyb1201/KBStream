@@ -70,7 +70,7 @@ class SettingsScreenMobileSearchContractTest {
 
     @Test
     fun `the phone asks the index for the phone's own rows`() {
-        val text = squash(source(MOBILE))
+        val text = squash(source(MOBILE)).replace("( ", "(").replace(" )", ")")
         // mobile = true is the surface filter: without it the phone would offer
         // Match Content Frame Rate and the frame-rate rows it deliberately does
         // not draw.

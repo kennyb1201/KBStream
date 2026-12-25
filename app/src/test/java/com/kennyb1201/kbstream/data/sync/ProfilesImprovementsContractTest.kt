@@ -128,7 +128,7 @@ class ProfilesImprovementsContractTest {
         val prompt = source("ui/profiles/ParentPinPrompt.kt")
         assertTrue(prompt.contains("REMOVE"))
         assertTrue(prompt.contains("removing -> ParentPinPromptSpec("))
-        assertTrue(prompt.contains("KidsTimeGuard.setParentPin(null)"))
+        assertTrue(prompt.contains("writePin(null)") && prompt.contains("KidsTimeGuard.setParentPin(it)"))
         listOf(
             source("ui/profiles/ProfileEditScreen.kt"),
             source("ui/mobile/ProfileEditScreenMobile.kt")

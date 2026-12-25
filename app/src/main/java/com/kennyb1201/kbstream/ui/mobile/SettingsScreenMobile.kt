@@ -1248,7 +1248,7 @@ private fun IntegrationsPaneMobile(
     // every other device-local row here (see rememberProfileRowKey): the store it
     // mirrors is per profile, so a switch with this pane open must re-seed it.
     val profileRowKey = rememberProfileRowKey()
-    var resumeAuthority by remember(profileRowKey, syncedRevision) {
+    var resumeAuthority by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getResumeAuthority(context))
     }
     var showProfilePickerOnLaunch by remember(profileRowKey) {
@@ -1365,7 +1365,7 @@ private fun IntegrationsPaneMobile(
         // it used to sit AFTER the MDBList key card, which put it on the far side
         // of a different concern. A behaviour preference, not a secret, so it
         // re-seeds on the sync revision and the kids-keys rule never touches it.
-        val mdblistConnected = remember(profileRowKey, syncedRevision) {
+        val mdblistConnected = remember(profileRowKey) {
             AppPreferences.getMdbListApiKey(context).isNotBlank()
         }
         ResumeAuthorityMobile(
@@ -1547,7 +1547,7 @@ private fun IntegrationsPaneMobile(
             onSave = { key -> AppPreferences.setOpensubtitlesApiKey(context, key) },
             savedDescription = stringResource(R.string.settings_key_saved_subtitle_search)
         )
-        var torboxKeyPresent by remember(profileRowKey, syncedRevision) {
+        var torboxKeyPresent by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
         }
         KeyCardMobile(
@@ -3708,7 +3708,7 @@ private fun InterfacePaneMobile() {
     var liveReminders by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getLiveReminderNotifications(context))
     }
-    var youtubePoToken by remember(syncedRevision) {
+    var youtubePoToken by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getYouTubePoTokenEnabled(context))
     }
     var amoled by remember(syncedRevision) {

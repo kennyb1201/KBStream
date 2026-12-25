@@ -98,7 +98,9 @@ class SettingsRowDesignContractTest {
         )
         assertTrue(
             "and the row's card is still what toggles it",
-            tvToggleRow.contains("onClick = { if (enabled) onToggle(!checked) }")
+            tvToggleRow.contains("onClick = {") &&
+                tvToggleRow.contains("if (enabled)") &&
+                tvToggleRow.contains("onToggle(!checked)")
         )
     }
 

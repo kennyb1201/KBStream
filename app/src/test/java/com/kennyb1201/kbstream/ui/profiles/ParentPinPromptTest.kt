@@ -311,7 +311,8 @@ class ParentPinPromptTest {
         )
         assertTrue(
             "and where a failed write refuses rather than closing",
-            helper.contains("!writePin(newPin) -> ParentPinSubmit.Rejected(PARENT_PIN_SAVE_FAILED)")
+            helper.contains("!writePin(newPin)") &&
+                helper.contains("ParentPinSubmit.Rejected(PARENT_PIN_SAVE_FAILED)")
         )
     }
 

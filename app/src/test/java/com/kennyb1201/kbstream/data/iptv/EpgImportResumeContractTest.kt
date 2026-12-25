@@ -242,7 +242,7 @@ class EpgImportResumeContractTest {
             "the sink only ever sees what the insert returned",
             importer.contains(
                 "fun recordCheckpoint() {\n" +
-                    "            checkpoint?.staged(flushedChannels, flushedPrograms, counting.totalBytes)"
+                    "            checkpoint?.staged(flushedChannels, flushedPrograms, byteCounter.totalBytes)"
             ) &&
                 importer.indexOf("dao.insertChannels(batch)") in
                 0 until importer.indexOf("return count")

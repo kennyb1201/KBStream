@@ -230,7 +230,9 @@ class SettingsSearchContractTest {
             "the results are filtered from the declared index, and asked with the " +
                 "kids add-on lock in hand so the row it hides is not returned as a " +
                 "result that jumps nowhere",
-            squash(rail).contains("SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock, syncKeysAvailable = syncKeysAvailable)")
+            squash(rail).replace("( ", "(").replace(" )", ")").contains(
+                "SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock, syncKeysAvailable = syncKeysAvailable)"
+            )
         )
         assertTrue(
             "the grouped pane list must not render underneath the results",

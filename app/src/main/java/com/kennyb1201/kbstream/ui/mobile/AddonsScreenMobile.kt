@@ -26,8 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1107,42 +1105,45 @@ private fun AddAddonDialogMobile(
             title = stringResource(R.string.addons_add_dialog_title),
             subtitle = stringResource(R.string.addons_add_dialog_body_phone)
         ) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KBTextField(
-                        value = url,
-                        onValueChange = onUrlChange,
-                        placeholder = stringResource(
-                            R.string.addons_manifest_url_placeholder
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    KBPasteChip(onPaste = onUrlChange)
-                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            KBTextField(
+                                value = url,
+                                onValueChange = onUrlChange,
+                                placeholder = stringResource(
+                                    R.string.addons_manifest_url_placeholder
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            KBPasteChip(onPaste = onUrlChange)
+                        }
 
-                Text(
-                    text = stringResource(R.string.addons_quick_add),
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AddonPresets.forEach { (name, presetUrl) ->
-                        KBButton(
-                            label = name.uppercase(),
-                            enabled = !isLoading,
-                            onClick = { onAddPreset(presetUrl) }
+                        Text(
+                            text = stringResource(R.string.addons_quick_add),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AddonPresets.forEach { (name, presetUrl) ->
+                                KBButton(
+                                    label = name.uppercase(),
+                                    enabled = !isLoading,
+                                    onClick = { onAddPreset(presetUrl) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1183,17 +1184,18 @@ private fun RenameAddonDialogMobile(
             title = stringResource(R.string.addons_rename_addon_title),
             subtitle = stringResource(R.string.addons_rename_hint)
         ) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
             ) {
-                KBTextField(
-                    value = currentName,
-                    onValueChange = onNameChange,
-                    placeholder = stringResource(R.string.addons_name_placeholder)
-                )
+                item {
+                    KBTextField(
+                        value = currentName,
+                        onValueChange = onNameChange,
+                        placeholder = stringResource(R.string.addons_name_placeholder)
+                    )
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1223,17 +1225,18 @@ private fun ConfirmRemoveAddonDialogMobile(
 ) {
     TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(title = stringResource(R.string.addons_remove_title_phone)) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    text = stringResource(R.string.addons_remove_body, addonName),
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                item {
+                    Text(
+                        text = stringResource(R.string.addons_remove_body, addonName),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

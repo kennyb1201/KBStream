@@ -94,8 +94,8 @@ class GuideSizeFixContractTest {
     fun `guide stream reaches past 150 MiB plain and raw gzip without a permanent exception`() {
         val target = 151L * 1024 * 1024
         listOf(false, true).forEach { gzip ->
-            val payload = "<tv>".toByteArray() + byteArrayOf(0x20) +
-                "<!-- padding -->".toByteArray()
+            val payload =
+                ("<tv><!-- " + "x".repeat(60_000) + " -->").toByteArray()
             val total = runCatching {
                 runBlocking {
                     fetchGeneratedGuide(
@@ -123,29 +123,23 @@ class GuideSizeFixContractTest {
                         "Content-Type: application/xml\r\n" +
                         "Connection: close\r\n\r\n").toByteArray()
                 )
-                val targetGzip = if (gzip) {
-                    val compressed = ByteArrayOutputStream()
-                    GZIPOutputStream(compressed, 64 * 1024).use { gz ->
+                output.flush()
+                if (gzip) {
+                    GZIPOutputStream(output, 64 * 1024).use { gz ->
                         var written = 0L
                         while (written < totalBytes) {
                             gz.write(chunk)
                             written += chunk.size
                         }
                     }
-                    compressed.toByteArray()
-                } else {
-                    null
-                }
-                if (targetGzip != null) {
-                    output.write(targetGzip)
                 } else {
                     var written = 0L
                     while (written < totalBytes) {
                         output.write(chunk)
                         written += chunk.size
                     }
+                    output.flush()
                 }
-                output.flush()
             }
         }
         val client = IptvHttpClient.create()

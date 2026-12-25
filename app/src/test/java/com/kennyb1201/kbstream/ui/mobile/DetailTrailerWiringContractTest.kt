@@ -23,7 +23,7 @@ class DetailTrailerWiringContractTest {
     fun `phone Settings shows Detail rows and no hero autoplay or delay rows`() {
         val mobile = mobileFile("SettingsScreenMobile.kt")
         listOf(
-            "Detail Trailers",
+            "R.string.settings_section_detail_trailers",
             "R.string.settings_detail_trailer_autoplay",
             "R.string.settings_detail_trailer_delay",
             "R.string.settings_mute_detail_trailers",

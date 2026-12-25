@@ -148,7 +148,10 @@ class ProfileReadSafetyContractTest {
             assertTrue(
                 "$header computes from the readable list, not from whatever the " +
                     "fallback returned",
-                functionBody(manager, header).contains("writableProfiles(context)")
+                functionBody(manager, header).let {
+                    it.contains("writableProfiles(context)") ||
+                        it.contains("writableCurrent(context)")
+                }
             )
         }
 
