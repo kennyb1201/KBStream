@@ -61,7 +61,10 @@ class BywHandoffWiringContractTest {
             "BYW actions and extras-lost exits both consult the persisted ticket",
             callback.contains(
                 "val bywResultAction = resultAction == \"go_details\" || resultAction == \"play_now\""
-            ) && callback.contains("if (bywResultAction || resultAction == null)") &&
+            ) &&
+                callback.contains(
+                    "if (!countdownFired && (bywResultAction || resultAction == null))"
+                ) &&
                 callback.contains("BywHandoff.consumePersisted(context)") &&
                 callback.contains("} else { BywHandoff.clear(context) null }")
         )
@@ -78,7 +81,9 @@ class BywHandoffWiringContractTest {
         assertTrue(
             "a BYW ticket owns the exit even when extras were lost",
             callback.contains(
-                "val explicitExit = NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction) || bywPending != null"
+                "val explicitExit = !countdownFired && " +
+                    "(NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction) || " +
+                    "bywPending != null)"
             )
         )
     }

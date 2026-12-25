@@ -183,7 +183,8 @@ class EpisodeSchemeWiringContractTest {
                 "$path must convert the TMDB target into the file the addons resolve " +
                     "before building the id, or autoplay re-opens the same file",
                 read(path).contains(
-                    "nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))"
+                    "PlayerEngine.nextStreamId(episodeStreamId, parentId, targetSeason, " +
+                        "nextFileEpisodeFor(targetSeason, targetEpisode))"
                 )
             )
         }
