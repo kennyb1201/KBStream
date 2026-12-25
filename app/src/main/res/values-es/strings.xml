@@ -3152,4 +3152,7 @@
     <string name="addons_rail_collection">Colección · %1$d carpetas</string>
     <string name="addons_rail_library">Biblioteca · %1$s</string>
     <string name="addons_rail_library_fallback">Biblioteca</string>
+    <string name="settings_mdblist_builtin_shared">MDBList — Clave integrada compartida</string>
+    <string name="settings_mdblist_builtin_desc">Clave integrada compartida (no es tu cuenta). Pega tu propia clave de mdblist.com para usar tu cuenta.</string>
+    <string name="settings_mdblist_disconnect">Desconectar MDBList</string>
 </resources>

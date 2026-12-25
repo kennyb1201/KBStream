@@ -1366,7 +1366,7 @@ private fun IntegrationsPaneMobile(
         // of a different concern. A behaviour preference, not a secret, so it
         // re-seeds on the sync revision and the kids-keys rule never touches it.
         val mdblistConnected = remember(profileRowKey) {
-            AppPreferences.getMdbListApiKey(context).isNotBlank()
+            MdbListClient.isConfigured(context)
         }
         ResumeAuthorityMobile(
             selected = resumeAuthority,
@@ -1485,11 +1485,21 @@ private fun IntegrationsPaneMobile(
                 stringResource(R.string.settings_keys_are_masked_on_a_kids_profile)
             )
         }
+        val mdbListBuiltIn = AppPreferences.isMdbListBuiltInActive(context) &&
+            !AppPreferences.hasPastedMdbListApiKey(context)
         KeyCardMobile(
             title = stringResource(R.string.settings_mdblist_api_key),
-            description = stringResource(R.string.settings_mdblist_com_key_critic_ratings_watched_history),
-            placeholder = stringResource(R.string.settings_paste_key_e_g_12345),
-            loadedValue = AppPreferences.getMdbListApiKey(context),
+            description = if (mdbListBuiltIn) {
+                stringResource(R.string.settings_mdblist_builtin_desc)
+            } else {
+                stringResource(R.string.settings_mdblist_com_key_critic_ratings_watched_history)
+            },
+            placeholder = if (mdbListBuiltIn) {
+                MdbListClient.BUILT_IN_MASK
+            } else {
+                stringResource(R.string.settings_paste_key_e_g_12345)
+            },
+            loadedValue = AppPreferences.getMdbListPastedApiKey(context),
             onSave = { key -> MdbListClient.saveApiKey(context, key) },
             verify = { MdbListClient.verifyKey(context) },
             savedDescription = stringResource(R.string.settings_key_saved_ratings_appear)

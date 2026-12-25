@@ -1002,9 +1002,9 @@ fun SettingsScreen(
     // chain ratings, Verify and the sync blob read, so the card cannot disagree
     // with what the app actually uses.
     var mdbListKeyInput by remember(profileRowKey) {
-        LazySeed { AppPreferences.getMdbListApiKey(context) }
+        LazySeed { AppPreferences.getMdbListPastedApiKey(context) }
     }
-    var mdbListKeySaved by remember(profileRowKey) { mutableStateOf(AppPreferences.getMdbListApiKey(context).isNotBlank()) }
+    var mdbListKeySaved by remember(profileRowKey) { mutableStateOf(AppPreferences.hasPastedMdbListApiKey(context)) }
     // Why the last save was refused (follow-up 4, 2026-12-15), or null. Drawn
     // under the field; the field has already gone back to the stored key.
     var mdbListKeyRefused by remember { mutableStateOf<String?>(null) }
@@ -1769,8 +1769,7 @@ fun SettingsScreen(
                     // treatment.
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    val mdblistConnected = mdbListKeySaved ||
-                        AppPreferences.getMdbListApiKey(context).isNotBlank()
+                    val mdblistConnected = MdbListClient.isConfigured(context)
                     ResumeAuthorityRow(
                         selected = resumeAuthority,
                         chip = { text, isSelected -> PillChip(text, isSelected) },
@@ -1878,7 +1877,7 @@ fun SettingsScreen(
                 // the section directly below. Moved verbatim, gate included.
                 NavigationRow(
                     label = stringResource(R.string.settings_mdblist_public_lists),
-                    description = if (mdbListKeySaved) {
+                    description = if (MdbListClient.isConfigured(context)) {
                         stringResource(R.string.settings_browse_mdblists_top_curated_and_official_lists)
                     } else {
                         stringResource(R.string.settings_paste_an_mdblist_key_first_public_lists)
@@ -1965,13 +1964,22 @@ fun SettingsScreen(
                             .background(KBSurfaceRaised, KBShapeCard)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
+                        val mdbListBuiltIn = !mdbListKeySaved && AppPreferences.isMdbListBuiltInActive(context)
                         Text(
-                            text = if (mdbListKeySaved) stringResource(R.string.settings_mdblist_connected) else stringResource(R.string.settings_mdblist_not_connected),
+                            text = when {
+                                mdbListKeySaved -> stringResource(R.string.settings_mdblist_connected)
+                                mdbListBuiltIn -> stringResource(R.string.settings_mdblist_builtin_shared)
+                                else -> stringResource(R.string.settings_mdblist_not_connected)
+                            },
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = stringResource(R.string.settings_connects_your_mdblist_com_account_critic_ratings),
+                            text = if (mdbListBuiltIn) {
+                                stringResource(R.string.settings_mdblist_builtin_desc)
+                            } else {
+                                stringResource(R.string.settings_connects_your_mdblist_com_account_critic_ratings)
+                            },
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
@@ -1998,7 +2006,7 @@ fun SettingsScreen(
                             val refusal = apiKeyValueRejection(pasted)
                             if (refusal != null) {
                                 mdbListKeyRefused = refusal
-                                mdbListKeyInput = AppPreferences.getMdbListApiKey(context)
+                                mdbListKeyInput = AppPreferences.getMdbListPastedApiKey(context)
                                 mdbListKeySaved = mdbListKeyInput.isNotBlank()
                             } else {
                                 mdbListKeyRefused = null
@@ -2022,21 +2030,21 @@ fun SettingsScreen(
                             // pasted or replaced) but loses the reveal chip - see
                             // kidsKeysHidden.
                             KBSecretField(
-                                value = mdbListKeyInput,
+                                value = if (mdbListBuiltIn) "" else mdbListKeyInput,
                                 openKeyboardOnFocus = false,
-                                revealable = !kidsKeysHidden,
+                                revealable = !kidsKeysHidden && !mdbListBuiltIn,
                                 onValueChange = {
                                     mdbListKeyInput = it.trim()
                                     mdbListKeySaved = false
                                 },
-                                placeholder = stringResource(R.string.settings_paste_key_e_g_12345),
+                                placeholder = if (mdbListBuiltIn) MdbListClient.BUILT_IN_MASK else stringResource(R.string.settings_paste_key_e_g_12345),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = mdbListFocusRequester,
                                 onDone = {
                                     val refusal = apiKeyValueRejection(mdbListKeyInput)
                                     if (refusal != null) {
                                         mdbListKeyRefused = refusal
-                                        mdbListKeyInput = AppPreferences.getMdbListApiKey(context)
+                                        mdbListKeyInput = AppPreferences.getMdbListPastedApiKey(context)
                                         mdbListKeySaved = mdbListKeyInput.isNotBlank()
                                     } else {
                                         mdbListKeyRefused = null
@@ -2051,7 +2059,7 @@ fun SettingsScreen(
                                         val refusal = apiKeyValueRejection(mdbListKeyInput)
                                         if (refusal != null) {
                                             mdbListKeyRefused = refusal
-                                            mdbListKeyInput = AppPreferences.getMdbListApiKey(context)
+                                            mdbListKeyInput = AppPreferences.getMdbListPastedApiKey(context)
                                             mdbListKeySaved = mdbListKeyInput.isNotBlank()
                                         } else {
                                             mdbListKeyRefused = null
@@ -2111,6 +2119,20 @@ fun SettingsScreen(
                                             verifyState = MdbListClient.verifyKey(context)
                                             verifying = false
                                         }
+                                    }
+                                )
+                            }
+                        }
+                        if (mdbListKeySaved || mdbListBuiltIn) {
+                            Row(modifier = Modifier.padding(top = 6.dp)) {
+                                KBButton(
+                                    label = stringResource(R.string.settings_mdblist_disconnect),
+                                    labelColor = KBAccentText,
+                                    onClick = {
+                                        MdbListClient.disconnect(context)
+                                        mdbListKeyRefused = null
+                                        mdbListKeyInput = ""
+                                        mdbListKeySaved = false
                                     }
                                 )
                             }

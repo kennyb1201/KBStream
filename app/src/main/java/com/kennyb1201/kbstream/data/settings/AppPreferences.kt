@@ -201,6 +201,8 @@ object AppPreferences {
     // through migrateApiKey.
     const val KEY_OMDB_API_KEY = "omdb_api_key"
     private const val KEY_MDBLIST_API_KEY = "mdblist_api_key"
+    /** Explicit disconnect/off switch for MDBList; stops built-in fallback reseeding. */
+    private const val KEY_MDBLIST_OFF = "mdblist_off"
     // Anime Skip's client id (anime-skip.com/account/api-clients). A credential
     // like the keys below: encrypted, profile-scoped, and in [SYNCED_API_KEYS].
     // It is NOT an API key the app can ship - the service rate-limits per id and
@@ -2877,6 +2879,36 @@ object AppPreferences {
     // (local.properties / env) is the fallback, so a build that ships one still
     // rates titles and verifies without a paste. A key left over in the old
     // OMDb slot migrates once so nobody silently loses their ratings row.
+    /** True when a key was pasted by the viewer (never the built-in fallback). */
+    fun hasPastedMdbListApiKey(context: Context): Boolean =
+        getMdbListPastedApiKey(context).isNotBlank()
+
+    /** Only the viewer's pasted key, for fields and reveal paths; built-in never returns here. */
+    fun getMdbListPastedApiKey(context: Context): String {
+        val secure = apiKeyPrefs(context)
+        val stored = secure.getString(KEY_MDBLIST_API_KEY, "")?.trim().orEmpty()
+        if (stored.isNotBlank()) return stored
+        return migrateApiKey(context, KEY_MDBLIST_API_KEY)
+            .ifBlank { migrateApiKey(context, KEY_OMDB_API_KEY, KEY_MDBLIST_API_KEY) }
+    }
+
+    fun isMdbListOff(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MDBLIST_OFF, false)
+
+    /** The built-in key is a shared fallback: never on kids, never after disconnect. */
+    fun isMdbListBuiltInActive(context: Context): Boolean {
+        if (isMdbListOff(context)) return false
+        if (com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null) return false
+        return BuildConfig.MDBLIST_API_KEY.trim().isNotBlank()
+    }
+
+    fun disconnectMdbList(context: Context) {
+        apiKeyPrefs(context).edit().remove(KEY_MDBLIST_API_KEY).apply()
+        prefs(context).edit().putBoolean(KEY_MDBLIST_OFF, true).apply()
+        stampApiKeyEdit(context, KEY_MDBLIST_API_KEY, System.currentTimeMillis())
+        pushApiKeysBlob()
+    }
+
     fun getMdbListApiKey(context: Context): String {
         val secure = apiKeyPrefs(context)
         val stored = secure.getString(KEY_MDBLIST_API_KEY, "")?.trim().orEmpty()
@@ -2899,6 +2931,9 @@ object AppPreferences {
         val legacy = migrateApiKey(context, KEY_MDBLIST_API_KEY)
             .ifBlank { migrateApiKey(context, KEY_OMDB_API_KEY, KEY_MDBLIST_API_KEY) }
         if (legacy.isNotBlank()) return legacy
+        // Built-in is a shared fallback only: off after disconnect, and never
+        // active on a kids profile without a parent-pasted key.
+        if (!isMdbListBuiltInActive(context)) return ""
         // The build-time key is the FALLBACK (a pasted key always wins). This
         // getter used to stop at "" while the comment promised BuildConfig
         // precedence, so on a build that shipped a key the ratings worked but
@@ -2908,9 +2943,22 @@ object AppPreferences {
     }
 
     fun setMdbListApiKey(context: Context, key: String) {
-        apiKeyPrefs(context).edit().putString(KEY_MDBLIST_API_KEY, key.trim()).apply()
-        // Never leave a plaintext copy behind.
-        prefs(context).edit().remove(KEY_MDBLIST_API_KEY).apply()
+        val trimmed = key.trim()
+        if (trimmed.isBlank()) {
+            // Clearing is an explicit disconnect: the built-in key must not reseed.
+            apiKeyPrefs(context).edit().remove(KEY_MDBLIST_API_KEY).apply()
+            prefs(context).edit()
+                .remove(KEY_MDBLIST_API_KEY)
+                .putBoolean(KEY_MDBLIST_OFF, true)
+                .apply()
+        } else {
+            apiKeyPrefs(context).edit().putString(KEY_MDBLIST_API_KEY, trimmed).apply()
+            // Never leave a plaintext copy behind; a pasted key wins and re-enables.
+            prefs(context).edit()
+                .remove(KEY_MDBLIST_API_KEY)
+                .putBoolean(KEY_MDBLIST_OFF, false)
+                .apply()
+        }
         stampApiKeyEdit(context, KEY_MDBLIST_API_KEY, System.currentTimeMillis())
         pushApiKeysBlob()
     }

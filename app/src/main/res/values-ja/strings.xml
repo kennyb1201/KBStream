@@ -3128,4 +3128,7 @@
     <string name="addons_rail_collection">コレクション · %1$dフォルダ</string>
     <string name="addons_rail_library">ライブラリ · %1$s</string>
     <string name="addons_rail_library_fallback">ライブラリ</string>
+    <string name="settings_mdblist_builtin_shared">MDBList — 共有組み込みキー</string>
+    <string name="settings_mdblist_builtin_desc">共有組み込みキー（あなたのアカウントではありません）。自分の mdblist.com キーを貼り付けてアカウントを使用してください。</string>
+    <string name="settings_mdblist_disconnect">MDBList を切断</string>
 </resources>

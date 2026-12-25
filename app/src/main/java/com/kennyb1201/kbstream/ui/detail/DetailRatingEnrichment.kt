@@ -40,18 +40,10 @@ internal object DetailRatingEnrichment {
      */
     private val reviewPagesSemaphore = Semaphore(permits = 4)
 
-    /** Prefers the user's key from Settings, falling back to the build field. */
-    private fun mdbListApiKey(vm: DetailViewModel): String {
-        val fromPrefs = runCatching {
-            com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getMdbListApiKey(vm.getApplication())
-        }.getOrDefault("")
-        if (fromPrefs.isNotBlank()) return fromPrefs
-
-        return runCatching {
-            com.kennyb1201.kbstream.BuildConfig.MDBLIST_API_KEY
-        }.getOrDefault("")
-    }
+    /** The one key resolver: pasted key, or the gated shared built-in fallback. */
+    private fun mdbListApiKey(vm: DetailViewModel): String = runCatching {
+        com.kennyb1201.kbstream.data.mdblist.MdbListClient.apiKey(vm.getApplication())
+    }.getOrDefault("")
 
     fun ratings(vm: DetailViewModel, normalizedType: String) {
         val key = mdbListApiKey(vm)

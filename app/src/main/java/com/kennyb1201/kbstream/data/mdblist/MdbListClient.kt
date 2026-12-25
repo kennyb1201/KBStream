@@ -1018,6 +1018,24 @@ object MdbListClient {
     fun isConfigured(context: Context): Boolean =
         apiKey(context).isNotBlank()
 
+    /** Honest key posture for Settings/diagnostics; never exposes a value. */
+    internal fun keyMode(context: Context): KeyMode {
+        if (AppPreferences.hasPastedMdbListApiKey(context)) return KeyMode.USER
+        return if (AppPreferences.isMdbListBuiltInActive(context)) KeyMode.BUILT_IN else KeyMode.NONE
+    }
+
+    enum class KeyMode { USER, BUILT_IN, NONE }
+
+    /** Fixed masked placeholder for the shared built-in key; no reveal path. */
+    const val BUILT_IN_MASK = "******** (shared built-in key)"
+
+    fun disconnect(context: Context) {
+        val accountKey = keyTag(apiKey(context))
+        AppPreferences.disconnectMdbList(context)
+        runCatching { MdbListCompletionQueue.dropForAccount(context, accountKey) }
+        runCatching { TasteRatingSubmission.onTrackerDisconnected(context, TasteRatingTracker.MDBLIST) }
+    }
+
     /**
      * Stores a pasted key, and tells the ratings queue the leg is open again.
      *
@@ -1030,7 +1048,15 @@ object MdbListClient {
      * each of the field's four save paths.
      */
     fun saveApiKey(context: Context, key: String) {
+        val accountKey = keyTag(apiKey(context))
         AppPreferences.setMdbListApiKey(context, key)
+        if (key.isBlank()) {
+            runCatching { MdbListCompletionQueue.dropForAccount(context, accountKey) }
+            runCatching {
+                TasteRatingSubmission.onTrackerDisconnected(context, TasteRatingTracker.MDBLIST)
+            }
+            return
+        }
         TasteRatingSubmission.onTrackerConnected(context, TasteRatingTracker.MDBLIST)
     }
 
@@ -1077,9 +1103,13 @@ object MdbListClient {
      * otherwise. Returns the username, or null when the key is rejected
      * (or the network fails — the error string distinguishes).
      */
-    suspend fun verifyKey(context: Context): Pair<String?, String?> {
+    suspend     fun verifyKey(context: Context): Pair<String?, String?> {
         val key = apiKey(context)
         if (key.isBlank()) return null to "No key pasted yet"
+        if (keyMode(context) == KeyMode.BUILT_IN) {
+            // Never verify or label the shared fallback as the viewer's account.
+            return null to "Shared built-in key (not your account)"
+        }
         return withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(

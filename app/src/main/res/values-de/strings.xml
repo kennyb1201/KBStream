@@ -3152,4 +3152,7 @@
     <string name="addons_rail_collection">Sammlung · %1$d Ordner</string>
     <string name="addons_rail_library">Bibliothek · %1$s</string>
     <string name="addons_rail_library_fallback">Bibliothek</string>
+    <string name="settings_mdblist_builtin_shared">MDBList — Gemeinsamer integrierter Schlüssel</string>
+    <string name="settings_mdblist_builtin_desc">Gemeinsamer integrierter Schlüssel (nicht Ihr Konto). Fügen Sie Ihren eigenen mdblist.com-Schlüssel ein, um Ihr Konto zu verwenden.</string>
+    <string name="settings_mdblist_disconnect">MDBList trennen</string>
 </resources>

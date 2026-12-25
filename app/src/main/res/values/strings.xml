@@ -3357,4 +3357,7 @@
     <string name="addons_rail_collection">Collection · %1$d folders</string>
     <string name="addons_rail_library">Library · %1$s</string>
     <string name="addons_rail_library_fallback">Library</string>
+    <string name="settings_mdblist_builtin_shared">MDBList — Shared built-in key</string>
+    <string name="settings_mdblist_builtin_desc">Shared built-in key (not your account). Paste your own mdblist.com key to use your account.</string>
+    <string name="settings_mdblist_disconnect">Disconnect MDBList</string>
 </resources>
