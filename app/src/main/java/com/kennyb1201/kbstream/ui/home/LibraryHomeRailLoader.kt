@@ -556,7 +556,7 @@ private fun outcomeOf(
     outcome: String,
     hidden: Boolean = false,
     arranged: Set<String> = emptySet(),
-    rail: LibraryHomeRailUi? = null
+    rail: LibraryHomeRailUi? = null,
     reasonOverride: String? = null
 ): PinnedRailTrace.PinOutcome = PinnedRailTrace.PinOutcome(
     source = pin.source,
