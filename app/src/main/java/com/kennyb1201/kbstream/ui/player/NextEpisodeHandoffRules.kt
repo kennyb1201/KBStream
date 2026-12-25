@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import com.kennyb1201.kbstream.data.player.AnimeDetect
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 
 /**
@@ -35,14 +36,14 @@ internal object NextEpisodeHandoffRules {
     fun watchdogOwnsPending(watchedPending: Any?, currentPending: Any?): Boolean =
         watchedPending != null && currentPending != null && watchedPending === currentPending
 
-    enum class DropDestination { STAY_SILENT, OPEN_DETAIL }
+    enum class DropDestination { STAY_SILENT, OPEN_PICKER }
 
     /**
-     * What a dropped handoff should do. A live, playing session of another
-     * title keeps today's silent stay (the 2026-11-23 hijack fence); when the
-     * shell is sitting on the finished session (no live player behind
-     * `Screen.Player`), the viewer lands on the pending show's Detail rather
-     * than a stale Player screen.
+     * What a dropped handoff should do. A live, playing session of PROVABLY
+     * another title keeps the 2026-11-23 silent hijack fence; every other
+     * mismatch falls to the picker with a named reason instead of silently
+     * landing on Detail. Blank or incomparable ids are not proof of another
+     * title, so they take the honest picker route too.
      */
     fun dropDestination(
         livePlayerSessionActive: Boolean,
@@ -50,8 +51,11 @@ internal object NextEpisodeHandoffRules {
         liveParentId: String?
     ): DropDestination {
         val liveOther = livePlayerSessionActive &&
-            !PlayerEngine.nextEpisodeHandoffMatches(pendingStreamId, liveParentId)
-        return if (liveOther) DropDestination.STAY_SILENT else DropDestination.OPEN_DETAIL
+            PlayerEngine.nextEpisodeHandoffIsProvablyOtherTitle(
+                pendingStreamId,
+                liveParentId
+            )
+        return if (liveOther) DropDestination.STAY_SILENT else DropDestination.OPEN_PICKER
     }
 
     /**
@@ -73,6 +77,7 @@ internal object NextEpisodeHandoffRules {
         RETIRE_PICKER,
         SKIP_LIVE_PLAYER,
         SKIP_PENDING_AUTOPLAY,
+        DEFER_PLAYER_CALLBACK,
         RETIRE_DELIBERATE_NAV
     }
 
@@ -90,14 +95,80 @@ internal object NextEpisodeHandoffRules {
         pendingAutoPlaySet: Boolean,
         livePlayerSession: Boolean,
         deliberateDestination: Boolean,
-        pendingByw: Boolean = false
+        pendingByw: Boolean = false,
+        callbackExpected: Boolean = false
     ): ResumeRouteDecision = when {
         !persistedHandoff && !pendingByw -> ResumeRouteDecision.NONE
         profilePickerOnScreen -> ResumeRouteDecision.RETIRE_PICKER
         livePlayerSession -> ResumeRouteDecision.SKIP_LIVE_PLAYER
         pendingAutoPlaySet -> ResumeRouteDecision.SKIP_PENDING_AUTOPLAY
+        callbackExpected -> ResumeRouteDecision.DEFER_PLAYER_CALLBACK
         deliberateDestination -> ResumeRouteDecision.RETIRE_DELIBERATE_NAV
         else -> ResumeRouteDecision.ROUTE
+    }
+
+    /** One completed-history row the recovery looked at. */
+    data class WatchedEvidenceRow(
+        val parentId: String,
+        val season: Int?,
+        val episode: Int?,
+        val completedAt: Long?
+    )
+
+    /** The watched-retirement verdict plus the paste-visible evidence. */
+    data class WatchedRecoveryVerdict(
+        val retire: Boolean,
+        val row: WatchedEvidenceRow?,
+        val sameShowSpace: Boolean,
+        val targetEpisode: Boolean,
+        val postdatesHandoff: Boolean
+    )
+
+    private data class WatchedCandidate(
+        val row: WatchedEvidenceRow,
+        val sameShowSpace: Boolean,
+        val targetEpisode: Boolean,
+        val postdatesHandoff: Boolean
+    ) {
+        val retire: Boolean
+            get() = sameShowSpace && targetEpisode && postdatesHandoff
+    }
+
+    /**
+     * B2: a recovery may retire an already-watched handoff only when one
+     * completion row proves all three facts: it names the same show in the
+     * ticket's own id space, it names the target season/episode, and it was
+     * completed AFTER the handoff was written. Identity-split watched keys and
+     * older completions must route the pending target instead.
+     */
+    fun watchedRecoveryVerdict(
+        pendingStreamId: String,
+        pendingSeason: Int,
+        pendingEpisode: Int,
+        handoffAt: Long,
+        rows: List<WatchedEvidenceRow>
+    ): WatchedRecoveryVerdict {
+        val pendingShow = AnimeDetect.titleIdOf(pendingStreamId)
+        val candidates = rows.map { row ->
+            val rowShow = AnimeDetect.titleIdOf(row.parentId)
+            val sameShow = pendingShow.isNotBlank() &&
+                rowShow.isNotBlank() &&
+                rowShow.equals(pendingShow, ignoreCase = true)
+            val target = row.season == pendingSeason && row.episode == pendingEpisode
+            val postdates = handoffAt > 0L &&
+                row.completedAt != null &&
+                row.completedAt > handoffAt
+            WatchedCandidate(row, sameShow, target, postdates)
+        }
+        val chosen = candidates.firstOrNull { it.retire }
+            ?: candidates.maxByOrNull { it.row.completedAt ?: Long.MIN_VALUE }
+        return WatchedRecoveryVerdict(
+            retire = chosen?.retire == true,
+            row = chosen?.row,
+            sameShowSpace = chosen?.sameShowSpace == true,
+            targetEpisode = chosen?.targetEpisode == true,
+            postdatesHandoff = chosen?.postdatesHandoff == true
+        )
     }
 
     /**

@@ -996,7 +996,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     val count = AppPreferences.getConsecutiveAutoplays(this@MpvPlayerActivity) + 1
                     AppPreferences.setConsecutiveAutoplays(this@MpvPlayerActivity, count)
                 }
-                advanceToPendingNext()
+                advanceToPendingNext(fromCountdown = true)
                 return
             }
             nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
@@ -6601,6 +6601,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Fills and shows the card, then arms its countdown. */
     private fun showNextUpPanel(targetSeason: Int, targetEpisode: Int) {
+        // Raising Next Up takes ownership away from any older BYW/actor exit.
+        BywHandoff.clear(this)
+        ActorHandoff.clear(this)
         // No warm here any more (2026-12-06): [showEndPanels] runs it before the
         // card is drawn, so switching the popup off cannot switch the preload
         // off with it (see the main player's identical move). The handoff itself
@@ -6693,10 +6696,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /** Hands the pending episode to MainActivity, the way the main player does. */
-    private fun advanceToPendingNext() {
+    private fun advanceToPendingNext(fromCountdown: Boolean = false) {
         val showSeason = pendingNextSeason ?: return
         val showEpisode = pendingNextEpisode ?: return
-        launchNextEpisode(showSeason, showEpisode, pendingNextEpisodeOverview)
+        launchNextEpisode(
+            showSeason,
+            showEpisode,
+            pendingNextEpisodeOverview,
+            fromCountdown = fromCountdown
+        )
     }
 
     /**
@@ -7846,7 +7854,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun launchNextEpisode(
         targetSeason: Int,
         targetEpisode: Int,
-        episodeOverview: String? = null
+        episodeOverview: String? = null,
+        fromCountdown: Boolean = false
     ) {
         // One handoff per session: whichever trigger gets here first wins.
         if (nextEpisodeHandoffStarted) return
@@ -7874,7 +7883,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // (audit 2026-11-30, P2), so the card that follows an episode reads
             // the same «S02 · E07» the chrome did.
             title = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode),
-            streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
+            streamId = PlayerEngine.nextStreamId(episodeStreamId, parentId, targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
             runtimeMinutes = nextEpisodeRuntimeProxy(),
             bingeGroup = currentBingeGroup,
             addonName = currentAddonName,
@@ -7882,9 +7891,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             randomEpisodes = randomEpisodes
         )
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-            "next: s=$targetSeason e=$targetEpisode from s=${season ?: "-"} e=${episode ?: "-"} id=${pending.streamId}"
+            "next: s=$targetSeason e=$targetEpisode from s=${season ?: "-"} e=${episode ?: "-"} id=${pending.streamId} " +
+                "episodeStreamId=${episodeStreamId.orEmpty()} parentId=$parentId countdown=$fromCountdown"
         )
-        NextEpisodeResult.persist(this, pending)
+        NextEpisodeResult.persist(this, pending, countdownFired = fromCountdown)
+        // A countdown or panel-driven advance owns the exit: stale BYW and
+        // actor tickets must not preempt it in the result callback.
+        BywHandoff.clear(this)
+        ActorHandoff.clear(this)
         setResult(
             RESULT_OK,
             Intent().apply {
@@ -7903,22 +7917,6 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
-     * Mirrors NativePlayerActivity.nextStreamId: the episode id's own prefix,
-     * with [targetFileEpisode] in FILE numbering - the identity the addons
-     * resolve (see [nextFileEpisodeFor]).
-     */
-    private fun nextStreamId(targetSeason: Int, targetFileEpisode: Int): String {
-        val prefix = episodeStreamId.orEmpty()
-            .substringBeforeLast(':')
-            .substringBeforeLast(':')
-        return if (prefix.isNotBlank()) {
-            "$prefix:$targetSeason:$targetFileEpisode"
-        } else {
-            "$parentId:$targetSeason:$targetFileEpisode"
-        }
-    }
-
-    /**
      * Warms the add-on cache for the episode the Up Next card is offering
      * (2026-12-06, the optional preload; see [NextSourcePrewarm]).
      *
@@ -7928,7 +7926,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * session's one attempt - [NextSourcePrewarm.shouldWarm] decides all three.
      */
     private fun prewarmNextSources(targetSeason: Int, targetEpisode: Int) {
-        val streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))
+        val streamId = PlayerEngine.nextStreamId(episodeStreamId, parentId, targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))
         if (
             !NextSourcePrewarm.shouldWarm(
                 enabled = AppPreferences.getPrewarmNextEpisode(this),

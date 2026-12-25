@@ -413,9 +413,54 @@ object PlayerEngine {
     fun nextEpisodeHandoffMatches(pendingStreamId: String, liveParentId: String?): Boolean {
         val pendingShow = AnimeDetect.titleIdOf(pendingStreamId)
         val liveShow = liveParentId?.let { AnimeDetect.titleIdOf(it) }
-        if (pendingShow.isBlank() || liveShow.isNullOrBlank()) return false
+        if (pendingShow.isBlank()) return false
+        // A blank live parent is not proof of another title: do not drop a
+        // same-session handoff merely because this launch shape carried no id.
+        if (liveShow.isNullOrBlank()) return true
         if (idSpaceOf(pendingShow) != idSpaceOf(liveShow)) return true
         return pendingShow.equals(liveShow, ignoreCase = true)
+    }
+
+    /**
+     * Whether a handoff is PROVABLY for another title than the live session.
+     *
+     * The hijack fence may stay silent only for this case. Blank ids and ids in
+     * different spaces are unknown, not proof, and must fall through to the
+     * honest picker/fallback route instead.
+     */
+    fun nextEpisodeHandoffIsProvablyOtherTitle(
+        pendingStreamId: String,
+        liveParentId: String?
+    ): Boolean {
+        val pendingShow = AnimeDetect.titleIdOf(pendingStreamId)
+        val liveShow = liveParentId?.let { AnimeDetect.titleIdOf(it) }
+        if (pendingShow.isBlank() || liveShow.isNullOrBlank()) return false
+        if (idSpaceOf(pendingShow) != idSpaceOf(liveShow)) return false
+        return !pendingShow.equals(liveShow, ignoreCase = true)
+    }
+
+    /**
+     * Builds the next episode's stream id from a finished session's id.
+     *
+     * Stremio episode ids carry a numeric `:season:episode` tail. Strip that
+     * tail only when both segments are numeric (the same rule
+     * [AnimeDetect.titleIdOf] uses), so a bare prefixed show id such as
+     * `tmdb:12345` or `kitsu:123` passes through whole instead of collapsing
+     * to `tmdb` / `kitsu`. A blank session id falls back to [parentId].
+     */
+    fun nextStreamId(
+        episodeStreamId: String?,
+        parentId: String?,
+        targetSeason: Int,
+        targetFileEpisode: Int
+    ): String {
+        val currentShow = episodeStreamId
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { AnimeDetect.titleIdOf(it) }
+            ?.takeIf { it.isNotBlank() }
+        val showId = currentShow ?: parentId.orEmpty().trim()
+        return "$showId:$targetSeason:$targetFileEpisode"
     }
 
     /**

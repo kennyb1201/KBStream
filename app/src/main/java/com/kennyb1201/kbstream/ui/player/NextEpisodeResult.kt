@@ -22,6 +22,8 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 object NextEpisodeResult {
     private const val PREFS_NAME = "kbstream_next_episode"
     private const val KEY_PENDING = "pending_next_episode_json"
+    private const val KEY_HANDOFF_AT = "pending_handoff_at"
+    private const val KEY_COUNTDOWN_FIRED = "pending_countdown_fired"
 
     /**
      * Trailing marker on the encoded handoff while random mode is on. A
@@ -83,7 +85,11 @@ object NextEpisodeResult {
 
     // -- Persisted handoff (survives process death) --------------------------
 
-    fun persist(context: Context, pending: PendingNext) {
+    fun persist(
+        context: Context,
+        pending: PendingNext,
+        countdownFired: Boolean = false
+    ) {
         pendingNextEpisode = pending
         // commit(), not apply(): the player finishes immediately after
         // persisting, so this write has to be on disk before the process may
@@ -93,8 +99,18 @@ object NextEpisodeResult {
         // this reason.
         prefs(context).edit()
             .putString(KEY_PENDING, encode(pending))
+            .putLong(KEY_HANDOFF_AT, System.currentTimeMillis())
+            .putBoolean(KEY_COUNTDOWN_FIRED, countdownFired)
             .commit()
     }
+
+    /** When the currently persisted handoff was written (0 when unknown). */
+    fun handoffAt(context: Context): Long =
+        prefs(context).getLong(KEY_HANDOFF_AT, 0L)
+
+    /** Whether the currently persisted handoff was started by a countdown. */
+    fun lastHandoffWasCountdown(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_COUNTDOWN_FIRED, false)
 
     /**
      * A consumed handoff plus which store answered: "memory" or "prefs".
@@ -159,6 +175,10 @@ object NextEpisodeResult {
     fun clear(context: Context) {
         pendingNextEpisode = null
         clearPrefs(context)
+        prefs(context).edit()
+            .remove(KEY_HANDOFF_AT)
+            .remove(KEY_COUNTDOWN_FIRED)
+            .commit()
     }
 
     private fun clearPrefs(context: Context) {
@@ -166,8 +186,10 @@ object NextEpisodeResult {
         // cache must not survive a process kill on disk, or the next launch's
         // restoreIfDropped() replays an episode the viewer has since watched -
         // which reads as the binge restarting from the episode it began on.
-        // A tiny prefs file, so the synchronous write is cheap.
-        prefs(context).edit().clear().commit()
+        // A tiny prefs file, so the synchronous write is cheap. Metadata for
+        // this handoff (timestamp, countdown flag) stays until the next persist
+        // or clear so recovery can inspect it after consuming the ticket.
+        prefs(context).edit().remove(KEY_PENDING).commit()
     }
 
     private fun prefs(context: Context): SharedPreferences =

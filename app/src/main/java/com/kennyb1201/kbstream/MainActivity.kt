@@ -300,6 +300,9 @@ private const val TAG = "MAIN"
  */
 private const val HANDOFF_PREFETCH_TIMEOUT_MS = 15_000L
 
+/** Grace for the player-result callback before ON_RESUME recovery takes over. */
+private const val NEXT_EPISODE_CALLBACK_GRACE_MS = 750L
+
 sealed class Screen {
 
     object Home : Screen()
@@ -1086,14 +1089,47 @@ private suspend fun recoveredEpisodeAlreadyWatched(
     // rows are canonicalized to "tt..."/"tmdb:<n>", so both flavors are tried.
     val forms = linkedSetOf(id)
     id.removePrefix("tmdb:").toIntOrNull()?.let { forms += "tmdb:$it" }
-    return try {
-        WatchHistoryDatabase.getInstanceScoped(context)
+    val handoffAt = NextEpisodeResult.handoffAt(context)
+    val verdict = try {
+        val rows = WatchHistoryDatabase.getInstanceScoped(context)
             .watchHistoryDao()
             .getCompletedForParents(forms.toList())
-            .any { row -> row.season == pending.season && row.episode == pending.episode }
+            .map { row ->
+                NextEpisodeHandoffRules.WatchedEvidenceRow(
+                    parentId = row.parentId,
+                    season = row.season,
+                    episode = row.episode,
+                    completedAt = row.completedAt
+                )
+            }
+        NextEpisodeHandoffRules.watchedRecoveryVerdict(
+            pendingStreamId = pending.streamId,
+            pendingSeason = pending.season,
+            pendingEpisode = pending.episode,
+            handoffAt = handoffAt,
+            rows = rows
+        )
     } catch (_: Exception) {
-        false
+        NextEpisodeHandoffRules.WatchedRecoveryVerdict(
+            retire = false,
+            row = null,
+            sameShowSpace = false,
+            targetEpisode = false,
+            postdatesHandoff = false
+        )
     }
+    val evidence = verdict.row
+    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+        "handoff: recovery watched retire=${verdict.retire} " +
+            "pending=${com.kennyb1201.kbstream.data.player.AnimeDetect.titleIdOf(pending.streamId)} " +
+            "target=${pending.season}x${pending.episode} handoffAt=$handoffAt " +
+            "row=${evidence?.parentId ?: "none"} " +
+            "rowEpisode=${evidence?.let { "${it.season}x${it.episode}" } ?: "none"} " +
+            "rowAt=${evidence?.completedAt ?: 0L} " +
+            "sameSpace=${verdict.sameShowSpace} targetMatch=${verdict.targetEpisode} " +
+            "postdates=${verdict.postdatesHandoff}"
+    )
+    return verdict.retire
 }
 
 /**
@@ -2486,8 +2522,17 @@ fun AppRoot(
     }
 
     // Shared drop navigation for both handoff callback branches (persisted
-    // ticket and external-engine extras), so the twins cannot drift.
-    fun routeDroppedNextEpisodeHandoff(pendingStreamId: String, current: Screen.Player) {
+    // ticket and external-engine extras), so the twins cannot drift. A mismatch
+    // while the shell is still on the finished session lands in the picker
+    // with a named reason; only a provably live other-title session stays
+    // silent behind the hijack fence.
+    fun routeDroppedNextEpisodeHandoff(
+        pendingStreamId: String,
+        current: Screen.Player,
+        pendingSeason: Int? = null,
+        pendingEpisode: Int? = null,
+        pendingTitle: String? = null
+    ) {
         val pendingShow = com.kennyb1201.kbstream.data.player.AnimeDetect
             .titleIdOf(pendingStreamId)
         val destination = NextEpisodeHandoffRules.dropDestination(
@@ -2501,18 +2546,34 @@ fun AppRoot(
             )
             return
         }
-        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-            "handoff: drop action=detail pending=$pendingShow live=${current.parentId}"
+        val safeShowId = pendingShow.takeIf {
+            it.startsWith("tt", ignoreCase = true) || it.contains(':')
+        } ?: current.parentId
+        val target = StreamsTarget(
+            contentType = current.parentType,
+            streamId = pendingStreamId,
+            title = pendingTitle.orEmpty(),
+            displayName = safeShowId.ifBlank { current.itemName },
+            season = pendingSeason ?: current.season,
+            episode = pendingEpisode ?: current.episode,
+            resumePositionMs = 0L,
+            randomEpisodes = current.randomEpisodes
         )
-        screen = if (pendingShow.isBlank()) {
-            stableBackDestination(current.returnTo)
-        } else {
-            Screen.Detail(
-                type = "series",
-                id = pendingShow,
-                returnTo = stableBackDestination(current.returnTo)
-            )
-        }
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "handoff: drop action=picker reason=identity-mismatch " +
+                "pending=$pendingShow live=${current.parentId} id=$pendingStreamId"
+        )
+        screen = Screen.Streams(
+            target = target,
+            parentId = safeShowId.ifBlank { current.parentId },
+            returnTo = stableBackDestination(current.returnTo),
+            parentType = current.parentType,
+            itemPoster = current.itemPoster,
+            backdropUrl = current.backdropUrl,
+            clearLogoUrl = current.clearLogoUrl,
+            overview = current.overview,
+            cast = current.cast
+        )
     }
 
     // Shared recovery path for a persisted handoff, used by cold launch
@@ -2522,11 +2583,11 @@ fun AppRoot(
         pending: NextEpisodeResult.PendingNext,
         source: String
     ): Boolean {
-        // PendingNext carries the Stremio stream id ("tt123:S:E"), so the
-        // show id is its double-colon prefix; next episodes are series only.
-        val showId = pending.streamId
-            .substringBeforeLast(':')
-            .substringBeforeLast(':')
+        // PendingNext carries the Stremio stream id ("tt123:S:E" or a bare
+        // show id); use the same numeric-tail rule as the engines so a bare
+        // prefixed show id is not truncated to its prefix.
+        val showId = com.kennyb1201.kbstream.data.player.AnimeDetect
+            .titleIdOf(pending.streamId)
         // Capture the destination identity and nav generation before the
         // already-watched lookup can yield. A callback or newer explicit press
         // that lands meanwhile owns the screen; this recovery must not write
@@ -2575,23 +2636,53 @@ fun AppRoot(
                 "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
         }
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(routedLine)
-        screen = Screen.Detail(
-            type = "series",
-            id = showId,
-            pendingTarget = StreamsTarget(
-                contentType = "series",
-                streamId = pending.streamId,
-                title = pending.title,
-                // Cosmetic placeholder; DetailScreen loads the real display
-                // name from the meta source.
-                displayName = showId,
-                season = pending.season,
-                episode = pending.episode,
-                resumePositionMs = 0L,
-                randomEpisodes = pending.randomEpisodes
-            ),
-            returnTo = Screen.Home
+        val recoveredTarget = StreamsTarget(
+            contentType = "series",
+            streamId = pending.streamId,
+            title = pending.title,
+            // Cosmetic placeholder; DetailScreen loads the real display
+            // name from the meta source.
+            displayName = showId,
+            season = pending.season,
+            episode = pending.episode,
+            resumePositionMs = 0L,
+            randomEpisodes = pending.randomEpisodes
         )
+        // With auto-select ON, skip Detail + pendingTarget gate roulette and
+        // start the same shell-owned pending resolve a callback advance uses.
+        if (AppPreferences.getAutoSelectStream(context)) {
+            val handoffPending = PendingPlay(
+                target = recoveredTarget,
+                parentId = showId,
+                parentType = "series",
+                itemPoster = null,
+                backdropUrl = null,
+                clearLogoUrl = null,
+                overview = pending.overview,
+                cast = emptyList(),
+                returnTo = Screen.Home,
+                bingeGroup = pending.bingeGroup,
+                addonName = pending.addonName
+            )
+            pendingAutoPlay = handoffPending
+            handoffStages.begin(handoffPending, handoffPendingSetLine(handoffPending))
+        } else {
+            screen = Screen.Detail(
+                type = "series",
+                id = showId,
+                pendingTarget = StreamsTarget(
+                    contentType = "series",
+                    streamId = pending.streamId,
+                    title = pending.title,
+                    displayName = showId,
+                    season = pending.season,
+                    episode = pending.episode,
+                    resumePositionMs = 0L,
+                    randomEpisodes = pending.randomEpisodes
+                ),
+                returnTo = Screen.Home
+            )
+        }
         return true
     }
 
@@ -2620,7 +2711,8 @@ fun AppRoot(
                             screen !is Screen.Player &&
                                 screen !is Screen.Home &&
                                 screen !is Screen.ProfilePicker,
-                        pendingByw = bywPeek != null
+                        pendingByw = bywPeek != null,
+                        callbackExpected = screen is Screen.Player
                     )
                     when (decision) {
                         NextEpisodeHandoffRules.ResumeRouteDecision.ROUTE -> {
@@ -2663,6 +2755,24 @@ fun AppRoot(
                         }
                         NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_LIVE_PLAYER -> Unit
                         NextEpisodeHandoffRules.ResumeRouteDecision.SKIP_PENDING_AUTOPLAY -> Unit
+                        NextEpisodeHandoffRules.ResumeRouteDecision.DEFER_PLAYER_CALLBACK -> {
+                            // The result callback may still be in flight while the
+                            // shell is on Screen.Player. Give it a short grace
+                            // window; only route if it never arrived.
+                            nextEpisodeResumeScope.launch {
+                                delay(NEXT_EPISODE_CALLBACK_GRACE_MS)
+                                if (
+                                    screen is Screen.Player &&
+                                    pendingAutoPlay == null &&
+                                    !PlaybackPresence.isActive
+                                ) {
+                                    val pending = NextEpisodeResult.restoreIfDropped(context)
+                                    if (pending != null) {
+                                        routeRecoveredNextEpisodeHandoff(pending, "resume")
+                                    }
+                                }
+                            }
+                        }
                         NextEpisodeHandoffRules.ResumeRouteDecision.RETIRE_DELIBERATE_NAV -> {
                             BywHandoff.clear(context)
                             NextEpisodeResult.clear(context)
@@ -5919,6 +6029,13 @@ fun AppRoot(
             ) { result ->
                 val resultAction = result.data?.getStringExtra("player_result_action")
                 val bywId = result.data?.getStringExtra("byw_id")
+                // Capture countdown ownership before any ticket is cleared: a
+                // countdown-fired ticket always owns this exit.
+                val pendingNextBefore = NextEpisodeResult.peekPersisted(context)
+                // The countdown metadata survives a ticket consumption so a
+                // missing ticket after a countdown still convicts the bug.
+                val countdownFired = NextEpisodeResult.lastHandoffWasCountdown(context) &&
+                    (pendingNextBefore != null || resultAction == "next_episode")
                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                     "handoff: callback entered resultCode=${result.resultCode} " +
                         "action=${resultAction ?: "none"}" +
@@ -5953,7 +6070,7 @@ fun AppRoot(
                 // over extras) or when extras were lost; clear it on any other
                 // result so it can never replay on a later exit.
                 val bywResultAction = resultAction == "go_details" || resultAction == "play_now"
-                val bywPending = if (bywResultAction || resultAction == null) {
+                val bywPending = if (!countdownFired && (bywResultAction || resultAction == null)) {
                     BywHandoff.consumePersisted(context)
                 } else {
                     BywHandoff.clear(context)
@@ -5966,8 +6083,9 @@ fun AppRoot(
                     )
                 }
                 val explicitExit =
-                    NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction) ||
-                        bywPending != null
+                    !countdownFired &&
+                        (NextEpisodeHandoffRules.explicitActionOwnsExit(resultAction) ||
+                            bywPending != null)
                 val nextConsumed = if (explicitExit) {
                     // An explicit press owns the exit: retire any stale
                     // next-episode ticket instead of letting it preempt the
@@ -5992,6 +6110,15 @@ fun AppRoot(
                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                     "handoff: consumed source=$consumedSource"
                 )
+                if (
+                    countdownFired &&
+                    (consumedSource == "none" || consumedSource == "retired-explicit")
+                ) {
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: BUG countdown-fired handoff consumed source=$consumedSource " +
+                            "action=${resultAction ?: "none"} id=${pendingNextBefore?.streamId.orEmpty()}"
+                    )
+                }
                 if (actorReturn != null) {
                     // Rebuilt from the ticket rather than `current.copy`, so
                     // the return does not depend on this shell still holding
@@ -6027,6 +6154,30 @@ fun AppRoot(
                         "handoff: match pending=$pendingShow live=${current.parentId} " +
                             "verdict=${if (nextMatches) "match" else "drop"}"
                     )
+                    val persistedDropDestination = if (nextMatches) {
+                        null
+                    } else {
+                        NextEpisodeHandoffRules.dropDestination(
+                            livePlayerSessionActive = PlaybackPresence.isActive,
+                            pendingStreamId = next.streamId,
+                            liveParentId = current.parentId
+                        )
+                    }
+                    val persistedRoute = when {
+                        persistedDropDestination ==
+                            NextEpisodeHandoffRules.DropDestination.STAY_SILENT -> "stay-silent"
+                        persistedDropDestination ==
+                            NextEpisodeHandoffRules.DropDestination.OPEN_PICKER ->
+                            "picker-identity-mismatch"
+                        AppPreferences.getAutoSelectStream(context) -> "pending-autoplay"
+                        else -> "picker-auto-select-off"
+                    }
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: advance episodeStreamId=${current.episodeStreamId.orEmpty()} " +
+                            "parentId=${current.parentId} nextId=${next.streamId} " +
+                            "ticketSource=$consumedSource " +
+                            "match=${if (nextMatches) "match" else "drop"} route=$persistedRoute"
+                    )
                     if (!nextMatches) {
                         Log.i(
                             "PlayerEngine",
@@ -6035,7 +6186,13 @@ fun AppRoot(
                                     .titleIdOf(next.streamId) +
                                 " current show=${current.parentId}"
                         )
-                        routeDroppedNextEpisodeHandoff(next.streamId, current)
+                        routeDroppedNextEpisodeHandoff(
+                            next.streamId,
+                            current,
+                            pendingSeason = next.season,
+                            pendingEpisode = next.episode,
+                            pendingTitle = next.title
+                        )
                         return@rememberLauncherForActivityResult
                     }
                             val nextTarget = StreamsTarget(
@@ -6152,6 +6309,31 @@ fun AppRoot(
                                 "handoff: match pending=$extrasPendingShow live=${current.parentId} " +
                                     "verdict=${if (extrasMatches) "match" else "drop"}"
                             )
+                            val extrasDropDestination = if (extrasMatches) {
+                                null
+                            } else {
+                                NextEpisodeHandoffRules.dropDestination(
+                                    livePlayerSessionActive = PlaybackPresence.isActive,
+                                    pendingStreamId = nextStreamId.orEmpty(),
+                                    liveParentId = current.parentId
+                                )
+                            }
+                            val extrasRoute = when {
+                                extrasDropDestination ==
+                                    NextEpisodeHandoffRules.DropDestination.STAY_SILENT ->
+                                    "stay-silent"
+                                extrasDropDestination ==
+                                    NextEpisodeHandoffRules.DropDestination.OPEN_PICKER ->
+                                    "picker-identity-mismatch"
+                                AppPreferences.getAutoSelectStream(context) -> "pending-autoplay"
+                                else -> "picker-auto-select-off"
+                            }
+                            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                                "handoff: advance episodeStreamId=${current.episodeStreamId.orEmpty()} " +
+                                    "parentId=${current.parentId} nextId=${nextStreamId.orEmpty()} " +
+                                    "ticketSource=$consumedSource " +
+                                    "match=${if (extrasMatches) "match" else "drop"} route=$extrasRoute"
+                            )
                             if (!extrasMatches) {
                                 Log.i(
                                     "PlayerEngine",
@@ -6160,7 +6342,13 @@ fun AppRoot(
                                             .titleIdOf(nextStreamId.orEmpty()) +
                                         " current show=${current.parentId}"
                                 )
-                                routeDroppedNextEpisodeHandoff(nextStreamId.orEmpty(), current)
+                                routeDroppedNextEpisodeHandoff(
+                                    nextStreamId.orEmpty(),
+                                    current,
+                                    pendingSeason = nextSeason,
+                                    pendingEpisode = nextEpisode,
+                                    pendingTitle = nextTitle
+                                )
                                 return@rememberLauncherForActivityResult
                             }
                             val nextTarget = StreamsTarget(

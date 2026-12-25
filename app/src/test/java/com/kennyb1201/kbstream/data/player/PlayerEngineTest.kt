@@ -239,12 +239,59 @@ class PlayerEngineTest {
             "a handoff naming no show cannot be checked, so it is dropped",
             PlayerEngine.nextEpisodeHandoffMatches(pendingStreamId = "", liveParentId = "tt32375380")
         )
-        assertFalse(
-            "and neither can a live session with no parent id",
+        assertTrue(
+            "a blank live parent must not drop a same-session handoff",
             PlayerEngine.nextEpisodeHandoffMatches(
                 pendingStreamId = "tt32375380:1:5",
                 liveParentId = null
             )
+        )
+        assertFalse(
+            "a blank live parent is not proof of another title for the hijack fence",
+            PlayerEngine.nextEpisodeHandoffIsProvablyOtherTitle(
+                pendingStreamId = "tt32375380:1:5",
+                liveParentId = null
+            )
+        )
+    }
+
+    @Test
+    fun `the shared nextStreamId strips only a numeric episode tail`() {
+        assertEquals(
+            "tt123:2:3",
+            PlayerEngine.nextStreamId("tt123:1:2", "parent", 2, 3)
+        )
+        assertEquals(
+            "tmdb:123:2:3",
+            PlayerEngine.nextStreamId("tmdb:123:1:2", "parent", 2, 3)
+        )
+        assertEquals(
+            "tmdb:123:2:3",
+            PlayerEngine.nextStreamId("tmdb:123", "parent", 2, 3)
+        )
+        assertEquals(
+            "tt123:2:3",
+            PlayerEngine.nextStreamId("tt123", "parent", 2, 3)
+        )
+        assertEquals(
+            "kitsu:123:2:3",
+            PlayerEngine.nextStreamId("kitsu:123", "parent", 2, 3)
+        )
+        assertEquals(
+            "anilist:123:2:3",
+            PlayerEngine.nextStreamId("anilist:123", "parent", 2, 3)
+        )
+        assertEquals(
+            "parent:2:3",
+            PlayerEngine.nextStreamId("", "parent", 2, 3)
+        )
+        assertEquals(
+            "parent:2:3",
+            PlayerEngine.nextStreamId(null, "parent", 2, 3)
+        )
+        assertEquals(
+            ":2:3",
+            PlayerEngine.nextStreamId("", "", 2, 3)
         )
     }
 

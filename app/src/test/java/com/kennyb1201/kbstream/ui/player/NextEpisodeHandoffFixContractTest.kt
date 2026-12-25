@@ -37,7 +37,7 @@ class NextEpisodeHandoffFixContractTest {
             )
         )
         assertEquals(
-            NextEpisodeHandoffRules.DropDestination.OPEN_DETAIL,
+            NextEpisodeHandoffRules.DropDestination.OPEN_PICKER,
             NextEpisodeHandoffRules.dropDestination(
                 livePlayerSessionActive = false,
                 pendingStreamId = "tt40476444:1:12",
@@ -45,8 +45,8 @@ class NextEpisodeHandoffFixContractTest {
             )
         )
         assertEquals(
-            "no live player behind Screen.Player also opens Detail",
-            NextEpisodeHandoffRules.DropDestination.OPEN_DETAIL,
+            "no live player behind Screen.Player falls back to the picker, never silent Detail",
+            NextEpisodeHandoffRules.DropDestination.OPEN_PICKER,
             NextEpisodeHandoffRules.dropDestination(
                 livePlayerSessionActive = false,
                 pendingStreamId = "tt40476444:1:12",

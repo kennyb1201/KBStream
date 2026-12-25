@@ -373,7 +373,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                         AppPreferences.getConsecutiveAutoplays(this@ExternalPlayerActivity) + 1
                     AppPreferences.setConsecutiveAutoplays(this@ExternalPlayerActivity, count)
                 }
-                advanceToPendingNext()
+                advanceToPendingNext(fromCountdown = true)
                 return
             }
             nextUpCountdown?.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
@@ -558,6 +558,9 @@ class ExternalPlayerActivity : ComponentActivity() {
      */
     override fun onStart() {
         super.onStart()
+        // F2 parity: external sessions still claim PlaybackPresence so resume
+        // recovery does not see a finished session while this engine is alive.
+        com.kennyb1201.kbstream.data.update.PlaybackPresence.enter()
         // A5: a sleep timer belongs to the session/profile that armed it.
         SleepTimer.clearIfProfileChanged(
             com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -589,6 +592,7 @@ class ExternalPlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.kennyb1201.kbstream.data.update.PlaybackPresence.exit()
         // This engine is backgrounded for the whole of the film (another app is
         // in front), so the stage is what keeps an ordinary reclaim out of the
         // crash feed. See PlaybackDeathMarker.
@@ -1872,6 +1876,9 @@ class ExternalPlayerActivity : ComponentActivity() {
             nextUpThumb?.setImageDrawable(null)
         }
 
+        // Raising the panel takes ownership away from any older BYW/actor exit.
+        BywHandoff.clear(this)
+        ActorHandoff.clear(this)
         scrim?.visibility = View.VISIBLE
         panel.visibility = View.VISIBLE
         btnNextPlay?.requestFocus()
@@ -1975,10 +1982,10 @@ class ExternalPlayerActivity : ComponentActivity() {
         btnNextDismiss?.setOnClickListener { exitPlayer() }
     }
 
-    private fun advanceToPendingNext() {
+    private fun advanceToPendingNext(fromCountdown: Boolean = false) {
         val showSeason = pendingNextSeason ?: return
         val showEpisode = pendingNextEpisode ?: return
-        launchNextEpisode(showSeason, showEpisode)
+        launchNextEpisode(showSeason, showEpisode, fromCountdown = fromCountdown)
     }
 
     /**
@@ -1988,7 +1995,11 @@ class ExternalPlayerActivity : ComponentActivity() {
      * callback. MainActivity then resolves the source and relaunches the
      * configured engine - which is this one again, so a binge stays external.
      */
-    private fun launchNextEpisode(targetSeason: Int, targetEpisode: Int) {
+    private fun launchNextEpisode(
+        targetSeason: Int,
+        targetEpisode: Int,
+        fromCountdown: Boolean = false
+    ) {
         nextEpisodeHandoffStarted = true
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         val label = buildString {
@@ -2007,7 +2018,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             season = targetSeason,
             episode = targetEpisode,
             title = label,
-            streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
+            streamId = com.kennyb1201.kbstream.data.player.PlayerEngine.nextStreamId(episodeStreamId, parentId, targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
             // The next episode's own length, when this session knows it: it is
             // what lets the ranker score a file's size as a density.
             runtimeMinutes = runtimeMinutes,
@@ -2016,7 +2027,15 @@ class ExternalPlayerActivity : ComponentActivity() {
             overview = pendingNextOverview,
             randomEpisodes = randomEpisodes
         )
-        NextEpisodeResult.persist(this, pending)
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "next: s=$targetSeason e=$targetEpisode from s=${season ?: "-"} e=${episode ?: "-"} id=${pending.streamId} " +
+                "episodeStreamId=${episodeStreamId.orEmpty()} parentId=$parentId countdown=$fromCountdown"
+        )
+        NextEpisodeResult.persist(this, pending, countdownFired = fromCountdown)
+        // A countdown or panel-driven advance owns the exit: stale BYW and
+        // actor tickets must not preempt it in the result callback.
+        BywHandoff.clear(this)
+        ActorHandoff.clear(this)
         setResult(
             RESULT_OK,
             Intent().apply {
@@ -2035,22 +2054,6 @@ class ExternalPlayerActivity : ComponentActivity() {
             }
         )
         finish()
-    }
-
-    /**
-     * The episode id's own prefix, the same rule every engine uses.
-     * [targetFileEpisode] is FILE numbering - the identity the addons resolve
-     * (see [nextFileEpisodeFor]).
-     */
-    private fun nextStreamId(targetSeason: Int, targetFileEpisode: Int): String {
-        val prefix = episodeStreamId.orEmpty()
-            .substringBeforeLast(':')
-            .substringBeforeLast(':')
-        return if (prefix.isNotBlank()) {
-            "$prefix:$targetSeason:$targetFileEpisode"
-        } else {
-            "$parentId:$targetSeason:$targetFileEpisode"
-        }
     }
 
     // ── Because you watched ─────────────────────────────────────────────────

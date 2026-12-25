@@ -3868,7 +3868,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     pendingNextEpisode ?: return,
                     pendingNextEpisodeName,
                     pendingNextEpisodeRuntime,
-                    pendingNextEpisodeOverview
+                    pendingNextEpisodeOverview,
+                    fromCountdown = true
                 )
             } else {
                 nextUpCountdown.text = getString(R.string.player_playing_next_in_1_value, nextUpCountdownRemaining.toString())
@@ -17063,17 +17064,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * so the caller converts the TMDB number the labels use (see
      * [nextFileEpisodeFor]).
      */
-    private fun nextStreamId(targetSeason: Int, targetFileEpisode: Int): String {
-        val current = episodeStreamId.orEmpty()
-        val prefix = current
-            .substringBeforeLast(':')
-            .substringBeforeLast(':')
-        return if (prefix.isNotBlank()) {
-            "$prefix:$targetSeason:$targetFileEpisode"
-        } else {
-            "$parentId:$targetSeason:$targetFileEpisode"
-        }
-    }
 
     /**
      * Warms the add-on cache for the episode the Up Next card is offering
@@ -17092,7 +17082,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * those decisions.
      */
     private fun prewarmNextSources(targetSeason: Int, targetEpisode: Int) {
-        val streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))
+        val streamId = PlayerEngine.nextStreamId(episodeStreamId, parentId, targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))
         if (
             !NextSourcePrewarm.shouldWarm(
                 enabled = AppPreferences.getPrewarmNextEpisode(this),
@@ -17352,6 +17342,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun showNextUpPanel(targetSeason: Int, targetEpisode: Int) {
+        // Raising Next Up takes ownership away from any older BYW/actor exit.
+        BywHandoff.clear(this)
+        ActorHandoff.clear(this)
         // No warm here any more (2026-12-06): [showEndPanels] runs it before the
         // card is drawn, because tying it to the card meant a popup switched off
         // also switched the preload off - and a manual Next pressed before the
@@ -17623,7 +17616,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         targetEpisode: Int,
         episodeName: String? = null,
         runtimeMinutes: Int? = null,
-        episodeOverview: String? = null
+        episodeOverview: String? = null,
+        fromCountdown: Boolean = false
     ) {
         // One handoff per session: whichever trigger gets here first wins, and
         // the rest are no-ops (see [nextEpisodeHandoffStarted]).
@@ -17663,7 +17657,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             season = targetSeason,
             episode = targetEpisode,
             title = label,
-            streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
+            streamId = PlayerEngine.nextStreamId(episodeStreamId, parentId, targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
             runtimeMinutes = runtimeMinutes,
             bingeGroup = currentBingeGroup,
             addonName = currentAddonName,
@@ -17677,14 +17671,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // above, a chain that stops advancing is visible as a repeated source
         // pair.
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-            "next: s=$targetSeason e=$targetEpisode from s=${season ?: "-"} e=${episode ?: "-"} id=${pendingNext.streamId}"
+            "next: s=$targetSeason e=$targetEpisode from s=${season ?: "-"} e=${episode ?: "-"} id=${pendingNext.streamId} " +
+                "episodeStreamId=${episodeStreamId.orEmpty()} parentId=$parentId countdown=$fromCountdown"
         )
         // Persist FIRST: on Fire TV the OS frequently kills the backgrounded
         // MainActivity during 4K playback, so the result callback later runs
         // on a RECREATED activity that never received the result intent. The
         // persisted copy is what lets that callback still route to the next
         // episode instead of falling through to the Home branch.
-        NextEpisodeResult.persist(this, pendingNext)
+        NextEpisodeResult.persist(this, pendingNext, countdownFired = fromCountdown)
+        // A countdown or panel-driven advance owns the exit: stale BYW and
+        // actor tickets must not preempt it in the result callback.
+        BywHandoff.clear(this)
+        ActorHandoff.clear(this)
         // Classic result extras too: the primary handoff path when
         // MainActivity survives and reads them directly.
         setResult(
