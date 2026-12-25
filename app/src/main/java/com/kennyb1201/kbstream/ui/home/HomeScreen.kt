@@ -2621,6 +2621,7 @@ private fun HomeHero(
                 when {
                     item.isSeriesFinale -> R.string.hero_series_finale
                     item.isSeasonFinale -> R.string.hero_season_finale
+                    item.isFinale -> R.string.calendar_badge_finale
                     item.airDateKind != null || item.airDateLabel != null ->
                         R.string.air_date_airs
                     else -> when (item.badge) {
@@ -3496,7 +3497,8 @@ private fun UpcomingEpisodeCard(
         spotlightId = upcoming.parentId,
         spotlightType = upcoming.parentType,
         spotlightExpandable = false,
-        isWatched = false,
+        isWatched = upcoming.isWatched,
+        isPartiallyWatched = upcoming.isPartiallyWatched && !upcoming.isWatched,
         // Batch C5: the overlay always paints the title once; the tile's own
         // fallback would paint it a second time behind the overlay.
         showFallbackText = false,
@@ -3663,6 +3665,17 @@ private fun UpcomingEpisodeCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
                 )
+
+                if (upcoming.isFinale) {
+                    Text(
+                        text = stringResource(R.string.calendar_badge_finale),
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
 
                 // A card in the Upcoming rail is by definition an episode that
                 // has not aired, so it has not been reached: nothing to weigh.
@@ -5360,6 +5373,9 @@ private fun BuiltinUpcomingRail(
                 airDateFull = head.airDateFull,
                 airDateKind = head.airDateKind,
                 airDateIso = head.airDateIso.takeIf { it.isNotBlank() },
+                isWatched = head.isWatched,
+                isPartiallyWatched = head.isPartiallyWatched,
+                isFinale = head.isFinale,
                 season = head.season,
                 episode = head.episode,
                 episodeTitle = head.episodeTitle
@@ -5441,6 +5457,9 @@ private fun BuiltinUpcomingRail(
                         airDateFull = upcoming.airDateFull,
                         airDateKind = upcoming.airDateKind,
                         airDateIso = upcoming.airDateIso.takeIf { it.isNotBlank() },
+                        isWatched = upcoming.isWatched,
+                        isPartiallyWatched = upcoming.isPartiallyWatched,
+                        isFinale = upcoming.isFinale,
                         season = upcoming.season,
                         episode = upcoming.episode,
                         episodeTitle = upcoming.episodeTitle
@@ -9610,6 +9629,9 @@ fun HomeScreen(
                 airDateFull = episode.airDateFull,
                 airDateKind = episode.airDateKind,
                 airDateIso = episode.airDateIso.takeIf { it.isNotBlank() },
+                isWatched = episode.isWatched,
+                isPartiallyWatched = episode.isPartiallyWatched,
+                isFinale = episode.isFinale,
                 season = episode.season,
                 episode = episode.episode,
                 episodeTitle = episode.episodeTitle

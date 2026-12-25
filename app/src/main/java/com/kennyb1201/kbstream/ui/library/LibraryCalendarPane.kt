@@ -53,8 +53,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +81,7 @@ import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBFeedbackState
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
@@ -625,7 +632,12 @@ private fun CalendarHeader(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            modifier = Modifier.width(180.dp)
+            modifier = Modifier
+                .width(180.dp)
+                .semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                }
         )
         CalendarChip(
             label = "›",
@@ -645,6 +657,9 @@ private fun CalendarWeekdayRow() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 4.dp)
+            // Batch E1: weekday initials are decorative column markers, never
+            // seven single-letter TalkBack stops.
+            .clearAndSetSemantics { }
     ) {
         calendarWeekdayLabels().forEach { label ->
             Text(
@@ -675,7 +690,8 @@ private fun CalendarChip(
     touch: Boolean,
     description: String? = null,
     requester: FocusRequester? = null,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    selected: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
     val accessibility = if (description == null) {
@@ -689,6 +705,7 @@ private fun CalendarChip(
                 .clip(KBShapeCard)
                 .background(KBSurface)
                 .clickable(onClick = onClick)
+                .semantics { this.selected = selected }
                 .then(accessibility)
         ) {
             CalendarChipLabel(label = label, color = KBTextLo, focused = false)
@@ -712,6 +729,7 @@ private fun CalendarChip(
             .then(
                 if (requester == null) Modifier else Modifier.focusRequester(requester)
             )
+            .semantics { this.selected = selected }
             .onFocusChanged { focused = it.isFocused }
             .then(accessibility)
     ) {
@@ -875,6 +893,23 @@ private fun CalendarDayCell(
     val labelColor = if (selected || isToday) KBAccent else KBTextHi
 
     val plate = if (selected) selectedFill else KBSurface
+    val selectedWord = stringResource(R.string.calendar_day_selected)
+    val todayWord = stringResource(R.string.air_date_today)
+    val countWord = pluralStringResource(
+        R.plurals.library_episode_count,
+        episodeCount,
+        episodeCount
+    )
+    val dayDescription = listOfNotNull(
+        calendarDaySpokenDate(day),
+        selectedWord.takeIf { selected },
+        todayWord.takeIf { isToday },
+        countWord
+    ).joinToString(", ")
+    val daySemantics = Modifier.semantics(mergeDescendants = true) {
+        contentDescription = dayDescription
+        this.selected = selected
+    }
 
     if (touch) {
         Box(
@@ -889,6 +924,7 @@ private fun CalendarDayCell(
                     color = if (isToday) KBAccent else Color.Transparent,
                     shape = KBShapeCard
                 )
+                .then(daySemantics)
                 .clickable { onSelect(day) }
         ) {
             CalendarDayCellContent(
@@ -947,6 +983,7 @@ private fun CalendarDayCell(
                 if (requester == null) Modifier else Modifier.focusRequester(requester)
             )
             .testTag("library-calendar-day-$day")
+            .then(daySemantics)
             .onFocusChanged { focusState ->
                 focused = focusState.isFocused
                 focusObservation?.onCalendarDayFocus(day, focusState.isFocused)
@@ -1190,7 +1227,12 @@ private fun CalendarDayList(
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        heading()
+                        liveRegion = LiveRegionMode.Polite
+                    }
             )
             if (episodes.isNotEmpty()) {
                 // How many there are, in words, on the shared badge pill.
@@ -1327,7 +1369,8 @@ private fun CalendarDayList(
                     // on the exact row; index 0 keeps the entry requester.
                     requester = if (index == 0) firstEpisodeRequester else rowRequesters[rowKey],
                     onUpPressed = if (index == 0 && !touch) onUpToGrid else null,
-                    onLeftPressed = if (!touch) onUpToGrid else null
+                    onLeftPressed = if (!touch) onUpToGrid else null,
+                    reminderArmed = reminderArmed
                 )
             }
         }
@@ -1413,9 +1456,50 @@ internal fun CalendarEpisodeRow(
     requester: FocusRequester?,
     onUpPressed: (() -> Unit)?,
     onLeftPressed: (() -> Unit)? = null,
+    reminderArmed: Boolean = false,
     semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     var focused by remember { mutableStateOf(false) }
+    val spoilerFree = rememberCalendarSpoilerFree()
+    val hideEpisodeTitle = SpoilerFree.hidesIdentity(
+        enabled = spoilerFree,
+        watched = false,
+        started = false
+    )
+    val seText = "S%02d · E%02d".format(episode.season, episode.episode)
+    val airText = airDateLabelText(airDateLabel(episode.airDate.toString()))
+    val premiereText = if (episode.isPremiere) {
+        stringResource(R.string.calendar_badge_premiere)
+    } else {
+        null
+    }
+    val finaleText = if (episode.isFinale) {
+        stringResource(R.string.calendar_badge_finale)
+    } else {
+        null
+    }
+    val watchedText = if (watched) stringResource(R.string.library_watched) else null
+    val reminderText = if (reminderArmed) {
+        stringResource(R.string.app_reminder_on_2)
+    } else {
+        null
+    }
+    val rowDescription = listOfNotNull(
+        episode.showTitle,
+        seText,
+        episode.episodeTitle
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !hideEpisodeTitle },
+        airText,
+        premiereText,
+        finaleText,
+        watchedText,
+        reminderText
+    ).joinToString(", ")
+    val rowSemantics = Modifier.semantics(mergeDescendants = true) {
+        contentDescription = rowDescription
+        if (reminderText != null) stateDescription = reminderText
+    }
 
     // Built before the branches: it is a @Composable, and the TV plate below is
     // the only user of it.
@@ -1429,11 +1513,16 @@ internal fun CalendarEpisodeRow(
                 .fillMaxWidth()
                 .clip(KBShapeCard)
                 .background(KBSurface)
+                .then(rowSemantics)
                 .kbCustomActions(semanticsActions)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            CalendarEpisodeContent(episode = episode, watched = watched)
+            CalendarEpisodeContent(
+                episode = episode,
+                watched = watched,
+                reminderArmed = reminderArmed
+            )
         }
         return
     }
@@ -1465,6 +1554,7 @@ internal fun CalendarEpisodeRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .then(rowSemantics)
             .kbCustomActions(semanticsActions)
             .then(
                 if (requester == null) Modifier else Modifier.focusRequester(requester)
@@ -1492,7 +1582,11 @@ internal fun CalendarEpisodeRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            CalendarEpisodeContent(episode = episode, watched = watched)
+            CalendarEpisodeContent(
+                episode = episode,
+                watched = watched,
+                reminderArmed = reminderArmed
+            )
         }
     }
 }
@@ -1641,7 +1735,11 @@ private fun rememberCalendarSpoilerFree(): Boolean {
 }
 
 @Composable
-private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: Boolean) {
+private fun RowScope.CalendarEpisodeContent(
+    episode: CalendarEpisode,
+    watched: Boolean,
+    reminderArmed: Boolean = false
+) {
     val spoilerFree = rememberCalendarSpoilerFree()
     val hideEpisodeTitle = SpoilerFree.hidesIdentity(
         enabled = spoilerFree,
@@ -1675,6 +1773,14 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
         }
+        if (watched) {
+            WatchedCheckBadge(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp),
+                diameter = 18.dp
+            )
+        }
     }
 
     Column(
@@ -1701,7 +1807,7 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
         )
         // Batch C5: badges live in the title column so they can never squeeze
         // the title to nothing; the date gets its own compact trailing line.
-        if (episode.isPremiere || episode.isFinale || watched) {
+        if (episode.isPremiere || episode.isFinale || watched || reminderArmed) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1719,6 +1825,15 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
                         color = KBAccent,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1
+                    )
+                }
+                if (reminderArmed) {
+                    Text(
+                        text = stringResource(R.string.app_reminder_on_2),
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

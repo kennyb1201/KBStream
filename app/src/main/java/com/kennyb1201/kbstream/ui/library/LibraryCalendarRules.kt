@@ -485,6 +485,13 @@ internal fun calendarDayLabel(
 ): String =
     day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", locale))
 
+/** Batch E1: the spoken day cell date includes the year, unlike the visual label. */
+internal fun calendarDaySpokenDate(
+    day: LocalDate,
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): String =
+    day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale))
+
 /**
  * Batch D: week start follows the app locale, while Auto/English keep the
  * shipped Monday start byte-identical.

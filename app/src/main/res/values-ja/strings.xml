@@ -3038,4 +3038,5 @@
     <string name="calendar_nothing_scheduled">今月の予定はありません。</string>
     <string name="calendar_badge_premiere">プレミア</string>
     <string name="calendar_badge_finale">フィナーレ</string>
+    <string name="calendar_day_selected">選択中</string>
 </resources>

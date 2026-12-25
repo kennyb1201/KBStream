@@ -11325,9 +11325,18 @@ Log.d(
 
             val airLabel = formatAirDateLabel(airDateText)
             val airDescriptor = airDateLabel(airDateText)
+            val watchedCount = item.episodesWatched ?: 0
+            val totalCount = item.episodesTotal
+            val fullyWatched = totalCount != null && totalCount > 0 && watchedCount >= totalCount
+            val partiallyWatched = !fullyWatched && (
+                watchedCount > 0 || (item.progressPercent ?: 0f) > 0f
+            )
             val airFull = AirDateCorrection.parse(airDateText)
                 ?.format(DateFormats.AIR_DATE)
                 ?: ""
+            val episodeWatched = item.isWatched || fullyWatched
+            val episodePartiallyWatched = !episodeWatched &&
+                (item.isPartiallyWatched || partiallyWatched)
 
             rows.add(
                 item to UpcomingEpisode(
@@ -11371,7 +11380,10 @@ Log.d(
                     // when the label IS the date, because NEW SEASON cards
                     // replace the label chip with "NEW SEASON".
                     airDateFull = airFull,
-                    isSeasonPremiere = episode == 1
+                    isSeasonPremiere = episode == 1,
+                    isWatched = episodeWatched,
+                    isPartiallyWatched = episodePartiallyWatched,
+                    isFinale = item.isFinale || item.isSeasonFinale || item.isSeriesFinale
                 )
             )
         }

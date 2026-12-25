@@ -5210,7 +5210,8 @@ private fun UpcomingCard(
         posterUrl = episode.backdrop ?: episode.poster,
         contentDescription = episode.title,
         semanticsActions = menuActions,
-        isWatched = false,
+        isWatched = episode.isWatched,
+        isPartiallyWatched = episode.isPartiallyWatched && !episode.isWatched,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = Modifier
@@ -5295,6 +5296,16 @@ private fun UpcomingCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp)
             )
+            if (episode.isFinale) {
+                Text(
+                    text = stringResource(R.string.calendar_badge_finale),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
             if (!hidesEpisodeTitle) {
                 episode.episodeTitle
                     ?.trim()

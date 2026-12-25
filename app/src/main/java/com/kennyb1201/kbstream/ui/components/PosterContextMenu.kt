@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -1568,6 +1569,7 @@ private fun ContextMenuActionRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .semantics { this.selected = selected }
             .then(
                 if (focusRequester != null) {
                     Modifier.focusRequester(focusRequester)

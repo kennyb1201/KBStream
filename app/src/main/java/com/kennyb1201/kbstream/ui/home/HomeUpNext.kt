@@ -263,6 +263,12 @@ data class UpNextItem(
      */
     val isSeriesFinale: Boolean = false,
 
+    /** Batch E3: marker state inherited from watched progress. */
+    val isWatched: Boolean = false,
+    val isPartiallyWatched: Boolean = false,
+    /** Batch E3: finale flag shared with Calendar/Continue Watching badges. */
+    val isFinale: Boolean = false,
+
     /**
      * TMDB "next episode to air" for this title (season, episode number
      * and air date), captured from the same detail response the Continue
@@ -3007,7 +3013,11 @@ data class UpcomingEpisode(
     /** Absolute calendar date ("Mon, Sep 15") for the hero's date line. */
     val airDateFull: String = "",
     /** True when E01 — renders the card's badge as "NEW SEASON". */
-    val isSeasonPremiere: Boolean = false
+    val isSeasonPremiere: Boolean = false,
+    /** Batch E3: the same markers and finale flag as the other rails. */
+    val isWatched: Boolean = false,
+    val isPartiallyWatched: Boolean = false,
+    val isFinale: Boolean = false
 )
 
 internal data class ResolvedHomeSeriesTarget(

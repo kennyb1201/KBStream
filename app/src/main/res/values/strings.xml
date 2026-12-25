@@ -3267,4 +3267,5 @@
     <string name="calendar_nothing_scheduled">Nothing scheduled this month.</string>
     <string name="calendar_badge_premiere">PREMIERE</string>
     <string name="calendar_badge_finale">FINALE</string>
+    <string name="calendar_day_selected">Selected</string>
 </resources>
