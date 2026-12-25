@@ -6658,6 +6658,14 @@ fun HomeScreen(
         mutableStateOf<FocusRequester?>(null)
     }
 
+    // The card key currently focused on Home's rails. A behind-row language or
+    // availability verdict can remove the focused card after paint; the effect
+    // below lands on its nearest surviving neighbour instead of letting focus
+    // fall to Continue Watching (2026-12-25, Batch B).
+    var focusedRailCardKey by remember {
+        mutableStateOf<String?>(null)
+    }
+
     // Bumped when a Continue Watching action removed the card the viewer was
     // on. The rail's own landing effect watches it and puts focus on the row's
     // NEW head, with a verified request - the deleted card's requester has
@@ -7303,6 +7311,56 @@ fun HomeScreen(
         )
     }
 
+    // 2026-12-25, Batch B: a behind-row verdict (digital, kids or the new
+    // language filter) can remove the focused catalog card after paint. Land on
+    // the nearest surviving neighbour in painted order instead of letting focus
+    // fall out of the rail to Continue Watching.
+    var previousRailsForFocus by remember {
+        mutableStateOf(rails)
+    }
+    LaunchedEffect(rails) {
+        val oldRails = previousRailsForFocus
+        previousRailsForFocus = rails
+        val focusedKey = focusedRailCardKey ?: return@LaunchedEffect
+        if (!focusedKey.startsWith(CATALOG_CARD_KEY_PREFIX)) return@LaunchedEffect
+        if (showTopBar || topBarHasFocus || continueWatchingMenu != null ||
+            upcomingMenu != null || posterMenu != null || browseShortcutMenu != null
+        ) {
+            return@LaunchedEffect
+        }
+        val prefix = focusedKey.substringBeforeLast('|') + "|"
+        val oldRail = oldRails.firstOrNull { railCardKeyPrefix(it) == prefix }
+            ?: return@LaunchedEffect
+        val newRail = rails.firstOrNull { railCardKeyPrefix(it) == prefix }
+            ?: return@LaunchedEffect
+        val oldKeys = oldRail.items.map { meta ->
+            railCardKeyPrefix(oldRail) + "${meta.type}:${meta.id}"
+        }
+        val newKeys = newRail.items.map { meta ->
+            railCardKeyPrefix(newRail) + "${meta.type}:${meta.id}"
+        }
+        if (focusedKey in newKeys) return@LaunchedEffect
+        val target = nearestSurvivingCardKey(oldKeys, newKeys, focusedKey)
+            ?: return@LaunchedEffect
+        repeat(6) {
+            val requester = railFocusRequesters[target]
+            if (requester != null) {
+                val landed = runCatching { requester.requestFocus() }.getOrDefault(false)
+                if (landed) {
+                    focusedRailCardKey = target
+                    viewModel.lastFocusedRailItemKey = target
+                    focusedCardRequester = requester
+                    Log.i(
+                        "HOME_FOCUS",
+                        "verdict removed focused card; landed neighbour key=" + target
+                    )
+                    return@LaunchedEffect
+                }
+            }
+            awaitFrame()
+        }
+    }
+
     // ── The TV screensaver ────────────────────────────────────────────
     //
     // Home's own idle overlay (see HomeScreensaver), not a platform Daydream:
@@ -7914,6 +7972,7 @@ fun HomeScreen(
                     cardFocusRequesters = railFocusRequesters,
                     onFocusedCard = { cardKey, requester ->
                         focusedCardRequester = requester
+                        focusedRailCardKey = cardKey
                         // Remembered past this composable's life: the card the
                         // viewer left Home on is what the restore above asks
                         // for when they come back from Detail.
@@ -7975,6 +8034,7 @@ fun HomeScreen(
                     cardFocusRequesters = railFocusRequesters,
                     onFocusedCard = { cardKey, requester ->
                         focusedCardRequester = requester
+                        focusedRailCardKey = cardKey
                         viewModel.lastFocusedRailItemKey = cardKey
                     },
                     onLongPress = { episode, requester ->
@@ -8006,6 +8066,7 @@ fun HomeScreen(
                     cardFocusRequesters = railFocusRequesters,
                     onFocusedCard = { cardKey, requester ->
                         focusedCardRequester = requester
+                        focusedRailCardKey = cardKey
                         viewModel.lastFocusedRailItemKey = cardKey
                     },
                     isWatched = { meta ->
@@ -8113,11 +8174,12 @@ fun HomeScreen(
             bringIntoViewSpec = railCardsBringIntoViewSpec,
             onTitleHeight = { railTitleHeightPx = it.toFloat() },
             cardFocusRequesters = railFocusRequesters,
-            onFocusedCard = { cardKey, requester ->
-                focusedCardRequester = requester
-                viewModel.lastFocusedRailItemKey = cardKey
-            },
-            onSelectHero = { meta -> selectHero(meta) },
+                                onFocusedCard = { cardKey, requester ->
+                        focusedCardRequester = requester
+                        focusedRailCardKey = cardKey
+                        viewModel.lastFocusedRailItemKey = cardKey
+                    },
+                    onSelectHero = { meta -> selectHero(meta) },
             onOpen = { meta -> onItemClick(meta) },
             onLongPress = { meta, requester ->
                 lastPosterFocusRequester = requester
@@ -8837,6 +8899,7 @@ fun HomeScreen(
                                                 railFocusRequesters,
                                             onFocusedCard = { cardKey, requester ->
                                                 focusedCardRequester = requester
+                                                focusedRailCardKey = cardKey
                                                 viewModel.lastFocusedRailItemKey =
                                                     cardKey
                                             },
@@ -8860,6 +8923,7 @@ fun HomeScreen(
                                                 railFocusRequesters,
                                             onFocusedCard = { cardKey, requester ->
                                                 focusedCardRequester = requester
+                                                focusedRailCardKey = cardKey
                                                 viewModel.lastFocusedRailItemKey =
                                                     cardKey
                                             },
@@ -9209,6 +9273,8 @@ fun HomeScreen(
                                                                 // focusedCardRequester).
                                                                 focusedCardRequester =
                                                                     requester
+                                                                focusedRailCardKey =
+                                                                    catalogCardKey
                                                                 currentSelectHero
                                                                     .value(meta)
                                                             }

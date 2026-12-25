@@ -10281,11 +10281,14 @@ Log.d(
                 getApplication()
             )
 
+        val currentBrowseLanguage = tmdbRepository.browseLanguage()
         val needsRebuild =
             (lastAppliedHideUpcoming != null &&
                 currentHideUpcoming != lastAppliedHideUpcoming) ||
                 (lastAppliedLandscape != null &&
-                    currentLandscape != lastAppliedLandscape)
+                    currentLandscape != lastAppliedLandscape) ||
+                (lastAppliedBrowseLanguage != null &&
+                    currentBrowseLanguage != lastAppliedBrowseLanguage)
 
         // Coming back to an empty Home (cold start failed, user backed out
         // of the empty state, process was restored) must always retry the
@@ -10331,6 +10334,7 @@ Log.d(
 
     private var lastAppliedHideUpcoming: Boolean? = null
     private var lastAppliedLandscape: Boolean? = null
+    private var lastAppliedBrowseLanguage: String? = null
 
     // Per-rail pagination bookkeeping, keyed by rail identity
     // ("addonName::catalogId::type"). Volatile: loadMoreForRail can be called
@@ -10749,7 +10753,7 @@ Log.d(
                 skip = skip
             )
 
-        val filtered =
+        val filteredBase =
             if (
                 info.hideUpcoming
             ) {
@@ -10761,6 +10765,10 @@ Log.d(
             } else {
                 tmdbRepository.kidsFilterMetas(metas)
             }
+        // Batch B: the open catalog grid uses the same language verdict as its
+        // rail, so a foreign title cannot re-enter through it.
+        val filtered =
+            tmdbRepository.filterByBrowseLanguageMetas(filteredBase)
 
         if (filtered.isNotEmpty()) {
             // The pager holds titles: whether the GRID draws any is then the
@@ -10888,7 +10896,7 @@ Log.d(
                     skip += metas.size
                     railSourceOffset[railKey] = skip
 
-                    val filtered =
+                    val filteredBase =
                         if (
                             info.hideUpcoming
                         ) {
@@ -10900,7 +10908,21 @@ Log.d(
                         } else {
                             tmdbRepository.kidsFilterMetas(metas)
                         }
+                    // Batch B: page 2+ runs the same language verdict as the
+                    // first page, and records what it hid so a rebuild cannot
+                    // resurrect it.
+                    val filtered =
+                        tmdbRepository.filterByBrowseLanguageMetas(filteredBase)
 
+                    val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
+                    val pageHidden = metas.mapNotNull { it.id }
+                        .filterNot { id -> id in filteredIds }
+                        .toSet()
+                    if (pageHidden.isNotEmpty()) {
+                        catalogHiddenIds.compute(railKey) { _, existing ->
+                            existing.orEmpty() + pageHidden
+                        }
+                    }
                     if (filtered.isEmpty()) continue
 
                     val existingIds =
@@ -19580,6 +19602,9 @@ private suspend fun calculateEpisodesRemaining(
         lastAppliedLandscape =
             landscapeCards
 
+        lastAppliedBrowseLanguage =
+            tmdbRepository.browseLanguage()
+
         _isLoading.value =
             _rails.value.isEmpty()
 
@@ -20997,7 +21022,7 @@ private suspend fun calculateEpisodesRemaining(
 
         val verdicts =
             try {
-                if (hideUpcoming) {
+                val ceilingAndAvailability = if (hideUpcoming) {
                     tmdbRepository.kidsFilterMetas(
                         applyDigitalAvailabilityFilter(
                             filterUpcoming(metas),
@@ -21010,6 +21035,11 @@ private suspend fun calculateEpisodesRemaining(
                 } else {
                     tmdbRepository.kidsFilterMetas(metas)
                 }
+                // Batch B (2026-12-25): addon previews have no original
+                // language, so the same behind-row pass resolves it through
+                // the shared detail cache and drops known-foreign titles while
+                // the browse language filter is on. Unresolvable titles stay.
+                tmdbRepository.filterByBrowseLanguageMetas(ceilingAndAvailability)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -6244,6 +6244,41 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     /**
+     * Addon catalog language verdict (2026-12-25, Batch B).
+     *
+     * Addon previews carry no original language, so each meta's language is
+     * resolved through the SAME enriched-detail cache the digital/kids verdicts
+     * already use ([fetchEnrichedMetaCached], under the same availability
+     * permits). Known non-matching originals are dropped; null/unresolvable
+     * originals stay fail-open. Off (null browse language) returns the list
+     * unchanged, so toggling the filter off is byte-identical.
+     */
+    suspend fun filterByBrowseLanguageMetas(
+        metas: List<com.kennyb1201.kbstream.data.addon.MetaPreview>
+    ): List<com.kennyb1201.kbstream.data.addon.MetaPreview> {
+        if (metas.isEmpty()) return metas
+        val language = browseLanguage() ?: return metas
+        return coroutineScope {
+            metas.map { meta ->
+                async {
+                    val isSeries = meta.type.equals("series", ignoreCase = true) ||
+                        meta.type.equals("tv", ignoreCase = true)
+                    val detail = availabilitySemaphore.withPermit {
+                        runCatchingCancellable {
+                            fetchEnrichedMetaCached(
+                                imdbId = meta.id,
+                                type = if (isSeries) "series" else "movie"
+                            )
+                        }.getOrNull()
+                    }
+                    val original = detail?.originalLanguage
+                    if (browseLanguageAllowsOriginal(original, language)) meta else null
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    /**
      * Drop every item above the active profile's rating ceiling. Returns
      * the list unchanged when kids mode is off, so non-kids profiles pay
      * a single null-check per page.

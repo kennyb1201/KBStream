@@ -66,6 +66,27 @@ internal fun railCardKeyPrefix(rail: Rail): String =
     CATALOG_CARD_KEY_PREFIX + rail.addonName + "::" + rail.catalogId + "::" + rail.type + "|"
 
 /**
+ * The card a rail should land on when a behind-row verdict removed the focused
+ * card (2026-12-25, Batch B).
+ *
+ * The surviving list is in painted (chain) order. If the focused card is still
+ * there, it is the answer. Otherwise the card now at the old slot is the next
+ * surviving neighbour; when the removed card was at the tail, the new last card
+ * is the previous neighbour. Null when the rail has no cards left.
+ */
+internal fun nearestSurvivingCardKey(
+    previousKeys: List<String>,
+    survivingKeys: List<String>,
+    focusedKey: String
+): String? {
+    if (focusedKey in survivingKeys) return focusedKey
+    if (survivingKeys.isEmpty()) return null
+    val oldIndex = previousKeys.indexOf(focusedKey)
+    if (oldIndex < 0) return null
+    return survivingKeys.getOrNull(oldIndex) ?: survivingKeys.last()
+}
+
+/**
  * The rails column's item key for one merged entry.
  *
  * One spelling, used by the column AND by the return restore's index
