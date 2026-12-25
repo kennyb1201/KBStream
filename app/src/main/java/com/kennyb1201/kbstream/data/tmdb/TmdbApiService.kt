@@ -95,14 +95,16 @@ interface TmdbApiService {
     suspend fun getMovieReviews(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int
+        @Query("page") page: Int,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbReviews
 
     @GET("tv/{id}/reviews")
     suspend fun getTvReviews(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int
+        @Query("page") page: Int,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbReviews
 
     /**
@@ -120,14 +122,16 @@ interface TmdbApiService {
     @GET("movie/{id}/videos")
     suspend fun getMovieVideos(
         @Path("id") id: Int,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbVideos
 
     /** See [getMovieVideos]: the series twin of the same light call. */
     @GET("tv/{id}/videos")
     suspend fun getTvVideos(
         @Path("id") id: Int,
-        @Query("api_key") apiKey: String
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbVideos
 
     @GET("movie/{id}/external_ids")
@@ -163,7 +167,8 @@ interface TmdbApiService {
     suspend fun getMovieSimilar(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbRecommendations
 
     /** See [getMovieSimilar]. */
@@ -171,7 +176,8 @@ interface TmdbApiService {
     suspend fun getTvSimilar(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbRecommendations
 
     @GET("collection/{id}")
@@ -564,7 +570,8 @@ suspend fun searchCollection(
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
         @Query("page") page: Int = 1,
-        @Query("sort_by") sortBy: String? = null
+        @Query("sort_by") sortBy: String? = null,
+        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
     ): TmdbListDetailResponse
 
     // ---- Studio / network screen support ----

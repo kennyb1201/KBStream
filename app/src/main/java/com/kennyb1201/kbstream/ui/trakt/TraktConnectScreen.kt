@@ -172,6 +172,10 @@ fun TraktConnectScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
+                } else if (uiState.requiresParentPin) {
+                    TraktParentPinGate(vm = vm, onBack = onBack)
+                } else if (uiState.parentPinCreate) {
+                    TraktParentPinCreateGate(vm = vm, onBack = onBack)
                 } else if (uiState.isConnected && uiState.needsReconnect) {
                     // The dead-grant state every other tracker has and Trakt did
                     // not (spec audit 2026-11-18, Onboarding M2): a refused
@@ -235,13 +239,6 @@ fun TraktConnectScreen(
                         }
                         KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
-                } else if (uiState.requiresParentPin) {
-                    TraktParentPinGate(vm = vm, onBack = onBack)
-                } else if (uiState.parentPinCreate) {
-                    // No parent PIN on this device at all (spec audit 2026-11-18,
-                    // Onboarding M4): create it here instead of the dead-end
-                    // sentence that used to be the whole answer.
-                    TraktParentPinCreateGate(vm = vm, onBack = onBack)
                 } else {
                     TraktStatusPanel(
                         title = stringResource(R.string.trakt_device_link_title),
@@ -314,6 +311,13 @@ fun TraktConnectScreen(
                     uiState.statusMessage?.let { TraktStatusLine(it) }
                     uiState.errorMessage?.let { TraktErrorLine(it) }
 
+                    uiState.expiresInSeconds?.let { seconds ->
+                        Text(
+                            text = stringResource(R.string.simkl_expires_in, "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         KBButton(
                             label = if (uiState.isLoading || uiState.isPolling) {
@@ -323,6 +327,12 @@ fun TraktConnectScreen(
                             },
                             onClick = vm::startConnect
                         )
+                        if (uiState.isPolling || uiState.userCode != null) {
+                            KBButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = vm::cancelDeviceFlow
+                            )
+                        }
                         KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }
                 }

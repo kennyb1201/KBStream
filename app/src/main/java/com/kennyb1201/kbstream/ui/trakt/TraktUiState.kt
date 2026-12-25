@@ -38,6 +38,8 @@ data class TraktUiState(
     val expiresInSeconds: Int? = null,
     /** A kids profile must clear the parent PIN before a code is generated. */
     val requiresParentPin: Boolean = false,
+    /** The parent gate was opened for a disconnect (not a connect). */
+    val pendingDisconnect: Boolean = false,
     /**
      * Trakt refused this session (401/403) - see [TraktRepository.needsReconnect]
      * and the store's `KEY_NEEDS_RECONNECT` (spec audit 2026-11-18, Onboarding

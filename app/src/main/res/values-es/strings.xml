@@ -383,7 +383,7 @@
     <string name="ratings_grid_dot_join">%1$s · %2$s</string>
     <string name="anilist_title">AniList</string>
     <string name="anilist_dialog_connected">AniList: %1$s. Connected lee su lista, incluida la privada, escribe el progreso y las calificaciones, y alimenta Continuar viendo, Calendario y Biblioteca. La desconexión detiene las escrituras y mantiene todo local.</string>
-    <string name="anilist_dialog_disconnected">AniList: %1$s. Conéctese para leer su propia lista, incluida la privada, y escribir progreso y calificaciones. Una entrada de solo nombre de usuario lee solo una lista pública.</string>
+    <string name="anilist_dialog_disconnected">AniList: %1$s. Conéctese para leer su propia lista, incluida la privada, y escribir progreso y calificaciones. Una entrada de solo nombre de usuario lee solo una lista pública. Las escrituras heredan la privacidad de tu lista de AniList (pública o privada).</string>
     <string name="anilist_no_backend">Esta compilación no tiene un backend de inicio de sesión AniList, por lo que la conexión no está disponible aquí: el intercambio de código se ejecuta en el lado del servidor. El perfil público que se lee a continuación todavía funciona.</string>
     <string name="anilist_no_app_id">Esta compilación no tiene una identificación de aplicación AniList, por lo que la conexión no está disponible aquí. El perfil público que se lee a continuación todavía funciona.</string>
     <string name="anilist_phone_no_browser">Este dispositivo no tiene navegador para abrir la página de autorización. Abra el enlace a continuación en otro dispositivo y apruebe allí: la sesión llega a través de su perfil.</string>
@@ -3155,4 +3155,9 @@
     <string name="settings_mdblist_builtin_shared">MDBList — Clave integrada compartida</string>
     <string name="settings_mdblist_builtin_desc">Clave integrada compartida (no es tu cuenta). Pega tu propia clave de mdblist.com para usar tu cuenta.</string>
     <string name="settings_mdblist_disconnect">Desconectar MDBList</string>
+    <string name="settings_credit_tvdb">TheTVDB — metadatos y arte de series</string>
+    <string name="settings_credit_anilist">AniList — listas y progreso de anime</string>
+    <string name="settings_credit_kitsu">Kitsu — listas y progreso de anime</string>
+    <string name="settings_credit_mal">MyAnimeList — listas y progreso de anime</string>
+    <string name="settings_credit_bingecat">BingeCat — seguimiento del historial de visualización</string>
 </resources>

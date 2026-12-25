@@ -262,11 +262,12 @@ The in-code comment in `AniListWrites.kt` records the decision below.
    (public/private reads + scores stay; progress/rating writes and progress
    removals stop); no rewrite is needed.
 
-Record: terms page read on **2026-12-16** ; URL/version
-`https://docs.anilist.co/guide/terms-of-use` ; conclusion **allowed** (owner
-confirmed KBStream's AniList use is permitted) ; answer/acceptance **owner
-decision (Kenny)** dated **2026-12-16** ; writes enabled for public release:
-**yes** ; fallback flag verified on **2026-12-16** (`ANILIST_WRITES_ENABLED = true`).
+Record: **UNCONFIRMED — no approval recorded.** Terms page reference
+`https://docs.anilist.co/guide/terms-of-use` ; conclusion: pending Kenny's
+explicit confirmation and public-vs-private list disclosure decision ; writes
+enabled for public release: **NO (hard gate)** ; fallback flag verified on
+**2026-12-16** (`ANILIST_WRITES_ENABLED = true`). Delete this block only after
+filling date, terms version/URL, conclusion, acceptance, and public-release yes.
 
 ## Google sign-in + TV pairing (spec 2026-12-16)
 

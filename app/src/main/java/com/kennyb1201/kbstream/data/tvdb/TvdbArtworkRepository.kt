@@ -17,8 +17,10 @@ internal object TvdbArtworkRepository {
     private const val TAG = "TvdbArtwork"
 
     private fun preferredLanguage(context: Context): String {
-        val audio = AppPreferences.getPreferredAudioLanguage(context)
-        return tvdbArtLanguage(audio) ?: "eng"
+        // Artwork follows the profile's App Language, not its audio language.
+        val appLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
+            .preferredContentLanguage(context)
+        return tvdbArtLanguage(appLanguage) ?: "eng"
     }
 
     private fun kidsProfile(context: Context): Boolean =

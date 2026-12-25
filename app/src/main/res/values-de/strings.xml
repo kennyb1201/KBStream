@@ -383,7 +383,7 @@
     <string name="ratings_grid_dot_join">%1$s · %2$s</string>
     <string name="anilist_title">AniList</string>
     <string name="anilist_dialog_connected">AniList: %1$s. Connected liest Ihre Liste, einschließlich der privaten Liste, schreibt Fortschritte und Bewertungen und gibt die Feeds „Weiterschauen“, „Kalender“ und „Bibliothek“ weiter. Durch das Trennen der Verbindung werden die Schreibvorgänge gestoppt und alles bleibt lokal.</string>
-    <string name="anilist_dialog_disconnected">AniList: %1$s. Stellen Sie eine Verbindung her, um Ihre eigene Liste (auch privat) zu lesen und Fortschritte und Bewertungen zu schreiben. Ein Nur-Benutzername-Eintrag liest nur eine öffentliche Liste.</string>
+    <string name="anilist_dialog_disconnected">AniList: %1$s. Stellen Sie eine Verbindung her, um Ihre eigene Liste (auch privat) zu lesen und Fortschritte und Bewertungen zu schreiben. Ein Nur-Benutzername-Eintrag liest nur eine öffentliche Liste. Schreibvorgänge übernehmen die Privatsphäre Ihrer AniList-Liste (öffentlich oder privat).</string>
     <string name="anilist_no_backend">Dieser Build verfügt über kein AniList-Anmelde-Backend, daher ist hier keine Verbindung möglich – der Codeaustausch erfolgt auf der Serverseite. Das unten gelesene öffentliche Profil funktioniert immer noch.</string>
     <string name="anilist_no_app_id">Dieser Build hat keine AniList App-ID, daher ist hier keine Verbindung möglich. Das unten gelesene öffentliche Profil funktioniert immer noch.</string>
     <string name="anilist_phone_no_browser">Dieses Gerät verfügt über keinen Browser zum Öffnen der Autorisierungsseite. Öffnen Sie den untenstehenden Link auf einem anderen Gerät und genehmigen Sie ihn dort – die Sitzung gelangt über Ihr Profil.</string>
@@ -3155,4 +3155,9 @@
     <string name="settings_mdblist_builtin_shared">MDBList — Gemeinsamer integrierter Schlüssel</string>
     <string name="settings_mdblist_builtin_desc">Gemeinsamer integrierter Schlüssel (nicht Ihr Konto). Fügen Sie Ihren eigenen mdblist.com-Schlüssel ein, um Ihr Konto zu verwenden.</string>
     <string name="settings_mdblist_disconnect">MDBList trennen</string>
+    <string name="settings_credit_tvdb">TheTVDB — Serienmetadaten und Artwork</string>
+    <string name="settings_credit_anilist">AniList — Anime-Listen und Fortschritt</string>
+    <string name="settings_credit_kitsu">Kitsu — Anime-Listen und Fortschritt</string>
+    <string name="settings_credit_mal">MyAnimeList — Anime-Listen und Fortschritt</string>
+    <string name="settings_credit_bingecat">BingeCat — Verfolgung des Sehverlaufs</string>
 </resources>

@@ -455,7 +455,7 @@
     <!-- Batch O2 (continued): AniList connect dialog. -->
     <string name="anilist_title">AniList</string>
     <string name="anilist_dialog_connected">AniList: %1$s. Connected reads your list including private, writes progress and ratings, and feeds Continue Watching, Calendar and Library. Disconnecting stops the writes and keeps everything local.</string>
-    <string name="anilist_dialog_disconnected">AniList: %1$s. Connect to read your own list including private and to write progress and ratings. A username-only entry reads a public list only.</string>
+    <string name="anilist_dialog_disconnected">AniList: %1$s. Connect to read your own list including private and to write progress and ratings. A username-only entry reads a public list only. Writes inherit your AniList list privacy (public or private).</string>
     <string name="anilist_no_backend">This build has no AniList sign-in backend, so connecting is unavailable here - the code exchange runs on the server side. The public-profile read below still works.</string>
     <string name="anilist_no_app_id">This build has no AniList app id, so connecting is unavailable here. The public-profile read below still works.</string>
     <string name="anilist_phone_no_browser">This device has no browser to open the authorize page. Open the link below on another device and approve there - the session arrives through your profile.</string>
@@ -3360,4 +3360,9 @@
     <string name="settings_mdblist_builtin_shared">MDBList — Shared built-in key</string>
     <string name="settings_mdblist_builtin_desc">Shared built-in key (not your account). Paste your own mdblist.com key to use your account.</string>
     <string name="settings_mdblist_disconnect">Disconnect MDBList</string>
+    <string name="settings_credit_tvdb">TheTVDB — series metadata and artwork</string>
+    <string name="settings_credit_anilist">AniList — anime lists and progress</string>
+    <string name="settings_credit_kitsu">Kitsu — anime lists and progress</string>
+    <string name="settings_credit_mal">MyAnimeList — anime lists and progress</string>
+    <string name="settings_credit_bingecat">BingeCat — watch history tracking</string>
 </resources>

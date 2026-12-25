@@ -383,7 +383,7 @@
     <string name="ratings_grid_dot_join">%1$s · %2$s</string>
     <string name="anilist_title">AniList</string>
     <string name="anilist_dialog_connected">AniList: %1$s。 Connected はプライベートを含むリストを読み取り、進行状況と評価を書き込み、継続視聴、カレンダー、ライブラリをフィードします。切断すると書き込みが停止し、すべてがローカルに保たれます。</string>
-    <string name="anilist_dialog_disconnected">AniList: %1$s。接続すると、プライベートを含む独自のリストを読み取ったり、進捗状況や評価を書き込んだりできます。ユーザー名のみのエントリは、公開リストのみを読み取ります。</string>
+    <string name="anilist_dialog_disconnected">AniList: %1$s。接続すると、プライベートを含む独自のリストを読み取ったり、進捗状況や評価を書き込んだりできます。ユーザー名のみのエントリは、公開リストのみを読み取ります。書き込みは AniList リストのプライバシー設定（公開/非公開）を引き継ぎます。</string>
     <string name="anilist_no_backend">このビルドには AniList サインイン バックエンドがないため、ここでは接続できません。コード交換はサーバー側で実行されます。以下のパブリック プロファイルはまだ機能します。</string>
     <string name="anilist_no_app_id">このビルドには AniList アプリ ID がないため、ここでは接続できません。以下のパブリック プロファイルはまだ機能します。</string>
     <string name="anilist_phone_no_browser">このデバイスには、認証ページを開くためのブラウザがありません。別のデバイスで以下のリンクを開き、そこで承認します。セッションはプロフィールを通じて到着します。</string>
@@ -3131,4 +3131,9 @@
     <string name="settings_mdblist_builtin_shared">MDBList — 共有組み込みキー</string>
     <string name="settings_mdblist_builtin_desc">共有組み込みキー（あなたのアカウントではありません）。自分の mdblist.com キーを貼り付けてアカウントを使用してください。</string>
     <string name="settings_mdblist_disconnect">MDBList を切断</string>
+    <string name="settings_credit_tvdb">TheTVDB — シリーズのメタデータとアートワーク</string>
+    <string name="settings_credit_anilist">AniList — アニメのリストと進捗</string>
+    <string name="settings_credit_kitsu">Kitsu — アニメのリストと進捗</string>
+    <string name="settings_credit_mal">MyAnimeList — アニメのリストと進捗</string>
+    <string name="settings_credit_bingecat">BingeCat — 視聴履歴の追跡</string>
 </resources>

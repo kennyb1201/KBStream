@@ -92,6 +92,9 @@ class TraktViewModel @Inject constructor(
     /** The counts read for the connected state; replaced, never stacked. */
     private var countsJob: Job? = null
 
+    /** Device-code countdown ticker, cancelled with the poll. */
+    private var countdownJob: Job? = null
+
     init {
         if (repository.hasToken()) refreshAccount()
         observeProfileSwitches()
@@ -192,6 +195,9 @@ class TraktViewModel @Inject constructor(
 
     /** Kicks the flow off, after the kids gate. */
     fun startConnect() {
+        // Re-press while a code is live re-shows the same code, never mints a new one.
+        val live = _uiState.value
+        if (live.userCode != null && (live.isPolling || live.isLoading)) return
         if (!repository.isConfigured()) {
             _uiState.value = _uiState.value.copy(
                 errorMessage = "This build has no Trakt client id, so it cannot connect."
@@ -218,6 +224,7 @@ class TraktViewModel @Inject constructor(
             }
             _uiState.value = _uiState.value.copy(
                 requiresParentPin = true,
+                pendingDisconnect = false,
                 pinError = false,
                 errorMessage = null
             )
@@ -247,12 +254,15 @@ class TraktViewModel @Inject constructor(
         )
         when (result) {
             is ParentPinSubmit.Accepted -> {
+                val disconnectAfter = _uiState.value.pendingDisconnect
                 _uiState.value = _uiState.value.copy(
+                    requiresParentPin = false,
                     parentPinCreate = false,
+                    pendingDisconnect = false,
                     parentPinMessage = null,
                     pinError = false
                 )
-                beginDeviceFlow()
+                if (disconnectAfter) performDisconnect() else beginDeviceFlow()
             }
 
             is ParentPinSubmit.Rejected -> {
@@ -267,15 +277,22 @@ class TraktViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(pinError = true)
             return
         }
+        val disconnectAfter = _uiState.value.pendingDisconnect
         _uiState.value = _uiState.value.copy(
             requiresParentPin = false,
+            pendingDisconnect = false,
             pinError = false
         )
-        beginDeviceFlow()
+        if (disconnectAfter) performDisconnect() else beginDeviceFlow()
     }
 
     fun cancelParentPin() {
-        _uiState.value = _uiState.value.copy(requiresParentPin = false, pinError = false)
+        _uiState.value = _uiState.value.copy(
+            requiresParentPin = false,
+            parentPinCreate = false,
+            pendingDisconnect = false,
+            pinError = false
+        )
     }
 
     private fun beginDeviceFlow() {
@@ -316,6 +333,19 @@ class TraktViewModel @Inject constructor(
                 expiresInSeconds = code.expiresInSeconds,
                 statusMessage = "Waiting for approval…"
             )
+            countdownJob?.cancel()
+            countdownJob = viewModelScope.launch {
+                while (isActive) {
+                    val left = code.expiresInSeconds -
+                        ((SystemClock.elapsedRealtime() - issuedAtMs) / 1_000L).toInt()
+                    if (left <= 0) {
+                        _uiState.value = _uiState.value.copy(expiresInSeconds = 0)
+                        break
+                    }
+                    _uiState.value = _uiState.value.copy(expiresInSeconds = left)
+                    delay(1_000L)
+                }
+            }
             pollUntilApproved(
                 deviceCode = code.deviceCode,
                 issuedAtMs = issuedAtMs,
@@ -488,6 +518,31 @@ class TraktViewModel @Inject constructor(
      * device" instead of claiming the grant is gone (trackers C5).
      */
     fun disconnect() {
+        val isKids = ProfileManager.activeProfile.value?.kidsMaxAge != null
+        if (isKids) {
+            if (!guard.hasParentPin()) {
+                _uiState.value = _uiState.value.copy(
+                    requiresParentPin = false,
+                    parentPinCreate = true,
+                    pendingDisconnect = true,
+                    parentPinMessage = null,
+                    errorMessage = null
+                )
+                return
+            }
+            // Ask for the shared parent PIN before a disconnect on kids.
+            _uiState.value = _uiState.value.copy(
+                requiresParentPin = true,
+                pendingDisconnect = true,
+                pinError = false,
+                errorMessage = null
+            )
+            return
+        }
+        performDisconnect()
+    }
+
+    private fun performDisconnect() {
         stopPolling()
         countsJob?.cancel()
         viewModelScope.launch {
@@ -587,11 +642,26 @@ class TraktViewModel @Inject constructor(
     fun stopPolling() {
         codeJob?.cancel()
         codeJob = null
+        countdownJob?.cancel()
+        countdownJob = null
         pollJob?.cancel()
         pollJob = null
         if (_uiState.value.isPolling) {
             _uiState.value = _uiState.value.copy(isPolling = false)
         }
+    }
+
+    /** Cancel the live device code: stop polling immediately and clear the code. */
+    fun cancelDeviceFlow() {
+        stopPolling()
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            isPolling = false,
+            userCode = null,
+            verificationUrl = null,
+            expiresInSeconds = null,
+            statusMessage = null
+        )
     }
 
     override fun onCleared() {

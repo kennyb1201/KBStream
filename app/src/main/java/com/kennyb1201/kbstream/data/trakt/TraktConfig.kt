@@ -33,7 +33,7 @@ object TraktConfig {
      */
     const val REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob"
 
-    const val USER_AGENT = "KBStream/1.0"
+    val USER_AGENT: String = "KBStream/" + com.kennyb1201.kbstream.BuildConfig.VERSION_NAME
 
     /** The client id; blank in a build that was never given one. */
     val clientId: String get() = BuildConfig.TRAKT_CLIENT_ID

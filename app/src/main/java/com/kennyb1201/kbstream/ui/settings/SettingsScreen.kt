@@ -7093,6 +7093,16 @@ private fun AboutSection(
                     // the app has no licence to draw.
                     text = TRAKT_ATTRIBUTION_NOTICE
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                AttributionNotice(text = stringResource(R.string.settings_credit_tvdb))
+                Spacer(modifier = Modifier.height(6.dp))
+                AttributionNotice(text = stringResource(R.string.settings_credit_anilist))
+                Spacer(modifier = Modifier.height(6.dp))
+                AttributionNotice(text = stringResource(R.string.settings_credit_kitsu))
+                Spacer(modifier = Modifier.height(6.dp))
+                AttributionNotice(text = stringResource(R.string.settings_credit_mal))
+                Spacer(modifier = Modifier.height(6.dp))
+                AttributionNotice(text = stringResource(R.string.settings_credit_bingecat))
             }
         }
         // The credit the pane ends on. Centred because it is the one line here

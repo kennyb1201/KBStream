@@ -103,7 +103,7 @@ object BingeCatConfig {
      */
     const val REQUIRED_LISTS_SCOPE = "lists:read"
 
-    const val USER_AGENT = "KBStream/1.0"
+    val USER_AGENT: String = "KBStream/" + com.kennyb1201.kbstream.BuildConfig.VERSION_NAME
 
     /**
      * KBStream's own BingeCat application, as the public client id.

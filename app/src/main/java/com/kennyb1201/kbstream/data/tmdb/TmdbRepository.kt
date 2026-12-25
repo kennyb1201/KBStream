@@ -3921,7 +3921,7 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun getReviews(tmdbId: Int, type: String, page: Int): TmdbReviews? {
         if (apiKey.isBlank() || page < 1) return null
         val normalized = normalizeType(type)
-        val key = "$tmdbId:$normalized:$page"
+        val key = "$tmdbId:$normalized:$page:${TmdbLanguage.cacheTag()}"
         val now = System.currentTimeMillis()
         reviewsCache[key]?.let { (cachedAt, cached) ->
             if (now - cachedAt < reviewsCacheTtlMs) return cached
@@ -3938,10 +3938,11 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
         val result = runCatchingCancellable {
+            val lang = TmdbLanguage.metadataLanguage()
             if (normalized == "series") {
-                api.getTvReviews(tmdbId, apiKey, page)
+                api.getTvReviews(tmdbId, apiKey, page, lang)
             } else {
-                api.getMovieReviews(tmdbId, apiKey, page)
+                api.getMovieReviews(tmdbId, apiKey, page, lang)
             }
         }.getOrNull()
         // A miss is not cached: Detail probes page 2 to discover the page

@@ -9,14 +9,15 @@ import com.kennyb1201.kbstream.data.library.TasteRatingTracker
  * The player-facing AniList write: one call per completed episode, and one per
  * rating or status change (spec 2026-11-13 phase 2, F3/F5).
  *
- * THE TERMS GATE — RECORDED ALLOWED (spec 2026-12-16, F7). AniList's terms
- * prohibit API use "within competing, non-complementary services of the same
- * nature ... including ... anime and manga list or tracker services". KBStream
- * is a player mirroring progress the viewer already made locally INTO AniList,
- * which is complementary to a list service rather than competing. Kenny recorded
- * the owner decision as allowed on 2026-12-16 in docs/release_checks.md F12
- * (https://docs.anilist.co/guide/terms-of-use). Writes stay enabled; the code
- * comment and the checklist agree.
+ * THE TERMS GATE — UNCONFIRMED (release-gated). AniList's terms prohibit API use
+ * "within competing, non-complementary services of the same nature ... including
+ * ... anime and manga list or tracker services". KBStream is a player mirroring
+ * progress the viewer already made locally INTO AniList, which the owner reads
+ * as complementary, but NO owner/terms confirmation has been recorded. Writes
+ * stay enabled only for the owner's own builds meanwhile; public release is
+ * blocked by docs/release_checks.md F12 until Kenny's terms confirmation and
+ * the public/private list disclosure choice are recorded there. Do not claim
+ * approval in code or copy before that record exists.
  *
  * Fallback switch: [ANILIST_WRITES_ENABLED] in AniListRatingWrites.kt. Set it
  * false for the read-only fallback (public/private list reads and scores still
