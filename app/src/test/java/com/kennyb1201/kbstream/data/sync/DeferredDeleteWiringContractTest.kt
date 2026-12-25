@@ -74,7 +74,7 @@ class DeferredDeleteWiringContractTest {
     @Test
     fun `the signing-in account replays its staged deletes before the pull`() {
         val cases = listOf(
-            "fun signIn(" to "pullAllNow(context)",
+            "private suspend fun signInCore(" to "runInitialPull(context)",
             "private fun restoreSession(" to "pullAll(context)"
         )
         cases.forEach { (signature, pull) ->

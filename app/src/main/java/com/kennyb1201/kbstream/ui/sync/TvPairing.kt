@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,14 +41,22 @@ import kotlinx.coroutines.launch
 object TvPairingApproval {
     private val _code = MutableStateFlow<String?>(null)
     val code: StateFlow<String?> = _code.asStateFlow()
+    private val _offeredAtMs = MutableStateFlow(0L)
+    val offeredAtMs: StateFlow<Long> = _offeredAtMs.asStateFlow()
 
     fun offerLink(link: String?) {
         val parsed = SyncAuthRules.parsePairingLink(link) ?: return
+        _offeredAtMs.value = System.currentTimeMillis()
         _code.value = parsed
     }
 
+    fun isPendingWithinTtl(nowMs: Long = System.currentTimeMillis()): Boolean =
+        _code.value != null &&
+            !SyncAuthRules.pairingExpired(_offeredAtMs.value, nowMs)
+
     fun dismiss() {
         _code.value = null
+        _offeredAtMs.value = 0L
     }
 }
 
@@ -75,13 +84,19 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
     var code by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var canRetry by remember { mutableStateOf(false) }
+    var generation by remember { mutableIntStateOf(0) }
     var startedAt by remember { mutableStateOf(0L) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(generation) {
+        // Never paint a QR for a code the server has not accepted yet.
+        code = null
+        ready = false
+        error = null
+        canRetry = false
         val pairingCode = SyncAuthRules.newPairingCode()
         val secret = SyncAuthRules.newPairingSecret()
-        code = pairingCode
         startedAt = System.currentTimeMillis()
         now = startedAt
         val created = TvPairingClient.create(
@@ -92,8 +107,10 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
         if (created.isFailure) {
             error = created.exceptionOrNull()?.message
                 ?: kbResources.getString(R.string.tv_pairing_unavailable)
+            canRetry = true
             return@LaunchedEffect
         }
+        code = pairingCode
         ready = true
         while (!SyncAuthRules.pairingExpired(startedAt, System.currentTimeMillis())) {
             delay(SyncAuthRules.PAIR_POLL_INTERVAL_MS)
@@ -106,10 +123,14 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                 }
                 TvPairingClient.PollResult.Denied -> {
                     error = kbResources.getString(R.string.tv_pairing_denied)
+                    ready = false
+                    canRetry = true
                     return@LaunchedEffect
                 }
                 TvPairingClient.PollResult.Expired -> {
                     error = kbResources.getString(R.string.tv_pairing_expired)
+                    ready = false
+                    canRetry = true
                     return@LaunchedEffect
                 }
                 is TvPairingClient.PollResult.Failed -> {
@@ -119,7 +140,11 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                 }
             }
         }
-        if (error == null) error = kbResources.getString(R.string.tv_pairing_expired)
+        if (error == null) {
+            error = kbResources.getString(R.string.tv_pairing_expired)
+            ready = false
+            canRetry = true
+        }
     }
 
     LaunchedEffect(ready) {
@@ -137,7 +162,7 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(text = stringResource(R.string.tv_pairing_body), color = KBTextLo)
             val pairingCode = code
-            if (pairingCode != null && error == null) {
+            if (pairingCode != null && ready && error == null) {
                 KBQrCode(
                     url = SyncAuthRules.pairingUri(pairingCode),
                     size = 170.dp,
@@ -170,7 +195,16 @@ private fun TvPairingSignInDialog(onDismiss: () -> Unit) {
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
-            Row(modifier = Modifier.padding(top = 10.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 10.dp)
+            ) {
+                if (canRetry) {
+                    KBButton(
+                        label = stringResource(R.string.setup_new_code),
+                        onClick = { generation += 1 }
+                    )
+                }
                 KBButton(label = stringResource(R.string.action_close), onClick = onDismiss)
             }
         }
@@ -190,11 +224,40 @@ fun TvPairingApprovalHost() {
     var deviceLabel by remember(current) { mutableStateOf<String?>(null) }
     var busy by remember(current) { mutableStateOf(false) }
     var error by remember(current) { mutableStateOf<String?>(null) }
+    var inspected by remember(current, signedIn?.email) { mutableStateOf(false) }
+    var inspectFailed by remember(current, signedIn?.email) { mutableStateOf(false) }
+    var hiddenForSignIn by remember(current) { mutableStateOf(false) }
+    val offeredAt by TvPairingApproval.offeredAtMs.collectAsStateWithLifecycle()
+
+    LaunchedEffect(signedIn?.email) {
+        if (signedIn != null) hiddenForSignIn = false
+    }
+    LaunchedEffect(offeredAt) {
+        if (offeredAt > 0L && SyncAuthRules.pairingExpired(offeredAt, System.currentTimeMillis())) {
+            TvPairingApproval.dismiss()
+        }
+    }
+    if (hiddenForSignIn && signedIn == null) return
 
     LaunchedEffect(current, signedIn?.email) {
-        val token = SupabaseSync.currentAccessToken() ?: return@LaunchedEffect
-        val inspected = TvPairingClient.inspect(token, current)
-        if (inspected.isSuccess) deviceLabel = inspected.getOrNull()
+        val token = SupabaseSync.currentAccessToken()
+        if (token == null) {
+            inspected = true
+            inspectFailed = true
+            error = kbResources.getString(R.string.tv_pairing_sign_in_again)
+            return@LaunchedEffect
+        }
+        val result = TvPairingClient.inspect(token, current)
+        if (result.isSuccess) {
+            deviceLabel = result.getOrNull()
+            inspected = true
+            inspectFailed = false
+        } else {
+            inspected = true
+            inspectFailed = true
+            error = result.exceptionOrNull()?.message
+                ?: kbResources.getString(R.string.tv_pairing_approve_failed)
+        }
     }
 
     SyncDialog(
@@ -203,7 +266,11 @@ fun TvPairingApprovalHost() {
         } else {
             stringResource(R.string.tv_pairing_approve_title, signedIn.email)
         },
-        onDismissRequest = { if (!busy) TvPairingApproval.dismiss() }
+        onDismissRequest = {
+            if (!busy) {
+                if (signedIn == null) hiddenForSignIn = true else TvPairingApproval.dismiss()
+            }
+        }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (signedIn == null) {
@@ -238,7 +305,7 @@ fun TvPairingApprovalHost() {
                 if (signedIn == null) {
                     KBButton(
                         label = stringResource(R.string.action_close),
-                        onClick = { TvPairingApproval.dismiss() }
+                        onClick = { hiddenForSignIn = true }
                     )
                 } else {
                     KBButton(
@@ -247,7 +314,7 @@ fun TvPairingApprovalHost() {
                         } else {
                             stringResource(R.string.setup_approve)
                         },
-                        enabled = !busy,
+                        enabled = !busy && inspected && !inspectFailed,
                         onClick = {
                             val token = SupabaseSync.currentAccessToken()
                             if (token == null) {

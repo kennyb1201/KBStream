@@ -1636,6 +1636,13 @@ fun SettingsScreen(
                         onClick = onOpenGuideSetup
                     )
                     NavigationRow(
+                        label = stringResource(R.string.settings_replay_setup),
+                        description = stringResource(R.string.settings_replay_setup_hint),
+                        onClick = {
+                            com.kennyb1201.kbstream.ui.onboarding.OnboardingReplayTrigger.request()
+                        }
+                    )
+                    NavigationRow(
                         label = stringResource(R.string.profile_edit_kid_safe_live_tv_title),
                         description = stringResource(R.string.profile_edit_kid_safe_live_tv_hint),
                         onClick = onOpenProfiles

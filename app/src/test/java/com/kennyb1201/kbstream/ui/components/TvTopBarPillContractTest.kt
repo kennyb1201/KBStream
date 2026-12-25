@@ -261,7 +261,7 @@ class TvTopBarPillContractTest {
     fun `destination derivation lights the five screens and nothing else`() {
         assertEquals(TopBarDestination.HOME, Screen.Home.tvTopBarDestination())
         assertEquals(TopBarDestination.SEARCH, Screen.Search.tvTopBarDestination())
-        assertEquals(TopBarDestination.GUIDE, Screen.Guide.tvTopBarDestination())
+        assertEquals(TopBarDestination.GUIDE, Screen.Guide().tvTopBarDestination())
         assertEquals(TopBarDestination.LIBRARY, Screen.Library.tvTopBarDestination())
         assertEquals(TopBarDestination.SETTINGS, Screen.Settings.tvTopBarDestination())
         assertNull(Screen.Detail("movie", "1").tvTopBarDestination())

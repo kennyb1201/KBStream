@@ -68,8 +68,8 @@ class SportsReturnToSheetContractTest {
     fun `back from a guide channel player still lands on the guide`() {
         assertEquals(
             "every guide launch states the guide, so nothing about it changes",
-            Screen.Guide,
-            stableBackDestination(channelPlayer(Screen.Guide))
+            Screen.Guide(),
+            stableBackDestination(channelPlayer(Screen.Guide()))
         )
     }
 
@@ -203,7 +203,7 @@ class SportsReturnToSheetContractTest {
                 "guide, registered by the destination that owns it",
             source("com/kennyb1201/kbstream/ui/navigation/NavShell.kt")
                 .replace(Regex("\\s+"), " ")
-                .contains("BackHandler { onNavigate(Screen.Guide) }")
+                .contains("BackHandler { onNavigate(Screen.Guide()) }")
         )
     }
 

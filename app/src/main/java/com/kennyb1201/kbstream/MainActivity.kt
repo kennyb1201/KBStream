@@ -373,7 +373,12 @@ sealed class Screen {
         val returnTo: Screen = Settings
     ) : Screen()
 
-    object Guide : Screen()
+    /**
+     * Live TV guide. Carries its own return destination so onboarding and
+     * Settings hand-offs return focus to the row they left, like every other
+     * setup row.
+     */
+    data class Guide(val returnTo: Screen = Home) : Screen()
 
     /**
      * The sports hub: league tabs of live/upcoming/final games, reached from a
@@ -1248,15 +1253,17 @@ class MainActivity : ComponentActivity() {
                 anyAlertEnabled = anyAlertEnabled
             )
         if (!ask) return
-        com.kennyb1201.kbstream.data.settings.AppPreferences
-            .setNotificationPermissionAsked(this, true)
         if (com.kennyb1201.kbstream.FormFactor.isTv) {
+            // The system prompt is shown immediately on TV, so that spends the ask.
+            com.kennyb1201.kbstream.data.settings.AppPreferences
+                .setNotificationPermissionAsked(this, true)
             runCatching {
                 notificationPermissionLauncher.launch(
                     android.Manifest.permission.POST_NOTIFICATIONS
                 )
             }
         } else {
+            // Dismissing this rationale must NOT spend the one ask.
             notificationRationale = true
         }
     }
@@ -1497,7 +1504,8 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-        maybeAskForNotificationPermission()
+        // Notification permission is asked AFTER onboarding completes (see the
+        // composed trigger below), never over the splash or first-run screen.
 
         val composeStartedMs = android.os.SystemClock.elapsedRealtime()
         setContent {
@@ -1591,6 +1599,8 @@ class MainActivity : ComponentActivity() {
                             NotificationRationaleDialog(
                                 onAllow = {
                                     notificationRationale = false
+                                    com.kennyb1201.kbstream.data.settings.AppPreferences
+                                        .setNotificationPermissionAsked(this@MainActivity, true)
                                     runCatching {
                                         notificationPermissionLauncher.launch(
                                             android.Manifest.permission.POST_NOTIFICATIONS
@@ -1931,6 +1941,27 @@ fun AppRoot(
     // restarts and process death (and restoring a saved screen can't skip it).
     var onboardingComplete by rememberSaveable {
         mutableStateOf(OnboardingPrefs.isComplete(context))
+    }
+    var onboardingCommitFailed by remember { mutableStateOf(false) }
+    var onboardingReplay by rememberSaveable { mutableStateOf(false) }
+    val replayOnboarding by com.kennyb1201.kbstream.ui.onboarding.OnboardingReplayTrigger.requested
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(replayOnboarding) {
+        if (replayOnboarding) {
+            com.kennyb1201.kbstream.ui.onboarding.OnboardingReplayTrigger.clear()
+            onboardingReplay = true
+            screen = Screen.Home
+        }
+    }
+    // Ask for notification permission once onboarding is done and Home is on
+    // screen; never on the launch path over splash/onboarding. A dismissed
+    // phone rationale leaves the flag unspent, so the next launch can ask again.
+    var notificationPromptTriggered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(onboardingComplete, screen, notificationPromptTriggered) {
+        if (onboardingComplete && screen is Screen.Home && !notificationPromptTriggered) {
+            notificationPromptTriggered = true
+            maybeAskForNotificationPermission()
+        }
     }
 
     // What the viewer has typed into the onboarding account form but not yet
@@ -3707,7 +3738,7 @@ fun AppRoot(
                 // resolves it against the playlist it loads and plays it (see
                 // PendingChannelTune).
                 PendingChannelTune.set(route.channelId)
-                screen = Screen.Guide
+                screen = Screen.Guide()
             }
 
             is LaunchIntentRoute.Title -> {
@@ -4242,7 +4273,7 @@ fun AppRoot(
     // screens (Add-ons, Live TV, Simkl) render normally so the setup cards
     // genuinely hand off, and backing out to Home brings the guide back
     // until "Start Browsing" is tapped.
-    if (!onboardingComplete && screen is Screen.Home) {
+    if ((!onboardingComplete || onboardingReplay) && screen is Screen.Home) {
         // The phone gets its own onboarding. The TV page is a two-column Row
         // whose fixed 392dp account pane takes a phone's whole width (the
         // source rows were laid out past the edge with nothing to scroll to
@@ -4253,10 +4284,16 @@ fun AppRoot(
         // OnboardingPrefs, so finishing on either form factor satisfies the
         // other.
         val finishOnboarding = {
-            OnboardingPrefs.setComplete(context, true)
-            onboardingPassword = ""
-            onboardingComplete = true
-            screen = Screen.Home
+            // Completion is device-wide; a failed durable write must surface
+            // instead of silently showing onboarding again on next launch.
+            val saved = OnboardingPrefs.setComplete(context, true)
+            onboardingCommitFailed = !saved
+            if (saved) {
+                onboardingPassword = ""
+                onboardingReplay = false
+                onboardingComplete = true
+                screen = Screen.Home
+            }
         }
         if (!FormFactor.isTv) {
             OnboardingScreenMobile(
@@ -4274,8 +4311,9 @@ fun AppRoot(
                 // as Settings opens it; the anime trackers are one dialog on the
                 // page itself.
                 onOpenBingeCat = { screen = Screen.BingeCat(returnTo = Screen.Home) },
-                onOpenGuide = { screen = Screen.Guide },
-                onFinish = finishOnboarding
+                onOpenGuide = { screen = Screen.Guide(returnTo = Screen.Home) },
+                onFinish = finishOnboarding,
+                commitFailed = onboardingCommitFailed
             )
             return
         }
@@ -4288,8 +4326,9 @@ fun AppRoot(
             onOpenSimkl = { screen = Screen.Simkl(returnTo = Screen.Home) },
             onOpenTrakt = { screen = Screen.Trakt(returnTo = Screen.Home) },
             onOpenBingeCat = { screen = Screen.BingeCat(returnTo = Screen.Home) },
-            onOpenGuide = { screen = Screen.Guide },
-            onFinish = finishOnboarding
+            onOpenGuide = { screen = Screen.Guide(returnTo = Screen.Home) },
+            onFinish = finishOnboarding,
+            commitFailed = onboardingCommitFailed
         )
         return
     }
@@ -4302,7 +4341,7 @@ fun AppRoot(
     // header icons did before it. The actions are the same callbacks those icons
     // called - the destinations themselves are untouched, only the way in moved.
     val navToSearch: () -> Unit = { screen = Screen.Search }
-    val navToGuide: () -> Unit = { screen = Screen.Guide }
+    val navToGuide: () -> Unit = { screen = Screen.Guide() }
     val navToLibrary: () -> Unit = { screen = Screen.Library }
     val navToSettings: () -> Unit = { screen = Screen.Settings }
     val onMobileNavSelect: (MobileNavDestination) -> Unit = { destination ->
@@ -4877,7 +4916,7 @@ fun AppRoot(
                         screen = Screen.ProfilePicker(returnTo = Screen.Settings)
                     } else {
                         com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest.request()
-                        screen = Screen.Guide
+                        screen = Screen.Guide()
                     }
                 },
                 // Both rail doors moved off the Add-ons header into Settings'
@@ -5305,6 +5344,7 @@ fun AppRoot(
         }
 
         is Screen.Guide -> {
+            val currentGuide = screen
             // Batch E: warm the hub's local data after the guide has painted.
             LaunchedEffect(Unit) {
                 delay(1_200L)
@@ -5327,7 +5367,7 @@ fun AppRoot(
                 // is the whole screen before a playlist exists) returns Home.
                 // The guide handles its own Back so this is reached even while
                 // a field's IME has been open.
-                onBack = { screen = Screen.Home },
+                onBack = { screen = currentGuide.returnTo },
                 defaultPlaylistUrl = "",
                 defaultEpgUrl = "",
                 defaultPlaylistName = "Live TV",
@@ -5343,7 +5383,7 @@ fun AppRoot(
                     screen = liveChannelScreen(
                         channel = channelWithEpg.channel,
                         epgIconUrl = channelWithEpg.epgChannel?.iconUrl,
-                        returnTo = Screen.Guide
+                        returnTo = currentGuide
                     )
                 },
 
@@ -5397,7 +5437,7 @@ fun AppRoot(
                             )
                         ),
                         streamHeaders = channel.headers,
-                        returnTo = Screen.Guide,
+                        returnTo = currentGuide,
                         catchUp = true
                     )
                 }
@@ -5414,7 +5454,7 @@ fun AppRoot(
             SportsHubScreen(
                 // The phone's header arrow lands where system back does for the
                 // hub: the guide it was opened from.
-                onBack = { screen = Screen.Guide },
+                onBack = { screen = Screen.Guide() },
                 // Playing a game is the guide's own launch, with the hub as the
                 // Back destination. There is no second player and no second
                 // channel route - a card that matched a channel hands it to the

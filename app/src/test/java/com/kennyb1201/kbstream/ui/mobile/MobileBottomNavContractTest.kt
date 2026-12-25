@@ -157,7 +157,7 @@ class MobileBottomNavContractTest {
     fun `each of the five top-level destinations selects its own item`() {
         assertEquals(MobileNavDestination.Home, mobileNavSelection(Screen.Home))
         assertEquals(MobileNavDestination.Search, mobileNavSelection(Screen.Search))
-        assertEquals(MobileNavDestination.LiveTv, mobileNavSelection(Screen.Guide))
+        assertEquals(MobileNavDestination.LiveTv, mobileNavSelection(Screen.Guide()))
         assertEquals(MobileNavDestination.Library, mobileNavSelection(Screen.Library))
         assertEquals(MobileNavDestination.Settings, mobileNavSelection(Screen.Settings))
     }

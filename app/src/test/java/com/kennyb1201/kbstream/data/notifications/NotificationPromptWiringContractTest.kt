@@ -41,36 +41,47 @@ class NotificationPromptWiringContractTest {
     private val sync = "com/kennyb1201/kbstream/data/sync/SyncPrefsPayload.kt"
 
     @Test
-    fun `the prompt is asked on the launch path, before the first composition`() {
+    fun `the prompt is asked after onboarding completes, not in onCreate`() {
         val src = source(main)
 
         assertTrue(
             "MainActivity must implement the ask",
             src.contains("private fun maybeAskForNotificationPermission()")
         )
-        val askAt = src.indexOf("        maybeAskForNotificationPermission()")
         val composeAt = src.indexOf("        setContent {")
-        assertTrue("the ask must be called from onCreate", askAt >= 0)
-        assertTrue("and onCreate must still compose", composeAt >= 0)
+        assertTrue("onCreate must still compose", composeAt >= 0)
+        val preCompose = src.substring(0, composeAt)
+        assertFalse(
+            "the ask must not run over splash and onboarding",
+            preCompose.contains("maybeAskForNotificationPermission()")
+        )
         assertTrue(
-            "asked while the window is being built, not after the shell is up",
-            askAt < composeAt
+            "the ask fires from a composed trigger after onboarding completes",
+            src.contains("if (onboardingComplete && screen is Screen.Home && !notificationPromptTriggered)")
         )
     }
 
     @Test
-    fun `the ask is spent before the dialog opens`() {
+    fun `TV spends the ask before the dialog opens and phone dismiss leaves it unspent`() {
         val src = source(main)
         val start = src.indexOf("private fun maybeAskForNotificationPermission()")
         val body = src.substring(start, start + 2_000)
         val spendAt = body.indexOf("setNotificationPermissionAsked(this, true)")
         val launchAt = body.indexOf("notificationPermissionLauncher.launch(")
 
-        assertTrue("the flag is written", spendAt >= 0)
-        assertTrue("and the dialog is launched", launchAt >= 0)
+        assertTrue("TV writes the flag", spendAt >= 0 && launchAt >= 0)
         assertTrue(
-            "a denial must not re-ask on the next launch",
+            "the TV system prompt is spent before launch",
             spendAt < launchAt
+        )
+        val allowAt = src.indexOf("onAllow = {")
+        val allowSpend = src.indexOf("setNotificationPermissionAsked(this@MainActivity, true)", allowAt)
+        val allowLaunch = src.indexOf("notificationPermissionLauncher.launch(", allowAt)
+        assertTrue("phone spends only on Allow", allowSpend >= 0 && allowLaunch >= 0)
+        assertTrue("spend precedes phone launch", allowSpend < allowLaunch)
+        assertTrue(
+            "phone rationale dismiss only closes the dialog",
+            src.contains("onDismiss = { notificationRationale = false }")
         )
     }
 

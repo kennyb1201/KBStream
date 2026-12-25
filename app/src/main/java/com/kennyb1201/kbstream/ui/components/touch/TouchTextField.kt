@@ -26,7 +26,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -102,7 +104,10 @@ fun KBTextField(
     multiline: Boolean = false,
     semanticsLabel: String? = null,
     isError: Boolean = false,
-    errorText: String? = null
+    errorText: String? = null,
+    imeAction: ImeAction = ImeAction.Done,
+    onImeAction: (() -> Unit)? = null,
+    autofillContentType: ContentType? = null
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -139,13 +144,20 @@ fun KBTextField(
             // gives the viewer no way to start a second line. Default leaves
             // the keyboard's Enter as a newline. Done (where a keyboard still
             // offers it, and Back) keeps working through `onDone` below.
-            imeAction = if (multiline) ImeAction.Default else ImeAction.Done,
+            imeAction = if (multiline) ImeAction.Default else imeAction,
             keyboardType = keyboardType
         ),
         keyboardActions = KeyboardActions(
             onDone = {
                 keyboardController?.hide()
-                onDone?.invoke()
+                (onImeAction ?: onDone)?.invoke()
+            },
+            onGo = {
+                keyboardController?.hide()
+                (onImeAction ?: onDone)?.invoke()
+            },
+            onNext = {
+                onImeAction?.invoke()
             }
         ),
         shape = if (multiline) KBShapePanel else KBShapePill,
@@ -170,6 +182,13 @@ fun KBTextField(
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester)
                 else Modifier
+            )
+            .then(
+                if (autofillContentType != null) {
+                    Modifier.semantics { contentType = autofillContentType }
+                } else {
+                    Modifier
+                }
             )
             .then(
                 if (!semanticsLabel.isNullOrBlank()) {

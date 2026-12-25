@@ -26,7 +26,6 @@ import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.sync.EmailOtpControl
-import com.kennyb1201.kbstream.ui.sync.GOOGLE_SIGN_IN_NOTE
 import com.kennyb1201.kbstream.ui.sync.TvPairingSignInControl
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -395,7 +394,7 @@ fun SyncSection() {
             if (SupabaseSync.isTvPairingConfigured()) {
                 TvPairingSignInControl(modifier = Modifier.padding(bottom = 6.dp))
                 Text(
-                    text = GOOGLE_SIGN_IN_NOTE,
+                    text = stringResource(R.string.sync_google_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 6.dp)

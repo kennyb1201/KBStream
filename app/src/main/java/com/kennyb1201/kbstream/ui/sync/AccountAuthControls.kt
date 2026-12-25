@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
@@ -28,12 +29,6 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-const val GOOGLE_SIGN_IN_BUTTON_LABEL = "CONTINUE WITH GOOGLE"
-
-const val GOOGLE_SIGN_IN_NOTE =
-    "Use the same email as your existing KBStream account to keep your data. " +
-        "You'll set a sync password to protect your keys — Google can't unlock them."
-
 /**
  * Phone Google sign-in / linking button (spec 2026-12-16, F1).
  *
@@ -43,7 +38,7 @@ const val GOOGLE_SIGN_IN_NOTE =
 @Composable
 fun PhoneGoogleSignInControl(
     modifier: Modifier = Modifier,
-    label: String = GOOGLE_SIGN_IN_BUTTON_LABEL,
+    label: String? = null,
     showNote: Boolean = true,
     onLinked: (() -> Unit)? = null
 ) {
@@ -53,9 +48,11 @@ fun PhoneGoogleSignInControl(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val isLink = onLinked != null
+    val buttonLabel = label ?: stringResource(R.string.sync_continue_with_google)
+    val genericError = stringResource(R.string.auth_error_generic)
     Column(modifier = modifier.fillMaxWidth()) {
         KBButton(
-            label = if (busy) "CONNECTING…" else label,
+            label = if (busy) stringResource(R.string.sync_connecting) else buttonLabel,
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
@@ -89,7 +86,7 @@ fun PhoneGoogleSignInControl(
                         GoogleSignIn.Result.Cancelled -> busy = false
                         is GoogleSignIn.Result.Failed -> {
                             busy = false
-                            message = result.message
+                            message = genericError
                         }
                     }
                 }
@@ -97,7 +94,7 @@ fun PhoneGoogleSignInControl(
         )
         if (showNote) {
             Text(
-                text = GOOGLE_SIGN_IN_NOTE,
+                text = stringResource(R.string.sync_google_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
@@ -121,18 +118,33 @@ fun PhoneGoogleSignInControl(
 @Composable
 fun EmailOtpControl(
     email: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    intent: SupabaseSync.OtpIntent = SupabaseSync.OtpIntent.SIGN_IN
 ) {
     if (!SupabaseSync.isEmailOtpConfigured()) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf("") }
-    var codeSent by remember { mutableStateOf(false) }
+    val normalisedEmail = email.trim().lowercase()
+    // OTP state survives hand-off and configuration changes.
+    var code by rememberSaveable { mutableStateOf("") }
+    var codeSent by rememberSaveable { mutableStateOf(false) }
+    var boundEmail by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var requestedAt by remember { mutableStateOf<Long?>(null) }
+    var requestedAt by rememberSaveable { mutableStateOf<Long?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(normalisedEmail) {
+        // Changing the email invalidates any code requested for the old one.
+        if (codeSent && boundEmail != normalisedEmail) {
+            code = ""
+            codeSent = false
+            message = null
+            failed = false
+            requestedAt = null
+        }
+    }
 
     LaunchedEffect(requestedAt) {
         while (SyncAuthRules.otpCooldownRemainingMs(requestedAt, System.currentTimeMillis()) > 0L) {
@@ -147,9 +159,9 @@ fun EmailOtpControl(
     Column(modifier = modifier.fillMaxWidth()) {
         KBButton(
             label = when {
-                seconds > 0L -> "RESEND IN ${seconds}s"
-                codeSent -> "RESEND CODE"
-                else -> "EMAIL ME A CODE"
+                seconds > 0L -> stringResource(R.string.sync_resend_in, seconds)
+                codeSent -> stringResource(R.string.sync_resend_code)
+                else -> stringResource(R.string.sync_email_me_a_code)
             },
             enabled = !busy && email.isNotBlank() && remaining == 0L,
             modifier = Modifier.fillMaxWidth(),
@@ -158,12 +170,16 @@ fun EmailOtpControl(
                 failed = false
                 message = null
                 scope.launch {
-                    val result = SupabaseSync.sendEmailOtp(email)
+                    val result = SupabaseSync.sendEmailOtp(email, intent)
                     busy = false
-                    requestedAt = System.currentTimeMillis()
-                    now = System.currentTimeMillis()
                     if (result.isSuccess) {
+                        // Only a successful send starts the resend cooldown and
+                        // binds the code to this exact email address.
+                        requestedAt = System.currentTimeMillis()
+                        now = System.currentTimeMillis()
                         codeSent = true
+                        boundEmail = normalisedEmail
+                        code = ""
                         message = result.getOrNull()
                     } else {
                         message = result.exceptionOrNull()?.message
@@ -172,7 +188,7 @@ fun EmailOtpControl(
                 }
             }
         )
-        if (codeSent) {
+        if (codeSent && boundEmail == normalisedEmail) {
             KBTextField(
                 value = code,
                 onValueChange = { value ->
@@ -192,7 +208,7 @@ fun EmailOtpControl(
                     .fillMaxWidth()
                     .padding(top = 6.dp),
                 onClick = {
-                    SupabaseSync.verifyEmailOtp(context, email, code)
+                    SupabaseSync.verifyEmailOtp(context, boundEmail, code)
                 }
             )
         }

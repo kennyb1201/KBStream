@@ -1,7 +1,9 @@
 package com.kennyb1201.kbstream.ui.onboarding
 
+import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,11 +40,19 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -52,7 +63,13 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.reporting.CrashReportPrefs
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.sync.SyncAuthRules
+import com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
@@ -75,6 +92,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlinx.coroutines.android.awaitFrame
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 
 /**
  * Frames to keep asking for a focus target before giving up (the verified-retry
@@ -84,7 +104,12 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  */
 private const val ONBOARDING_FOCUS_ATTEMPTS = 12
 
-/** First-run completion flag — lives in its own prefs file. */
+/**
+ * First-run completion flag — DEVICE-scoped, lives in its own prefs file (not a
+ * profile or household setting). It survives sign-out/profile switches on
+ * purpose: onboarding describes this device, while each profile keeps its own
+ * language, region and consent state.
+ */
 object OnboardingPrefs {
 
     private const val PREFS = "kbstream_onboarding"
@@ -94,7 +119,8 @@ object OnboardingPrefs {
         Prefs.file(context, PREFS)
             .getBoolean(KEY_COMPLETE, false)
 
-    fun setComplete(context: Context, complete: Boolean) {
+    /** Returns false when the durable write failed, so callers can surface it. */
+    fun setComplete(context: Context, complete: Boolean): Boolean =
         // commit(), not apply(): the flag is one-way and written exactly once
         // per device, so the write costs nothing here - and apply() leaves a
         // window where a process killed between the tap and the flush came back
@@ -103,7 +129,6 @@ object OnboardingPrefs {
             .edit()
             .putBoolean(KEY_COMPLETE, complete)
             .commit()
-    }
 }
 
 /**
@@ -139,6 +164,22 @@ object OnboardingPrefs {
  * branch for why the hoisted pair is a plain `remember` rather than a
  * `rememberSaveable`.
  */
+/** Row to re-aim focus/scroll at after returning from a setup hand-off. */
+object OnboardingReturnTarget {
+    @Volatile
+    var target: String? = null
+
+    fun mark(key: String) {
+        target = key
+    }
+
+    fun consume(): String? {
+        val key = target
+        target = null
+        return key
+    }
+}
+
 @Composable
 fun OnboardingScreen(
     email: String,
@@ -150,12 +191,22 @@ fun OnboardingScreen(
     onOpenTrakt: () -> Unit,
     onOpenBingeCat: () -> Unit,
     onOpenGuide: () -> Unit,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    commitFailed: Boolean = false
 ) {
     // The anime trackers open a dialog of their own (spec audit 2026-11-18,
     // Onboarding L2): MAL, AniList and Kitsu were connectable only from
     // Settings, so a first run could not set any of them up.
+    val context = LocalContext.current
     var showAnimeTrackers by remember { mutableStateOf(false) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var showRegionPicker by remember { mutableStateOf(false) }
+    var showSetupFromDevice by remember { mutableStateOf(false) }
+    var setupDone by remember { mutableStateOf(false) }
+    var appLanguage by remember { mutableStateOf(AppPreferences.getAppLanguage(context)) }
+    var appRegion by remember { mutableStateOf(AppPreferences.getAppRegion(context)) }
+    var crashEnabled by remember { mutableStateOf(CrashReportPrefs.enabled(context)) }
+    val rowStates = rememberOnboardingRowStates()
     // Nothing claimed focus on entry, so the first D-pad press landed on the
     // email field - the first focusable - and its default openKeyboardOnFocus
     // threw the full-screen IME over the welcome copy. Setup now opens on the
@@ -166,13 +217,35 @@ fun OnboardingScreen(
     // by the "SIGNED IN" strip: the strip carries no focusable node, so without
     // an explicit re-aim the D-pad is left with nothing (see OnboardingAccountPanel).
     val startBrowsingFocusRequester = remember { FocusRequester() }
+    val addonsFocus = remember { FocusRequester() }
+    val liveTvFocus = remember { FocusRequester() }
+    val simklFocus = remember { FocusRequester() }
+    val traktFocus = remember { FocusRequester() }
+    val bingeCatFocus = remember { FocusRequester() }
+    val animeFocus = remember { FocusRequester() }
+    val setupFocus = remember { FocusRequester() }
+    val languageFocus = remember { FocusRequester() }
+    val crashFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
+        val target = OnboardingReturnTarget.consume()
+        val requester = when (target) {
+            "addons" -> addonsFocus
+            "live" -> liveTvFocus
+            "simkl" -> simklFocus
+            "trakt" -> traktFocus
+            "bingecat" -> bingeCatFocus
+            "anime" -> animeFocus
+            "setup" -> setupFocus
+            "language" -> languageFocus
+            "crash" -> crashFocus
+            else -> entryFocusRequester
+        }
         var landed = false
         var attempts = 0
         while (!landed && attempts < ONBOARDING_FOCUS_ATTEMPTS) {
             awaitFrame()
-            landed = runCatching { entryFocusRequester.requestFocus() }
+            landed = runCatching { requester.requestFocus() }
                 .getOrDefault(false)
             attempts++
         }
@@ -185,13 +258,17 @@ fun OnboardingScreen(
             .background(KBVoid)
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 48.dp, vertical = 24.dp)
+                .fillMaxSize()
+                .padding(horizontal = 40.dp, vertical = 12.dp)
         ) {
-            Column(modifier = Modifier.width(392.dp)) {
+            Column(
+                modifier = Modifier
+                    .width(392.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -200,11 +277,10 @@ fun OnboardingScreen(
                             .background(KBAccent.copy(alpha = 0.18f), CircleShape)
                             .border(1.dp, KBAccent.copy(alpha = 0.35f), CircleShape)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                        Image(
+                            painter = painterResource(R.drawable.ic_brand_mark),
                             contentDescription = null,
-                            tint = KBAccent,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                     Text(
@@ -230,78 +306,160 @@ fun OnboardingScreen(
                     modifier = Modifier.padding(top = 4.dp)
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // The account step comes FIRST, ahead of the three source
-                // hand-offs, because it is the only step that can arrive
-                // already finished: signing in brings this device's add-ons,
-                // IPTV and settings from the account. It also used to be
-                // reachable only from Settings → Sync, so a new install on a
-                // second TV had no obvious way to get any of it.
+                // The account step comes FIRST, ahead of the source hand-offs,
+                // because it is the only step that can arrive already finished:
+                // signing in brings this device's add-ons, IPTV and settings
+                // *from* the account.
                 OnboardingAccountPanel(
                     email = email,
                     onEmailChange = onEmailChange,
                     password = password,
                     onPasswordChange = onPasswordChange,
-                    signedInFocusRequester = startBrowsingFocusRequester
+                    signedInFocusRequester = startBrowsingFocusRequester,
+                    onSignedOut = { onPasswordChange("") }
                 )
             }
 
-            Spacer(modifier = Modifier.width(34.dp))
+            Spacer(modifier = Modifier.width(24.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                OnboardingSourceRow(
-                    title = stringResource(R.string.onboarding_add_addons_title),
-                    description = stringResource(R.string.onboarding_add_addons_description),
-                    icon = Icons.Filled.Add,
-                    onClick = onOpenAddons,
-                    // The screen's entry focus (see the requester above).
-                    focusRequester = entryFocusRequester
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OnboardingSourceRow(
-                    title = stringResource(R.string.onboarding_live_tv_title),
-                    description = stringResource(R.string.onboarding_live_tv_description),
-                    icon = Icons.Filled.LiveTv,
-                    onClick = onOpenGuide
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OnboardingSourceRow(
-                    title = stringResource(R.string.onboarding_connect_simkl_title),
-                    description = stringResource(R.string.onboarding_connect_simkl_description),
-                    icon = Icons.Filled.Sync,
-                    onClick = onOpenSimkl
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                // m8: Trakt had no row here at all while Simkl did, so the
-                // second tracker could only be found in Settings → Trackers.
-                // Same hand-off shape, its own page and its own token store.
-                OnboardingSourceRow(
-                    title = stringResource(R.string.onboarding_connect_trakt_title),
-                    description = stringResource(R.string.onboarding_connect_trakt_description),
-                    icon = Icons.Filled.Sync,
-                    onClick = onOpenTrakt
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                // The two hand-offs a first run was missing (spec audit
-                // 2026-11-18, Onboarding L2): BingeCat has a page of its own,
-                // and the three anime trackers share one dialog because they
-                // are the same kind of step with a different account.
-                OnboardingSourceRow(
-                    title = stringResource(R.string.onboarding_connect_bingecat_title),
-                    description = stringResource(R.string.onboarding_connect_bingecat_description),
-                    icon = Icons.Filled.Sync,
-                    onClick = onOpenBingeCat
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OnboardingSourceRow(
-                    title = stringResource(R.string.onboarding_anime_trackers_title),
-                    description = stringResource(R.string.onboarding_anime_trackers_description),
-                    icon = Icons.Filled.AccountCircle,
-                    onClick = { showAnimeTrackers = true }
-                )
+            Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_language_region_title),
+                        description = stringResource(
+                            R.string.onboarding_language_region_description,
+                            AppLanguage.label(appLanguage),
+                            AppRegion.label(appRegion)
+                        ),
+                        icon = Icons.Filled.AccountCircle,
+                        onClick = { showLanguagePicker = true },
+                        focusRequester = languageFocus,
+                        announcedStateOverride = stringResource(
+                            R.string.onboarding_language_region_description,
+                            AppLanguage.label(appLanguage),
+                            AppRegion.label(appRegion)
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_region_title),
+                        description = stringResource(
+                            R.string.onboarding_region_description,
+                            AppRegion.label(appRegion)
+                        ),
+                        icon = Icons.Filled.AccountCircle,
+                        onClick = { showRegionPicker = true },
+                        announcedStateOverride = stringResource(
+                            R.string.onboarding_region_description,
+                            AppRegion.label(appRegion)
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_setup_from_device_title),
+                        description = stringResource(R.string.onboarding_setup_from_device_description),
+                        icon = Icons.Filled.Sync,
+                        onClick = {
+                            OnboardingReturnTarget.mark("setup")
+                            showSetupFromDevice = true
+                        },
+                        focusRequester = setupFocus,
+                        done = setupDone
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_add_addons_title),
+                        description = stringResource(R.string.onboarding_add_addons_description),
+                        icon = Icons.Filled.Add,
+                        onClick = {
+                            OnboardingReturnTarget.mark("addons")
+                            onOpenAddons()
+                        },
+                        // The screen's entry focus (see the requester above).
+                        focusRequester = entryFocusRequester,
+                        done = rowStates.addons
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_live_tv_title),
+                        description = stringResource(R.string.onboarding_live_tv_description),
+                        icon = Icons.Filled.LiveTv,
+                        onClick = {
+                            OnboardingReturnTarget.mark("live")
+                            onOpenGuide()
+                        },
+                        focusRequester = liveTvFocus,
+                        done = rowStates.liveTv
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_connect_simkl_title),
+                        description = stringResource(R.string.onboarding_connect_simkl_description),
+                        icon = Icons.Filled.Sync,
+                        onClick = {
+                            OnboardingReturnTarget.mark("simkl")
+                            onOpenSimkl()
+                        },
+                        focusRequester = simklFocus,
+                        done = rowStates.simkl
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_connect_trakt_title),
+                        description = stringResource(R.string.onboarding_connect_trakt_description),
+                        icon = Icons.Filled.Sync,
+                        onClick = {
+                            OnboardingReturnTarget.mark("trakt")
+                            onOpenTrakt()
+                        },
+                        focusRequester = traktFocus,
+                        done = rowStates.trakt
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_connect_bingecat_title),
+                        description = stringResource(R.string.onboarding_connect_bingecat_description),
+                        icon = Icons.Filled.Sync,
+                        onClick = {
+                            OnboardingReturnTarget.mark("bingecat")
+                            onOpenBingeCat()
+                        },
+                        focusRequester = bingeCatFocus,
+                        done = rowStates.bingecat
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingSourceRow(
+                        title = stringResource(R.string.onboarding_anime_trackers_title),
+                        description = stringResource(R.string.onboarding_anime_trackers_description),
+                        icon = Icons.Filled.AccountCircle,
+                        onClick = {
+                            OnboardingReturnTarget.mark("anime")
+                            showAnimeTrackers = true
+                        },
+                        focusRequester = animeFocus,
+                        done = rowStates.anime
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OnboardingToggleRow(
+                        title = stringResource(R.string.onboarding_crash_title),
+                        description = stringResource(R.string.onboarding_crash_description),
+                        checked = crashEnabled,
+                        onClick = {
+                            val next = !crashEnabled
+                            crashEnabled = next
+                            CrashReportPrefs.setEnabled(context, next)
+                        },
+                        focusRequester = crashFocus
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 var startBrowsingFocused by remember { mutableStateOf(false) }
                 androidx.tv.material3.Surface(
@@ -362,8 +520,18 @@ fun OnboardingScreen(
                     text = stringResource(R.string.onboarding_skip_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 )
+                if (commitFailed) {
+                    Text(
+                        text = stringResource(R.string.onboarding_completion_failed),
+                        color = KBDanger,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
             }
         }
 
@@ -386,7 +554,12 @@ fun OnboardingScreen(
                         .width(540.dp)
                         .kbDialogPlate(KBShapeDialog)
                 ) {
-                    Column(modifier = Modifier.padding(22.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 480.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(22.dp)
+                    ) {
                         Text(
                             text = stringResource(R.string.onboarding_anime_dialog_title),
                             color = KBTextHi,
@@ -421,6 +594,47 @@ fun OnboardingScreen(
                 }
             }
         }
+
+        if (showLanguagePicker) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { showLanguagePicker = false }) {
+                com.kennyb1201.kbstream.ui.settings.AppLanguagePickerPanel(
+                    selected = appLanguage,
+                    onSelect = { code ->
+                        val previous = appLanguage
+                        appLanguage = code
+                        AppPreferences.setAppLanguage(context, code)
+                        showLanguagePicker = false
+                        if (AppLanguage.languageChangesLocale(previous, code)) {
+                            AppLanguage.requestFocusAfterRecreate("language.app")
+                            (context as? Activity)?.recreate()
+                        }
+                    },
+                    onDismiss = { showLanguagePicker = false }
+                )
+            }
+        }
+        if (showRegionPicker) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { showRegionPicker = false }) {
+                com.kennyb1201.kbstream.ui.settings.AppRegionPickerPanel(
+                    selected = appRegion,
+                    onSelect = { code ->
+                        appRegion = code
+                        AppPreferences.setAppRegion(context, code)
+                        showRegionPicker = false
+                    },
+                    onDismiss = { showRegionPicker = false }
+                )
+            }
+        }
+        if (showSetupFromDevice) {
+            com.kennyb1201.kbstream.ui.settings.SetupFromDeviceDialog(
+                onDismiss = { showSetupFromDevice = false },
+                onImported = { _ ->
+                    setupDone = true
+                    onFinish()
+                }
+            )
+        }
     }
 }
 
@@ -448,20 +662,37 @@ private fun OnboardingAccountPanel(
     onEmailChange: (String) -> Unit,
     password: String,
     onPasswordChange: (String) -> Unit,
-    signedInFocusRequester: FocusRequester
+    signedInFocusRequester: FocusRequester,
+    onSignedOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val syncError by SupabaseSync.syncError.collectAsStateWithLifecycle()
+    val syncPhase by SupabaseSync.signedInSyncPhase.collectAsStateWithLifecycle()
+    val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
 
-    var busy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(authState) {
-        busy = authState is SupabaseSync.AuthState.SigningIn
-    }
-
+    var passwordVisible by remember { mutableStateOf(false) }
+    var confirmPassword by remember { mutableStateOf("") }
+    var createMode by remember { mutableStateOf(false) }
+    var blockedNote by remember { mutableStateOf<String?>(null) }
+    val busy = authState is SupabaseSync.AuthState.SigningIn
+    val restoring = authState is SupabaseSync.AuthState.Restoring
+    val signingIn = authState is SupabaseSync.AuthState.SigningIn
     val signedIn = authState as? SupabaseSync.AuthState.SignedIn
+    val confirmation = authState as? SupabaseSync.AuthState.Confirmation
+    val emailValid = OnboardingCredentialRules.isValidEmail(email)
+    val passwordValid = OnboardingCredentialRules.isValidPassword(password)
+    val credentialsValid = OnboardingCredentialRules.canSignIn(email, password)
+    val createValid = OnboardingCredentialRules.canCreate(email, password, confirmPassword)
+    val stripState = SyncAuthRules.signedInStripState(
+        syncing = syncPhase == null || syncPhase == SyncAuthRules.SignedInStripState.SYNCING,
+        failed = syncPhase == SyncAuthRules.SignedInStripState.FAILED,
+        ringLocked = ringState == SyncKeyRing.State.LOCKED
+    )
+    LaunchedEffect(email, password, confirmPassword) {
+        if (credentialsValid || (createMode && createValid)) blockedNote = null
+    }
 
     // The SECOND focus drop of the sign-in round trip: the form (and the button
     // the viewer just pressed) is replaced by the signed-in strip, which is not
@@ -483,8 +714,19 @@ private fun OnboardingAccountPanel(
             attempts++
         }
     }
-    val credentialsValid = email.isNotBlank() && password.length >= 6
     val shape = KBShapePanel
+    val stripTitleRes = when {
+        restoring -> R.string.onboarding_restoring_session
+        signedIn != null -> when (stripState) {
+            SyncAuthRules.SignedInStripState.SYNCED -> R.string.onboarding_signed_in_title
+            SyncAuthRules.SignedInStripState.SYNCING -> R.string.onboarding_sync_syncing_title
+            SyncAuthRules.SignedInStripState.FAILED -> R.string.onboarding_sync_failed_title
+            SyncAuthRules.SignedInStripState.RING_LOCKED ->
+                R.string.onboarding_sync_ring_locked_title
+        }
+        confirmation != null -> R.string.onboarding_account_created_title
+        else -> R.string.onboarding_sign_in_title
+    }
 
     androidx.tv.material3.Surface(
         // Plain (non-clickable) Surface: it takes a Shape, SurfaceColors and a
@@ -527,20 +769,22 @@ private fun OnboardingAccountPanel(
                 }
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(
-                        text = if (signedIn != null) {
-                            stringResource(R.string.onboarding_signed_in_title)
+                        text = if (confirmation != null) {
+                            stringResource(R.string.onboarding_account_created_title)
                         } else {
-                            stringResource(R.string.onboarding_sign_in_title)
+                            stringResource(stripTitleRes)
                         },
-                        color = if (signedIn != null) KBAccent else KBTextHi,
+                        color = if (signedIn != null || confirmation != null) KBAccent else KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                     Text(
                         text = if (signedIn != null) {
                             stringResource(
                                 R.string.onboarding_signed_in_body,
-                                signedIn.email
+                                // TV never displays the full account email.
+                                SyncAuthRules.maskEmail(signedIn.email)
                             )
                         } else {
                             stringResource(R.string.onboarding_sign_in_body)
@@ -552,21 +796,34 @@ private fun OnboardingAccountPanel(
                 }
             }
 
-            if (signedIn == null) {
+            if (restoring) {
+                Text(
+                    text = stringResource(R.string.onboarding_restoring_session),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            } else if (signedIn == null) {
+                confirmation?.let { success ->
+                    Text(
+                        text = success.message,
+                        color = KBAccent,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
                 (authState as? SupabaseSync.AuthState.Error)?.let { error ->
                     Text(
                         text = error.message,
                         color = KBDanger,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                }
-                syncError?.takeIf { authState !is SupabaseSync.AuthState.Error }?.let { err ->
-                    Text(
-                        text = err,
-                        color = KBDanger,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp)
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Assertive }
                     )
                 }
 
@@ -575,7 +832,7 @@ private fun OnboardingAccountPanel(
                         modifier = Modifier.padding(top = 12.dp)
                     )
                     Text(
-                        text = com.kennyb1201.kbstream.ui.sync.GOOGLE_SIGN_IN_NOTE,
+                        text = stringResource(R.string.sync_google_note),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)
@@ -590,14 +847,13 @@ private fun OnboardingAccountPanel(
                     onValueChange = onEmailChange,
                     placeholder = stringResource(R.string.email_placeholder),
                     keyboardType = KeyboardType.Email,
-                    // Committing a field must not drop focus, or the next
-                    // D-pad Down escapes the form (same as Settings → Sync).
+                    isError = email.isNotEmpty() && !emailValid,
+                    errorText = if (email.isNotEmpty() && !emailValid) {
+                        stringResource(R.string.onboarding_email_invalid_note)
+                    } else {
+                        null
+                    },
                     keepFocusOnDone = true,
-                    // The first D-pad press of a first run landed on this field,
-                    // and its default openKeyboardOnFocus threw the full-screen
-                    // IME over the welcome copy before the viewer had read a
-                    // word. Focus now passes over the form silently; OK starts
-                    // editing and Done ends it (the settings-search rule).
                     openKeyboardOnFocus = false,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -608,19 +864,52 @@ private fun OnboardingAccountPanel(
                     onValueChange = onPasswordChange,
                     placeholder = stringResource(R.string.sync_password_hint),
                     keyboardType = KeyboardType.Password,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    isError = password.isNotEmpty() && !passwordValid,
+                    errorText = if (password.isNotEmpty() && !passwordValid) {
+                        stringResource(R.string.onboarding_password_invalid_note)
+                    } else {
+                        null
+                    },
                     keepFocusOnDone = true,
                     openKeyboardOnFocus = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                 )
+                OnboardingActionButton(
+                    label = stringResource(
+                        if (passwordVisible) R.string.onboarding_hide_password
+                        else R.string.onboarding_show_password
+                    ),
+                    credentialsValid = true,
+                    busy = false,
+                    onBlocked = {},
+                    onClick = { passwordVisible = !passwordVisible }
+                )
+                if (createMode) {
+                    KBTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it },
+                        placeholder = stringResource(R.string.onboarding_confirm_password_placeholder),
+                        keyboardType = KeyboardType.Password,
+                        visualTransformation = if (passwordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        keepFocusOnDone = true,
+                        openKeyboardOnFocus = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    )
+                }
 
-                // m8: the press on a not-ready button says why it did nothing.
-                // The card is reachable either way, so a D-pad user who lands
-                // here learns the rule instead of finding a node that is not
-                // there at all.
-                var blockedNote by remember { mutableStateOf<String?>(null) }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -633,27 +922,71 @@ private fun OnboardingAccountPanel(
                             stringResource(R.string.sync_sign_in)
                         },
                         credentialsValid = credentialsValid,
-                        busy = busy,
+                        busy = busy || restoring,
                         onBlocked = {
                             blockedNote = kbResources.getString(
-                                R.string.onboarding_invalid_credentials_note
+                                when {
+                                    !emailValid -> R.string.onboarding_email_invalid_note
+                                    else -> R.string.onboarding_password_invalid_note
+                                }
                             )
                         }
                     ) {
-                        SupabaseSync.signIn(context, email, password)
+                        if (!passwordValid) {
+                            blockedNote = kbResources.getString(
+                                R.string.onboarding_password_invalid_note
+                            )
+                        } else {
+                            SupabaseSync.signIn(context, email, password)
+                        }
                     }
                     OnboardingActionButton(
                         label = stringResource(R.string.sync_create_account),
                         credentialsValid = credentialsValid,
-                        busy = busy,
+                        busy = busy || restoring,
                         onBlocked = {
                             blockedNote = kbResources.getString(
-                                R.string.onboarding_invalid_credentials_note
+                                when {
+                                    !emailValid -> R.string.onboarding_email_invalid_note
+                                    else -> R.string.onboarding_password_invalid_note
+                                }
                             )
                         }
                     ) {
-                        SupabaseSync.signUp(context, email, password)
+                        when {
+                            !createMode -> {
+                                createMode = true
+                                blockedNote = kbResources.getString(
+                                    R.string.onboarding_confirm_password_note
+                                )
+                            }
+                            !OnboardingCredentialRules.passwordsMatch(password, confirmPassword) -> {
+                                blockedNote = kbResources.getString(
+                                    R.string.onboarding_password_mismatch_note
+                                )
+                            }
+                            else -> SupabaseSync.signUp(context, email, password)
+                        }
                     }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    OnboardingActionButton(
+                        label = stringResource(R.string.onboarding_privacy_policy),
+                        credentialsValid = true,
+                        busy = false,
+                        onBlocked = {},
+                        onClick = { LegalLinks.open(context, LegalLinks.PRIVACY_URL) }
+                    )
+                    OnboardingActionButton(
+                        label = stringResource(R.string.onboarding_terms),
+                        credentialsValid = true,
+                        busy = false,
+                        onBlocked = {},
+                        onClick = { LegalLinks.open(context, LegalLinks.TERMS_URL) }
+                    )
                 }
                 com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
                     email = email,
@@ -668,7 +1001,9 @@ private fun OnboardingAccountPanel(
                         text = note,
                         color = KBDanger,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 8.dp)
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
 
@@ -677,6 +1012,85 @@ private fun OnboardingAccountPanel(
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
+                )
+            } else {
+                // Signed-in strip: never claims SYNC IS ON before the pull lands.
+                when (stripState) {
+                    SyncAuthRules.SignedInStripState.SYNCING -> Text(
+                        text = stringResource(R.string.onboarding_sync_syncing_title),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    SyncAuthRules.SignedInStripState.SYNCED -> Text(
+                        text = stringResource(R.string.onboarding_signed_in_title),
+                        color = KBAccent,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    SyncAuthRules.SignedInStripState.FAILED -> {
+                        Text(
+                            text = stringResource(R.string.onboarding_sync_failed_title),
+                            color = KBDanger,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Assertive
+                            }
+                        )
+                        OnboardingActionButton(
+                            label = stringResource(R.string.action_retry),
+                            credentialsValid = true,
+                            busy = false,
+                            onBlocked = {},
+                            onClick = { SupabaseSync.retryInitialSync(context) }
+                        )
+                    }
+                    SyncAuthRules.SignedInStripState.RING_LOCKED -> {
+                        Text(
+                            text = stringResource(R.string.sync_ring_unlock_body),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                        )
+                        OnboardingActionButton(
+                            label = stringResource(R.string.sync_ring_unlock_title),
+                            credentialsValid = true,
+                            busy = false,
+                            onBlocked = {},
+                            onClick = {
+                                com.kennyb1201.kbstream.ui.sync.SyncRingUnlockTrigger.request()
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Sync error surface lives outside the signed-out branch so a
+            // signed-in failed pull is visible too.
+            syncError?.takeIf { authState !is SupabaseSync.AuthState.Error }?.let { err ->
+                Text(
+                    text = err,
+                    color = KBDanger,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Assertive }
+                )
+            }
+            if (signedIn != null) {
+                OnboardingActionButton(
+                    label = if (stripState == SyncAuthRules.SignedInStripState.FAILED) {
+                        stringResource(R.string.onboarding_switch_account)
+                    } else {
+                        stringResource(R.string.sync_sign_out)
+                    },
+                    credentialsValid = true,
+                    busy = false,
+                    onBlocked = {},
+                    onClick = {
+                        onSignedOut()
+                        SupabaseSync.signOut(context)
+                    }
                 )
             }
         }
@@ -731,9 +1145,14 @@ private fun OnboardingSourceRow(
     // Only the first row is given one: it is where the screen places entry
     // focus (see OnboardingScreen), so the D-pad has a home the moment setup
     // opens instead of landing on the account form.
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    done: Boolean = false,
+    announcedStateOverride: String? = null
 ) {
     var rowFocused by remember { mutableStateOf(false) }
+    val announcedState = announcedStateOverride ?: stringResource(
+        if (done) R.string.onboarding_done_title else R.string.onboarding_row_not_done
+    )
     androidx.tv.material3.Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
@@ -771,6 +1190,7 @@ private fun OnboardingSourceRow(
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
+            .semantics { stateDescription = announcedState }
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
@@ -779,39 +1199,134 @@ private fun OnboardingSourceRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 7.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(34.dp)
                     .background(KBAccent.copy(alpha = 0.18f), CircleShape)
             ) {
                 Icon(
-                    imageVector = icon,
+                    imageVector = if (done) Icons.Filled.Check else icon,
                     contentDescription = null,
                     tint = KBAccent,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            Column(modifier = Modifier.padding(start = 14.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(
                     text = title,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.titleLarge,
+                    color = if (done) KBAccent else KBTextHi,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = description,
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 1.dp)
                 )
             }
+            if (done && announcedStateOverride == null) {
+                Text(
+                    text = stringResource(R.string.onboarding_done_title),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Crash-reporting opt-out row: writes the same pref Settings writes. */
+@Composable
+private fun OnboardingToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester? = null
+) {
+    var rowFocused by remember { mutableStateOf(false) }
+    val stateText = stringResource(
+        if (checked) R.string.settings_send_crash_reports_on
+        else R.string.settings_send_crash_reports_off
+    )
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = KBSurfaceRaised.copy(alpha = 0.82f),
+            contentColor = KBTextHi,
+            focusedContainerColor = KBSurfaceRaised,
+            focusedContentColor = KBAccent,
+            pressedContainerColor = KBSurfaceRaised,
+            pressedContentColor = KBAccent
+        ),
+        scale = ClickableSurfaceDefaults.scale(
+            focusedScale = KBFocusRow,
+            pressedScale = KBFocusPressed
+        ),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.18f)),
+                shape = KBShapePill
+            ),
+            focusedBorder = Border(border = KBFocusBorder, shape = KBShapePill)
+        ),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = rememberSettledGlow(
+                focused = rowFocused,
+                elevation = KBFocusGlowSmall
+            )
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { rowFocused = it.isFocused || it.hasFocus }
+            .semantics {
+                role = Role.Switch
+                stateDescription = stateText
+            }
+            .then(
+                if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
+            )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = description,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+            Text(
+                text = stateText,
+                color = if (checked) KBAccent else KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(start = 8.dp)
+            )
         }
     }
 }

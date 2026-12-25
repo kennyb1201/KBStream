@@ -122,9 +122,11 @@ internal fun NavShell(
             Destination(Screen.Search, renderScreen, viewModelOwner)
         }
 
-        composable<GuideRoute> {
-            BackHandler { onNavigate(Screen.Home) }
-            Destination(Screen.Guide, renderScreen, viewModelOwner)
+        composable<GuideRoute> { entry ->
+            BackHandler {
+                onNavigate(NavRoutes.landingOf(entry.toRoute<GuideRoute>().returnRoute))
+            }
+            Destination(NavRoutes.screenOfEntry(entry), renderScreen, viewModelOwner)
         }
 
         composable<LibraryRoute> {
@@ -151,7 +153,7 @@ internal fun NavShell(
         // The hub is reached from the guide's header, so its Back is Guide and
         // is not data: a game launched from its sheet carries its own returnTo.
         composable<SportsRoute> { entry ->
-            BackHandler { onNavigate(Screen.Guide) }
+            BackHandler { onNavigate(Screen.Guide()) }
             Destination(NavRoutes.screenOfEntry(entry), renderScreen, viewModelOwner)
         }
 

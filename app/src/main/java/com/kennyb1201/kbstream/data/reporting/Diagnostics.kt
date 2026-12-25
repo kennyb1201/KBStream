@@ -184,7 +184,7 @@ object Diagnostics {
         // prefix that used to say "home: " was wrong the moment a second
         // surface started counting.
         RecompositionTrace.lines().forEach { report.appendLine(it) }
-        report.appendLine(accountLine())
+        report.appendLine(accountLine(app))
         report.appendLine(SupabaseSync.authDiagnosticsLine())
         report.appendLine(profileLine())
         report.appendLine(cleanupLine(app))
@@ -1309,19 +1309,28 @@ object Diagnostics {
         return "herologo: " + lines.joinToString(" · ")
     }
 
-    private fun accountLine(): String {
+    private fun accountLine(context: Context): String {
         val state = SupabaseSync.authState.value
         val description = when (state) {
             // Masked: this block is designed to be pasted into a public issue,
             // and the address identifies the user's account. The domain stays
             // so a report can still tell which provider is affected.
             is SupabaseSync.AuthState.SignedIn -> Redaction.email(state.email)
+            is SupabaseSync.AuthState.Restoring -> "restoring"
             is SupabaseSync.AuthState.SigningIn -> "signing in"
+            is SupabaseSync.AuthState.Confirmation -> "confirmation pending"
             is SupabaseSync.AuthState.Error -> "error: ${Redaction.text(state.message)}"
             else -> "signed out"
         }
+        val syncPhase = SupabaseSync.signedInSyncPhase.value?.name?.lowercase() ?: "none"
+        val onboarding = if (
+            com.kennyb1201.kbstream.ui.onboarding.OnboardingPrefs.isComplete(context)
+        ) "complete" else "pending"
+        val notifAsked = AppPreferences.getNotificationPermissionAsked(context)
+        val crashEnabled = CrashReportPrefs.enabled(context)
         return "account: $description · syncEnabled=${SupabaseSync.syncEnabled.value} · " +
-            "isSyncing=${SupabaseSync.isSyncing.value}"
+            "isSyncing=${SupabaseSync.isSyncing.value} · syncPhase=$syncPhase · " +
+            "onboarding=$onboarding · notifAsked=$notifAsked · crashReports=$crashEnabled"
     }
 
     private fun profileLine(): String {

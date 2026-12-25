@@ -63,7 +63,7 @@ class OnboardingDeepDiveContractTest {
     @Test
     fun `the typed credentials are remembered above the branch that disposes the screen`() {
         val activity = mainActivity()
-        val gate = activity.indexOf("if (!onboardingComplete && screen is Screen.Home)")
+        val gate = activity.indexOf("if ((!onboardingComplete || onboardingReplay) && screen is Screen.Home)")
         assertTrue("the onboarding gate is missing", gate >= 0)
 
         val email = activity.indexOf("var onboardingEmail by remember {")

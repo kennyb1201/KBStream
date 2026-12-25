@@ -54,7 +54,10 @@ import kotlinx.coroutines.launch
  * import is allowed to run.
  */
 @Composable
-fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
+fun SetupFromDeviceDialog(
+    onDismiss: () -> Unit,
+    onImported: ((String) -> Unit)? = null
+) {
     val context = LocalContext.current
     // The attempt starts when the sheet opens and, importantly, stops when it
     // closes: a listener left running is a port nobody is looking at.
@@ -83,15 +86,23 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                 )
 
                 current.phase == SetupSession.Phase.DONE -> {
+                    val summary = current.summary.ifBlank {
+                        SetupPairingRules.summary(SetupPairingRules.Counts())
+                    }
                     Text(
-                        text = current.summary.ifBlank {
-                            SetupPairingRules.summary(SetupPairingRules.Counts())
-                        },
+                        text = summary,
                         color = KBAccent,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
-                        SetupButton(phone = phone, label = stringResource(R.string.action_done), onClick = onDismiss)
+                        SetupButton(
+                            phone = phone,
+                            label = stringResource(R.string.action_done),
+                            onClick = {
+                                onImported?.invoke(summary)
+                                onDismiss()
+                            }
+                        )
                     }
                 }
 

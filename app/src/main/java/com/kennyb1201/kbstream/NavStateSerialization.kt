@@ -196,6 +196,11 @@ internal fun encodeScreen(
                 put("returnTo", encodeScreen(screen.returnTo, depth + 1))
             }
         }
+        is Screen.Guide -> {
+            if (depth < MAX_RETURN_DEPTH && screen.returnTo != Screen.Home) {
+                put("returnTo", encodeScreen(screen.returnTo, depth + 1))
+            }
+        }
         is Screen.Detail -> {
             // The MEDIA type, under its own key (spec 2026-11-30, production-chip
             // Back, F0). This used to be written as "type" - the very key the
@@ -369,7 +374,11 @@ internal fun decodeScreen(
                 vendor = json.optString("vendor", "trakt"),
                 returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
             )
-            "guide" -> Screen.Guide
+            "guide" -> Screen.Guide(
+                returnTo = json.optJSONObject("returnTo")?.let {
+                    decodeScreen(it, depth + 1)
+                } ?: Screen.Home
+            )
             // The hub always restores as the plain hub. The detail ids a
             // Screen.Sports may carry are a one-shot "reopen the sheet this game
             // was played from" and are deliberately NOT persisted: a restored

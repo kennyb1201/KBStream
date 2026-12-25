@@ -23,7 +23,10 @@ import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -132,6 +135,8 @@ object SupabaseSync {
 
     sealed interface AuthState {
         data object SignedOut : AuthState
+        /** A saved session is being restored/retried; the sign-in form must stay inert. */
+        data object Restoring : AuthState
         data object SigningIn : AuthState
         data class SignedIn(
             val email: String,
@@ -142,6 +147,8 @@ object SupabaseSync {
             val emptyAccountNotice: Boolean = false
         ) : AuthState
         data class Error(val message: String) : AuthState
+        /** Sign-up succeeded but the account still needs email confirmation (success paint). */
+        data class Confirmation(val message: String) : AuthState
     }
 
     /** The shared post-auth keyring gate for Google, OTP and pairing sign-ins. */
@@ -237,6 +244,39 @@ object SupabaseSync {
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
+    /** What the onboarding signed-in strip paints; never "SYNC IS ON" before the pull lands. */
+    private val _signedInSyncPhase = MutableStateFlow<SyncAuthRules.SignedInStripState?>(
+        null
+    )
+    val signedInSyncPhase: StateFlow<SyncAuthRules.SignedInStripState?> =
+        _signedInSyncPhase.asStateFlow()
+
+    private suspend fun runInitialPull(context: Context): Boolean {
+        if (!isSignedIn()) return false
+        _signedInSyncPhase.value = SyncAuthRules.SignedInStripState.SYNCING
+        clearSyncError()
+        val ok = try {
+            pullAllNow(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordSyncError("Sync", e)
+            false
+        }
+        _signedInSyncPhase.value = if (ok) {
+            SyncAuthRules.SignedInStripState.SYNCED
+        } else {
+            SyncAuthRules.SignedInStripState.FAILED
+        }
+        return ok
+    }
+
+    /** Retry from the onboarding strip after a failed first pull. */
+    fun retryInitialSync(context: Context) {
+        if (!isSignedIn()) return
+        scope.launch { runInitialPull(context) }
+    }
+
     private fun recordSyncError(where: String, e: Exception) {
         // supabase-kt request exceptions embed the full URL + headers
         // (including the bearer token) in the message — showing that raw
@@ -331,9 +371,38 @@ object SupabaseSync {
 
     /** Shown when auth is pressed in a build compiled without Supabase keys. */
     private const val SYNC_NOT_CONFIGURED_MESSAGE =
-        "Sync isn't configured in this build. Add SUPABASE_URL and " +
-            "SUPABASE_ANON_KEY to local.properties and rebuild to enable " +
-            "sign-in, accounts, and cross-device sync."
+        "Sync is not available on this device."
+
+    /** One in-flight guard serialises every auth path with restore and with each other. */
+    private val authEntryLock = Any()
+    private var authEntryInFlight = false
+    @Volatile
+    private var restoreInFlight = false
+
+    /** Completes when the background client build has finished (configured builds only). */
+    private val clientReady = CompletableDeferred<SupabaseClient?>()
+
+    private const val AUTH_CLIENT_READY_TIMEOUT_MS = 10_000L
+    private const val AUTH_TIMEOUT_MESSAGE =
+        "Sign-in took too long. Check your connection and try again."
+    private const val AUTH_BUSY_MESSAGE = "Sign-in is already in progress."
+
+    private fun beginAuthEntry(): Boolean = synchronized(authEntryLock) {
+        if (authEntryInFlight || restoreInFlight) {
+            false
+        } else {
+            authEntryInFlight = true
+            true
+        }
+    }
+
+    private fun endAuthEntry() {
+        synchronized(authEntryLock) { authEntryInFlight = false }
+    }
+
+    private fun finishRestore() {
+        synchronized(authEntryLock) { restoreInFlight = false }
+    }
 
     fun init(context: Context) {
         if (BuildConfig.SUPABASE_URL.isBlank() || BuildConfig.SUPABASE_ANON_KEY.isBlank()) {
@@ -359,9 +428,14 @@ object SupabaseSync {
         // CoroutineExceptionHandler, so a failure here is logged and reported
         // instead of crashing the process.
         scope.launch {
-            hydrateOutbox()
-            applyWatermarkStampUpgrade(context)
-            startClient(context)
+            try {
+                hydrateOutbox()
+                applyWatermarkStampUpgrade(context)
+                startClient(context)
+            } catch (t: Throwable) {
+                clientReady.complete(null)
+                throw t
+            }
         }
     }
 
@@ -433,6 +507,7 @@ object SupabaseSync {
             install(Postgrest)
             install(Realtime)
         }
+        clientReady.complete(client)
 
         // Installing Realtime is not starting it, and this client was never
         // connected. The SDK keeps each channel's authorization in step with
@@ -513,16 +588,32 @@ object SupabaseSync {
         syncPrefs(context).getString(KEY_REFRESH_TOKEN, null)?.isNotBlank() == true
     }.getOrDefault(false)
 
+    /**
+     * Rewraps a restore failure into the token decision. Everything except a
+     * definitive invalid/revoked grant keeps the token for retry.
+     */
+    private fun restoreFailureIsDefinitive(error: Throwable): Boolean {
+        val status = (error as? io.github.jan.supabase.exceptions.RestException)?.statusCode
+        return SyncAuthRules.classifyRestoreFailure(status, error.message) ==
+            SyncAuthRules.RestoreFailure.CLEAR_TOKEN
+    }
+
     private fun restoreSession(context: Context) {
         val c = client ?: return
+        val prefs = syncPrefs(context)
+        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null)
+        if (refresh == null) {
+            finishRestore()
+            _authState.value = AuthState.SignedOut
+            return
+        }
+        synchronized(authEntryLock) { restoreInFlight = true }
+        _authState.value = AuthState.Restoring
         scope.launch {
             try {
                 // supabase-kt keeps sessions in memory; we persist the
                 // refresh token ourselves so sign-in survives app restarts.
-                val prefs = syncPrefs(context)
-                val refresh = prefs.getString(KEY_REFRESH_TOKEN, null)
                 val savedEmail = prefs.getString(KEY_EMAIL, null)
-
                 if (refresh != null) {
                     // Cold start: the client has NO in-memory session, so
                     // refreshCurrentSession() would fail by definition — the
@@ -578,38 +669,27 @@ object SupabaseSync {
                         // Replay this account's signed-out deletes BEFORE the
                         // pull, so the pull cannot restore a row they delete.
                         replayDeferredDeletes(context, email)
+                        _signedInSyncPhase.value = SyncAuthRules.SignedInStripState.SYNCING
+                        finishRestore()
                         pullAll(context)
 
                         restoreAttempts = 0
                     }.onFailure { e ->
-                        // Only a HARD rejection means the token is truly
-                        // dead (revoked, password changed, or reuse
-                        // detection already fired). Transient failures
-                        // (timeout, offline right after an app update,
-                        // 5xx) must KEEP the token so the next launch
-                        // retries — wiping it here turned every network
-                        // hiccup into a surprise sign-out.
-                        val msg = (e.message ?: "").lowercase()
-                        // Supabase's hard-dead responses say "Invalid
-                        // Refresh Token" / "Already Used" (HTTP 4xx) —
-                        // none of the transient markers below, so they
-                        // still reach the wipe branch.
-                        val transient =
-                            msg.contains("timeout") ||
-                                msg.contains("timed out") ||
-                                msg.contains("unable to resolve") ||
-                                msg.contains("failed to connect") ||
-                                msg.contains("connection") ||
-                                msg.contains("econn") ||
-                                msg.contains("network") ||
-                                msg.contains("server error") ||
-                                msg.contains("http 5")
-                        if (transient) {
+                        // Only a definitive invalid/revoked grant clears the
+                        // refresh token. 429, 5xx, offline timeouts and
+                        // reworded server messages keep it and retry.
+                        if (restoreFailureIsDefinitive(e)) {
+                            Log.w(TAG, "session restore failed: ${Redaction.text(e.message)}")
+                            syncPrefs(context)
+                                .edit().remove(KEY_REFRESH_TOKEN).commit()
+                            finishRestore()
+                            _authState.value = AuthState.SignedOut
+                        } else {
                             // Offline at launch (TV boots before its network
                             // is up, or the update restart raced the Wi-Fi).
                             // The token is kept, so schedule automatic retries
-                            // with backoff — no manual sign-in needed. Success
-                            // or a hard rejection stops the loop.
+                            // with backoff — no manual sign-in needed. The
+                            // form stays inert behind the Restoring paint.
                             if (restoreAttempts < MAX_RESTORE_ATTEMPTS) {
                                 restoreAttempts += 1
                                 val backoffMs = minOf(
@@ -622,7 +702,7 @@ object SupabaseSync {
                                         "(attempt $restoreAttempts/$MAX_RESTORE_ATTEMPTS, " +
                                         "retrying in ${backoffMs / 1000}s): ${Redaction.text(e.message)}"
                                 )
-                                _authState.value = AuthState.SignedOut
+                                _authState.value = AuthState.Restoring
                                 scope.launch {
                                     delay(backoffMs)
                                     restoreSession(context)
@@ -634,16 +714,13 @@ object SupabaseSync {
                                         "transient failures (token kept for next launch)"
                                 )
                                 restoreAttempts = 0
+                                finishRestore()
                                 _authState.value = AuthState.SignedOut
                             }
-                        } else {
-                            Log.w(TAG, "session restore failed: ${Redaction.text(e.message)}")
-                            syncPrefs(context)
-                                .edit().remove(KEY_REFRESH_TOKEN).apply()
-                            _authState.value = AuthState.SignedOut
                         }
                     }
                 } else {
+                    finishRestore()
                     _authState.value = AuthState.SignedOut
                 }
             } catch (e: Exception) {
@@ -654,6 +731,7 @@ object SupabaseSync {
                 // Any unexpected error path: keep the saved token — the
                 // next launch can still restore from it.
                 Log.e(TAG, "restoreSession failed (token kept)", Redaction.throwable(e))
+                finishRestore()
                 _authState.value = AuthState.SignedOut
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -665,6 +743,7 @@ object SupabaseSync {
                 com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
                     t, mapOf("source" to "restore_session")
                 )
+                finishRestore()
                 _authState.value = AuthState.SignedOut
             }
         }
@@ -672,92 +751,135 @@ object SupabaseSync {
 
     // ── Auth ────────────────────────────────────────────────────────
 
-    fun signIn(context: Context, email: String, password: String) {
-        val c = client
-        if (c == null) {
-            // Sync was never configured into this build (blank keys in
-            // local.properties). Never a silent no-op — the user pressed a
-            // button and deserves to know why nothing happened.
-            _authState.value = AuthState.Error(SYNC_NOT_CONFIGURED_MESSAGE)
-            return
-        }
-        _authState.value = AuthState.SigningIn
-        scope.launch {
-            try {
+    private suspend fun signInCore(context: Context, email: String, password: String): Result<Unit> {
+        return try {
+            val c = awaitClient()
+                ?: throw IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+            withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
                 c.auth.signInWith(io.github.jan.supabase.auth.providers.builtin.Email) {
                     this.email = email.trim()
                     this.password = password
                 }
-                persistSession(context, email.trim())
-                // F1: unlock the account's data key BEFORE the pull, so the
-                // ciphertext this very pull delivers can be read. A device that
-                // cannot unlock still signs in; it simply publishes no SECRET
-                // blob (see SyncSecretBlobs).
-                val unlocked = unlockSecretKeyRing(context, password)
-                if (unlocked) markPasswordKnown(context)
-                _authState.value = signedInState(
-                    context = context,
-                    email = email.trim(),
-                    method = SyncAuthRules.Method.EMAIL
-                )
-                lastRingWord = if (unlocked) "unlocked" else "locked"
-                markLastAccountId(context)
-                _syncEnabled.value = true
-                rememberDeferredDeleteAccount(context, email.trim())
-                startRealtime()
-                startPeriodicFlush()
-                // Replay this account's signed-out deletes BEFORE the pull, so
-                // the pull cannot restore a row they delete.
-                replayDeferredDeletes(context, email.trim())
-                // Pull FIRST and AWAIT it: a fresh device must ingest the
-                // cloud state before it pushes. pullAll/pushAll are
-                // fire-and-forget Jobs — running them back-to-back raced
-                // them on the IO dispatcher, and this device's empty local
-                // payloads (stamped updatedAt=now by buildAll) overwrote the
-                // cloud's profiles/settings blobs before or while the pull
-                // read them. The sign-in transfer then had nothing to
-                // deliver. Sequencing the push after the pull completes
-                // means the push re-seeds the merged state — a no-op for
-                // existing rows, correct for genuinely new ones.
-                pullAllNow(context)
-                pushAllNow(context)
-                // SAFETY NET: the awaited pull above covers the happy path,
-                // but on flaky TV networks it can silently fail (transient
-                // HTTP failure in pullPrefs) and the fresh device would come
-                // up empty with no retry. The catch-up pull re-runs in a few
-                // seconds; it's idempotent (remote-vs-local updatedAt merge)
-                // so a redundant run only costs one read query.
-                ensureBackgroundPull(context)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "signIn failed", Redaction.throwable(e))
-                _authState.value =
-                    AuthState.Error(Redaction.text(e.message).ifBlank { "Sign-in failed" })
+            }
+            persistSession(context, email.trim())
+            // F1: unlock the account's data key BEFORE the pull, so the
+            // ciphertext this very pull delivers can be read. A device that
+            // cannot unlock still signs in; it simply publishes no SECRET
+            // blob (see SyncSecretBlobs).
+            val unlocked = unlockSecretKeyRing(context, password)
+            if (unlocked) markPasswordKnown(context)
+            _authState.value = signedInState(
+                context = context,
+                email = email.trim(),
+                method = SyncAuthRules.Method.EMAIL
+            )
+            lastRingWord = if (unlocked) "unlocked" else "locked"
+            markLastAccountId(context)
+            _syncEnabled.value = true
+            rememberDeferredDeleteAccount(context, email.trim())
+            startRealtime()
+            startPeriodicFlush()
+            // Replay this account's signed-out deletes BEFORE the pull, so
+            // the pull cannot restore a row they delete.
+            replayDeferredDeletes(context, email.trim())
+            // Pull FIRST and AWAIT it: a fresh device must ingest the
+            // cloud state before it pushes. The strip stays "syncing" until
+            // this lands, or "failed" with a retry when it does not.
+            runInitialPull(context)
+            pushAllNow(context)
+            // SAFETY NET: the awaited pull above covers the happy path,
+            // but on flaky TV networks it can silently fail (transient
+            // HTTP failure in pullPrefs) and the fresh device would come
+            // up empty with no retry. The catch-up pull re-runs in a few
+            // seconds; it's idempotent (remote-vs-local updatedAt merge)
+            // so a redundant run only costs one read query.
+            ensureBackgroundPull(context)
+            Result.success(Unit)
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "signIn timed out")
+            _authState.value = AuthState.Error(
+            authText(context, com.kennyb1201.kbstream.R.string.auth_error_timeout, AUTH_TIMEOUT_MESSAGE)
+        )
+            Result.failure(IllegalStateException(AUTH_TIMEOUT_MESSAGE))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.e(TAG, "signIn failed", Redaction.throwable(e))
+            val message = authErrorCopy(context, e)
+            _authState.value = AuthState.Error(message)
+            Result.failure(IllegalStateException(message))
+        }
+    }
+
+    private fun authText(context: Context?, res: Int, fallback: String): String =
+        context?.let { runCatching { it.getString(res) }.getOrNull() } ?: fallback
+
+    private fun authErrorCopy(context: Context, error: Throwable): String {
+        val status = (error as? io.github.jan.supabase.exceptions.RestException)?.statusCode
+        val kind = SyncAuthRules.classifyAuthError(status, error.message)
+        val res = when (kind) {
+            SyncAuthRules.AuthErrorKind.INVALID_CREDENTIALS ->
+                com.kennyb1201.kbstream.R.string.auth_error_invalid_credentials
+            SyncAuthRules.AuthErrorKind.EMAIL_NOT_CONFIRMED ->
+                com.kennyb1201.kbstream.R.string.auth_error_email_not_confirmed
+            SyncAuthRules.AuthErrorKind.RATE_LIMITED ->
+                com.kennyb1201.kbstream.R.string.auth_error_rate_limited
+            SyncAuthRules.AuthErrorKind.NETWORK ->
+                com.kennyb1201.kbstream.R.string.auth_error_network
+            SyncAuthRules.AuthErrorKind.CODE_INVALID ->
+                com.kennyb1201.kbstream.R.string.auth_error_code_invalid
+            SyncAuthRules.AuthErrorKind.TIMEOUT ->
+                com.kennyb1201.kbstream.R.string.auth_error_timeout
+            SyncAuthRules.AuthErrorKind.PASSWORD_SHORT ->
+                com.kennyb1201.kbstream.R.string.auth_error_password_short
+            else -> com.kennyb1201.kbstream.R.string.auth_error_generic
+        }
+        return authText(context, res, "Sign-in failed. Check your connection and try again.")
+    }
+
+    fun signIn(context: Context, email: String, password: String) {
+        if (!beginAuthEntry()) return
+        _authState.value = AuthState.SigningIn
+        scope.launch {
+            try {
+                signInCore(context, email, password)
+            } finally {
+                endAuthEntry()
             }
         }
     }
 
     fun signUp(context: Context, email: String, password: String) {
-        val c = client
-        if (c == null) {
-            _authState.value = AuthState.Error(SYNC_NOT_CONFIGURED_MESSAGE)
-            return
-        }
+        if (!beginAuthEntry()) return
         _authState.value = AuthState.SigningIn
         scope.launch {
             try {
-                c.auth.signUpWith(io.github.jan.supabase.auth.providers.builtin.Email) {
-                    this.email = email.trim()
-                    this.password = password
+                val c = awaitClient()
+                if (c == null) {
+                    _authState.value = AuthState.Error(SYNC_NOT_CONFIGURED_MESSAGE)
+                    return@launch
+                }
+                withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
+                    c.auth.signUpWith(io.github.jan.supabase.auth.providers.builtin.Email) {
+                        this.email = email.trim()
+                        this.password = password
+                    }
                 }
                 // Projects with "Confirm email" enabled return success but
                 // NO session — the account exists only after the user clicks
                 // the email link. Session-present means auto-confirm is on
-                // and we're signed in for real.
+                // and we're signed in for real. A confirmation is a SUCCESS
+                // paint, never a red error.
                 if (c.auth.currentSessionOrNull() == null) {
-                    _authState.value = AuthState.Error(
-                        "Account created! Check ${email.trim()} for a confirmation " +
-                            "link, then sign in here."
+                    _authState.value = AuthState.Confirmation(
+                        runCatching {
+                            context.getString(
+                                com.kennyb1201.kbstream.R.string.auth_confirmation_sent,
+                                email.trim()
+                            )
+                        }.getOrDefault(
+                            "Account created! Check ${email.trim()} for a confirmation " +
+                                "link, then sign in here."
+                        )
                     )
                     return@launch
                 }
@@ -779,13 +901,21 @@ object SupabaseSync {
                 rememberDeferredDeleteAccount(context, email.trim())
                 startRealtime()
                 startPeriodicFlush()
+                _signedInSyncPhase.value = SyncAuthRules.SignedInStripState.SYNCING
                 // Fresh account: push local state up as the initial seed.
                 pushAll(context)
+                _signedInSyncPhase.value = SyncAuthRules.SignedInStripState.SYNCED
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "signUp timed out")
+                _authState.value = AuthState.Error(
+            authText(context, com.kennyb1201.kbstream.R.string.auth_error_timeout, AUTH_TIMEOUT_MESSAGE)
+        )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "signUp failed", Redaction.throwable(e))
-                _authState.value =
-                    AuthState.Error(Redaction.text(e.message).ifBlank { "Sign-up failed" })
+                _authState.value = AuthState.Error(authErrorCopy(context, e))
+            } finally {
+                endAuthEntry()
             }
         }
     }
@@ -844,8 +974,10 @@ object SupabaseSync {
         manualLinkActive = false
         lastRingWord = "locked"
         lastLinkWord = SyncAuthRules.Link.NONE
+        _signedInSyncPhase.value = null
         _authState.value = AuthState.SignedOut
         _syncEnabled.value = false
+        finishRestore()
         // Stop realtime here too, alongside the state flip, and NOT after the
         // network sign-out (SD-7). The channels are subscribed with the account
         // being left, so a change they deliver during that round-trip was still
@@ -972,26 +1104,37 @@ object SupabaseSync {
     }
 
     fun signInWithGoogleIdToken(context: Context, idToken: String, rawNonce: String) {
-        val c = client
-        if (c == null || !isGoogleConfigured()) {
+        if (!isGoogleConfigured()) {
             _authState.value = AuthState.Error(SyncAuthRules.PROVIDER_DISABLED_COPY)
             return
         }
+        if (!beginAuthEntry()) return
         _authState.value = AuthState.SigningIn
         scope.launch {
             try {
-                c.auth.signInWith(IDToken) {
-                    this.idToken = idToken
-                    provider = Google
-                    nonce = rawNonce
+                val c = awaitClient()
+                    ?: throw IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+                withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
+                    c.auth.signInWith(IDToken) {
+                        this.idToken = idToken
+                        provider = Google
+                        nonce = rawNonce
+                    }
                 }
                 finishExternalSignIn(context, SyncAuthRules.Method.GOOGLE)
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "google sign-in timed out")
+                _authState.value = AuthState.Error(
+            authText(context, com.kennyb1201.kbstream.R.string.auth_error_timeout, AUTH_TIMEOUT_MESSAGE)
+        )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "google sign-in failed: ${e.javaClass.simpleName}")
                 _authState.value = AuthState.Error(
                     SyncAuthRules.googleSignInErrorCopy(e.message)
                 )
+            } finally {
+                endAuthEntry()
             }
         }
     }
@@ -1056,95 +1199,194 @@ object SupabaseSync {
         }
     }
 
-    suspend fun sendEmailOtp(email: String): Result<String> {
+    enum class OtpIntent { SIGN_IN, SIGN_UP }
+
+    suspend fun sendEmailOtp(
+        email: String,
+        intent: OtpIntent = OtpIntent.SIGN_IN
+    ): Result<String> {
+        val ctx = appContextRef?.get()
         val key = email.trim().lowercase()
         if (key.isEmpty() || !key.contains('@')) {
-            return Result.failure(IllegalStateException("Enter your email first."))
+            return Result.failure(
+                IllegalStateException(
+                    authText(
+                        ctx,
+                        com.kennyb1201.kbstream.R.string.sync_enter_email_first,
+                        "Enter your email first."
+                    )
+                )
+            )
         }
         val now = System.currentTimeMillis()
         val wait = SyncAuthRules.otpCooldownRemainingMs(otpRequestedAt[key], now)
         if (wait > 0L) {
             val seconds = ((wait + 999L) / 1000L).coerceAtLeast(1L)
             return Result.failure(
-                IllegalStateException("Please wait ${seconds}s before asking for another code.")
+                IllegalStateException(
+                    ctx?.let {
+                        runCatching {
+                            it.getString(
+                                com.kennyb1201.kbstream.R.string.sync_wait_seconds,
+                                seconds
+                            )
+                        }.getOrNull()
+                    } ?: "Please wait ${seconds}s before asking for another code."
+                )
             )
         }
-        val c = client ?: return Result.failure(
-            IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
-        )
+        if (!beginAuthEntry()) {
+            return Result.failure(IllegalStateException(AUTH_BUSY_MESSAGE))
+        }
         return try {
-            c.auth.signInWith(OTP) {
-                this.email = key
-                createUser = true
+            val c = awaitClient() ?: return Result.failure(
+                IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+            )
+            withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
+                c.auth.signInWith(OTP) {
+                    this.email = key
+                    createUser = intent == OtpIntent.SIGN_UP
+                }
             }
+            // Only a successful send spends the cooldown.
             otpRequestedAt[key] = now
-            Result.success("If that email can sign in, a 6-digit code is on its way.")
+            Result.success(
+                authText(
+                    ctx,
+                    com.kennyb1201.kbstream.R.string.sync_otp_sent,
+                    "If that email can sign in, a 6-digit code is on its way."
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(
+                IllegalStateException(
+                    authText(
+                        ctx,
+                        com.kennyb1201.kbstream.R.string.auth_error_timeout,
+                        AUTH_TIMEOUT_MESSAGE
+                    )
+                )
+            )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w(TAG, "otp request failed: ${e.javaClass.simpleName}")
             val text = e.message?.lowercase().orEmpty()
-            Result.failure(
-                IllegalStateException(
-                    if (text.contains("rate") || text.contains("too many")) {
-                        "Please wait a minute before asking for another code."
-                    } else {
-                        "Couldn't send a code. Check your connection and try again."
-                    }
-                )
-            )
+            val res = if (text.contains("rate") || text.contains("too many")) {
+                com.kennyb1201.kbstream.R.string.sync_otp_rate_limited
+            } else {
+                com.kennyb1201.kbstream.R.string.sync_otp_send_failed
+            }
+            val fallback = if (res == com.kennyb1201.kbstream.R.string.sync_otp_rate_limited) {
+                "Please wait a minute before asking for another code."
+            } else {
+                "Couldn't send a code. Check your connection and try again."
+            }
+            Result.failure(IllegalStateException(authText(ctx, res, fallback)))
+        } finally {
+            endAuthEntry()
         }
     }
 
     fun verifyEmailOtp(context: Context, email: String, code: String) {
         val normalised = SyncAuthRules.normalizeOtpCode(code)
         if (normalised == null) {
-            _authState.value = AuthState.Error("Enter the 6-digit code from your email.")
+            _authState.value = AuthState.Error(
+                authText(
+                    context,
+                    com.kennyb1201.kbstream.R.string.sync_enter_6_digit_code,
+                    "Enter the 6-digit code from your email."
+                )
+            )
             return
         }
-        val c = client
-        if (c == null || !isEmailOtpConfigured()) {
+        if (!isEmailOtpConfigured()) {
             _authState.value = AuthState.Error(SYNC_NOT_CONFIGURED_MESSAGE)
             return
         }
+        if (!beginAuthEntry()) return
         _authState.value = AuthState.SigningIn
         scope.launch {
             try {
-                c.auth.verifyEmailOtp(
-                    type = OtpType.Email.EMAIL,
-                    email = email.trim().lowercase(),
-                    token = normalised
-                )
+                val c = awaitClient()
+                    ?: throw IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+                withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
+                    c.auth.verifyEmailOtp(
+                        type = OtpType.Email.EMAIL,
+                        email = email.trim().lowercase(),
+                        token = normalised
+                    )
+                }
                 finishExternalSignIn(context, SyncAuthRules.Method.OTP)
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "otp verify timed out")
+                _authState.value = AuthState.Error(
+            authText(context, com.kennyb1201.kbstream.R.string.auth_error_timeout, AUTH_TIMEOUT_MESSAGE)
+        )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "otp verify failed: ${e.javaClass.simpleName}")
-                _authState.value = AuthState.Error(
-                    "That code didn't work. Check it, or ask for a new one."
+                val kind = SyncAuthRules.classifyAuthError(
+                    (e as? io.github.jan.supabase.exceptions.RestException)?.statusCode,
+                    e.message
                 )
+                _authState.value = AuthState.Error(
+                    if (kind == SyncAuthRules.AuthErrorKind.CODE_INVALID) {
+                        authText(
+                            context,
+                            com.kennyb1201.kbstream.R.string.auth_error_code_invalid,
+                            "That code didn't work. Check it, or ask for a new one."
+                        )
+                    } else {
+                        authErrorCopy(context, e)
+                    }
+                )
+            } finally {
+                endAuthEntry()
             }
         }
     }
 
     fun completeTvPairingSignIn(context: Context, tokenHash: String) {
-        val c = client
-        if (c == null || tokenHash.isBlank()) {
-            _authState.value = AuthState.Error("This TV sign-in didn't complete. Ask for a new code.")
+        if (tokenHash.isBlank()) {
+            _authState.value = AuthState.Error(
+                authText(
+                    context,
+                    com.kennyb1201.kbstream.R.string.sync_tv_pair_incomplete,
+                    "This TV sign-in didn't complete. Ask for a new code."
+                )
+            )
             return
         }
+        if (!beginAuthEntry()) return
         _authState.value = AuthState.SigningIn
         scope.launch {
             try {
-                c.auth.verifyEmailOtp(
-                    type = OtpType.Email.MAGIC_LINK,
-                    tokenHash = tokenHash
-                )
+                val c = awaitClient()
+                    ?: throw IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+                withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
+                    c.auth.verifyEmailOtp(
+                        type = OtpType.Email.MAGIC_LINK,
+                        tokenHash = tokenHash
+                    )
+                }
                 finishExternalSignIn(context, SyncAuthRules.Method.PAIRING)
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "pairing sign-in timed out")
+                _authState.value = AuthState.Error(
+            authText(context, com.kennyb1201.kbstream.R.string.auth_error_timeout, AUTH_TIMEOUT_MESSAGE)
+        )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "pairing sign-in failed: ${e.javaClass.simpleName}")
                 _authState.value = AuthState.Error(
-                    "This TV sign-in didn't complete. Ask for a new QR code on the TV."
+                    authText(
+                        context,
+                        com.kennyb1201.kbstream.R.string.sync_tv_pair_incomplete_qr,
+                        "This TV sign-in didn't complete. Ask for a new QR code on the TV."
+                    )
                 )
+            } finally {
+                endAuthEntry()
             }
         }
     }
@@ -1192,7 +1434,13 @@ object SupabaseSync {
             SyncAuthRules.GateDecision.PROMPT_CREATE ->
                 PostAuthGate.CreateSyncPassword(email, method.word, notice)
         }
-        pullAllNow(context)
+        _signedInSyncPhase.value = SyncAuthRules.SignedInStripState.SYNCING
+        val landed = pullAllNow(context)
+        _signedInSyncPhase.value = if (landed) {
+            SyncAuthRules.SignedInStripState.SYNCED
+        } else {
+            SyncAuthRules.SignedInStripState.FAILED
+        }
         pushAllNow(context)
         ensureBackgroundPull(context)
     }
@@ -1403,7 +1651,7 @@ object SupabaseSync {
             .edit()
             .putString(KEY_REFRESH_TOKEN, refresh)
             .putString(KEY_EMAIL, email)
-            .apply()
+            .commit()
     }
 
     /**
@@ -1418,7 +1666,7 @@ object SupabaseSync {
         prefs.edit()
             .putString(KEY_REFRESH_TOKEN, refresh)
             .putString(KEY_EMAIL, prefs.getString(KEY_EMAIL, null).orEmpty())
-            .apply()
+            .commit()
     }
 
     /**
@@ -2971,7 +3219,22 @@ object SupabaseSync {
         context: Context,
         profileId: String? = null
     ): kotlinx.coroutines.Job = scope.launch {
-        pullAllNow(context, profileId)
+        val trackingFirstPull = isSignedIn() &&
+            _signedInSyncPhase.value in listOf(
+                null,
+                SyncAuthRules.SignedInStripState.SYNCING
+            )
+        if (trackingFirstPull) {
+            _signedInSyncPhase.value = SyncAuthRules.SignedInStripState.SYNCING
+        }
+        val ok = pullAllNow(context, profileId)
+        if (trackingFirstPull && isSignedIn()) {
+            _signedInSyncPhase.value = if (ok) {
+                SyncAuthRules.SignedInStripState.SYNCED
+            } else {
+                SyncAuthRules.SignedInStripState.FAILED
+            }
+        }
     }
 
     fun pushAll(context: Context): kotlinx.coroutines.Job = scope.launch {
@@ -3002,7 +3265,7 @@ object SupabaseSync {
     private suspend fun pullAllNow(
         context: Context,
         profileId: String? = null
-    ) {
+    ): Boolean {
         // The four pulls answer whether they RAN (see [pullHistory]). The order
         // is unchanged and still load-bearing: prefs FIRST, because the
         // profiles blob inside it creates/activates the account's profile on a
@@ -3045,7 +3308,7 @@ object SupabaseSync {
                     )
                 )
             }
-            return
+            return false
         }
         val pulledAt = System.currentTimeMillis()
         _lastSyncAtMs.value = pulledAt
@@ -3060,6 +3323,7 @@ object SupabaseSync {
             // three breaks this spec has to rule on: record the class (never
             // the message - it can carry a URL or a response body).
             .onFailure { error -> recordBackfillFailure(context, error) }
+        return true
     }
 
     private suspend fun pushAllNow(context: Context) {
@@ -5780,6 +6044,13 @@ object SupabaseSync {
     // ── Helpers ─────────────────────────────────────────────────────
 
     @Volatile
+    /** Waits for the background-built client; configured builds must never show the developer message. */
+    private suspend fun awaitClient(): SupabaseClient? {
+        if (!isSyncConfigured()) return null
+        client?.let { return it }
+        return withTimeoutOrNull(AUTH_CLIENT_READY_TIMEOUT_MS) { clientReady.await() }
+    }
+
     internal var appContextRef: java.lang.ref.WeakReference<Context>? = null
 
     fun isSignedIn(): Boolean = _authState.value is AuthState.SignedIn
@@ -6015,7 +6286,11 @@ object SupabaseSync {
         "If that email has an account, a reset link is on its way."
     private const val RESET_COOLDOWN_MS = 60_000L
     private val resetRequestedAt = ConcurrentHashMap<String, Long>()
-    private val authHttp = OkHttpClient()
+    private val authHttp = OkHttpClient.Builder()
+        .callTimeout(SyncAuthRules.AUTH_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .connectTimeout(SyncAuthRules.AUTH_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .readTimeout(SyncAuthRules.AUTH_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .build()
 
     /** Remaining client-side cooldown for [email], for the honest countdown. */
     fun resetCooldownRemainingMs(email: String, nowMs: Long = System.currentTimeMillis()): Long {
@@ -6041,18 +6316,30 @@ object SupabaseSync {
                 IllegalStateException("Please wait ${seconds}s before asking again.")
             )
         }
-        resetRequestedAt[key] = now
-        val c = client ?: return Result.failure(
-            IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
-        )
+        if (!beginAuthEntry()) {
+            return Result.failure(IllegalStateException(AUTH_BUSY_MESSAGE))
+        }
         return try {
-            c.auth.resetPasswordForEmail(key, redirectUrl = RECOVERY_REDIRECT)
+            val c = awaitClient() ?: return Result.failure(
+                IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+            )
+            withTimeout(SyncAuthRules.AUTH_TIMEOUT_MS) {
+                c.auth.resetPasswordForEmail(key, redirectUrl = RECOVERY_REDIRECT)
+            }
+            // Only a successful send spends the cooldown.
+            resetRequestedAt[key] = now
             Result.success(RESET_GENERIC_MESSAGE)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException(AUTH_TIMEOUT_MESSAGE))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w(TAG, "reset request failed: ${Redaction.text(e.message)}")
-            // Same generic copy: never reveal account existence.
-            Result.success(RESET_GENERIC_MESSAGE)
+            // Network/server failure reports failure; the cooldown stays unspent.
+            Result.failure(
+                IllegalStateException("Could not send the reset email. Check your connection and try again.")
+            )
+        } finally {
+            endAuthEntry()
         }
     }
 
@@ -6094,9 +6381,20 @@ object SupabaseSync {
             body = JSONObject().put("password", newPassword)
         ) != null
 
+    private data class AuthIdentity(val id: String, val email: String?)
+
+    private fun authUserIdentity(accessToken: String): AuthIdentity? {
+        val obj = authRequest("/auth/v1/user", "GET", token = accessToken, body = null)
+            ?: return null
+        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
+        return AuthIdentity(
+            id = id,
+            email = obj.optString("email").takeIf { it.isNotBlank() }
+        )
+    }
+
     private fun authUserEmail(accessToken: String): String? =
-        authRequest("/auth/v1/user", "GET", token = accessToken, body = null)
-            ?.optString("email")?.takeIf { it.isNotBlank() }
+        authUserIdentity(accessToken)?.email
 
     private fun postKeyRingWithToken(accessToken: String, wrapped: JsonObject): Boolean {
         val url = BuildConfig.SUPABASE_URL.trimEnd('/') +
@@ -6147,29 +6445,53 @@ object SupabaseSync {
         if (newPassword.length < 6) {
             return Result.failure(IllegalStateException("Use a password of 6+ characters."))
         }
-        val updated = withContext(Dispatchers.IO) { authUpdateUser(accessToken, newPassword) }
-        if (!updated) {
-            return Result.failure(IllegalStateException(EXPIRED_RESET_LINK_MESSAGE))
+        if (!beginAuthEntry()) {
+            return Result.failure(IllegalStateException(AUTH_BUSY_MESSAGE))
         }
-        val email = withContext(Dispatchers.IO) { authUserEmail(accessToken) }
-        val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
-        val heldAccount = ring.account()
-        val heldDek = heldAccount?.let { ring.dekFor(it) }
-        if (heldAccount != null && heldDek != null) {
-            val wrapped = wrapSameDekUnderNewPassword(heldAccount, heldDek, newPassword)
-            if (wrapped != null) {
+        return try {
+            val updated = withContext(Dispatchers.IO) { authUpdateUser(accessToken, newPassword) }
+            if (!updated) {
+                return Result.failure(IllegalStateException(EXPIRED_RESET_LINK_MESSAGE))
+            }
+            val identity = withContext(Dispatchers.IO) { authUserIdentity(accessToken) }
+                ?: return Result.failure(IllegalStateException(EXPIRED_RESET_LINK_MESSAGE))
+            val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+            val heldAccount = ring.account()
+            val heldDek = heldAccount?.let { ring.dekFor(it) }
+            if (heldAccount != null && heldDek != null && heldAccount == identity.id) {
+                // Rewrap the DEK only when the held ring belongs to the recovered
+                // account. A mismatched held DEK is never posted to another account.
+                val wrapped = wrapSameDekUnderNewPassword(heldAccount, heldDek, newPassword)
+                    ?: return Result.failure(
+                        IllegalStateException("Could not save your encryption key. Try again.")
+                    )
                 val posted = withContext(Dispatchers.IO) {
                     postKeyRingWithToken(accessToken, wrapped)
                 }
-                if (posted) {}
+                if (!posted) {
+                    return Result.failure(
+                        IllegalStateException("Could not save your encryption key. Try again.")
+                    )
+                }
+            } else if (heldAccount != null && heldAccount != identity.id) {
+                Log.w(TAG, "recovery account differs from held key ring; DEK not posted")
             }
+            val ctx = appContextRef?.get()
+            val email = identity.email
+            if (ctx != null && email != null) {
+                _authState.value = AuthState.SigningIn
+                val signedIn = signInCore(ctx, email, newPassword)
+                if (signedIn.isFailure) {
+                    return Result.failure(
+                        IllegalStateException("Password changed, but sign-in failed. Sign in with your new password.")
+                    )
+                }
+                return Result.success("Password changed. Signing you in…")
+            }
+            return Result.success("Password changed. Sign in with your new password.")
+        } finally {
+            endAuthEntry()
         }
-        val ctx = appContextRef?.get()
-        if (ctx != null && email != null) {
-            signIn(ctx, email, newPassword)
-            return Result.success("Password changed. Signing you in…")
-        }
-        return Result.success("Password changed. Sign in with your new password.")
     }
 
     const val EXPIRED_RESET_LINK_MESSAGE =

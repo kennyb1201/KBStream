@@ -180,8 +180,10 @@ class SyncAuthContractTest {
                 gateUi.contains("R.string.sync_password_skip_consequence") &&
                 gateUi.contains("R.string.empty_account_notice_body")
         )
-        assertTrue(controls.contains("CONTINUE WITH GOOGLE"))
-        assertTrue(controls.contains("Use the same email as your existing KBStream account"))
+        assertTrue(controls.contains("R.string.sync_continue_with_google"))
+        assertTrue(controls.contains("R.string.sync_google_note"))
+        assertFalse(controls.contains("CONTINUE WITH GOOGLE"))
+        assertFalse(controls.contains("Use the same email as your existing KBStream account"))
         assertTrue(pairingUi.contains("R.string.tv_pairing_google_button"))
         assertTrue(pairingUi.contains("R.string.tv_pairing_body"))
         assertTrue(pairingUi.contains("R.string.tv_pairing_approve_title"))

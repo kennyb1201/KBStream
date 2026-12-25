@@ -97,6 +97,20 @@ internal object SyncRingDialogRules {
             ringState == SyncKeyRing.State.NEEDS_RECONNECT
 }
 
+/** Explicit unlock door from the onboarding signed-in strip. */
+internal object SyncRingUnlockTrigger {
+    private val _requested = MutableStateFlow(false)
+    val requested: StateFlow<Boolean> = _requested.asStateFlow()
+
+    fun request() {
+        _requested.value = true
+    }
+
+    fun clear() {
+        _requested.value = false
+    }
+}
+
 /** Whether the launch prompt was dismissed this launch, for diagnostics. */
 internal object SyncRingPromptTrace {
     @Volatile
@@ -255,6 +269,7 @@ fun SyncRingUnlockPrompt() {
     )
     val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
     val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
+    val manualRequest by SyncRingUnlockTrigger.requested.collectAsStateWithLifecycle()
 
     // Process/launch scoped, not saveable: NOT NOW silences this launch only,
     // and a restored saved-state must not keep it silent on the next launch.
@@ -283,7 +298,7 @@ fun SyncRingUnlockPrompt() {
             launchDialogHeld = launchDialogHeld,
             postAuthGateActive = postAuthGateActive != null,
             postAuthSkipped = postAuthSkipped
-        )
+        ) || (manualRequest && signedIn && !launchDialogHeld)
     if (!needsPassword) return
     if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_UNLOCK)) return
 
@@ -345,6 +360,7 @@ fun SyncRingUnlockPrompt() {
                             if (opened) {
                                 password = ""
                                 dismissed = true
+                                SyncRingUnlockTrigger.clear()
                                 SyncRingPromptTrace.dismissed = true
                             } else {
                                 failed = true
@@ -357,6 +373,7 @@ fun SyncRingUnlockPrompt() {
                     enabled = !busy,
                     onClick = {
                         dismissed = true
+                        SyncRingUnlockTrigger.clear()
                         SyncRingPromptTrace.dismissed = true
                     }
                 )

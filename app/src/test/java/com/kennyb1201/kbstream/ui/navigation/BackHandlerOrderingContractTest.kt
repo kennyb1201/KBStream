@@ -192,7 +192,7 @@ class BackHandlerOrderingContractTest {
             "the hub's hardcoded Guide landing lives in its own destination, which " +
                 "is where the table's row went",
             stripComments(source(PACKAGE + "ui/navigation/NavShell.kt"))
-                .contains("BackHandler { onNavigate(Screen.Guide) }")
+                .contains("BackHandler { onNavigate(Screen.Guide()) }")
         )
     }
 

@@ -240,4 +240,121 @@ internal object SyncAuthRules {
 
     fun authLine(method: Method, ring: String, link: Link): String =
         "auth method=${method.word} ring=$ring link=${link.word}"
+
+    // ── Onboarding / rest-first auth rules (spec 2026-12-22) ──────────
+
+    /** How long any auth request may run before the UI must stop saying busy. */
+    const val AUTH_TIMEOUT_MS = 20_000L
+
+    /** Outcomes for a failed session restore. Only a definitive rejection clears the token. */
+    enum class RestoreFailure {
+        /** The grant is invalid/revoked: clear the saved refresh token. */
+        CLEAR_TOKEN,
+
+        /** Unknown, offline, 429 or 5xx: keep the token and retry later. */
+        KEEP_TOKEN
+    }
+
+    private val DEFINITIVE_REFRESH_MARKERS = listOf(
+        "invalid_grant",
+        "invalid refresh token",
+        "refresh token not found",
+        "refresh_token_not_found",
+        "refresh token revoked",
+        "refresh_token_revoked",
+        "invalid_refresh_token",
+        "already used",
+        "already_used",
+        "session_not_found"
+    )
+
+    /**
+     * Classifies a failed refreshSession by HTTP status (when known) and text.
+     *
+     * A 429, 5xx, timeout or reworded server message is NOT proof the refresh
+     * token is dead, so it keeps the token. Only an auth-status response that
+     * explicitly names an invalid/revoked/reused grant clears it.
+     */
+    fun classifyRestoreFailure(statusCode: Int?, message: String?): RestoreFailure {
+        if (statusCode == null || statusCode !in listOf(400, 401, 403)) {
+            return RestoreFailure.KEEP_TOKEN
+        }
+        val text = message.orEmpty().lowercase()
+        return if (DEFINITIVE_REFRESH_MARKERS.any { text.contains(it) }) {
+            RestoreFailure.CLEAR_TOKEN
+        } else {
+            RestoreFailure.KEEP_TOKEN
+        }
+    }
+
+    /** Signed-in strip states, wired to existing copy by the onboarding UI. */
+    enum class SignedInStripState {
+        SYNCING,
+        SYNCED,
+        FAILED,
+        RING_LOCKED
+    }
+
+    fun signedInStripState(
+        syncing: Boolean,
+        failed: Boolean,
+        ringLocked: Boolean
+    ): SignedInStripState = when {
+        ringLocked -> SignedInStripState.RING_LOCKED
+        syncing -> SignedInStripState.SYNCING
+        failed -> SignedInStripState.FAILED
+        else -> SignedInStripState.SYNCED
+    }
+
+    /** Curated user-visible auth error classes. Raw server text stays diagnostics only. */
+    enum class AuthErrorKind {
+        INVALID_CREDENTIALS,
+        EMAIL_NOT_CONFIRMED,
+        RATE_LIMITED,
+        NETWORK,
+        CODE_INVALID,
+        TIMEOUT,
+        PASSWORD_SHORT,
+        GENERIC
+    }
+
+    fun classifyAuthError(statusCode: Int?, message: String?): AuthErrorKind {
+        val text = message.orEmpty().lowercase()
+        return when {
+            text.contains("timed out") || text.contains("timeout") || statusCode == 408 ->
+                AuthErrorKind.TIMEOUT
+            text.contains("email not confirmed") || text.contains("email_not_confirmed") ->
+                AuthErrorKind.EMAIL_NOT_CONFIRMED
+            text.contains("rate limit") || text.contains("too many") || statusCode == 429 ->
+                AuthErrorKind.RATE_LIMITED
+            text.contains("invalid login credentials") ||
+                text.contains("invalid_credentials") ||
+                text.contains("invalid_grant") ||
+                text.contains("invalid password") ||
+                statusCode == 400 || statusCode == 401 ->
+                AuthErrorKind.INVALID_CREDENTIALS
+            text.contains("otp") || text.contains("token has expired") ||
+                text.contains("invalid token") || text.contains("verification code") ->
+                AuthErrorKind.CODE_INVALID
+            text.contains("unable to resolve") || text.contains("failed to connect") ||
+                text.contains("connection") || text.contains("network") ||
+                text.contains("timeout") || text.contains("offline") ->
+                AuthErrorKind.NETWORK
+            text.contains("password should be") || text.contains("password is too short") ->
+                AuthErrorKind.PASSWORD_SHORT
+            else -> AuthErrorKind.GENERIC
+        }
+    }
+
+    /** Full email is not displayed on TV; keep the domain and first character. */
+    fun maskEmail(email: String): String {
+        val clean = email.trim()
+        if (clean.isEmpty()) return ""
+        val at = clean.indexOf('@')
+        if (at <= 0) return "•".repeat(clean.length.coerceAtMost(4))
+        val local = clean.substring(0, at)
+        val domain = clean.substring(at)
+        val first = local.firstOrNull()?.toString().orEmpty()
+        return first + "•••" + domain
+    }
 }

@@ -56,7 +56,7 @@ internal data object SearchRoute
 
 @Serializable
 @SerialName("guide")
-internal data object GuideRoute
+internal data class GuideRoute(val returnRoute: String? = null)
 
 @Serializable
 @SerialName("library")
@@ -405,7 +405,9 @@ internal object NavRoutes {
     fun of(screen: Screen): Any? = when (screen) {
         is Screen.Home -> HomeRoute
         is Screen.Search -> SearchRoute
-        is Screen.Guide -> GuideRoute
+        is Screen.Guide -> GuideRoute(
+            returnRoute = screen.returnTo.takeIf { it != Screen.Home }?.let { returnOf(it) }
+        )
         is Screen.Library -> LibraryRoute
         is Screen.Settings -> SettingsRoute
         is Screen.Remote -> RemoteRoute
@@ -518,7 +520,7 @@ internal object NavRoutes {
     fun screenOfEntry(entry: NavBackStackEntry): Screen = when {
         entry.destination.hasRoute<HomeRoute>() -> Screen.Home
         entry.destination.hasRoute<SearchRoute>() -> Screen.Search
-        entry.destination.hasRoute<GuideRoute>() -> Screen.Guide
+        entry.destination.hasRoute<GuideRoute>() -> screenOf(entry.toRoute<GuideRoute>())
         entry.destination.hasRoute<LibraryRoute>() -> Screen.Library
         entry.destination.hasRoute<SettingsRoute>() -> Screen.Settings
         entry.destination.hasRoute<RemoteRoute>() -> Screen.Remote
@@ -639,7 +641,9 @@ internal object NavRoutes {
     fun screenOf(route: Any): Screen = when (route) {
         is HomeRoute -> Screen.Home
         is SearchRoute -> Screen.Search
-        is GuideRoute -> Screen.Guide
+        is GuideRoute -> Screen.Guide(
+            returnTo = decoded(route.returnRoute) ?: Screen.Home
+        )
         is LibraryRoute -> Screen.Library
         is SettingsRoute -> Screen.Settings
         is RemoteRoute -> Screen.Remote

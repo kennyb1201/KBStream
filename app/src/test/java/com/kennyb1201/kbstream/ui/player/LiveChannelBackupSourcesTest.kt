@@ -81,7 +81,7 @@ class LiveChannelBackupSourcesTest {
     fun `a guide click still launches exactly the channel it was given`() {
         val only = channel("a", "BBC One", "http://playlist.test/bbc")
 
-        val launch = liveChannelScreen(channel = only, epgIconUrl = null, returnTo = Screen.Guide)
+        val launch = liveChannelScreen(channel = only, epgIconUrl = null, returnTo = Screen.Guide())
 
         assertEquals(listOf("http://playlist.test/bbc"), launch.sources.map { it.url })
     }
