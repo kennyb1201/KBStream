@@ -3365,4 +3365,9 @@
     <string name="settings_credit_kitsu">Kitsu — anime lists and progress</string>
     <string name="settings_credit_mal">MyAnimeList — anime lists and progress</string>
     <string name="settings_credit_bingecat">BingeCat — watch history tracking</string>
+    <string name="settings_reveal_parent_pin_body">Enter the parent PIN to show this key. It masks again when you leave the app.</string>
+    <string name="settings_reveal_wrong_pin">Wrong parent PIN.</string>
+    <string name="tracker_disconnect_mal">Disconnects MyAnimeList in KBStream and removes it from your other devices. MyAnimeList has no way to cancel a token, so the grant stays active at MyAnimeList until it expires. To end it now, remove KBStream under Account → Apps on myanimelist.net.</string>
+    <string name="tracker_disconnect_kitsu">Disconnects Kitsu in KBStream and removes it from your other devices. KBStream asks Kitsu to revoke the token too; if that request does not reach Kitsu, the grant stays active there until it expires.</string>
+    <string name="tracker_disconnect_anilist">Disconnects AniList in KBStream and removes it from your other devices. AniList cannot cancel its token, and it stays valid for about a year, so remove KBStream at anilist.co/settings/apps if you want the grant ended now.</string>
 </resources>

@@ -26,6 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -205,7 +208,8 @@ fun SimklConnectScreenMobile(
                             Text(
                                 text = message,
                                 color = KBTextLo,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                             )
                         }
 
@@ -213,7 +217,8 @@ fun SimklConnectScreenMobile(
                             Text(
                                 text = error,
                                 color = KBRust,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                             )
                         }
 
@@ -336,7 +341,9 @@ fun SimklConnectScreenMobile(
                                         ),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(top = 8.dp)
+                                        modifier = Modifier
+                                            .padding(top = 8.dp)
+                                            .semantics { liveRegion = LiveRegionMode.Polite }
                                     )
                                 }
                             }
@@ -346,7 +353,8 @@ fun SimklConnectScreenMobile(
                             Text(
                                 text = message,
                                 color = KBTextLo,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                             )
                         }
 
@@ -354,7 +362,8 @@ fun SimklConnectScreenMobile(
                             Text(
                                 text = error,
                                 color = KBRust,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                             )
                         }
 

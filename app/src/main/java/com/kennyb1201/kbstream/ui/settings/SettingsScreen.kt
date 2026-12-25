@@ -1971,7 +1971,9 @@ fun SettingsScreen(
                 val mdbListFocusRequester = remember { FocusRequester() }
                 KBCard(
                     onClick = { mdbListFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                 ) {
                     Column(
                         modifier = Modifier
@@ -2121,7 +2123,9 @@ fun SettingsScreen(
                                         else -> KBAccent
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 KBButton(
@@ -2169,7 +2173,9 @@ fun SettingsScreen(
                 val omdbFocusRequester = remember { FocusRequester() }
                 KBCard(
                     onClick = { omdbFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                 ) {
                     Column(
                         modifier = Modifier
@@ -2278,7 +2284,9 @@ fun SettingsScreen(
                 val animeSkipFocusRequester = remember { FocusRequester() }
                 KBCard(
                     onClick = { animeSkipFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                 ) {
                     Column(
                         modifier = Modifier
@@ -2395,7 +2403,9 @@ fun SettingsScreen(
                 val theSportsDbFocusRequester = remember { FocusRequester() }
                 KBCard(
                     onClick = { theSportsDbFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                 ) {
                     Column(
                         modifier = Modifier
@@ -2505,7 +2515,9 @@ fun SettingsScreen(
                 val subsFocusRequester = remember { FocusRequester() }
                 KBCard(
                     onClick = { subsFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                 ) {
                     Column(
                         modifier = Modifier
@@ -2640,7 +2652,9 @@ fun SettingsScreen(
                 }
                 KBCard(
                     onClick = { fanartFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                 ) {
                     Column(
                         modifier = Modifier
@@ -2880,6 +2894,7 @@ fun SettingsScreen(
                     onClick = { torboxFocusRequester.requestFocus() },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusProperties { canFocus = false }
                         .searchAnchor(SettingsSearchIndex.entryForLabel("TorBox API Key"))
                 ) {
                     Column(

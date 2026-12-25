@@ -176,7 +176,7 @@ internal fun MalConnectDialog(
                     // endpoint, so the grant outlives the disconnect. Said
                     // BEFORE the press, where it can still change the choice.
                     Text(
-                        text = com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.MAL,
+                        text = stringResource(com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.MAL),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)

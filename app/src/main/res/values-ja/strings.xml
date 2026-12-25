@@ -3136,4 +3136,9 @@
     <string name="settings_credit_kitsu">Kitsu — アニメのリストと進捗</string>
     <string name="settings_credit_mal">MyAnimeList — アニメのリストと進捗</string>
     <string name="settings_credit_bingecat">BingeCat — 視聴履歴の追跡</string>
+    <string name="settings_reveal_parent_pin_body">このキーを表示するには保護者 PIN を入力してください。アプリを離れると再びマスクされます。</string>
+    <string name="settings_reveal_wrong_pin">保護者 PIN が正しくありません。</string>
+    <string name="tracker_disconnect_mal">KBStream で MyAnimeList の接続を解除し、他の端末からも削除します。MyAnimeList にはトークンを無効にする手段がないため、有効期限が切れるまで MyAnimeList 側の権限は有効なままです。すぐに終了するには、myanimelist.net のアカウント → アプリ で KBStream を削除してください。</string>
+    <string name="tracker_disconnect_kitsu">KBStream で Kitsu の接続を解除し、他の端末からも削除します。KBStream は Kitsu にもトークンの取り消しを依頼しますが、その依頼が Kitsu に届かない場合は有効期限が切れるまで Kitsu 側の権限が残ります。</string>
+    <string name="tracker_disconnect_anilist">KBStream で AniList の接続を解除し、他の端末からも削除します。AniList はトークンを無効にできず、約 1 年間有効なため、すぐに終了するには anilist.co/settings/apps で KBStream を削除してください。</string>
 </resources>

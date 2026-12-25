@@ -6259,6 +6259,35 @@ private fun KeyCardMobile(
     // Why the last save was refused, or null. Shown under the buttons.
     var refused by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
+    // Phone key reveal (Trackers H3): parent PIN every time, remask on background.
+    var revealed by remember { mutableStateOf(false) }
+    var revealPrompt by remember { mutableStateOf(false) }
+    var revealPin by remember { mutableStateOf("") }
+    var revealError by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        revealed = false
+        revealPrompt = false
+        revealPin = ""
+        revealError = false
+    }
+    // A profile switch or key sync changes loadedValue; never carry an
+    // unlocked reveal across it.
+    LaunchedEffect(loadedValue) {
+        revealed = false
+        revealPrompt = false
+        revealPin = ""
+        revealError = false
+    }
+    fun toggleReveal() {
+        if (revealed) {
+            revealed = false
+            return
+        }
+        if (!com.kennyb1201.kbstream.data.sync.KidsTimeGuard.hasParentPin()) return
+        revealPin = ""
+        revealError = false
+        revealPrompt = true
+    }
     var verifyResult by remember(loadedValue) {
         mutableStateOf<Pair<String?, String?>?>(
             if (alreadyVerified) TORBOX_VERIFIED_MARKER to null else null
@@ -6277,6 +6306,7 @@ private fun KeyCardMobile(
             return
         }
         refused = null
+        revealed = false
         val changed = value.trim() != stored
         onSave(value.trim())
         value = value.trim()
@@ -6328,15 +6358,82 @@ private fun KeyCardMobile(
                     saved = false
                 },
                 placeholder = placeholder,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (revealed) {
+                    androidx.compose.ui.text.input.VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
                 modifier = Modifier.weight(1f),
+                semanticsLabel = title,
                 onDone = { save() }
             )
             Spacer(modifier = Modifier.padding(start = 8.dp))
             KBPasteChip(onPaste = {
                 value = it.trim()
+                revealed = false
                 save()
             })
+        }
+        if (revealPrompt) {
+            Column(modifier = Modifier.padding(top = 6.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_reveal_parent_pin_body),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                KBTextField(
+                    value = revealPin,
+                    onValueChange = {
+                        revealPin = it
+                        revealError = false
+                    },
+                    placeholder = stringResource(R.string.profile_edit_parent_pin_label),
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onDone = {
+                        if (com.kennyb1201.kbstream.data.sync.KidsTimeGuard
+                                .verifyParentPin(revealPin.trim())
+                        ) {
+                            revealed = true
+                            revealPrompt = false
+                            revealPin = ""
+                        } else {
+                            revealError = true
+                        }
+                    }
+                )
+                if (revealError) {
+                    Text(
+                        text = stringResource(R.string.settings_reveal_wrong_pin),
+                        color = KBDangerHi,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KBButton(
+                        label = stringResource(R.string.simkl_unlock),
+                        onClick = {
+                            if (com.kennyb1201.kbstream.data.sync.KidsTimeGuard
+                                    .verifyParentPin(revealPin.trim())
+                            ) {
+                                revealed = true
+                                revealPrompt = false
+                                revealPin = ""
+                            } else {
+                                revealError = true
+                            }
+                        }
+                    )
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = {
+                            revealPrompt = false
+                            revealPin = ""
+                            revealError = false
+                        }
+                    )
+                }
+            }
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -6351,8 +6448,14 @@ private fun KeyCardMobile(
             KBButton(
                 label = stringResource(R.string.addons_clear),
                 enabled = saved || value.isNotBlank(),
-                onClick = { clear() }
+                onClick = { clear(); revealed = false }
             )
+            if (stored.isNotBlank() || value.isNotBlank()) {
+                KBButton(
+                    label = stringResource(R.string.settings_show),
+                    onClick = { toggleReveal() }
+                )
+            }
             if (saved) {
                 Text(
                     text = stringResource(R.string.public_lists_saved),

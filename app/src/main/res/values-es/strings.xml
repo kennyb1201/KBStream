@@ -3160,4 +3160,9 @@
     <string name="settings_credit_kitsu">Kitsu — listas y progreso de anime</string>
     <string name="settings_credit_mal">MyAnimeList — listas y progreso de anime</string>
     <string name="settings_credit_bingecat">BingeCat — seguimiento del historial de visualización</string>
+    <string name="settings_reveal_parent_pin_body">Introduce el PIN de padres para mostrar esta clave. Se vuelve a ocultar al salir de la app.</string>
+    <string name="settings_reveal_wrong_pin">PIN de padres incorrecto.</string>
+    <string name="tracker_disconnect_mal">Desconecta MyAnimeList en KBStream y lo elimina de tus otros dispositivos. MyAnimeList no permite cancelar un token, así que el acceso sigue activo en MyAnimeList hasta que caduque. Para terminarlo ahora, elimina KBStream en Cuenta → Apps en myanimelist.net.</string>
+    <string name="tracker_disconnect_kitsu">Desconecta Kitsu en KBStream y lo elimina de tus otros dispositivos. KBStream también pide a Kitsu que revoque el token; si esa petición no llega a Kitsu, el acceso sigue activo allí hasta que caduque.</string>
+    <string name="tracker_disconnect_anilist">Desconecta AniList en KBStream y lo elimina de tus otros dispositivos. AniList no puede cancelar su token y este sigue siendo válido alrededor de un año, así que elimina KBStream en anilist.co/settings/apps si quieres terminar el acceso ahora.</string>
 </resources>

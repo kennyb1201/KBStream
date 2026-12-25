@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,13 @@ internal fun KitsuConnectDialog(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val connectFocusRequester = remember { FocusRequester() }
+    // TV landing focus (Trackers G3): D-pad starts on CONNECT, like the TV
+    // AniList dialog; touch leaves focus to the tap.
+    LaunchedEffect(Unit) {
+        if (!phone && state == KitsuConnectionState.Disconnected) {
+            runCatching { connectFocusRequester.requestFocus() }
+        }
+    }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
@@ -166,7 +174,7 @@ internal fun KitsuConnectDialog(
                     // request does not land, the grant outlives the press - and
                     // this is where the viewer reads that, not after.
                     Text(
-                        text = com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.KITSU,
+                        text = stringResource(com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.KITSU),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp)
