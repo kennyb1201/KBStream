@@ -445,6 +445,12 @@ internal fun seasonNegativeStillHeld(stampedAtMs: Long, nowMs: Long): Boolean =
 internal fun seasonPosterMemoKey(id: Int, number: Int, cacheTag: String): String =
     "$id:$number:$cacheTag"
 
+/** Result of the addon catalog browse-language verdict, with its drop count. */
+data class BrowseLanguageFilterResult(
+    val metas: List<com.kennyb1201.kbstream.data.addon.MetaPreview>,
+    val droppedForeign: Int
+)
+
 class TmdbRepository private constructor(context: Context) :
     MemoryPressure.Releasable {
 
@@ -6258,24 +6264,43 @@ class TmdbRepository private constructor(context: Context) :
     ): List<com.kennyb1201.kbstream.data.addon.MetaPreview> {
         if (metas.isEmpty()) return metas
         val language = browseLanguage() ?: return metas
-        return coroutineScope {
-            metas.map { meta ->
-                async {
-                    val isSeries = meta.type.equals("series", ignoreCase = true) ||
-                        meta.type.equals("tv", ignoreCase = true)
-                    val detail = availabilitySemaphore.withPermit {
-                        runCatchingCancellable {
-                            fetchEnrichedMetaCached(
-                                imdbId = meta.id,
-                                type = if (isSeries) "series" else "movie"
-                            )
-                        }.getOrNull()
-                    }
-                    val original = detail?.originalLanguage
-                    if (browseLanguageAllowsOriginal(original, language)) meta else null
+        return filterByBrowseLanguageMetasFor(metas, language)
+    }
+
+    /**
+     * Same verdict as [filterByBrowseLanguageMetas], with the count of titles
+     * the language pass dropped, for the per-rail `droppedForeign=N`
+     * diagnostics (2026-12-25, Batch C).
+     */
+    suspend fun filterByBrowseLanguageMetasWithCount(
+        metas: List<com.kennyb1201.kbstream.data.addon.MetaPreview>
+    ): BrowseLanguageFilterResult {
+        if (metas.isEmpty()) return BrowseLanguageFilterResult(metas, 0)
+        val language = browseLanguage() ?: return BrowseLanguageFilterResult(metas, 0)
+        val kept = filterByBrowseLanguageMetasFor(metas, language)
+        return BrowseLanguageFilterResult(kept, metas.size - kept.size)
+    }
+
+    private suspend fun filterByBrowseLanguageMetasFor(
+        metas: List<com.kennyb1201.kbstream.data.addon.MetaPreview>,
+        language: String
+    ): List<com.kennyb1201.kbstream.data.addon.MetaPreview> = coroutineScope {
+        metas.map { meta ->
+            async {
+                val isSeries = meta.type.equals("series", ignoreCase = true) ||
+                    meta.type.equals("tv", ignoreCase = true)
+                val detail = availabilitySemaphore.withPermit {
+                    runCatchingCancellable {
+                        fetchEnrichedMetaCached(
+                            imdbId = meta.id,
+                            type = if (isSeries) "series" else "movie"
+                        )
+                    }.getOrNull()
                 }
-            }.awaitAll().filterNotNull()
-        }
+                val original = detail?.originalLanguage
+                if (browseLanguageAllowsOriginal(original, language)) meta else null
+            }
+        }.awaitAll().filterNotNull()
     }
 
     /**

@@ -506,6 +506,10 @@ object Diagnostics {
         // until Home has dealt a billboard or a card has taken focus.
         SpotlightDiagTrace.summaries().forEach { report.appendLine(it) }
         SpotlightDiagTrace.lines().forEach { report.appendLine(it) }
+        // Per-surface language verdicts (2026-12-25, Batch C): one `lang.rail:`
+        // line per billboard / addon catalog rail / grid with droppedForeign=N,
+        // and Top Today reported as droppedForeign=exempt (ranking exemption).
+        HomeLanguageTrace.lines().forEach { report.appendLine(it) }
         // What each pinned Library rail's rows CARRIED as art, per load. A
         // Trakt rail drawn title-only is either a read that shipped no poster
         // URL or one that shipped URLs that do not load - and only the rail can

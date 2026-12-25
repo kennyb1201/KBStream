@@ -51,7 +51,8 @@ class AddonCatalogLanguageVerdictContractTest {
             .substringBefore("private suspend fun fetchCatalogThrottled(")
         assertTrue(
             "the verdict pass runs the language filter after ceiling/availability",
-            behind.contains("tmdbRepository.filterByBrowseLanguageMetas(ceilingAndAvailability)")
+            behind.contains("filterByBrowseLanguageMetasWithCount(") &&
+                behind.contains("ceilingAndAvailability")
         )
         assertTrue(
             "language-hidden ids ride the existing hidden set and scope memo",
@@ -72,7 +73,7 @@ class AddonCatalogLanguageVerdictContractTest {
             .substringBefore("fun watchedKey(")
         assertTrue(
             "page 2+ filters through the shared language verdict",
-            paging.contains("tmdbRepository.filterByBrowseLanguageMetas(filteredBase)")
+            paging.contains("filterByBrowseLanguageMetasWithCount(filteredBase)")
         )
         assertTrue(
             "its hides are recorded before the append",
@@ -84,7 +85,7 @@ class AddonCatalogLanguageVerdictContractTest {
             .substringBefore("// ---- Watched state after a page append ----")
         assertTrue(
             "the open catalog grid uses the same verdict",
-            grid.contains("tmdbRepository.filterByBrowseLanguageMetas(filteredBase)")
+            grid.contains("filterByBrowseLanguageMetasWithCount(filteredBase)")
         )
     }
 

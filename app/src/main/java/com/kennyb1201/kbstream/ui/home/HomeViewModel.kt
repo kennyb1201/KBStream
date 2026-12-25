@@ -55,6 +55,7 @@ import com.kennyb1201.kbstream.data.notifications.NewEpisodeRules
 import com.kennyb1201.kbstream.data.player.rerootedEpisodeStreamId
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
+import com.kennyb1201.kbstream.data.reporting.HomeLanguageTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import com.kennyb1201.kbstream.data.reporting.CwComposeTrace
 import com.kennyb1201.kbstream.data.reporting.CwLoadTrace
@@ -3789,6 +3790,7 @@ Log.d(
             val movies = ArrayList<MetaPreview>(BILLBOARD_MAX_PAGES * 2)
             val shows = ArrayList<MetaPreview>(BILLBOARD_MAX_PAGES * 2)
             var walked = 0
+            var droppedForeignTotal = 0
             // Seeded empty: a page 1 that fails leaves the answer empty, and the
             // publish rule below decides whether that is published at all.
             var pages: List<MetaPreview> = emptyList()
@@ -3815,6 +3817,8 @@ Log.d(
                 walked += 1
                 val moviePage = safeSuspend { tmdbRepository.trendingDayPage("movie", walked) }
                 val showPage = safeSuspend { tmdbRepository.trendingDayPage("tv", walked) }
+                droppedForeignTotal += (moviePage?.droppedForeign ?: 0) +
+                    (showPage?.droppedForeign ?: 0)
                 moviePage?.kept
                     ?.map { it.toBillboardPreview("movie") }
                     ?.filterNot { item -> hidden(item) }
@@ -3869,6 +3873,10 @@ Log.d(
                     break
                 }
             }
+            Log.i(
+                "HOME_LANG",
+                HomeLanguageTrace.recordBillboard(droppedForeignTotal, walked)
+            )
             SpotlightDiagTrace.billboardWalkEnded(
                 reason = endReason ?: "cap",
                 pages = walked,
@@ -10767,8 +10775,17 @@ Log.d(
             }
         // Batch B: the open catalog grid uses the same language verdict as its
         // rail, so a foreign title cannot re-enter through it.
-        val filtered =
-            tmdbRepository.filterByBrowseLanguageMetas(filteredBase)
+        val languageResult =
+            tmdbRepository.filterByBrowseLanguageMetasWithCount(filteredBase)
+        val filtered = languageResult.metas
+        Log.i(
+            "HOME_LANG",
+            HomeLanguageTrace.recordAddonGrid(
+                addonName = info.addonName,
+                catalogId = info.catalogId,
+                droppedForeign = languageResult.droppedForeign
+            )
+        )
 
         if (filtered.isNotEmpty()) {
             // The pager holds titles: whether the GRID draws any is then the
@@ -10911,8 +10928,10 @@ Log.d(
                     // Batch B: page 2+ runs the same language verdict as the
                     // first page, and records what it hid so a rebuild cannot
                     // resurrect it.
-                    val filtered =
-                        tmdbRepository.filterByBrowseLanguageMetas(filteredBase)
+                    val languageResult =
+                        tmdbRepository.filterByBrowseLanguageMetasWithCount(filteredBase)
+                    val filtered = languageResult.metas
+                    recordCatalogLanguageDrop(railKey, filteredBase, filtered)
 
                     val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
                     val pageHidden = metas.mapNotNull { it.id }
@@ -21039,7 +21058,16 @@ private suspend fun calculateEpisodesRemaining(
                 // language, so the same behind-row pass resolves it through
                 // the shared detail cache and drops known-foreign titles while
                 // the browse language filter is on. Unresolvable titles stay.
-                tmdbRepository.filterByBrowseLanguageMetas(ceilingAndAvailability)
+                val languageResult =
+                    tmdbRepository.filterByBrowseLanguageMetasWithCount(
+                        ceilingAndAvailability
+                    )
+                recordCatalogLanguageDrop(
+                    railKey,
+                    ceilingAndAvailability,
+                    languageResult.metas
+                )
+                languageResult.metas
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -21113,6 +21141,36 @@ private suspend fun calculateEpisodesRemaining(
         java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
 
     /**
+     * Ids between the language filter specifically, per rail, for the
+     * per-rail `droppedForeign=N` diagnostics (2026-12-25, Batch C). Kept as a
+     * set so repeated passes and page appends do not double-count.
+     */
+    private val catalogLanguageDroppedIds =
+        java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    private fun recordCatalogLanguageDrop(
+        railKey: String,
+        base: List<MetaPreview>,
+        kept: List<MetaPreview>
+    ) {
+        val keptIds = kept.mapTo(mutableSetOf()) { it.id }
+        val droppedNow = base.map { it.id }.filterNot { it in keptIds }
+        if (droppedNow.isNotEmpty()) {
+            catalogLanguageDroppedIds.compute(railKey) { _, existing ->
+                existing.orEmpty() + droppedNow
+            }
+        }
+        val info = railInfo[railKey]
+        val line = HomeLanguageTrace.recordAddonCatalog(
+            addonName = info?.addonName ?: "unknown",
+            catalogId = info?.catalogId ?: railKey,
+            railKey = railKey,
+            droppedForeign = catalogLanguageDroppedIds[railKey].orEmpty().size
+        )
+        Log.i("HOME_LANG", line)
+    }
+
+    /**
      * The id set each rail owed its verdicts for, the last time the pass ran
      * (spec 2026-12-08, F4).
      *
@@ -21145,6 +21203,7 @@ private suspend fun calculateEpisodesRemaining(
         if (catalogVerdictScopeKey.getAndSet(scope) != scope) {
             catalogVerdictAsked.clear()
             catalogHiddenIds.clear()
+            catalogLanguageDroppedIds.clear()
         }
         return scope
     }
@@ -21154,6 +21213,7 @@ private suspend fun calculateEpisodesRemaining(
         catalogVerdictScopeKey.set("")
         catalogVerdictAsked.clear()
         catalogHiddenIds.clear()
+        catalogLanguageDroppedIds.clear()
     }
 
     /** [items] with the verdict pass's hides applied, when it has any for [railKey]. */
@@ -22772,6 +22832,10 @@ private suspend fun calculateEpisodesRemaining(
                                 "HOME_RAILS",
                                 "pinnedTopToday rail=$catalogId feed=" +
                                     "${metas.size} published=${visible.size}"
+                            )
+                            Log.i(
+                                "HOME_LANG",
+                                HomeLanguageTrace.recordTopTodayExempt(catalogId)
                             )
 
                             val displayCatalogName =
