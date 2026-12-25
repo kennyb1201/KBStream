@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.runCatchingCancellable
@@ -39,7 +40,7 @@ class SimklViewModel @Inject constructor(
             isConnected = repository.hasToken(),
             isLegacySession = repository.isLegacySession(),
             linkedElsewhereName = repository.linkOfferName(),
-            statusMessage = if (repository.hasToken()) "Connected to Simkl." else null
+            statusMessage = if (repository.hasToken()) appContext.getString(R.string.simkl_status_connected) else null
         )
     )
     val uiState: StateFlow<SimklUiState> = _uiState.asStateFlow()
@@ -112,7 +113,7 @@ class SimklViewModel @Inject constructor(
                         isConnected = connected,
                         isLegacySession = repository.isLegacySession(),
                         linkedElsewhereName = repository.linkOfferName(),
-                        statusMessage = if (connected) "Connected to Simkl." else null
+                        statusMessage = if (connected) appContext.getString(R.string.simkl_status_connected) else null
                     )
                     if (connected) {
                         loadAccountInfo()
@@ -197,7 +198,7 @@ class SimklViewModel @Inject constructor(
         if (!repository.isConfigured()) {
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
-                errorMessage = NOT_CONFIGURED,
+                errorMessage = appContext.getString(R.string.simkl_error_not_configured),
                 statusMessage = null
             )
             return
@@ -381,7 +382,7 @@ class SimklViewModel @Inject constructor(
                 deviceCode = null,
                 verificationUrl = null,
                 secondsRemaining = null,
-                statusMessage = "Requesting Simkl code…"
+                statusMessage = appContext.getString(R.string.simkl_status_requesting_code)
             )
 
             runCatchingCancellable { repository.startDeviceAuthorization() }
@@ -396,7 +397,7 @@ class SimklViewModel @Inject constructor(
                         expiresIn = authorization.expiresInSeconds,
                         intervalSeconds = authorization.intervalSeconds,
                         secondsRemaining = authorization.expiresInSeconds,
-                        statusMessage = "Enter this code on Simkl to connect.",
+                        statusMessage = appContext.getString(R.string.simkl_status_enter_code),
                         errorMessage = null
                     )
                     codeIssuedAtMs = SystemClock.elapsedRealtime()
@@ -406,7 +407,8 @@ class SimklViewModel @Inject constructor(
                 .onFailure { error ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "Failed to request Simkl code.",
+                        errorMessage = error.message
+                            ?: appContext.getString(R.string.simkl_error_request_code),
                         statusMessage = null
                     )
                 }
@@ -497,12 +499,12 @@ class SimklViewModel @Inject constructor(
                 if (outcome == null) {
                     consecutiveFailures++
                     if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                        fail(UNREACHABLE_MESSAGE)
+                        fail(appContext.getString(R.string.simkl_error_unreachable))
                         return@launch
                     }
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        statusMessage = RETRYING_MESSAGE
+                        statusMessage = appContext.getString(R.string.simkl_status_retrying)
                     )
                     continue
                 }
@@ -519,7 +521,7 @@ class SimklViewModel @Inject constructor(
                     com.kennyb1201.kbstream.data.simkl.SimklAuthV2Rules.Poll.PENDING -> {
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
-                            statusMessage = WAITING_MESSAGE
+                            statusMessage = appContext.getString(R.string.simkl_status_waiting)
                         )
                     }
 
@@ -528,7 +530,7 @@ class SimklViewModel @Inject constructor(
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
                             intervalSeconds = interval,
-                            statusMessage = WAITING_MESSAGE
+                            statusMessage = appContext.getString(R.string.simkl_status_waiting)
                         )
                     }
 
@@ -547,19 +549,19 @@ class SimklViewModel @Inject constructor(
                     com.kennyb1201.kbstream.data.simkl.SimklAuthV2Rules.Poll.FAILED -> {
                         consecutiveFailures++
                         if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                            fail(UNREACHABLE_MESSAGE)
+                            fail(appContext.getString(R.string.simkl_error_unreachable))
                             return@launch
                         }
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
-                            statusMessage = RETRYING_MESSAGE
+                            statusMessage = appContext.getString(R.string.simkl_status_retrying)
                         )
                     }
 
                     // A decline and a bad client id are ANSWERS: retrying them is
                     // spinning, not recovering (F3).
                     else -> {
-                        fail(outcome.message ?: "Simkl could not authorise this app.")
+                        fail(outcome.message ?: appContext.getString(R.string.simkl_error_authorise))
                         return@launch
                     }
                 }
@@ -582,7 +584,7 @@ class SimklViewModel @Inject constructor(
             deviceCode = null,
             verificationUrl = null,
             secondsRemaining = null,
-            statusMessage = "Connected to Simkl.",
+            statusMessage = appContext.getString(R.string.simkl_status_connected),
             errorMessage = null
         )
         loadAccountInfo()
@@ -620,7 +622,7 @@ class SimklViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             isLoading = false,
             errorMessage = null,
-            statusMessage = RETRYING_MESSAGE
+            statusMessage = appContext.getString(R.string.simkl_status_retrying)
         )
         startPolling()
     }
@@ -639,12 +641,12 @@ class SimklViewModel @Inject constructor(
      */
     private fun restartExpiredCode() {
         if (autoCodeRestarts >= MAX_AUTO_CODE_RESTARTS) {
-            fail("That code expired. Tap GENERATE CODE to try again.")
+            fail(appContext.getString(R.string.simkl_error_code_expired))
             return
         }
         autoCodeRestarts++
         _uiState.value = _uiState.value.copy(
-            statusMessage = "That code expired — generating a new one…",
+            statusMessage = appContext.getString(R.string.simkl_status_expired_regenerating),
             errorMessage = null
         )
         beginCodeRequest()
@@ -687,9 +689,9 @@ class SimklViewModel @Inject constructor(
                         isLoadingWatching = false,
                         continueWatching = items,
                         statusMessage = if (items.isEmpty()) {
-                            "Connected to Simkl, but no continue watching items were found."
+                            appContext.getString(R.string.simkl_status_cw_none)
                         } else {
-                            "Loaded ${items.size} continue watching items."
+                            appContext.getString(R.string.simkl_status_cw_loaded, items.size)
                         },
                         errorMessage = null
                     )
@@ -698,7 +700,8 @@ class SimklViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         isLoadingWatching = false,
                         continueWatching = emptyList(),
-                        errorMessage = error.message ?: "Failed to load continue watching."
+                        errorMessage = error.message
+                            ?: appContext.getString(R.string.simkl_error_load_cw)
                     )
                 }
         }
@@ -708,7 +711,7 @@ class SimklViewModel @Inject constructor(
         if (!repository.hasToken()) {
             _uiState.value = _uiState.value.copy(
                 isConnected = false,
-                errorMessage = "Connect to Simkl first.",
+                errorMessage = appContext.getString(R.string.simkl_error_connect_first),
                 statusMessage = null
             )
             return
@@ -721,7 +724,7 @@ class SimklViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isLoadingWatching = true,
                 errorMessage = null,
-                statusMessage = "Refreshing Simkl data…"
+                statusMessage = appContext.getString(R.string.simkl_status_refreshing)
             )
 
             runCatchingCancellable { repository.getContinueWatching(forceRefresh = true) }
@@ -737,9 +740,9 @@ class SimklViewModel @Inject constructor(
                         isLoadingWatching = false,
                         continueWatching = items,
                         statusMessage = if (items.isEmpty()) {
-                            "Simkl refreshed. No continue watching items were found."
+                            appContext.getString(R.string.simkl_status_refreshed_none)
                         } else {
-                            "Simkl refreshed. Loaded ${items.size} continue watching items."
+                            appContext.getString(R.string.simkl_status_refreshed_loaded, items.size)
                         },
                         errorMessage = null
                     )
@@ -747,7 +750,8 @@ class SimklViewModel @Inject constructor(
                 .onFailure { error ->
                     _uiState.value = _uiState.value.copy(
                         isLoadingWatching = false,
-                        errorMessage = error.message ?: "Failed to refresh Simkl.",
+                        errorMessage = error.message
+                            ?: appContext.getString(R.string.simkl_error_refresh),
                         statusMessage = null
                     )
                 }
@@ -810,8 +814,7 @@ class SimklViewModel @Inject constructor(
                     isConnected = true,
                     isLegacySession = repository.isLegacySession(),
                     linkedElsewhereName = repository.linkOfferName(),
-                    errorMessage = "Could not sign out on this device — Simkl is still " +
-                        "connected here. Try again."
+                    errorMessage = appContext.getString(R.string.simkl_error_signout_failed)
                 )
                 cleared.isFailure -> SimklUiState(
                     isConfigured = repository.isConfigured(),
@@ -820,7 +823,7 @@ class SimklViewModel @Inject constructor(
                     // this read answers null here even though the synced link
                     // state still names the account.
                     linkedElsewhereName = repository.linkOfferName(),
-                    errorMessage = "Disconnected, but dropping the Simkl session failed: " +
+                    errorMessage = appContext.getString(R.string.simkl_error_drop_session_prefix) +
                         cleared.exceptionOrNull()?.message
                 )
                 else -> SimklUiState(
@@ -829,7 +832,7 @@ class SimklViewModel @Inject constructor(
                     linkedElsewhereName = repository.linkOfferName(),
                     // Says the quiet part out loud, because the old copy promised
                     // the opposite: nothing local was deleted.
-                    statusMessage = "Disconnected. Your watch history stays on this device."
+                    statusMessage = appContext.getString(R.string.simkl_status_disconnected_local)
                 )
             }
         }
@@ -849,30 +852,7 @@ class SimklViewModel @Inject constructor(
          */
         const val MAX_AUTO_CODE_RESTARTS = 2
 
-        /**
-         * The one answer that means "Simkl replied and there is no token yet".
-         *
-         * It is spelled once because it has exactly one meaning: both the plain
-         * `authorization_pending` answer and `slow_down` (the same answer with a
-         * longer interval) are Simkl telling us it is still waiting on the
-         * viewer, and a second copy of the string is how those two drift apart.
-         */
-        private const val WAITING_MESSAGE = "Waiting for authorization…"
-
-        /** A blip the loop rides out; three in a row become [UNREACHABLE_MESSAGE]. */
-        private const val RETRYING_MESSAGE = "Could not reach Simkl — retrying…"
-
-        /** Terminal, and now literally true: three failed polls in a row. */
-        private const val UNREACHABLE_MESSAGE = "Could not reach Simkl."
-
-        /** What a code request reports in a build with no client id (trackers I2). */
-        const val NOT_CONFIGURED = "This build has no Simkl client id, so Simkl cannot connect."
-
-        /**
-         * A kids profile acting before a parent PIN exists at all - shown for a
-         * link AND for a disconnect (spec 2026-11-16, F3). One sentence, one
-         * destination: the parent sets the PIN where they already set it.
-         */
-        const val PARENT_PIN_MISSING = SimklParentPinCopy.MISSING
+        // Trackers F: user-visible status and error sentences now live in
+        // strings.xml (es/de/ja parity), not as literals in this companion.
     }
 }

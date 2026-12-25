@@ -3201,4 +3201,27 @@
     <string name="trackers_disconnect_body">Esto deja de leer y escribir este rastreador para este perfil. Tu historial local, listas y filas de continuación se quedan en este dispositivo.</string>
     <string name="settings_clear_key_confirm_body">¿Borrar esta clave guardada? Se elimina de este perfil y de tus dispositivos sincronizados. El historial local se conserva.</string>
     <string name="settings_clear_key_confirm_title">¿Borrar esta clave?</string>
+    <string name="simkl_status_connected">Conectado a Simkl.</string>
+    <string name="simkl_status_requesting_code">Solicitando código de Simkl…</string>
+    <string name="simkl_status_enter_code">Introduce este código en Simkl para conectar.</string>
+    <string name="simkl_error_request_code">No se pudo solicitar el código de Simkl.</string>
+    <string name="simkl_error_authorise">Simkl no pudo autorizar esta app.</string>
+    <string name="simkl_status_expired_regenerating">Ese código caducó — generando uno nuevo…</string>
+    <string name="simkl_error_code_expired">Ese código caducó. Pulsa GENERATE CODE para intentarlo de nuevo.</string>
+    <string name="simkl_status_cw_none">Conectado a Simkl, pero no se encontraron elementos de seguir viendo.</string>
+    <string name="simkl_status_cw_loaded">Se cargaron %1$d elementos de seguir viendo.</string>
+    <string name="simkl_error_load_cw">No se pudo cargar seguir viendo.</string>
+    <string name="simkl_error_connect_first">Conéctate a Simkl primero.</string>
+    <string name="simkl_status_refreshing">Actualizando datos de Simkl…</string>
+    <string name="simkl_status_refreshed_none">Simkl actualizado. No se encontraron elementos de seguir viendo.</string>
+    <string name="simkl_status_refreshed_loaded">Simkl actualizado. Se cargaron %1$d elementos de seguir viendo.</string>
+    <string name="simkl_error_refresh">No se pudo actualizar Simkl.</string>
+    <string name="simkl_error_signout_failed">No se pudo cerrar sesión en este dispositivo — Simkl sigue conectado aquí. Inténtalo de nuevo.</string>
+    <string name="simkl_error_drop_session_prefix">Desconectado, pero falló al eliminar la sesión de Simkl: </string>
+    <string name="simkl_status_disconnected_local">Desconectado. Tu historial de visualización se queda en este dispositivo.</string>
+    <string name="simkl_status_waiting">Esperando autorización…</string>
+    <string name="simkl_status_retrying">No se pudo contactar con Simkl — reintentando…</string>
+    <string name="simkl_error_unreachable">No se pudo contactar con Simkl.</string>
+    <string name="simkl_error_not_configured">Esta compilación no tiene un client id de Simkl, así que Simkl no puede conectarse.</string>
+    <string name="simkl_parent_pin_missing">Un padre debe configurar un PIN de padres antes de conectar Simkl en un perfil infantil.</string>
 </resources>

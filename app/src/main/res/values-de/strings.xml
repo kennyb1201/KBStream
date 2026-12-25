@@ -3201,4 +3201,27 @@
     <string name="trackers_disconnect_body">Dies beendet das Lesen und Schreiben dieses Trackers für dieses Profil. Ihr lokaler Wiedergabeverlauf, Ihre Listen und Fortsetzungszeilen bleiben auf diesem Gerät.</string>
     <string name="settings_clear_key_confirm_body">Diesen gespeicherten Schlüssel löschen? Er wird von diesem Profil und Ihren synchronisierten Geräten entfernt. Der lokale Wiedergabeverlauf bleibt.</string>
     <string name="settings_clear_key_confirm_title">Diesen Schlüssel löschen?</string>
+    <string name="simkl_status_connected">Mit Simkl verbunden.</string>
+    <string name="simkl_status_requesting_code">Simkl-Code wird angefordert…</string>
+    <string name="simkl_status_enter_code">Geben Sie diesen Code auf Simkl ein, um sich zu verbinden.</string>
+    <string name="simkl_error_request_code">Simkl-Code konnte nicht angefordert werden.</string>
+    <string name="simkl_error_authorise">Simkl konnte diese App nicht autorisieren.</string>
+    <string name="simkl_status_expired_regenerating">Dieser Code ist abgelaufen — ein neuer wird erzeugt…</string>
+    <string name="simkl_error_code_expired">Dieser Code ist abgelaufen. Tippen Sie auf GENERATE CODE, um es erneut zu versuchen.</string>
+    <string name="simkl_status_cw_none">Mit Simkl verbunden, aber keine Weiterschauen-Einträge gefunden.</string>
+    <string name="simkl_status_cw_loaded">%1$d Weiterschauen-Einträge geladen.</string>
+    <string name="simkl_error_load_cw">Weiterschauen konnte nicht geladen werden.</string>
+    <string name="simkl_error_connect_first">Verbinden Sie sich zuerst mit Simkl.</string>
+    <string name="simkl_status_refreshing">Simkl-Daten werden aktualisiert…</string>
+    <string name="simkl_status_refreshed_none">Simkl aktualisiert. Keine Weiterschauen-Einträge gefunden.</string>
+    <string name="simkl_status_refreshed_loaded">Simkl aktualisiert. %1$d Weiterschauen-Einträge geladen.</string>
+    <string name="simkl_error_refresh">Simkl konnte nicht aktualisiert werden.</string>
+    <string name="simkl_error_signout_failed">Abmelden auf diesem Gerät fehlgeschlagen — Simkl ist hier weiterhin verbunden. Versuchen Sie es erneut.</string>
+    <string name="simkl_error_drop_session_prefix">Getrennt, aber das Entfernen der Simkl-Sitzung ist fehlgeschlagen: </string>
+    <string name="simkl_status_disconnected_local">Getrennt. Ihr Wiedergabeverlauf bleibt auf diesem Gerät.</string>
+    <string name="simkl_status_waiting">Warten auf Autorisierung…</string>
+    <string name="simkl_status_retrying">Simkl war nicht erreichbar — neuer Versuch…</string>
+    <string name="simkl_error_unreachable">Simkl war nicht erreichbar.</string>
+    <string name="simkl_error_not_configured">Dieser Build hat keine Simkl-Client-ID, daher kann Simkl keine Verbindung herstellen.</string>
+    <string name="simkl_parent_pin_missing">Ein Elternteil muss zuerst eine Eltern-PIN festlegen, bevor Simkl in einem Kinderprofil verbunden werden kann.</string>
 </resources>

@@ -42,7 +42,7 @@ class SimklPollResumeContractTest {
         )
         assertTrue(
             "and the screen says it is retrying rather than reporting a failure",
-            failedBranch.contains("statusMessage = RETRYING_MESSAGE")
+            failedBranch.contains("statusMessage = appContext.getString(R.string.simkl_status_retrying)")
         )
         assertTrue(
             "the loop carries on at the CURRENT interval - no backoff was asked " +
@@ -69,8 +69,7 @@ class SimklPollResumeContractTest {
         assertTrue(
             "the terminal message is one spelling, shared by both failure paths, " +
                 "so one of them cannot drift",
-            viewModel.contains("private const val UNREACHABLE_MESSAGE = \"Could not reach Simkl.\"") &&
-                Regex("UNREACHABLE_MESSAGE").findAll(viewModel).count() >= 3
+            Regex("R.string.simkl_error_unreachable").findAll(viewModel).count() >= 2
         )
     }
 

@@ -3177,4 +3177,27 @@
     <string name="trackers_disconnect_body">このプロフィールでこのトラッカーの読み取りと書き込みを停止します。ローカルの視聴履歴、リスト、続きの行はこの端末に残ります。</string>
     <string name="settings_clear_key_confirm_body">保存されたこのキーを消去しますか？このプロフィールと同期端末から削除されます。ローカルの視聴履歴は残ります。</string>
     <string name="settings_clear_key_confirm_title">このキーを消去しますか？</string>
+    <string name="simkl_status_connected">Simkl に接続済み。</string>
+    <string name="simkl_status_requesting_code">Simkl コードを要求中…</string>
+    <string name="simkl_status_enter_code">接続するにはこのコードを Simkl に入力してください。</string>
+    <string name="simkl_error_request_code">Simkl コードを要求できませんでした。</string>
+    <string name="simkl_error_authorise">Simkl がこのアプリを承認できませんでした。</string>
+    <string name="simkl_status_expired_regenerating">このコードは期限切れです — 新しいコードを生成中…</string>
+    <string name="simkl_error_code_expired">このコードは期限切れです。もう一度試すには GENERATE CODE をタップしてください。</string>
+    <string name="simkl_status_cw_none">Simkl に接続済みですが、続きを見る項目が見つかりませんでした。</string>
+    <string name="simkl_status_cw_loaded">続きを見る項目を %1$d 件読み込みました。</string>
+    <string name="simkl_error_load_cw">続きを見るを読み込めませんでした。</string>
+    <string name="simkl_error_connect_first">先に Simkl に接続してください。</string>
+    <string name="simkl_status_refreshing">Simkl データを更新中…</string>
+    <string name="simkl_status_refreshed_none">Simkl を更新しました。続きを見る項目は見つかりませんでした。</string>
+    <string name="simkl_status_refreshed_loaded">Simkl を更新しました。続きを見る項目を %1$d 件読み込みました。</string>
+    <string name="simkl_error_refresh">Simkl を更新できませんでした。</string>
+    <string name="simkl_error_signout_failed">この端末でサインアウトできませんでした — Simkl はここで接続されたままです。もう一度お試しください。</string>
+    <string name="simkl_error_drop_session_prefix">切断しましたが、Simkl セッションの削除に失敗しました: </string>
+    <string name="simkl_status_disconnected_local">切断しました。視聴履歴はこの端末に残ります。</string>
+    <string name="simkl_status_waiting">承認を待っています…</string>
+    <string name="simkl_status_retrying">Simkl に接続できませんでした — 再試行中…</string>
+    <string name="simkl_error_unreachable">Simkl に接続できませんでした。</string>
+    <string name="simkl_error_not_configured">このビルドには Simkl クライアント ID がないため、Simkl に接続できません。</string>
+    <string name="simkl_parent_pin_missing">子どもプロフィールで Simkl に接続するには、保護者が先に保護者 PIN を設定する必要があります。</string>
 </resources>

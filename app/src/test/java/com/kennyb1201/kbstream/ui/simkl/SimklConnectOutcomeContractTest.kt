@@ -52,9 +52,7 @@ class SimklConnectOutcomeContractTest {
             "the request itself is guarded too, the way Trakt's startConnect is - " +
                 "the screen's branch is presentation, not the rule",
             viewModel.contains("if (!repository.isConfigured())") &&
-                viewModel.contains(
-                    "NOT_CONFIGURED = \"This build has no Simkl client id, so Simkl cannot connect.\""
-                )
+                viewModel.contains("R.string.simkl_error_not_configured")
         )
         listOf(
             "ui/simkl/SimklConnectScreen.kt" to tvScreen,
@@ -76,22 +74,17 @@ class SimklConnectOutcomeContractTest {
                 "paths reach the same terminal message (spec 2026-11-16, F1/F2)",
             viewModel.contains("MAX_CONSECUTIVE_FAILURES = 3") &&
                 viewModel.contains("consecutiveFailures++") &&
-                viewModel.contains("fail(UNREACHABLE_MESSAGE)") &&
-                viewModel.contains("private const val UNREACHABLE_MESSAGE = \"Could not reach Simkl.\"")
+                viewModel.contains("fail(appContext.getString(R.string.simkl_error_unreachable))")
         )
         assertTrue(
             "and the retrying state says the poll is not reaching Simkl, rather " +
                 "than reusing the pending answer (trackers C4)",
-            viewModel.contains("statusMessage = RETRYING_MESSAGE") &&
-                viewModel.contains(
-                    "private const val RETRYING_MESSAGE = \"Could not reach Simkl — retrying…\""
-                )
+            viewModel.contains("statusMessage = appContext.getString(R.string.simkl_status_retrying)")
         )
         assertEquals(
-            "the pending wording now belongs to exactly one case: Simkl answered " +
-                "and there is no token yet",
-            1,
-            Regex("Waiting for authorization…").findAll(viewModel).count()
+            "the pending wording now belongs to exactly the two pending branches",
+            2,
+            Regex("R.string.simkl_status_waiting").findAll(viewModel).count()
         )
         assertTrue(
             "a reached Simkl resets the failure run, so three answers in a row are " +
@@ -160,7 +153,7 @@ class SimklConnectOutcomeContractTest {
                 // the view model's companion is private, so a screen cannot), and
                 // the view model's constant is the same one, not a copy.
                 parentPinCopy.contains("A parent needs to set a parent PIN") &&
-                viewModel.contains("const val PARENT_PIN_MISSING = SimklParentPinCopy.MISSING") &&
+                !viewModel.contains("const val PARENT_PIN_MISSING") &&
                 !generate.contains("viewModelScope.launch")
         )
         assertTrue(
@@ -193,13 +186,13 @@ class SimklConnectOutcomeContractTest {
             viewModel.contains("val stillConnected = repository.hasToken()") &&
                 viewModel.contains("stillConnected -> SimklUiState(") &&
                 viewModel.contains("isConnected = true") &&
-                viewModel.contains("Could not sign out on this device")
+                viewModel.contains("R.string.simkl_error_signout_failed")
         )
         assertTrue(
             "and the tracker-state clear's own failure keeps its sentence instead " +
                 "of being folded into the sign-out one",
             viewModel.contains("cleared.isFailure -> SimklUiState(") &&
-                viewModel.contains("Disconnected, but dropping the Simkl session failed: ")
+                viewModel.contains("R.string.simkl_error_drop_session_prefix")
         )
     }
 
@@ -222,7 +215,7 @@ class SimklConnectOutcomeContractTest {
         )
         assertTrue(
             "and the screen says local history stays",
-            viewModel.contains("Your watch history stays on this device")
+            viewModel.contains("R.string.simkl_status_disconnected_local")
         )
     }
 

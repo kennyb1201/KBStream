@@ -3406,4 +3406,27 @@
     <string name="trackers_disconnect_body">This stops reading and writing this tracker for this profile. Your local watch history, lists and resume rows stay on this device.</string>
     <string name="settings_clear_key_confirm_body">Clear this saved key? It is removed from this profile and your synced devices. Local watch history stays.</string>
     <string name="settings_clear_key_confirm_title">Clear this key?</string>
+    <string name="simkl_status_connected">Connected to Simkl.</string>
+    <string name="simkl_status_requesting_code">Requesting Simkl code…</string>
+    <string name="simkl_status_enter_code">Enter this code on Simkl to connect.</string>
+    <string name="simkl_error_request_code">Failed to request Simkl code.</string>
+    <string name="simkl_error_authorise">Simkl could not authorise this app.</string>
+    <string name="simkl_status_expired_regenerating">That code expired — generating a new one…</string>
+    <string name="simkl_error_code_expired">That code expired. Tap GENERATE CODE to try again.</string>
+    <string name="simkl_status_cw_none">Connected to Simkl, but no continue watching items were found.</string>
+    <string name="simkl_status_cw_loaded">Loaded %1$d continue watching items.</string>
+    <string name="simkl_error_load_cw">Failed to load continue watching.</string>
+    <string name="simkl_error_connect_first">Connect to Simkl first.</string>
+    <string name="simkl_status_refreshing">Refreshing Simkl data…</string>
+    <string name="simkl_status_refreshed_none">Simkl refreshed. No continue watching items were found.</string>
+    <string name="simkl_status_refreshed_loaded">Simkl refreshed. Loaded %1$d continue watching items.</string>
+    <string name="simkl_error_refresh">Failed to refresh Simkl.</string>
+    <string name="simkl_error_signout_failed">Could not sign out on this device — Simkl is still connected here. Try again.</string>
+    <string name="simkl_error_drop_session_prefix">Disconnected, but dropping the Simkl session failed: </string>
+    <string name="simkl_status_disconnected_local">Disconnected. Your watch history stays on this device.</string>
+    <string name="simkl_status_waiting">Waiting for authorization…</string>
+    <string name="simkl_status_retrying">Could not reach Simkl — retrying…</string>
+    <string name="simkl_error_unreachable">Could not reach Simkl.</string>
+    <string name="simkl_error_not_configured">This build has no Simkl client id, so Simkl cannot connect.</string>
+    <string name="simkl_parent_pin_missing">A parent needs to set a parent PIN before Simkl can be connected on a kids profile.</string>
 </resources>
