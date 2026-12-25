@@ -3224,4 +3224,24 @@
     <string name="simkl_error_unreachable">No se pudo contactar con Simkl.</string>
     <string name="simkl_error_not_configured">Esta compilación no tiene un client id de Simkl, así que Simkl no puede conectarse.</string>
     <string name="simkl_parent_pin_missing">Un padre debe configurar un PIN de padres antes de conectar Simkl en un perfil infantil.</string>
+    <string name="bingecat_import_already">Ya está en tus listas</string>
+    <string name="bingecat_error_list_gone">BingeCat ya no tiene esta lista</string>
+    <string name="bingecat_error_reconnect_import">Reconecta BingeCat para importar listas</string>
+    <string name="bingecat_error_connect_import">Conecta BingeCat y elige un perfil primero</string>
+    <string name="bingecat_import_started">Importación iniciada - aparecerá en tus listas de BingeCat</string>
+    <string name="bingecat_import_partial">Importado, pero BingeCat aplicó solo parte de la lista</string>
+    <string name="bingecat_import_done">Importado en tus listas de BingeCat</string>
+    <string name="simkl_disconnect_title_phone">¿Desconectar?</string>
+    <string name="simkl_disconnect_title_tv">¿Desconectar de Simkl?</string>
+    <string name="simkl_disconnect_body_current">Esto desvincula tu cuenta de Simkl en este dispositivo. Tu historial de visualización, posiciones de reanudación y Seguir viendo se quedan aquí. La app pide a Simkl que termine su propio acceso al salir; si esa petición falla, elimina la app en simkl.com. Este dispositivo cierra sesión igualmente.</string>
+    <string name="simkl_disconnect_body_legacy">Esto desvincula tu cuenta de Simkl en este dispositivo. Tu historial de visualización, posiciones de reanudación y Seguir viendo se quedan aquí. Este dispositivo inició sesión con el inicio de sesión antiguo de Simkl, que la app no puede revocar — elimínalo en simkl.com.</string>
+    <string name="simkl_link_offer_line">Vinculado como %1$s en otro dispositivo</string>
+    <string name="simkl_link_offer_action">CONECTAR ESTE DISPOSITIVO</string>
+    <string name="simkl_link_offer_explanation">Los inicios de sesión de Simkl se quedan en el dispositivo donde se hicieron, así que este dispositivo necesita su propio código. Tu otro dispositivo sigue con la sesión iniciada.</string>
+    <string name="anime_row_not_configured">%1$s — no configurado</string>
+    <string name="anime_anilist_row_not_configured">Esta compilación no tiene app id de AniList, así que conectar no está disponible aquí. La lectura de perfil público sigue funcionando: introduce tu usuario de AniList para leer una lista pública de anime.</string>
+    <string name="anime_anilist_row_connected">Conectado lee tu lista, incluidas las privadas, escribe progreso y valoraciones, y alimenta Seguir viendo, Calendario y Biblioteca. Ábrelo para desconectar o para leer un perfil público.</string>
+    <string name="anime_kitsu_row_connected">Conectado lee tu biblioteca, incluidas las privadas, escribe progreso y valoraciones, y alimenta Seguir viendo, Calendario y Biblioteca. Ábrelo para desconectar o para leer un perfil público.</string>
+    <string name="anime_row_public_empty">No conectado. Introduce tu usuario de %1$s para leer solo una lista pública de anime: los animes en curso entran en Seguir viendo y los terminados en Próximamente. Conecta para leer tu lista incluidas las privadas, escribir progreso y valoraciones, y usarla en Calendario y Biblioteca.</string>
+    <string name="anime_row_public_reading">Leyendo la lista pública de anime de \'%1$s\'. Los animes en curso entran en Seguir viendo y los terminados en Próximamente. Un perfil privado necesita la cuenta conectada; conecta para leerlo y escribir progreso. CLEAR para desconectar.</string>
 </resources>

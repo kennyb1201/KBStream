@@ -3224,4 +3224,24 @@
     <string name="simkl_error_unreachable">Simkl war nicht erreichbar.</string>
     <string name="simkl_error_not_configured">Dieser Build hat keine Simkl-Client-ID, daher kann Simkl keine Verbindung herstellen.</string>
     <string name="simkl_parent_pin_missing">Ein Elternteil muss zuerst eine Eltern-PIN festlegen, bevor Simkl in einem Kinderprofil verbunden werden kann.</string>
+    <string name="bingecat_import_already">Bereits in Ihren Listen</string>
+    <string name="bingecat_error_list_gone">BingeCat hat diese Liste nicht mehr</string>
+    <string name="bingecat_error_reconnect_import">BingeCat erneut verbinden, um Listen zu importieren</string>
+    <string name="bingecat_error_connect_import">BingeCat verbinden und zuerst ein Profil auswählen</string>
+    <string name="bingecat_import_started">Import gestartet - er erscheint in Ihren BingeCat-Listen</string>
+    <string name="bingecat_import_partial">Importiert, aber BingeCat hat nur einen Teil der Liste übernommen</string>
+    <string name="bingecat_import_done">In Ihre BingeCat-Listen importiert</string>
+    <string name="simkl_disconnect_title_phone">Trennen?</string>
+    <string name="simkl_disconnect_title_tv">Von Simkl trennen?</string>
+    <string name="simkl_disconnect_body_current">Dies trennt Ihr Simkl-Konto auf diesem Gerät. Ihr Wiedergabeverlauf, Ihre Fortsetzungspositionen und Weiterschauen bleiben hier. Die App bittet Simkl, den eigenen Zugriff beim Verlassen zu beenden; falls diese Anfrage scheitert, entfernen Sie die App unter simkl.com. Dieses Gerät wird in jedem Fall abgemeldet.</string>
+    <string name="simkl_disconnect_body_legacy">Dies trennt Ihr Simkl-Konto auf diesem Gerät. Ihr Wiedergabeverlauf, Ihre Fortsetzungspositionen und Weiterschauen bleiben hier. Dieses Gerät hat sich mit der alten Simkl-Anmeldung angemeldet, die die App nicht widerrufen kann — entfernen Sie sie unter simkl.com.</string>
+    <string name="simkl_link_offer_line">Verbunden als %1$s auf einem anderen Gerät</string>
+    <string name="simkl_link_offer_action">DIESES GERÄT VERBINDEN</string>
+    <string name="simkl_link_offer_explanation">Simkl-Anmeldungen bleiben auf dem Gerät, auf dem sie vorgenommen wurden. Dieses Gerät braucht daher einen eigenen Code. Ihr anderes Gerät bleibt angemeldet.</string>
+    <string name="anime_row_not_configured">%1$s — nicht konfiguriert</string>
+    <string name="anime_anilist_row_not_configured">Dieser Build hat keine AniList-App-ID, daher ist das Verbinden hier nicht verfügbar. Das Lesen öffentlicher Profile funktioniert weiterhin: Geben Sie Ihren AniList-Benutzernamen ein, um eine öffentliche Anime-Liste zu lesen.</string>
+    <string name="anime_anilist_row_connected">Verbunden liest Ihre Liste einschließlich privater Einträge, schreibt Fortschritt und Bewertungen und speist Weiterschauen, Kalender und Bibliothek. Öffnen Sie die Seite zum Trennen oder zum Lesen eines öffentlichen Profils.</string>
+    <string name="anime_kitsu_row_connected">Verbunden liest Ihre Bibliothek einschließlich privater Einträge, schreibt Fortschritt und Bewertungen und speist Weiterschauen, Kalender und Bibliothek. Öffnen Sie die Seite zum Trennen oder zum Lesen eines öffentlichen Profils.</string>
+    <string name="anime_row_public_empty">Nicht verbunden. Geben Sie Ihren %1$s-Benutzernamen ein, um nur eine öffentliche Anime-Liste zu lesen: laufende Animes erscheinen in Weiterschauen, abgeschlossene in Demnächst. Verbinden Sie sich, um Ihre Liste einschließlich privater Einträge zu lesen, Fortschritt und Bewertungen zu schreiben und sie in Kalender und Bibliothek zu nutzen.</string>
+    <string name="anime_row_public_reading">Die öffentliche Anime-Liste von \'%1$s\' wird gelesen. Laufende Animes erscheinen in Weiterschauen, abgeschlossene in Demnächst. Ein privates Profil braucht das verbundene Konto; verbinden Sie sich, um es zu lesen und Fortschritt zu schreiben. CLEAR zum Trennen.</string>
 </resources>

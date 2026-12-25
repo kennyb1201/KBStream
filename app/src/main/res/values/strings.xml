@@ -3429,4 +3429,24 @@
     <string name="simkl_error_unreachable">Could not reach Simkl.</string>
     <string name="simkl_error_not_configured">This build has no Simkl client id, so Simkl cannot connect.</string>
     <string name="simkl_parent_pin_missing">A parent needs to set a parent PIN before Simkl can be connected on a kids profile.</string>
+    <string name="bingecat_import_already">Already in your lists</string>
+    <string name="bingecat_error_list_gone">BingeCat no longer has this list</string>
+    <string name="bingecat_error_reconnect_import">Reconnect BingeCat to import lists</string>
+    <string name="bingecat_error_connect_import">Connect BingeCat and pick a profile first</string>
+    <string name="bingecat_import_started">Import started - it will appear in your BingeCat lists</string>
+    <string name="bingecat_import_partial">Imported, but BingeCat applied only part of the list</string>
+    <string name="bingecat_import_done">Imported into your BingeCat lists</string>
+    <string name="simkl_disconnect_title_phone">Disconnect?</string>
+    <string name="simkl_disconnect_title_tv">Disconnect from Simkl?</string>
+    <string name="simkl_disconnect_body_current">This unlinks your Simkl account on this device. Your watch history, resume positions and Continue Watching stay here. The app asks Simkl to end its own access on the way out; if that request fails, remove the app at simkl.com. This device is signed out either way.</string>
+    <string name="simkl_disconnect_body_legacy">This unlinks your Simkl account on this device. Your watch history, resume positions and Continue Watching stay here. This device signed in with the old Simkl sign-in, which the app cannot revoke — remove it at simkl.com.</string>
+    <string name="simkl_link_offer_line">Linked as %1$s on another device</string>
+    <string name="simkl_link_offer_action">CONNECT THIS DEVICE</string>
+    <string name="simkl_link_offer_explanation">Simkl sign-ins stay on the device they were made on, so this device needs its own code. Your other device stays signed in.</string>
+    <string name="anime_row_not_configured">%1$s — not configured</string>
+    <string name="anime_anilist_row_not_configured">This build has no AniList app id, so connecting is unavailable here. The public-profile read still works: enter your AniList username to read a public anime list.</string>
+    <string name="anime_anilist_row_connected">Connected reads your list including private, writes progress and ratings, and feeds Continue Watching, Calendar and Library. Open to disconnect, or to read a public profile instead.</string>
+    <string name="anime_kitsu_row_connected">Connected reads your library including private, writes progress and ratings, and feeds Continue Watching, Calendar and Library. Open to disconnect, or to read a public profile instead.</string>
+    <string name="anime_row_public_empty">Not connected. Enter your %1$s username to read a public anime list only: in-progress anime join Continue Watching and finished ones feed Upcoming. Connect to read your list including private, write progress and ratings, and use it in Calendar and Library.</string>
+    <string name="anime_row_public_reading">Reading the public anime list of \'%1$s\'. In-progress anime join Continue Watching and finished ones feed Upcoming. A private profile needs the connected account; connect to read it and write progress. CLEAR to disconnect.</string>
 </resources>

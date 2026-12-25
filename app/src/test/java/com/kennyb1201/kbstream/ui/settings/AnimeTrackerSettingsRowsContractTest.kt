@@ -141,8 +141,8 @@ class AnimeTrackerSettingsRowsContractTest {
         }
         assertTrue(
             "AniList's row follows the same not-configured rule as MAL's",
-            shared.contains("AniListConnectionState.NotConfigured -> \"AniList — not configured\"") &&
-                shared.contains("This build has no AniList app id")
+            shared.contains("stringResource(R.string.anime_row_not_configured, \"AniList\")") &&
+                shared.contains("R.string.anime_anilist_row_not_configured")
         )
         assertTrue(
             "and both surfaces' rows keep the public-username read beside the connects",

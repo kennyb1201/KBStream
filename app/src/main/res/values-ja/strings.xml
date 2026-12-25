@@ -3200,4 +3200,24 @@
     <string name="simkl_error_unreachable">Simkl に接続できませんでした。</string>
     <string name="simkl_error_not_configured">このビルドには Simkl クライアント ID がないため、Simkl に接続できません。</string>
     <string name="simkl_parent_pin_missing">子どもプロフィールで Simkl に接続するには、保護者が先に保護者 PIN を設定する必要があります。</string>
+    <string name="bingecat_import_already">すでにリストに入っています</string>
+    <string name="bingecat_error_list_gone">BingeCat にはもうこのリストがありません</string>
+    <string name="bingecat_error_reconnect_import">リストをインポートするには BingeCat を再接続してください</string>
+    <string name="bingecat_error_connect_import">BingeCat に接続し、先にプロフィールを選んでください</string>
+    <string name="bingecat_import_started">インポートを開始しました - BingeCat のリストに表示されます</string>
+    <string name="bingecat_import_partial">インポートしましたが、BingeCat はリストの一部のみを反映しました</string>
+    <string name="bingecat_import_done">BingeCat のリストにインポートしました</string>
+    <string name="simkl_disconnect_title_phone">切断しますか？</string>
+    <string name="simkl_disconnect_title_tv">Simkl から切断しますか？</string>
+    <string name="simkl_disconnect_body_current">この端末で Simkl アカウントのリンクを解除します。視聴履歴、再生位置、続きを見るはここに残ります。アプリは終了時に Simkl へ独自のアクセス終了を依頼します。その依頼が失敗した場合は simkl.com でアプリを削除してください。いずれの場合もこの端末はサインアウトされます。</string>
+    <string name="simkl_disconnect_body_legacy">この端末で Simkl アカウントのリンクを解除します。視聴履歴、再生位置、続きを見るはここに残ります。この端末はアプリが取り消せない旧 Simkl サインインでログインしていたため、simkl.com でアプリを削除してください。</string>
+    <string name="simkl_link_offer_line">別の端末で %1$s としてリンク済み</string>
+    <string name="simkl_link_offer_action">この端末を接続</string>
+    <string name="simkl_link_offer_explanation">Simkl のサインインは行った端末に残るため、この端末には独自のコードが必要です。もう一方の端末はサインインしたままです。</string>
+    <string name="anime_row_not_configured">%1$s — 未設定</string>
+    <string name="anime_anilist_row_not_configured">このビルドには AniList アプリ ID がないため、ここでは接続できません。公開プロフィールの読み取りは引き続き利用できます。AniList ユーザー名を入力すると公開アニメリストを読めます。</string>
+    <string name="anime_anilist_row_connected">接続済みでは、非公開を含むリストの読み取り、進捗と評価の書き込み、続きを見る・カレンダー・ライブラリへの反映ができます。開くと切断、または公開プロフィールの読み取りができます。</string>
+    <string name="anime_kitsu_row_connected">接続済みでは、非公開を含むライブラリの読み取り、進捗と評価の書き込み、続きを見る・カレンダー・ライブラリへの反映ができます。開くと切断、または公開プロフィールの読み取りができます。</string>
+    <string name="anime_row_public_empty">未接続です。%1$s ユーザー名を入力すると公開アニメリストのみ読めます。進行中のアニメは続きを見るへ、完了したものは近日公開へ入ります。接続すると、非公開を含むリストの読み取り、進捗と評価の書き込み、カレンダーとライブラリでの利用ができます。</string>
+    <string name="anime_row_public_reading">\'%1$s\' の公開アニメリストを読んでいます。進行中のアニメは続きを見るへ、完了したものは近日公開へ入ります。非公開プロフィールには接続アカウントが必要です。接続すると読み取りと進捗の書き込みができます。切断するには CLEAR。</string>
 </resources>

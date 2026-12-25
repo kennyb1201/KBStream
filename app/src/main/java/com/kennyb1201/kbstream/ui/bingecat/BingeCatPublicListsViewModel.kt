@@ -567,12 +567,16 @@ class BingeCatPublicListsViewModel @Inject constructor(
 
                     BingeCatImportFeedback.AlreadyImported -> setPhase(
                         card.importId,
-                        BingeCatImportPhase.Done("Already in your lists")
+                        BingeCatImportPhase.Done(
+                            getApplication<Application>().getString(R.string.bingecat_import_already)
+                        )
                     )
 
                     BingeCatImportFeedback.NotFound -> setPhase(
                         card.importId,
-                        BingeCatImportPhase.Failed("BingeCat no longer has this list")
+                        BingeCatImportPhase.Failed(
+                            getApplication<Application>().getString(R.string.bingecat_error_list_gone)
+                        )
                     )
 
                     is BingeCatImportFeedback.NotImportable -> setPhase(
@@ -584,7 +588,9 @@ class BingeCatPublicListsViewModel @Inject constructor(
                 BingeCatImportAttempt.NeedsReapproval -> {
                     setPhase(
                         card.importId,
-                        BingeCatImportPhase.Failed("Reconnect BingeCat to import lists")
+                        BingeCatImportPhase.Failed(
+                            getApplication<Application>().getString(R.string.bingecat_error_reconnect_import)
+                        )
                     )
                     _uiState.value = _uiState.value.copy(gate = BingeCatGate.NEEDS_REAPPROVAL)
                 }
@@ -592,7 +598,9 @@ class BingeCatPublicListsViewModel @Inject constructor(
                 BingeCatImportAttempt.NotReady -> {
                     setPhase(
                         card.importId,
-                        BingeCatImportPhase.Failed("Connect BingeCat and pick a profile first")
+                        BingeCatImportPhase.Failed(
+                            getApplication<Application>().getString(R.string.bingecat_error_connect_import)
+                        )
                     )
                     _uiState.value = _uiState.value.copy(gate = BingeCatGate.NEEDS_MAPPING)
                 }
@@ -628,7 +636,9 @@ class BingeCatPublicListsViewModel @Inject constructor(
                 // and the profile's list read (not this card) is what shows it.
                 setPhase(
                     card.importId,
-                    BingeCatImportPhase.Done("Import started - it will appear in your BingeCat lists")
+                    BingeCatImportPhase.Done(
+                        getApplication<Application>().getString(R.string.bingecat_import_started)
+                    )
                 )
                 return@launch
             }
@@ -652,11 +662,15 @@ class BingeCatPublicListsViewModel @Inject constructor(
                                     BingeCatImportPhase.Done(
                                         outcome.detail?.let {
                                             BingeCatPublicListRules.jobFailureReason(it)
-                                        } ?: "Imported, but BingeCat applied only part of the list",
+                                        } ?: getApplication<Application>().getString(
+                                            R.string.bingecat_import_partial
+                                        ),
                                         partial = true
                                     )
                                 } else {
-                                    BingeCatImportPhase.Done("Imported into your BingeCat lists")
+                                    BingeCatImportPhase.Done(
+                                        getApplication<Application>().getString(R.string.bingecat_import_done)
+                                    )
                                 }
                             )
                             return@launch
@@ -674,7 +688,9 @@ class BingeCatPublicListsViewModel @Inject constructor(
                         if (poll.reason == "401" || poll.reason == "403-scope") {
                             setPhase(
                                 card.importId,
-                                BingeCatImportPhase.Failed("Reconnect BingeCat to import lists")
+                                BingeCatImportPhase.Failed(
+                                    getApplication<Application>().getString(R.string.bingecat_error_reconnect_import)
+                                )
                             )
                             return@launch
                         }

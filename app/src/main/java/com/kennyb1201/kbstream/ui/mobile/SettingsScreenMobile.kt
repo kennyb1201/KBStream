@@ -1351,8 +1351,10 @@ private fun IntegrationsPaneMobile(
                 simklLegacy ->
                     stringResource(R.string.settings_reconnect_to_keep_simkl_syncing_after_the)
                 simklLinkedElsewhere != null ->
-                    com.kennyb1201.kbstream.ui.simkl.SimklLinkOfferCopy
-                        .line(simklLinkedElsewhere)
+                    stringResource(
+                        com.kennyb1201.kbstream.ui.simkl.SimklLinkOfferCopy.LINE,
+                        simklLinkedElsewhere
+                    )
                 else -> stringResource(R.string.settings_connect_simkl_scrobbling)
             },
             onClick = onOpenSimkl

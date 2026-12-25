@@ -1,7 +1,7 @@
 package com.kennyb1201.kbstream.data.simkl
 
 import com.kennyb1201.kbstream.data.sync.SimklAuthRules
-import com.kennyb1201.kbstream.ui.simkl.SimklLinkOfferCopy
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -164,24 +164,40 @@ class SimklLinkOfferCopyTest {
     fun `the offer names the account and the fact that it is another device`() {
         assertEquals(
             "Linked as Kenneth Bailey on another device",
-            SimklLinkOfferCopy.line("Kenneth Bailey")
+            string("simkl_link_offer_line").replace("%1\$s", "Kenneth Bailey")
         )
     }
 
     @Test
     fun `the action is the existing device flow, not a second sign-in`() {
-        assertEquals("CONNECT THIS DEVICE", SimklLinkOfferCopy.ACTION)
+        assertEquals("CONNECT THIS DEVICE", string("simkl_link_offer_action"))
         // The explanation has to carry the per-device half: the viewer just
         // linked on their phone and will reasonably expect this device to be
         // signed in. That is the one thing they cannot guess.
-        assertNotNull(SimklLinkOfferCopy.EXPLANATION)
-        assertTrue(
-            SimklLinkOfferCopy.EXPLANATION,
-            SimklLinkOfferCopy.EXPLANATION.contains("own code")
-        )
-        assertTrue(
-            SimklLinkOfferCopy.EXPLANATION,
-            SimklLinkOfferCopy.EXPLANATION.contains("stays signed in")
-        )
+        val explanation = string("simkl_link_offer_explanation")
+        assertNotNull(explanation)
+        assertTrue(explanation, explanation.contains("own code"))
+        assertTrue(explanation, explanation.contains("stays signed in"))
+    }
+
+    private fun string(key: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/res/values/strings.xml")
+                if (candidate.isFile) {
+                    val xml = candidate.readText()
+                    val match = Regex(
+                        "<string name=\"${Regex.escape(key)}\">(.*?)</string>",
+                        RegexOption.DOT_MATCHES_ALL
+                    ).find(xml) ?: throw AssertionError("string resource missing: $key")
+                    return match.groupValues[1]
+                        .replace("\\'", "'")
+                        .replace("\\\"", "\"")
+                }
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("values/strings.xml not found")
     }
 }

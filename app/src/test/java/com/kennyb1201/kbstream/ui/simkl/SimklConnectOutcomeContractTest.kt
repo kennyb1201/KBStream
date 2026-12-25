@@ -152,7 +152,7 @@ class SimklConnectOutcomeContractTest {
                 // The sentence lives where both screens can read it (2026-11-17:
                 // the view model's companion is private, so a screen cannot), and
                 // the view model's constant is the same one, not a copy.
-                parentPinCopy.contains("A parent needs to set a parent PIN") &&
+                parentPinCopy.contains("R.string.simkl_parent_pin_missing") &&
                 !viewModel.contains("const val PARENT_PIN_MISSING") &&
                 !generate.contains("viewModelScope.launch")
         )
@@ -227,14 +227,12 @@ class SimklConnectOutcomeContractTest {
         // otherwise. Trackers C3 is about telling the viewer where the grant is
         // removed, and the V2 half of it is "the app does it".
         assertTrue(
-            "the V1 sentence still names simkl.com and the missing revoke",
-            disconnectCopy.contains("simkl.com") &&
-                disconnectCopy.contains("cannot revoke") &&
-                disconnectCopy.contains("old Simkl sign-in")
+            "the V1 sentence lives in the legacy string resource",
+            disconnectCopy.contains("R.string.simkl_disconnect_body_legacy")
         )
         assertTrue(
-            "the V2 sentence says the app ends its own access instead",
-            disconnectCopy.contains("ends its own access")
+            "the V2 sentence lives in the current string resource",
+            disconnectCopy.contains("R.string.simkl_disconnect_body_current")
         )
         listOf(
             "ui/simkl/SimklConnectScreen.kt" to tvScreen,
@@ -242,8 +240,10 @@ class SimklConnectOutcomeContractTest {
         ).forEach { (path, screen) ->
             assertTrue(
                 "$path must state the session-aware body rather than its own paragraph",
-                screen.contains("SimklDisconnectCopy.body(isLegacySession)") ||
-                    screen.contains("SimklDisconnectCopy.body(uiState.isLegacySession)")
+                screen.contains("stringResource(SimklDisconnectCopy.bodyRes(isLegacySession))") ||
+                    screen.contains("stringResource(SimklDisconnectCopy.bodyRes(uiState.isLegacySession))") ||
+                    screen.contains("stringResource(SimklDisconnectCopy.bodyRes") &&
+                    screen.contains("isLegacySession")
             )
             assertFalse(
                 "$path must not keep a second copy of the old fixed sentence",

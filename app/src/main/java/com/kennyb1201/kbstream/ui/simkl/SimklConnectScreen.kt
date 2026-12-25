@@ -283,8 +283,8 @@ fun SimklConnectScreen(
                     // that acts on it - the offer is a line on a screen the
                     // viewer opened, never a popup, and nothing starts by itself.
                     uiState.linkedElsewhereName?.let { name ->
-                        SimklStatusLine(SimklLinkOfferCopy.line(name))
-                        SimklStatusLine(SimklLinkOfferCopy.EXPLANATION)
+                        SimklStatusLine(stringResource(SimklLinkOfferCopy.LINE, name))
+                        SimklStatusLine(stringResource(SimklLinkOfferCopy.EXPLANATION))
                     }
 
                     SimklStatusPanel(
@@ -400,7 +400,7 @@ fun SimklConnectScreen(
                                 uiState.isLoading ->
                                     stringResource(R.string.simkl_working)
                                 uiState.linkedElsewhereName != null ->
-                                    SimklLinkOfferCopy.ACTION
+                                    stringResource(SimklLinkOfferCopy.ACTION)
                                 else -> stringResource(R.string.action_generate_code)
                             },
                             onClick = vm::generateCode
@@ -531,7 +531,7 @@ private fun SimklParentPinCreateGate(
         title = stringResource(R.string.trakt_parent_pin_create_title),
         // F3: the sentence survives as the prompt's REASON, never as the whole of
         // what the screen shows.
-        message = SimklParentPinCopy.MISSING
+        message = stringResource(SimklParentPinCopy.MISSING)
     )
     KBTextField(
         value = newPin,
@@ -590,7 +590,7 @@ private fun DisconnectConfirmDialog(
     LaunchedEffect(Unit) { landFocusOn(cancelFocusRequester) }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        KBDialogPanel(title = SimklDisconnectCopy.TITLE_TV) {
+        KBDialogPanel(title = stringResource(SimklDisconnectCopy.TITLE_TV)) {
             Text(
                 // No local-data consequence any more, because there is none:
                 // disconnect unlinks the account and drops its tracker state,
@@ -599,7 +599,7 @@ private fun DisconnectConfirmDialog(
                 // is version-specific: V2 revokes its own grant, V1 never could
                 // (spec 2026-11-16, phone dialog F3). This panel is wide enough
                 // for the naming title, so it keeps it.
-                text = SimklDisconnectCopy.body(isLegacySession),
+                text = stringResource(SimklDisconnectCopy.bodyRes(isLegacySession)),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )

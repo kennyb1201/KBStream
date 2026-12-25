@@ -269,12 +269,12 @@ fun SimklConnectScreenMobile(
                         // state.
                         uiState.linkedElsewhereName?.let { name ->
                             Text(
-                                text = SimklLinkOfferCopy.line(name),
+                                text = stringResource(SimklLinkOfferCopy.LINE, name),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = SimklLinkOfferCopy.EXPLANATION,
+                                text = stringResource(SimklLinkOfferCopy.EXPLANATION),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -384,7 +384,7 @@ fun SimklConnectScreenMobile(
                                     uiState.isLoading ->
                                         stringResource(R.string.simkl_working)
                                     uiState.linkedElsewhereName != null ->
-                                        SimklLinkOfferCopy.ACTION
+                                        stringResource(SimklLinkOfferCopy.ACTION)
                                     else -> stringResource(R.string.action_generate_code)
                                 },
                                 enabled = !uiState.isLoading,
@@ -415,14 +415,14 @@ fun SimklConnectScreenMobile(
                     // "Disconnect from Simkl?" read as "DISCONNECT FROM S…" on a
                     // narrow panel. Shortening the string fixes this dialog without
                     // changing every other phone dialog's heading.
-                    KBDialogPanel(title = SimklDisconnectCopy.TITLE_PHONE) {
+                    KBDialogPanel(title = stringResource(SimklDisconnectCopy.TITLE_PHONE)) {
                         Text(
                             // The wipe this used to promise is gone (playback spec
                             // C4/D1): unlinking drops the account's tracker state
                             // and leaves this device's history alone. The second
                             // half of the sentence is version-specific now - V2
                             // revokes its own grant, V1 never could (F3).
-                            text = SimklDisconnectCopy.body(uiState.isLegacySession),
+                            text = stringResource(SimklDisconnectCopy.bodyRes(uiState.isLegacySession)),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -540,7 +540,7 @@ private fun SimklParentPinCreateGateMobile(
     SimklStatusPanel(
         title = stringResource(R.string.trakt_parent_pin_create_title),
         // F3: the sentence is the prompt's reason now, not the whole screen.
-        message = SimklParentPinCopy.MISSING
+        message = stringResource(SimklParentPinCopy.MISSING)
     )
     KBTextField(
         value = newPin,

@@ -25,8 +25,8 @@ class SimklDisconnectDialogContractTest {
 
     @Test
     fun `a V2 session is told the grant is revoked and a V1 one is told to remove it`() {
-        val current = copy.body(isLegacySession = false)
-        val legacy = copy.body(isLegacySession = true)
+        val current = string("simkl_disconnect_body_current")
+        val legacy = string("simkl_disconnect_body_legacy")
 
         assertTrue(
             "V2: the app ends its own access, which is what revoke does: $current",
@@ -54,18 +54,19 @@ class SimklDisconnectDialogContractTest {
 
     @Test
     fun `the phone title is short enough to survive one line`() {
-        assertEquals("Disconnect?", copy.TITLE_PHONE)
+        val phoneTitle = string("simkl_disconnect_title_phone")
+        assertEquals("Disconnect?", phoneTitle)
         assertTrue(
             "no app name in it: the shared heading ellipsizes rather than wraps",
-            !copy.TITLE_PHONE.contains("Simkl", ignoreCase = true)
+            !phoneTitle.contains("Simkl", ignoreCase = true)
         )
         assertTrue(
             "and it is well under the 23 characters that truncated",
-            copy.TITLE_PHONE.length <= 12
+            phoneTitle.length <= 12
         )
         assertTrue(
             "the TV panel has the width for the naming title, so it says which app",
-            copy.TITLE_TV.contains("Simkl")
+            string("simkl_disconnect_title_tv").contains("Simkl")
         )
     }
 
@@ -75,11 +76,11 @@ class SimklDisconnectDialogContractTest {
         assertTrue(
             "the short title (the block starts after this line, so it is asserted " +
                 "on the file)",
-            phone.contains("KBDialogPanel(title = SimklDisconnectCopy.TITLE_PHONE)")
+            phone.contains("KBDialogPanel(title = stringResource(SimklDisconnectCopy.TITLE_PHONE))")
         )
         assertTrue(
             "and the body comes from the rule, for the session actually connected",
-            dialog.contains("text = SimklDisconnectCopy.body(uiState.isLegacySession)")
+            dialog.contains("text = stringResource(SimklDisconnectCopy.bodyRes(uiState.isLegacySession))")
         )
         assertFalse(
             "no fixed paragraph left in the dialog",
@@ -120,11 +121,11 @@ class SimklDisconnectDialogContractTest {
     fun `the TV dialog states the same thing`() {
         assertTrue(
             "the TV title names the app and is drawn from the one rule",
-            tv.contains("KBDialogPanel(title = SimklDisconnectCopy.TITLE_TV)")
+            tv.contains("KBDialogPanel(title = stringResource(SimklDisconnectCopy.TITLE_TV))")
         )
         assertTrue(
             "its body is the session-aware body too, not a second paragraph",
-            tv.contains("text = SimklDisconnectCopy.body(isLegacySession)") &&
+            tv.contains("text = stringResource(SimklDisconnectCopy.bodyRes(isLegacySession))") &&
                 tv.contains("isLegacySession = uiState.isLegacySession")
         )
     }
@@ -134,8 +135,29 @@ class SimklDisconnectDialogContractTest {
      * slice that runs off into the rest of the file.
      */
     private fun dialogBlock(): String = phone
-        .substringAfter("KBDialogPanel(title = SimklDisconnectCopy.TITLE_PHONE)")
+        .substringAfter("KBDialogPanel(title = stringResource(SimklDisconnectCopy.TITLE_PHONE))")
         .take(2600)
+
+    private fun string(key: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/res/values/strings.xml")
+                if (candidate.isFile) {
+                    val xml = candidate.readText()
+                    val match = Regex(
+                        "<string name=\"${Regex.escape(key)}\">(.*?)</string>",
+                        RegexOption.DOT_MATCHES_ALL
+                    ).find(xml) ?: throw AssertionError("string resource missing: $key")
+                    return match.groupValues[1]
+                        .replace("\\'", "'")
+                        .replace("\\\"", "\"")
+                }
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("values/strings.xml not found")
+    }
 
     private fun source(relative: String): String {
         val file = File(mainRootPath(), relative)

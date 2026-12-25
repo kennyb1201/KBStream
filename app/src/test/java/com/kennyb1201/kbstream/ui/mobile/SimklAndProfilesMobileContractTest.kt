@@ -170,7 +170,7 @@ class SimklAndProfilesMobileContractTest {
         // C4/D1 half, which is identical in both variants.
         assertTrue(
             "the dialog states the body through the rule, not a paragraph of its own",
-            mobile.contains("text = SimklDisconnectCopy.body(uiState.isLegacySession)")
+            mobile.contains("text = stringResource(SimklDisconnectCopy.bodyRes(uiState.isLegacySession))")
         )
         assertTrue(
             "and the rule says what SURVIVES the unlink, because nothing local is " +

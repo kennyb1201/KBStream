@@ -7,9 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListConnectionState
 import com.kennyb1201.kbstream.data.kitsu.KitsuAuth
@@ -107,7 +109,8 @@ internal fun AnimeTrackerRows(
         when (aniListState) {
             // Same rule as the MAL row: a build with no app id says so, because
             // the Connect can do nothing and no setting can change that.
-            AniListConnectionState.NotConfigured -> "AniList — not configured"
+            AniListConnectionState.NotConfigured ->
+                stringResource(R.string.anime_row_not_configured, "AniList")
             // The row names the account it is connected to (spec 2026-11-14,
             // F1). The name was already resolved for this row - it just sat in
             // the description, where a viewer reads it as prose rather than as
@@ -117,13 +120,9 @@ internal fun AnimeTrackerRows(
         },
         when (aniListState) {
             AniListConnectionState.NotConfigured ->
-                "This build has no AniList app id, so connecting is unavailable " +
-                    "here. The public-profile read still works: enter your AniList " +
-                    "username to read a public anime list."
+                stringResource(R.string.anime_anilist_row_not_configured)
             AniListConnectionState.Connected ->
-                "Connected reads your list including private, writes progress and " +
-                    "ratings, and feeds Continue Watching, Calendar and Library. " +
-                    "Open to disconnect, or to read a public profile instead."
+                stringResource(R.string.anime_anilist_row_connected)
             else -> animeTrackerDescription("AniList", aniListUsername)
         },
         { aniListEditor = true }
@@ -221,9 +220,7 @@ internal fun AnimeTrackerRows(
             animeTrackerRowLabel("Kitsu", kitsuUsername)
         },
         if (kitsuState == KitsuConnectionState.Connected) {
-            "Connected reads your library including private, writes progress and ratings, " +
-                "and feeds Continue Watching, Calendar and Library. " +
-                "Open to disconnect, or to read a public profile instead."
+            stringResource(R.string.anime_kitsu_row_connected)
         } else {
             animeTrackerDescription("Kitsu", kitsuUsername)
         },
@@ -309,18 +306,14 @@ internal fun AnimeTrackerRows(
 }
 
 /** The Settings row's description for one anime tracker (F4 copy honesty). */
+@Composable
 internal fun animeTrackerDescription(service: String, username: String?): String {
     val name = username?.trim().orEmpty()
-    if (name.isEmpty()) {
-        return "Not connected. Enter your $service username to read a public " +
-            "anime list only: in-progress anime join Continue Watching and finished ones " +
-            "feed Upcoming. Connect to read your list including private, write progress " +
-            "and ratings, and use it in Calendar and Library."
+    return if (name.isEmpty()) {
+        stringResource(R.string.anime_row_public_empty, service)
+    } else {
+        stringResource(R.string.anime_row_public_reading, name)
     }
-    return "Reading the public anime list of '$name'. In-progress anime join " +
-        "Continue Watching and finished ones feed Upcoming. A private profile " +
-        "needs the connected account; connect to read it and write progress. " +
-        "CLEAR to disconnect."
 }
 
 /** The row label: the service, and which username is connected. */

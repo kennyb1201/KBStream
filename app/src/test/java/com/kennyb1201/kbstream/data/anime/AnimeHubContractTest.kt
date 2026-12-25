@@ -305,9 +305,10 @@ class AnimeHubContractTest {
         assertTrue(
             "the row says public list only, and connected reads including private",
             dialog.contains("animeTrackerDescription(") &&
-                dialog.contains("A private profile ") &&
-                dialog.contains("public anime list") &&
-                dialog.contains("including private")
+                dialog.contains("R.string.anime_row_public_empty") &&
+                dialog.contains("R.string.anime_row_public_reading") &&
+                dialog.contains("R.string.anime_anilist_row_connected") &&
+                dialog.contains("R.string.anime_kitsu_row_connected")
         )
         assertTrue(
             "disconnecting is one clear, and it removes the leg",
