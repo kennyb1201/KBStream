@@ -228,7 +228,7 @@ class TraktPendingScrobbleContractTest {
         )
         assertTrue(
             "recording replaces any older entry for the same play",
-            store.contains("filterNot { it.playKey == entry.playKey }")
+            store.contains("filterNot { it.playKey == owned.playKey }")
         )
         assertTrue(
             "and the store is bounded, oldest dropped first",

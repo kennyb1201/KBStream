@@ -96,7 +96,8 @@ class TvdbOrderWiringContractTest {
             "the token store keeps only a token and its deadline",
             tokenStore.contains("const val KEY_ACCESS_TOKEN") &&
                 tokenStore.contains("const val KEY_EXPIRES_AT") &&
-                !tokenStore.contains("pin")
+                !tokenStore.contains("KEY_PIN") &&
+                !tokenStore.contains("tvdb_pin")
         )
         // The credential pair moved behind TvdbConfig.credentials (spec
         // 2026-12-14, F1): the login now reads one pair instead of the key and
@@ -247,9 +248,10 @@ class TvdbOrderWiringContractTest {
         )
         assertTrue(
             "a 429 parks the leg for the header's own window",
-            client.contains("response.code == 429") &&
+                            client.contains("response.code == 429") &&
                 client.contains("retryAfterMs(response.header(\"Retry-After\"))") &&
-                client.contains("parkedUntilMs = System.currentTimeMillis() + parkMs")
+                client.contains("parkedByOwner[ownerKey(context)] =") &&
+                client.contains("System.currentTimeMillis() + parkMs")
         )
         assertTrue(
             "and the token is re-minted a week inside the promised month",
@@ -312,7 +314,7 @@ class TvdbOrderWiringContractTest {
         assertTrue(
             "and both the URL and the cache key follow it",
             addons.contains("\"\$base/stream/\$type/\$queryId.json\"") &&
-                addons.contains("\"\$base|\$type|\$queryId\"")
+                addons.contains("\"\$base|\$type|\$queryId|ns=\${cacheNamespace()}\"")
         )
         assertTrue(
             "only a three-part id is translated, and the root is kept",

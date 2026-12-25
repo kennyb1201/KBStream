@@ -534,7 +534,7 @@ class BatchO2StringsContractTest {
             "anilist_dialog_disconnected" to
                 "AniList: %1\$s. Connect to read your own list including private and to " +
                 "write progress and ratings. A username-only entry reads a public " +
-                "list only.",
+                "list only. Writes inherit your AniList list privacy (public or private).",
             "anilist_no_backend" to
                 "This build has no AniList sign-in backend, so connecting is unavailable " +
                 "here - the code exchange runs on the server side. The public-profile " +

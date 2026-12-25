@@ -192,8 +192,8 @@ class SettingsPublicListsSectionTest {
         )
 
         assertTrue(
-            "the gate is the row's existing branch, not a rewrite",
-            section.contains("if (mdbListKeySaved)")
+            "the gate is the shared configured check, not a rewrite",
+            section.contains("if (MdbListClient.isConfigured(context))")
         )
         assertTrue(
             "with a key: browse Top / Curated / Official",

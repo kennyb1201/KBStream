@@ -34,7 +34,7 @@ class CalendarUpcomingBatchHContractTest {
 
     private fun resource(locale: String): String {
         val path = if (locale == "values") "values/strings.xml" else "values-$locale/strings.xml"
-        val file = File(File(sourceRoot.parentFile?.parentFile ?: sourceRoot, "res"), path)
+        val file = File(File(sourceRoot.parentFile ?: sourceRoot, "res"), path)
         assertTrue("resource missing: $file", file.isFile)
         return file.readText()
     }

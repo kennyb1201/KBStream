@@ -65,11 +65,8 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
-import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
-import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -837,9 +834,8 @@ fun KBSecretField(
     }
     val clearAction = onClear
     if (confirmClear && clearAction != null) {
-        val phone = !FormFactor.isTv
         LaunchedEffect(Unit) {
-            if (!phone) landFocusOn(clearCancelFocus)
+            landFocusOn(clearCancelFocus)
         }
         androidx.compose.ui.window.Dialog(onDismissRequest = { confirmClear = false }) {
             val body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
@@ -852,47 +848,25 @@ fun KBSecretField(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(top = 10.dp)
                 ) {
-                    if (phone) {
-                        TouchKBButton(
-                            label = stringResource(R.string.action_cancel),
-                            onClick = { confirmClear = false }
-                        )
-                        TouchKBButton(
-                            label = stringResource(R.string.addons_clear),
-                            danger = true,
-                            onClick = {
-                                confirmClear = false
-                                clearAction()
-                            }
-                        )
-                    } else {
-                        KBButton(
-                            label = stringResource(R.string.action_cancel),
-                            modifier = Modifier.focusRequester(clearCancelFocus),
-                            onClick = { confirmClear = false }
-                        )
-                        KBButton(
-                            label = stringResource(R.string.addons_clear),
-                            danger = true,
-                            onClick = {
-                                confirmClear = false
-                                clearAction()
-                            }
-                        )
-                    }
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.focusRequester(clearCancelFocus),
+                        onClick = { confirmClear = false }
+                    )
+                    KBButton(
+                        label = stringResource(R.string.addons_clear),
+                        danger = true,
+                        onClick = {
+                            confirmClear = false
+                            clearAction()
+                        }
+                    )
                 }
             }
-            if (phone) {
-                TouchKBDialogPanel(
-                    title = stringResource(R.string.settings_clear_key_confirm_title),
-                    content = body
-                )
-            } else {
-                KBDialogPanel(
-                    title = stringResource(R.string.settings_clear_key_confirm_title),
-                    content = body
-                )
-            }
+            KBDialogPanel(
+                title = stringResource(R.string.settings_clear_key_confirm_title),
+                content = body
+            )
         }
     }
 }

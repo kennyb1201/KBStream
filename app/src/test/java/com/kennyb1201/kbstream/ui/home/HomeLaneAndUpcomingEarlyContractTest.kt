@@ -51,7 +51,7 @@ class HomeLaneAndUpcomingEarlyContractTest {
         val build = slice("val semaphore =\n            Semaphore(LOCAL_NEXT_UP_CONCURRENCY)", "onWalk(\n            LocalNextUpWalk(")
         assertTrue("the local next-up build stands aside", build.contains("awaitHeroIdle()"))
 
-        val upcoming = slice("candidates\n                    .map { candidate ->", "// ONE row per show")
+        val upcoming = slice("pending.map { candidate ->", "// ONE row per show")
         assertTrue("the Upcoming local leg stands aside", upcoming.contains("awaitHeroIdle()"))
 
         val repair = slice("private suspend fun repairItems(", "private suspend fun repairCaughtUpAirDate(")

@@ -186,12 +186,12 @@ class ContinueWatchingHeadLandingContractTest {
             scroll < ask
         )
         assertEquals(
-            "the two landings' scrolls are the only RAIL scrolls in Home - " +
-                "one per rail (see the Upcoming rail's own landing). Home also " +
-                "scrolls its rails COLUMN when a return from Detail has to " +
-                "reach a row that is not composed yet, which moves the column " +
-                "and not a rail's head.",
-            2,
+            "the rail scrolls in Home are the two head landings plus the " +
+                "Upcoming successor landing (one per step); Home also scrolls " +
+                "its rails COLUMN when a return from Detail has to reach a row " +
+                "that is not composed yet, which moves the column and not a " +
+                "rail's head.",
+            3,
             home.split("railState.scrollToItem(").size - 1
         )
     }

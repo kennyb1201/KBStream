@@ -66,7 +66,7 @@ class KidsCeilingSurfaceContractTest {
             // kids profile's hero cycled adult titles above rails that were
             // all clean. The marker is the row-level call, not the family
             // above it, because that is the one this surface owns.
-            Surface("phone Home billboard default feed", TMDB, "kidsFilter(rows)", 1),
+            Surface("phone Home billboard default feed", TMDB, "kidsFilter(languageRows)", 1),
             Surface("person credits", TMDB, "kidsFilterPersonCredits(", 2),
             Surface("library rows", LIBRARY, "kidsFiltered(", 2),
             Surface("Continue Watching / Upcoming", HOME, "kidsFilterUpNext(", 2),

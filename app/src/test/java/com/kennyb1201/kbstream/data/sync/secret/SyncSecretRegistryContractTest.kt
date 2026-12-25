@@ -167,10 +167,10 @@ class SyncSecretRegistryContractTest {
     @Test
     fun `sign-in unlocks the ring before the pull and sign-out wipes it`() {
         val sync = readSource("com/kennyb1201/kbstream/data/sync/SupabaseSync.kt")
-        val signIn = sync.substringAfter("fun signIn(context: Context, email: String, password: String)")
-            .substringBefore("fun signUp(")
+        val signIn = sync.substringAfter("private suspend fun signInCore(")
+            .substringBefore("private fun authText(")
         val unlock = signIn.indexOf("unlockSecretKeyRing(context, password)")
-        val pull = signIn.indexOf("pullAllNow(context)")
+        val pull = signIn.indexOf("runInitialPull(context)")
         assertTrue("sign-in must unlock the data key", unlock >= 0)
         assertTrue("the ring must be unlocked BEFORE the pull", unlock < pull)
 

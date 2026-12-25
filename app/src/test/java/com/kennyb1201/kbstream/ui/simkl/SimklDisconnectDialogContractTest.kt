@@ -29,16 +29,17 @@ class SimklDisconnectDialogContractTest {
         val legacy = string("simkl_disconnect_body_legacy")
 
         assertTrue(
-            "V2: the app ends its own access, which is what revoke does: $current",
-            current.contains("ends its own access") && !current.contains("cannot revoke")
+            "V2: the app asks Simkl to end its own access, which is what revoke does: $current",
+            current.contains("asks Simkl to end its own access") &&
+                !current.contains("cannot revoke")
         )
         assertTrue(
             "V1: the viewer still has to remove it at simkl.com - V1 had no revoke: $legacy",
             legacy.contains("simkl.com") && legacy.contains("cannot revoke")
         )
-        assertFalse(
-            "and the V1 instruction is not offered to a V2 session",
-            current.contains("simkl.com")
+        assertTrue(
+            "and the V1 instruction is only a fallback for a V2 session",
+            current.contains("if that request fails, remove the app at simkl.com")
         )
         assertTrue(
             "the two bodies differ",

@@ -137,10 +137,13 @@ class BackupManagerWiringContractTest {
 
     @Test
     fun `a kids profile still refuses add-ons from a restore`() {
+        val restore = backup.substringAfter("private fun restoreAddons(")
+            .substringBefore("private fun restoreWatchedOverrides(")
         assertTrue(
-            backup.contains(
-                "if (ProfileManager.activeProfile.value?.kidsMaxAge != null) return"
-            )
+            "the restore guard still refuses add-ons on a kids profile",
+            restore.contains("AddonsGuard.isKids(") &&
+                restore.indexOf("AddonsGuard.isKids(") <
+                restore.indexOf("restoreAddonsFromBackup(")
         )
         assertTrue(
             "and the summary says so instead of silently skipping",

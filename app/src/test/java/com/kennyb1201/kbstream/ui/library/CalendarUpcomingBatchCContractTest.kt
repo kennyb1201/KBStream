@@ -19,7 +19,7 @@ class CalendarUpcomingBatchCContractTest {
         assertTrue(
             pane.contains("BoxWithConstraints") &&
                 pane.contains("CALENDAR_CELL_MIN_HEIGHT") &&
-                pane.contains("cellHeight = fit") &&
+                pane.contains("cellHeight = if (touchScroll) CALENDAR_CELL_HEIGHT else fit") &&
                 pane.contains("compact = compact") &&
                 pane.contains("calendarCells(state.month).chunked(7).size")
         )

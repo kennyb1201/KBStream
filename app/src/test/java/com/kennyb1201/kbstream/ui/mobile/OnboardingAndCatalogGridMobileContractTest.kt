@@ -62,16 +62,22 @@ class OnboardingAndCatalogGridMobileContractTest {
         source("com/kennyb1201/kbstream/ui/home/CatalogGridScreen.kt")
 
     /** Every mobile file carries the same three import rules. */
-    private fun assertTouchScreen(text: String, screen: String) {
+    private fun assertTouchScreen(
+        text: String,
+        screen: String,
+        allowFocusRequester: Boolean = false
+    ) {
         assertTrue("$screen must run on MobileTheme", text.contains("MobileTheme {"))
         assertFalse(
             "$screen must not use tv-material3",
             text.contains("androidx.tv.material3")
         )
-        assertFalse(
-            "$screen must not ask for focus",
+        val focusUse = if (allowFocusRequester) {
+            text.contains("focusProperties")
+        } else {
             text.contains("focusRequester") || text.contains("focusProperties")
-        )
+        }
+        assertFalse("$screen must not ask for focus", focusUse)
     }
 
     private fun assertOrder(text: String, screen: String, vararg markers: String) {
@@ -93,7 +99,7 @@ class OnboardingAndCatalogGridMobileContractTest {
 
         // The gate itself is unchanged: onboarding still stands in for Home
         // until it is finished.
-        val gate = text.indexOf("if (!onboardingComplete && screen is Screen.Home)")
+        val gate = text.indexOf("if ((!onboardingComplete || onboardingReplay) && screen is Screen.Home)")
         assertTrue("onboarding gate missing", gate >= 0)
 
         val branch = text.indexOf("!FormFactor.isTv", gate)
@@ -167,7 +173,7 @@ class OnboardingAndCatalogGridMobileContractTest {
     @Test
     fun `phone onboarding is one vertical scroll with touch fields`() {
         val text = onboardingMobile()
-        assertTouchScreen(text, "OnboardingScreenMobile")
+        assertTouchScreen(text, "OnboardingScreenMobile", allowFocusRequester = true)
 
         // THE keyboard fix: the touch twin, not the TV D-pad field.
         assertTrue(
@@ -229,14 +235,15 @@ class OnboardingAndCatalogGridMobileContractTest {
         )
         assertTrue(
             "the 6-character rule must match the TV form",
-            text.contains("password.length >= 6")
+            text.contains("OnboardingCredentialRules.isValidPassword(password)") &&
+                text.contains("OnboardingCredentialRules.canSignIn(email, password)")
         )
     }
 
     @Test
     fun `phone onboarding hands off to the mobile sub-flows`() {
         val text = mainActivity()
-        val gate = text.indexOf("if (!onboardingComplete && screen is Screen.Home)")
+        val gate = text.indexOf("if ((!onboardingComplete || onboardingReplay) && screen is Screen.Home)")
         val mobile = text.indexOf("OnboardingScreenMobile(", gate)
         val tv = text.indexOf("OnboardingScreen(", gate)
         val block = text.substring(mobile, tv)

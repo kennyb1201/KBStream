@@ -144,7 +144,7 @@ class KBMultilineFieldWiringContractTest {
         assertTrue("the twin's single line is a negation, not a literal", touch.contains("singleLine = !multiline,"))
         assertTrue(
             "Done would make Enter end the session on the phone too",
-            touch.contains("imeAction = if (multiline) ImeAction.Default else ImeAction.Done,")
+            touch.contains("imeAction = if (multiline) ImeAction.Default else imeAction,")
         )
         assertTrue(
             "bounded growth, same rule and same constant as the TV field",

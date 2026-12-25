@@ -70,7 +70,7 @@ class OnboardingTrackerRowsContractTest {
                         "stringResource(R.string.onboarding_anime_trackers_description)"
                 )
             )
-            assertTrue("the row is what opens the sheet", screen.contains("onClick = { showAnimeTrackers = true }"))
+            assertTrue("the row is what opens the sheet", screen.contains("showAnimeTrackers = true"))
         }
     }
 

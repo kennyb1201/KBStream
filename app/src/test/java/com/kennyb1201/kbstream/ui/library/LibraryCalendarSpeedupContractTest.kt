@@ -21,7 +21,7 @@ class LibraryCalendarSpeedupContractTest {
     fun `the local-first pass is local and unions, and never waits on an id resolution`() {
         val pass = section(
             source(VIEW_MODEL),
-            "private suspend fun refreshWatchedLocal(month: YearMonth, build: MonthProgress) {",
+            "private suspend fun refreshWatchedLocal(",
             "/**\n     * Publishes a watched set"
         )
 
@@ -47,7 +47,9 @@ class LibraryCalendarSpeedupContractTest {
         assertTrue(
             "a pass whose month is no longer on screen publishes nothing",
             pass.contains("if (state.month != month) return") &&
-                pass.contains("if (_uiState.value.month != month) return")
+                pass.contains(
+                    "if (generation != calendarGeneration || _uiState.value.month != month) return"
+                )
         )
     }
 
@@ -60,11 +62,11 @@ class LibraryCalendarSpeedupContractTest {
         )
         assertTrue(
             "it launches after the publish the gate already allowed",
-            note.contains("launchLocalWatched(month, build)")
+            note.contains("launchLocalWatched(month, build, generation)")
         )
         assertTrue(
             "launched after the publish the gate allowed, so it rides the same cadence",
-            note.indexOf("launchLocalWatched(month, build)") >
+            note.indexOf("launchLocalWatched(month, build, generation)") >
                 note.indexOf("build.lastPublishedAt = now")
         )
         assertTrue(
@@ -134,7 +136,7 @@ class LibraryCalendarSpeedupContractTest {
         val background = section(
             source(VIEW_MODEL),
             "private fun refreshShowIdsInBackground() {",
-            "/**\n     * A profile switch invalidates everything"
+            "/**\n     * The pane's failure notice asked again"
         )
 
         assertTrue(
@@ -183,7 +185,8 @@ class LibraryCalendarSpeedupContractTest {
         )
         assertTrue(
             "one child per covering season",
-            show.contains("val fetched = seasonNumbers.map { season ->") &&
+            show.contains("val fetchedSeasons = coroutineScope {") &&
+                show.contains("seasonNumbers.map { season ->") &&
                 show.contains("async {")
         )
         assertTrue(

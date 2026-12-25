@@ -139,7 +139,7 @@ class HomeTopBarHandOffContractTest {
     fun `mobile Home is untouched`() {
         assertFalse(
             "the portrait top bar is not a summon-and-dismiss overlay",
-            mobile.contains("HOME_FOCUS") || mobile.contains("topBarSummons")
+            mobile.contains("topBarSummons") || mobile.contains("dismissTopBar")
         )
     }
 

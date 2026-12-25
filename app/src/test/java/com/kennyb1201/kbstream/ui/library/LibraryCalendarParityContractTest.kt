@@ -399,7 +399,7 @@ class LibraryCalendarParityContractTest {
         )
         assertTrue(
             "and every row can ask for it",
-            list.contains("onLongPress = { onEpisodeMenu(episode) }")
+            list.contains("onLongPress = { if (!episode.isDigitalRelease) onEpisodeMenu(episode) }")
         )
     }
 

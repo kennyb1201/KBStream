@@ -60,8 +60,8 @@ class SyncKeyRingPersistenceSpecTest {
         assertTrue(sync.contains("unlockSecretKeyRingChecked(context, password, authAccepted = false)"))
         assertTrue(sync.contains("unlockSecretKeyRingChecked(context, password, authAccepted = true)"))
         assertTrue(sync.contains("if (authAccepted || heldKey) ring.markNeedsReconnect()"))
-        val signIn = sync.substringAfter("fun signIn(context: Context, email: String, password: String)")
-            .substringBefore("fun signUp(")
+        val signIn = sync.substringAfter("private suspend fun signInCore(")
+            .substringBefore("private fun authText(")
         assertTrue(signIn.contains("unlockSecretKeyRing(context, password)"))
         val manualUnlock = sync
             .substringAfter("suspend fun unlockRingWithPassword(context: Context, password: String): Boolean {")

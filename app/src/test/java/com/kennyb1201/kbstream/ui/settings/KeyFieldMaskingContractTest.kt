@@ -39,7 +39,6 @@ class KeyFieldMaskingContractTest {
             Regex("KBSecretField\\(").findAll(settings).count()
         )
         listOf(
-            "mdbListKeyInput",
             "subsKeyInput",
             "torboxKeyInput",
             "omdbKeyInput",
@@ -52,6 +51,11 @@ class KeyFieldMaskingContractTest {
                 settings.contains("KBSecretField( value = $input,")
             )
         }
+        assertTrue(
+            "mdbListKeyInput must go through the masked field, not a plain KBTextField",
+            settings.contains("KBSecretField(") &&
+                settings.contains("value = if (mdbListBuiltIn) \"\" else mdbListKeyInput,")
+        )
         assertTrue(
             "the TVDB key and PIN share the masked card, never a plain KBTextField",
             settings.contains("KBSecretField( value = input,") &&
@@ -181,11 +185,11 @@ class KeyFieldMaskingContractTest {
         // only flip when the pane itself saved something in that session, so a
         // revisit - on any profile - reported a saved key as absent.
         listOf(
-            "mdbListKeySaved" to "AppPreferences.getMdbListApiKey(context)",
-            "subsKeySaved" to "AppPreferences.getOpensubtitlesApiKey(context)",
-            "torboxKeySaved" to "AppPreferences.getTorboxApiKey(context)",
-            "omdbKeySaved" to "AppPreferences.getOmdbApiKey(context)"
-        ).forEach { (flag, getter) ->
+            "mdbListKeySaved" to "AppPreferences.hasPastedMdbListApiKey(context)",
+            "subsKeySaved" to "AppPreferences.getOpensubtitlesApiKey(context).isNotBlank()",
+            "torboxKeySaved" to "AppPreferences.getTorboxApiKey(context).isNotBlank()",
+            "omdbKeySaved" to "AppPreferences.getOmdbApiKey(context).isNotBlank()"
+        ).forEach { (flag, seed) ->
             assertFalse(
                 "$flag must not start false: a stored key has to read as stored",
                 settings.contains("var $flag by remember { mutableStateOf(false) }")
@@ -202,8 +206,7 @@ class KeyFieldMaskingContractTest {
                     "profile, so a saved key from the profile just left must not " +
                     "keep reading as saved here",
                 settings.contains(
-                    "var $flag by remember(profileRowKey) {" +
-                        " mutableStateOf($getter.isNotBlank()) }"
+                    "var $flag by remember(profileRowKey) { mutableStateOf($seed) }"
                 )
             )
         }

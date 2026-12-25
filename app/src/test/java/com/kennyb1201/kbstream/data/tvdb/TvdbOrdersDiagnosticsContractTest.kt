@@ -112,7 +112,7 @@ class TvdbOrdersDiagnosticsContractTest {
         assertTrue(
             "which bypasses both caches and drops the stored copy",
             client.contains("val stored = if (forceLogin) null else store.token()") &&
-                client.contains("when (val step = tvdbTokenStep(forceLogin, memoryToken, stored)) {") &&
+                client.contains("when (val step = tvdbTokenStep(forceLogin, memoryUsable, stored)) {") &&
                 client.contains("runCatching { store.clear() }")
         )
         assertTrue(

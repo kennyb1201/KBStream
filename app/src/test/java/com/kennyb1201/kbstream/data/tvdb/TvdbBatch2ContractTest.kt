@@ -297,7 +297,9 @@ class TvdbBatch2ContractTest {
         )
         assertTrue(
             "the 429 park is still the client's single shared rule",
-            client.contains("isParked()") && client.contains("parkedUntilMs = System.currentTimeMillis() + parkMs")
+            client.contains("isParked()") &&
+                client.contains("parkedByOwner[ownerKey(context)] =") &&
+                client.contains("System.currentTimeMillis() + parkMs")
         )
     }
 

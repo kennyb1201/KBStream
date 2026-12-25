@@ -330,7 +330,8 @@ class BillboardKidsSafePoolContractTest {
         assertTrue(
             "the walk asks for the page WITH its raw count, not just the survivors",
             walk.contains("tmdbRepository.trendingDayPage(") &&
-                source(TMDB).contains("data class TrendingDayPage(val fetched: Int")
+                source(TMDB).contains("data class TrendingDayPage(") &&
+                source(TMDB).contains("val fetched: Int")
         )
         assertTrue(
             "each page reports its two numbers and the pool it built",

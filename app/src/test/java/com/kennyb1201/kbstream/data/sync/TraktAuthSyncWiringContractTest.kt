@@ -133,7 +133,7 @@ class TraktAuthSyncWiringContractTest {
         assertTrue(
             "a disconnect publishes a tombstone, which is the only thing that " +
                 "may end the session on another device",
-            repository.contains("store.markSignedOut()") &&
+            repository.contains("pinnedStore.markSignedOut()") &&
                 repository.contains("publishAuthToSync()")
         )
         assertFalse(

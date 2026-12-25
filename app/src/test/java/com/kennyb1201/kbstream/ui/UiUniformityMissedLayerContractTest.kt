@@ -191,7 +191,7 @@ class UiUniformityMissedLayerContractTest {
     @Test
     fun `Q onboarding avatar folder and update dialog use shared tokens`() {
         val onboarding = src("com/kennyb1201/kbstream/ui/onboarding/OnboardingScreen.kt")
-        assertTrue(onboarding.contains("Icons.Filled.PlayArrow"))
+        assertTrue(onboarding.contains("Icons.Filled.Check"))
         assertTrue(onboarding.contains("CircleShape"))
         val avatar = src("com/kennyb1201/kbstream/ui/components/touch/ProfileAvatar.kt")
         assertTrue(avatar.contains("fun KBProfileAvatar("))

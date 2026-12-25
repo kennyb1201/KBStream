@@ -98,8 +98,8 @@ class ConnectedAnimeAccountsTest {
         assertTrue(kitsuDialog.contains("R.string.kitsu_dialog_disconnected"))
         assertTrue(strings.contains("including private"))
         assertTrue(strings.contains("public list only"))
-        assertTrue(rows.contains("including private"))
-        assertTrue(rows.contains("public anime list"))
+        assertTrue(rows.contains("R.string.anime_row_public_empty"))
+        assertTrue(rows.contains("R.string.anime_row_public_reading"))
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             val dead = File(

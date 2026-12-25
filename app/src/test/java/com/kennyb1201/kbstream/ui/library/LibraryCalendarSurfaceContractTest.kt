@@ -47,7 +47,7 @@ class LibraryCalendarSurfaceContractTest {
         assertTrue(
             "a television arranges the grid and the day list side by side",
             pane.contains("CalendarPaneLayout(") &&
-                pane.contains("Row( horizontalArrangement = Arrangement.spacedBy(22.dp)") &&
+                pane.contains("Row( horizontalArrangement = Arrangement.spacedBy(if (touch) 12.dp else 22.dp)") &&
                 pane.contains(
                     "modifier = Modifier .weight(1.1f) .fillMaxHeight()"
                 ) &&

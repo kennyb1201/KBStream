@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.data.reporting.CrashReportPrefs
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.settings.AppRegion
+import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.SyncAuthRules
 import com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
@@ -199,8 +200,9 @@ fun OnboardingScreen(
     var showRegionPicker by remember { mutableStateOf(false) }
     var showSetupFromDevice by remember { mutableStateOf(false) }
     var setupDone by remember { mutableStateOf(false) }
-    var appLanguage by remember { mutableStateOf(AppPreferences.getAppLanguage(context)) }
-    var appRegion by remember { mutableStateOf(AppPreferences.getAppRegion(context)) }
+    val syncedRevision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
+    var appLanguage by remember(syncedRevision) { mutableStateOf(AppPreferences.getAppLanguage(context)) }
+    var appRegion by remember(syncedRevision) { mutableStateOf(AppPreferences.getAppRegion(context)) }
     var crashEnabled by remember { mutableStateOf(CrashReportPrefs.enabled(context)) }
     val rowStates = rememberOnboardingRowStates()
     // Nothing claimed focus on entry, so the first D-pad press landed on the

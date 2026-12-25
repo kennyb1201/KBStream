@@ -153,7 +153,7 @@ class BatchJContrastTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWED_ALPHA_SITES = 91
+        const val PINNED_ALLOWED_ALPHA_SITES = 92
 
         val ALLOWED_ALPHA_SITES = """
 MainActivity.kt#0|decorative border, no text
@@ -224,6 +224,7 @@ ui/mobile/SportsHubScreenMobile.kt#0|decorative border, no text
 ui/mobile/SportsHubScreenMobile.kt#1|decorative border, no text
 ui/onboarding/OnboardingScreen.kt#0|decorative shape/border, no text
 ui/onboarding/OnboardingScreen.kt#1|decorative border, no text
+ui/onboarding/OnboardingScreen.kt#2|decorative border, no text
 ui/profiles/ProfileEditScreen.kt#0|decorative shape/border, no text
 ui/remote/RemoteScreen.kt#0|decorative shape/border, no text
 ui/search/BrowseBrowser.kt#0|decorative fill/track, no text

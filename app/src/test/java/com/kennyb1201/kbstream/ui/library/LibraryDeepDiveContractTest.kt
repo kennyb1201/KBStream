@@ -206,8 +206,8 @@ class LibraryDeepDiveContractTest {
         )
         assertTrue(
             "with every spelling the sources use plus the name/year fallback",
-            showFor.contains("\"series\",") &&
-                showFor.contains("candidateId,") &&
+            showFor.contains("mediaType,") &&
+                showFor.contains("rawCandidateId,") &&
                 showFor.contains("\"tmdb:\${detail.id}\"") &&
                 showFor.contains("detail.firstAirDate")
         )

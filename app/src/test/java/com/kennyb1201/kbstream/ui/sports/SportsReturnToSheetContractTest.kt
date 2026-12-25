@@ -87,7 +87,8 @@ class SportsReturnToSheetContractTest {
         )
         assertTrue(
             "and every channel launch still states its own destination: the guide's own say Guide",
-            activity.contains("returnTo = Screen.Guide")
+            activity.contains("val currentGuide = current") &&
+                activity.contains("returnTo = currentGuide")
         )
         assertTrue(
             "the Streams destination reads the same launch: a channel's picker is the " +

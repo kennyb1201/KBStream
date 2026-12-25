@@ -685,7 +685,7 @@ class MobileBillboardContractTest {
         assertTrue(
             "the feed itself takes the ceiling (see KidsCeilingSurfaceContractTest)",
             source("com/kennyb1201/kbstream/data/tmdb/TmdbRepository.kt")
-                .contains("kidsFilter(rows)")
+                .contains("kidsFilter(languageRows)")
         )
     }
 

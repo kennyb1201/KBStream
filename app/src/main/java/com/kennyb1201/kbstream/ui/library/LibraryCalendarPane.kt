@@ -1077,7 +1077,7 @@ private fun CalendarDayCellContent(
             )
             if (episodeCount > 0) {
                 Text(
-                    text = "·$episodeCount",
+                    text = stringResource(R.string.library_calendar_episode_count, episodeCount),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1

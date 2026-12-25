@@ -36,9 +36,9 @@ class UiPolishP3ContractTest {
     fun `upcoming badges use the same inner padding as every other rail badge`() {
         val home = source(HOME)
         assertEquals(
-            "the two Upcoming badges are 6x3, the padding every other badge on " +
-                "Home's rails uses",
-            2,
+            "the three Upcoming badges (digital release, new season, air date) " +
+                "are 6x3, the padding every other badge on Home's rails uses",
+            3,
             count(home, ".padding(horizontal = 6.dp, vertical = 3.dp)")
         )
         assertFalse(

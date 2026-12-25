@@ -3054,6 +3054,7 @@
     <string name="air_date_today">Hoy</string>
     <string name="air_date_tomorrow">Mañana</string>
     <string name="air_date_airs">Se estrena %1$s</string>
+    <string name="library_calendar_episode_count">·%1$d</string>
     <plurals name="air_date_in_days">
         <item quantity="one">En %1$d día</item>
         <item quantity="other">En %1$d días</item>

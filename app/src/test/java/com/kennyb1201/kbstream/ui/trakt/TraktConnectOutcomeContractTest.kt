@@ -50,7 +50,7 @@ class TraktConnectOutcomeContractTest {
             repository.contains("enum class TraktDisconnectOutcome") &&
                 repository.contains("suspend fun revokeAndClear(): TraktDisconnectOutcome") &&
                 repository.contains(
-                    "val cleared = runCatchingCancellable { store.markSignedOut() }" +
+                    "val cleared = runCatchingCancellable { pinnedStore.markSignedOut() }" +
                         ".getOrDefault(false)"
                 ) &&
                 repository.contains("if (!cleared) return TraktDisconnectOutcome.NOT_CLEARED")
@@ -97,7 +97,7 @@ class TraktConnectOutcomeContractTest {
         assertTrue(
             "the revoke stays best-effort, and reports rather than swallowing",
             repository.contains("revoked = runCatchingCancellable {") &&
-                repository.contains("}.isSuccess")
+                repository.contains("}.getOrDefault(false)")
         )
     }
 

@@ -46,7 +46,7 @@ class SimklAndProfilesMobileContractTest {
         source("com/kennyb1201/kbstream/ui/mobile/SimklConnectScreenMobile.kt")
 
     private fun simklDisconnectCopy(): String =
-        source("com/kennyb1201/kbstream/ui/simkl/SimklDisconnectCopy.kt")
+        source("../res/values/strings.xml")
 
     private fun pickerScreen(): String =
         source("com/kennyb1201/kbstream/ui/profiles/ProfilePickerScreen.kt")

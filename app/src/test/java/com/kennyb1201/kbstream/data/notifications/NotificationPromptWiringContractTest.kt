@@ -51,9 +51,12 @@ class NotificationPromptWiringContractTest {
         val composeAt = src.indexOf("        setContent {")
         assertTrue("onCreate must still compose", composeAt >= 0)
         val preCompose = src.substring(0, composeAt)
+        val preComposeCall = preCompose.lines().any { line ->
+            line.contains("maybeAskForNotificationPermission()") && !line.contains("fun ")
+        }
         assertFalse(
             "the ask must not run over splash and onboarding",
-            preCompose.contains("maybeAskForNotificationPermission()")
+            preComposeCall
         )
         assertTrue(
             "the ask fires from a composed trigger after onboarding completes",

@@ -2002,10 +2002,7 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
     }
 
     private fun pendingAddonsPrefs(context: Context) =
-        context.applicationContext.getSharedPreferences(
-            PENDING_ADDONS_PREFS,
-            Context.MODE_PRIVATE
-        )
+        Prefs.file(context.applicationContext, PENDING_ADDONS_PREFS)
 
     /**
      * The active profile's catalog-configuration edit stamp, or 0 when this

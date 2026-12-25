@@ -3259,6 +3259,7 @@
     <string name="air_date_today">Today</string>
     <string name="air_date_tomorrow">Tomorrow</string>
     <string name="air_date_airs">Airs %1$s</string>
+    <string name="library_calendar_episode_count">·%1$d</string>
     <plurals name="air_date_in_days">
         <item quantity="one">In %1$d day</item>
         <item quantity="other">In %1$d days</item>

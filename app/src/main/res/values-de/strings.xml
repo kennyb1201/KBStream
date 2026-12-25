@@ -3054,6 +3054,7 @@
     <string name="air_date_today">Heute</string>
     <string name="air_date_tomorrow">Morgen</string>
     <string name="air_date_airs">Startet %1$s</string>
+    <string name="library_calendar_episode_count">·%1$d</string>
     <plurals name="air_date_in_days">
         <item quantity="one">In %1$d Tag</item>
         <item quantity="other">In %1$d Tagen</item>

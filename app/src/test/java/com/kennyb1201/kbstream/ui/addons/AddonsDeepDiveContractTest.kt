@@ -214,7 +214,7 @@ class AddonsDeepDiveContractTest {
         assertTrue(
             "the builder says so rather than offering a save it knows will fail",
             draft.contains("CustomCatalogStore.isBlobUnreadable(context)") &&
-                draft.contains("could not be read on this device")
+                draft.contains("addons_builder_unreadable")
         )
     }
 

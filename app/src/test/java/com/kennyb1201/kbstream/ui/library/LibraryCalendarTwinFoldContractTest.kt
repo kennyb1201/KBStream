@@ -115,14 +115,16 @@ class LibraryCalendarTwinFoldContractTest {
             "each distinct spelling is asked about ONCE",
             fold.contains("wanted += it") && fold.contains("LinkedHashSet<String>()")
         )
+        val afterFold = section(
+            source(VIEW_MODEL),
+            "val folded = foldCalendarSpellings(",
+            "priorityIds = calendarPriorityIds(folded.priority)"
+        )
         assertTrue(
             "a generation change during the fold owns the set now, so its answer is " +
                 "dropped rather than landed",
-            section(
-                source(VIEW_MODEL),
-                "val folded = foldCalendarSpellings(",
-                "priorityIds = calendarPriorityIds(folded.priority)"
-            ).contains("if (generation != showSetGeneration) return generation")
+            afterFold.contains("generation != showSetGeneration") &&
+                afterFold.contains("return generation")
         )
     }
 

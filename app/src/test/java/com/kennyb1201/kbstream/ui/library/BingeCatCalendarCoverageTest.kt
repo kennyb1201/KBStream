@@ -202,7 +202,7 @@ class BingeCatCalendarCoverageTest {
         val leg = section(
             vm,
             "val bingeCat = async {",
-            "// All six are already running"
+            "// All eight are already running"
         )
 
         assertEquals(

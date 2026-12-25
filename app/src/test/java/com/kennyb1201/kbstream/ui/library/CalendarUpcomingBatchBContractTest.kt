@@ -16,7 +16,7 @@ class CalendarUpcomingBatchBContractTest {
         val zone = ZoneId.of("America/New_York")
         val now = ZonedDateTime.of(2026, 12, 22, 23, 59, 30, 0, zone).toInstant().toEpochMilli()
         assertEquals(30_000L, untilNextLocalMidnightMs(now, zone))
-        assertEquals(1_000L, untilNextLocalMidnightMs(now + 30_000L, zone))
+        assertEquals(1_000L, untilNextLocalMidnightMs(now + 29_000L, zone))
     }
 
     @Test

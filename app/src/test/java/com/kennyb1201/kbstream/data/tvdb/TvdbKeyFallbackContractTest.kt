@@ -355,15 +355,15 @@ class TvdbKeyFallbackContractTest {
         assertTrue(
             "the client has a short login failure park",
             client.contains("LOGIN_FAILURE_PARK_MS = 30_000L") &&
-                client.contains("loginFailedUntilMs = System.currentTimeMillis() + LOGIN_FAILURE_PARK_MS") &&
-                client.contains("if (!forceLogin && loginFailedUntilMs > nowMs) {") &&
+                client.contains("loginFailedByOwner[owner] = System.currentTimeMillis() + LOGIN_FAILURE_PARK_MS") &&
+                client.contains("if (!forceLogin && ownLoginFailure > nowMs) {") &&
                 client.contains("return@withLock LoginOutcome.Failed(0, loginFailureClass)")
         )
         assertTrue(
             "the park is cleared by a credential change and by the test hook",
             client.substringAfter("fun forgetSession(context: Context) {").substringBefore("// ── Reads")
-                .contains("loginFailedUntilMs = 0L") &&
-                client.contains("loginFailedUntilMs = 0L")
+                .contains("loginFailedByOwner.clear()") &&
+                client.contains("loginFailedByOwner.remove(owner)")
         )
         assertTrue(
             "the transport failure is recorded as unreachable, not as a verdict",

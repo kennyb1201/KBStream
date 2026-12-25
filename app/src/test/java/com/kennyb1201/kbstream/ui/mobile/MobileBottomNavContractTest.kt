@@ -385,7 +385,7 @@ class MobileBottomNavContractTest {
         val main = activity()
         listOf(
             "val navToSearch: () -> Unit = { screen = Screen.Search }",
-            "val navToGuide: () -> Unit = { screen = Screen.Guide }",
+            "val navToGuide: () -> Unit = { screen = Screen.Guide() }",
             "val navToLibrary: () -> Unit = { screen = Screen.Library }",
             "val navToSettings: () -> Unit = { screen = Screen.Settings }"
         ).forEach { action ->
@@ -414,7 +414,7 @@ class MobileBottomNavContractTest {
         // branch above the bar, and a refactor that moved that branch below the
         // bar would put five destinations under a first-run guide.
         val main = activity()
-        val onboarding = main.indexOf("if (!onboardingComplete && screen is Screen.Home)")
+        val onboarding = main.indexOf("if ((!onboardingComplete || onboardingReplay) && screen is Screen.Home)")
         val barDecision = main.indexOf("val mobileNavDestination =")
         assertTrue("the onboarding branch must exist", onboarding >= 0)
         assertTrue("and the bar must be decided after it", barDecision > onboarding)

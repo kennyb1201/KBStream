@@ -104,7 +104,7 @@ class CalendarUpcomingBatchGContractTest {
         assertTrue(local.contains("val rowsDeferred = async"))
         assertTrue(local.contains("val mdbDeferred = async"))
         assertTrue(local.contains("val traktDeferred = async"))
-        assertTrue(local.indexOf("val bingeCatDeferred = async") in 0 until local.indexOf("rowsDeferred.await()"))
+        assertTrue(local.indexOf("val bingecatDeferred = async") in 0 until local.indexOf("rowsDeferred.await()"))
         assertTrue(
             "local/MDBList/Trakt/BingeCat caps are spent on dated cards, not raw candidates",
             local.contains("max = Int.MAX_VALUE") &&

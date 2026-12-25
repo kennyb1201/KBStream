@@ -180,7 +180,7 @@ class AutoplayAddonSelectionContractTest {
             listOf(rows[2]),
             AutoplayAddonPool.pool(rows, selection, ::keyOf)
         )
-        val reinstalled = rows + Row(pengu, "PenguPlay")
+        val reinstalled = rows + Row(rows[2].manifestUrl, "PenguPlay")
         assertEquals(
             "the same manifest URL IS the same install, so its tick survives",
             listOf(rows[2], reinstalled[4]),
