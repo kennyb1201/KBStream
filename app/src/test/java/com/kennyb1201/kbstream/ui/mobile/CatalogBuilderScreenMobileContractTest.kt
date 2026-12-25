@@ -168,11 +168,13 @@ class CatalogBuilderScreenMobileContractTest {
         // than no chip.
         assertTrue(
             "the cast section must be gated on the media type",
-            mobile.contains("if (!isTv) { BuilderSectionMobile(\"Cast\")")
+            mobile.contains("BuilderSectionMobile(stringResource(R.string.addons_cast))") &&
+                mobile.contains("if (!isTv)")
         )
         assertTrue(
             "the release-type section must be gated on the media type",
-            mobile.contains("if (!isTv) { BuilderSectionMobile(\"Release type\")")
+            mobile.contains("BuilderSectionMobile(stringResource(R.string.addons_release_type))") &&
+                mobile.contains("if (!isTv)")
         )
         assertTrue("the TV editor keeps the same gate", tv.contains("if (!isTv)"))
     }

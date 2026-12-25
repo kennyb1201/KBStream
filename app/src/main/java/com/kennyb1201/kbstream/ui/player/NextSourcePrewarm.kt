@@ -86,7 +86,10 @@ internal object NextSourcePrewarm {
         // Batch C item 5: prewarm asks only autoplay-eligible add-ons, in the
         // same pool the autoplay picker uses.
         val streamAddons = runCatching {
-            val all = addonManager.getEnabledAddons().filter { it.resources.contains("stream") }
+            val all = addonManager.getEnabledAddons().filter { addon ->
+                com.kennyb1201.kbstream.data.addon.AddonStreamDeclaration
+                    .shouldQuery(addon, contentType, streamId)
+            }
             val context = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
             val selection = if (context != null) {
                 com.kennyb1201.kbstream.data.settings.AppPreferences

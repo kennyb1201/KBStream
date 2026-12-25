@@ -100,7 +100,8 @@ class HomeRailManagerLibraryRowsContractTest {
         assertTrue("its title is the pin's stored name", rows.contains("title = pin.name"))
         assertTrue(
             "and its subtitle names the service",
-            rows.contains("subtitle = \"Library · \" + libraryRailSourceLabel(pin.source)")
+            rows.contains("R.string.addons_rail_library") &&
+                rows.contains("libraryRailSourceLabel(context, pin.source)")
         )
         assertTrue(
             "a Library row is not an arrangement pin: the manager's pin flag " +

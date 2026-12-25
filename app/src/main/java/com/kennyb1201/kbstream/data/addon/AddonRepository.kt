@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Dispatcher
 import okhttp3.logging.HttpLoggingInterceptor
@@ -63,6 +64,9 @@ private val sharedAddonLogging =
  * nothing. Named so the two cannot drift apart.
  */
 internal const val ADDON_MAX_REQUESTS_PER_HOST = 12
+
+/** Cap on manual manifest redirect hops, including a confirmed downgrade. */
+private const val MAX_MANIFEST_REDIRECTS = 5
 
 /**
  * Add-on hosts that answered a catalog request with 429, and until when they are
@@ -314,6 +318,13 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
     // Stream-resolving addons routinely take longer than a plain catalog or
     // meta lookup, so this call gets its own, more generous timeouts rather
     // than loosening them for every other request too.
+    private val manifestClient by lazy {
+        client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
     private val streamsClient by lazy {
         client.newBuilder()
             .readTimeout(
@@ -474,11 +485,48 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
             " streams=${streamsCache.size}"
 
     suspend fun fetchManifest(
-        manifestUrl: String
+        manifestUrl: String,
+        allowDowngrade: Boolean = false
     ): AddonManifest {
-        return api.getManifest(
-            manifestUrl
-        )
+        val adapter = moshi.adapter(AddonManifest::class.java)
+        var current = manifestUrl
+        var hops = 0
+        while (hops <= MAX_MANIFEST_REDIRECTS) {
+            val step = withContext(Dispatchers.IO) {
+                val request = okhttp3.Request.Builder()
+                    .url(current)
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                manifestClient.newCall(request).execute().use { response ->
+                    if (response.code in 300..399) {
+                        val location = response.header("Location")
+                        val target = location?.let { loc ->
+                            current.toHttpUrlOrNull()?.resolve(loc)?.toString()
+                        } ?: throw java.io.IOException("manifest redirect without location")
+                        return@use Pair(target, null as String?)
+                    }
+                    if (!response.isSuccessful) {
+                        throw java.io.IOException("manifest HTTP ${response.code}")
+                    }
+                    Pair(null, response.body?.string().orEmpty())
+                }
+            }
+            val redirectTarget = step.first
+            if (redirectTarget != null) {
+                if (!allowDowngrade &&
+                    AddonUrlPolicy.isDowngrade(current, redirectTarget)
+                ) {
+                    throw AddonDowngradeRedirectException(redirectTarget)
+                }
+                current = redirectTarget
+                hops++
+                continue
+            }
+            val body = step.second.orEmpty()
+            return adapter.fromJson(body)
+                ?: throw java.io.IOException("empty manifest")
+        }
+        throw java.io.IOException("too many manifest redirects")
     }
 
     /**

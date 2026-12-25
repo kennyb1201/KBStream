@@ -144,7 +144,7 @@ fun CatalogBuilderScreen(
                 when (state.catalogs.size) {
                     0 -> stringResource(R.string.addons_no_catalogs_yet)
                     1 -> stringResource(R.string.addons_1_catalog)
-                    else -> "${state.catalogs.size} catalogs"
+                    else -> stringResource(R.string.addons_n_catalogs, state.catalogs.size)
                 }
             },
             editing = draft != null,
@@ -153,7 +153,7 @@ fun CatalogBuilderScreen(
             onBack = if (draft != null) viewModel::cancelEdit else onBack,
             onSave = viewModel::saveDraft,
             onPreview = viewModel::runPreview,
-            saveLabel = if (isNewDraft) "CREATE" else "SAVE"
+            saveLabel = if (isNewDraft) stringResource(R.string.addons_create_label) else stringResource(R.string.action_save)
         )
 
         message?.let { banner ->
@@ -385,7 +385,7 @@ private fun CatalogList(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = catalog.name.ifBlank { "Untitled catalog" },
+                                text = catalog.name.ifBlank { stringResource(R.string.addons_untitled_catalog) },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -424,9 +424,9 @@ private fun CatalogList(
                                                 .customCatalogKey(catalog.id)
                                         )
                                     ) {
-                                        "HIDDEN"
+                                        stringResource(R.string.addons_hidden_label)
                                     } else {
-                                        "ON HOME"
+                                        stringResource(R.string.addons_on_home_label)
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
@@ -602,14 +602,20 @@ private fun CatalogEditor(
             NumberChipRow(
                 options = CATALOG_RUNTIME_MIN_OPTIONS,
                 selected = filters.withRuntimeGte ?: 0,
-                labelOf = { if (it == 0) "Any length" else "$it min+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any_length)
+                    else context.getString(R.string.addons_minutes_plus, it)
+                },
                 onSelect = onRuntimeMin
             )
             Spacer(modifier = Modifier.height(6.dp))
             NumberChipRow(
                 options = CATALOG_RUNTIME_MAX_OPTIONS,
                 selected = filters.withRuntimeLte ?: 0,
-                labelOf = { if (it == 0) "Any length" else "up to $it min" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any_length)
+                    else context.getString(R.string.addons_up_to_minutes, it)
+                },
                 onSelect = onRuntimeMax
             )
         }
@@ -791,7 +797,9 @@ private fun CatalogEditor(
                 excludeLabel = stringResource(R.string.addons_excluded),
                 includeIds = splitIds(filters.withKeywords),
                 excludeIds = splitIds(filters.withoutKeywords),
-                labelOf = { id -> keywordNames[id] ?: "Keyword #$id" },
+                labelOf = { id ->
+                    keywordNames[id] ?: context.getString(R.string.addons_keyword_fallback, id)
+                },
                 onRemove = onRemoveKeyword
             )
         }
@@ -830,7 +838,9 @@ private fun CatalogEditor(
                     excludeLabel = "",
                     includeIds = splitIds(filters.withCast),
                     excludeIds = emptyList(),
-                    labelOf = { id -> castNames[id] ?: "Person #$id" },
+                    labelOf = { id ->
+                        castNames[id] ?: context.getString(R.string.addons_person_fallback, id)
+                    },
                     emptyText = stringResource(R.string.addons_no_cast_picked_yet),
                     onRemove = { id, _ -> onRemovePerson(id) }
                 )
@@ -856,7 +866,10 @@ private fun CatalogEditor(
             NumberChipRow(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = afterYear ?: 0,
-                labelOf = { if (it == 0) "Any" else "$it+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_number_plus, it)
+                },
                 onSelect = { onReleasedAfter(if (it == 0) null else it) }
             )
         }
@@ -868,7 +881,10 @@ private fun CatalogEditor(
             NumberChipRow(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = beforeYear ?: 0,
-                labelOf = { if (it == 0) "Any" else "before $it" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_before_year, it)
+                },
                 onSelect = { onReleasedBefore(if (it == 0) null else it) }
             )
         }
@@ -941,7 +957,10 @@ private fun CatalogEditor(
             NumberChipRow(
                 options = CATALOG_MIN_RATING_OPTIONS,
                 selected = filters.voteAverageGte ?: 0,
-                labelOf = { if (it == 0) "Any" else "$it+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_number_plus, it)
+                },
                 onSelect = onMinRating
             )
         }
@@ -950,7 +969,10 @@ private fun CatalogEditor(
             NumberChipRow(
                 options = CATALOG_MAX_RATING_OPTIONS,
                 selected = filters.voteAverageLte ?: 0,
-                labelOf = { if (it == 0) "Any" else "up to $it" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_up_to, it)
+                },
                 onSelect = onMaxRating
             )
         }
@@ -962,9 +984,12 @@ private fun CatalogEditor(
                     filters.voteCountGte
                 ),
                 selected = filters.voteCountGte ?: 0,
-                labelOf = { if (it == 0) "Any" else "$it+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_number_plus, it)
+                },
                 onSelect = onMinVotes,
-                customLabel = "+ CUSTOM",
+                customLabel = "+ " + stringResource(R.string.addons_custom),
                 onCustom = { customVotes = true }
             )
         }
@@ -1281,11 +1306,11 @@ private fun PickedFilterRow(
     excludeIds: List<Int>,
     labelOf: (Int) -> String,
     onRemove: (Int, Boolean) -> Unit,
-    emptyText: String = "No keywords picked yet."
+    emptyText: String = ""
 ) {
     if (includeIds.isEmpty() && excludeIds.isEmpty()) {
         Text(
-            text = emptyText,
+            text = emptyText.ifBlank { stringResource(R.string.addons_no_keywords_picked) },
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -1349,7 +1374,7 @@ private fun PreviewPanel(preview: CatalogBuilderViewModel.PreviewState) {
                     text = if (preview.items.isEmpty()) {
                         stringResource(R.string.addons_preview)
                     } else {
-                        "PREVIEW \u00b7 ${preview.items.size} TITLES"
+                        stringResource(R.string.addons_preview_titles_count, preview.items.size)
                     },
                     color = KBAccent,
                     style = MaterialTheme.typography.labelSmall,
@@ -1501,25 +1526,20 @@ private fun CatalogIconButton(
  * The examples are read from the row's own chip list rather than written down
  * here, so a hint can never quote an id this build does not actually use.
  */
-private fun customIdHint(field: CatalogIdField): String = when (field) {
+private fun customIdHint(context: android.content.Context, field: CatalogIdField): String = when (field) {
     CatalogIdField.SERVICES, CatalogIdField.EXCLUDE_SERVICES -> {
         val examples = CATALOG_SERVICE_OPTIONS.take(2)
             .joinToString(", ") { option -> "${option.label} ${option.id}" }
-        "Watch-provider ids from themoviedb.org/watch/providers, comma separated " +
-            "($examples). Any provider on that page works, including ones this " +
-            "build does not list."
+        context.getString(R.string.addons_provider_ids_hint, examples)
     }
 
     CatalogIdField.NETWORKS, CatalogIdField.EXCLUDE_NETWORKS -> {
         val examples = CATALOG_NETWORK_OPTIONS.take(2)
             .joinToString(", ") { option -> "${option.label} ${option.id}" }
-        "Network ids from a network's themoviedb.org page, comma separated " +
-            "($examples)."
+        context.getString(R.string.addons_network_ids_hint, examples)
     }
 
-    else ->
-        "TMDB ids, comma separated. Open the thing on themoviedb.org and read " +
-            "the number at the end of its page address."
+    else -> context.getString(R.string.addons_tmdb_ids_hint)
 }
 
 /**
@@ -1539,6 +1559,7 @@ private fun CustomIdDialog(
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     val ids = parseCustomIds(text)
     val focusRequester = remember { FocusRequester() }
@@ -1565,7 +1586,7 @@ private fun CustomIdDialog(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = customIdHint(field),
+                text = customIdHint(context, field),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -1583,7 +1604,10 @@ private fun CustomIdDialog(
                 text = if (ids.isEmpty()) {
                     stringResource(R.string.addons_no_ids_in_that_yet)
                 } else {
-                    "Adds: " + ids.joinToString(", ") { id -> "#$id" }
+                    stringResource(
+                        R.string.addons_adds_ids,
+                        ids.joinToString(", ") { id -> "#$id" }
+                    )
                 },
                 color = if (ids.isEmpty()) KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelSmall
@@ -1661,8 +1685,9 @@ private fun CustomVoteCountDialog(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = value?.let { "Titles with at least $it votes." }
-                    ?: "Type a positive number of votes.",
+                text = value?.let {
+                    stringResource(R.string.addons_titles_min_votes, it)
+                } ?: stringResource(R.string.addons_type_positive_votes),
                 color = if (value == null) KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelSmall
             )

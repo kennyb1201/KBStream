@@ -402,7 +402,7 @@ private fun CatalogRowMobile(
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = catalog.name.ifBlank { "Untitled catalog" },
+                    text = catalog.name.ifBlank { stringResource(R.string.addons_untitled_catalog) },
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -576,7 +576,7 @@ private fun CatalogEditorMobile(
             modifier = Modifier.fillMaxWidth()
         )
 
-        BuilderSectionMobile("Type") {
+        BuilderSectionMobile(stringResource(R.string.addons_type)) {
             BuilderChoicesMobile(
                 options = CATALOG_MEDIA_TYPE_CHOICES,
                 selected = catalog.mediaType,
@@ -584,7 +584,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Sort by") {
+        BuilderSectionMobile(stringResource(R.string.addons_sort_by)) {
             BuilderChoicesMobile(
                 options = CATALOG_SORT_CHOICES,
                 selected = catalog.sort,
@@ -592,23 +592,29 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Runtime") {
+        BuilderSectionMobile(stringResource(R.string.addons_runtime)) {
             BuilderNumbersMobile(
                 options = CATALOG_RUNTIME_MIN_OPTIONS,
                 selected = filters.withRuntimeGte ?: 0,
-                labelOf = { if (it == 0) "Any length" else "$it min+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any_length)
+                    else context.getString(R.string.addons_minutes_plus, it)
+                },
                 onSelect = viewModel::setRuntimeMin
             )
             Spacer(modifier = Modifier.height(6.dp))
             BuilderNumbersMobile(
                 options = CATALOG_RUNTIME_MAX_OPTIONS,
                 selected = filters.withRuntimeLte ?: 0,
-                labelOf = { if (it == 0) "Any length" else "up to $it min" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any_length)
+                    else context.getString(R.string.addons_up_to_minutes, it)
+                },
                 onSelect = viewModel::setRuntimeMax
             )
         }
 
-        BuilderSectionMobile("Genres") {
+        BuilderSectionMobile(stringResource(R.string.addons_genres)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     catalogGenreOptions(catalog.mediaType),
@@ -620,7 +626,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Exclude genres") {
+        BuilderSectionMobile(stringResource(R.string.addons_exclude_genres)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     catalogGenreOptions(catalog.mediaType),
@@ -632,7 +638,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Services") {
+        BuilderSectionMobile(stringResource(R.string.addons_services)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     CATALOG_SERVICE_OPTIONS,
@@ -644,7 +650,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Exclude services") {
+        BuilderSectionMobile(stringResource(R.string.addons_exclude_services)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     CATALOG_SERVICE_OPTIONS,
@@ -656,7 +662,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Watch region") {
+        BuilderSectionMobile(stringResource(R.string.addons_watch_region)) {
             BuilderCodesMobile(
                 options = CATALOG_REGION_OPTIONS,
                 selected = filters.watchRegion ?: "",
@@ -664,7 +670,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Studios") {
+        BuilderSectionMobile(stringResource(R.string.addons_studios)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     CATALOG_STUDIO_OPTIONS,
@@ -676,7 +682,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Exclude studios") {
+        BuilderSectionMobile(stringResource(R.string.addons_exclude_studios)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     CATALOG_STUDIO_OPTIONS,
@@ -688,7 +694,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Networks") {
+        BuilderSectionMobile(stringResource(R.string.addons_networks)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     CATALOG_NETWORK_OPTIONS,
@@ -700,7 +706,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Exclude networks") {
+        BuilderSectionMobile(stringResource(R.string.addons_exclude_networks)) {
             BuilderFilterChipsMobile(
                 options = catalogOptionsWithCustom(
                     CATALOG_NETWORK_OPTIONS,
@@ -713,14 +719,14 @@ private fun CatalogEditorMobile(
         }
 
         if (isTv) {
-            BuilderSectionMobile("Status") {
+            BuilderSectionMobile(stringResource(R.string.addons_status)) {
                 BuilderCodesMobile(
                     options = CATALOG_TV_STATUS_OPTIONS,
                     selected = filters.withStatus ?: "",
                     onSelect = viewModel::setTvStatus
                 )
             }
-            BuilderSectionMobile("Show type") {
+            BuilderSectionMobile(stringResource(R.string.addons_show_type)) {
                 BuilderCodesMobile(
                     options = CATALOG_TV_TYPE_OPTIONS,
                     selected = filters.withType ?: "",
@@ -729,7 +735,7 @@ private fun CatalogEditorMobile(
             }
         }
 
-        BuilderSectionMobile("Keywords") {
+        BuilderSectionMobile(stringResource(R.string.addons_keywords)) {
             BuilderChoicesMobile(
                 options = CATALOG_MATCH_CHOICES,
                 selected = if (keywordsInclude) "include" else "exclude",
@@ -770,13 +776,15 @@ private fun CatalogEditorMobile(
                 excludeLabel = stringResource(R.string.addons_excluded),
                 includeIds = splitIds(filters.withKeywords),
                 excludeIds = splitIds(filters.withoutKeywords),
-                labelOf = { id -> keywordNames[id] ?: "Keyword #$id" },
+                labelOf = { id ->
+                    keywordNames[id] ?: context.getString(R.string.addons_keyword_fallback, id)
+                },
                 onRemove = viewModel::removeKeyword
             )
         }
 
         if (!isTv) {
-            BuilderSectionMobile("Cast") {
+            BuilderSectionMobile(stringResource(R.string.addons_cast)) {
                 KBTextField(
                     value = castQuery,
                     onValueChange = {
@@ -806,14 +814,16 @@ private fun CatalogEditorMobile(
                     excludeLabel = "",
                     includeIds = splitIds(filters.withCast),
                     excludeIds = emptyList(),
-                    labelOf = { id -> castNames[id] ?: "Person #$id" },
+                    labelOf = { id ->
+                        castNames[id] ?: context.getString(R.string.addons_person_fallback, id)
+                    },
                     emptyText = stringResource(R.string.addons_no_cast_picked_yet),
                     onRemove = { id, _ -> viewModel.removePerson(id) }
                 )
             }
         }
 
-        BuilderSectionMobile("Decade") {
+        BuilderSectionMobile(stringResource(R.string.addons_decade)) {
             val decadeStart = (filters.year as? String)
                 ?.substringBefore('-')
                 ?.trim()
@@ -828,32 +838,38 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Released after") {
+        BuilderSectionMobile(stringResource(R.string.addons_released_after)) {
             val afterYear = (filters.releaseDateGte as? String)
                 ?.take(4)
                 ?.toIntOrNull()
             BuilderNumbersMobile(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = afterYear ?: 0,
-                labelOf = { if (it == 0) "Any" else "$it+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_number_plus, it)
+                },
                 onSelect = { viewModel.setReleasedAfter(if (it == 0) null else it) }
             )
         }
 
-        BuilderSectionMobile("Released before") {
+        BuilderSectionMobile(stringResource(R.string.addons_released_before)) {
             val beforeYear = (filters.releaseDateLte as? String)
                 ?.take(4)
                 ?.toIntOrNull()
             BuilderNumbersMobile(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = beforeYear ?: 0,
-                labelOf = { if (it == 0) "Any" else "before $it" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_before_year, it)
+                },
                 onSelect = { viewModel.setReleasedBefore(if (it == 0) null else it) }
             )
         }
 
         if (!isTv) {
-            BuilderSectionMobile("Release type") {
+            BuilderSectionMobile(stringResource(R.string.addons_release_type)) {
                 BuilderCodesMobile(
                     options = CATALOG_RELEASE_TYPE_OPTIONS,
                     selected = filters.withReleaseType.orEmpty(),
@@ -868,7 +884,7 @@ private fun CatalogEditorMobile(
             }
         }
 
-        BuilderSectionMobile("Original language") {
+        BuilderSectionMobile(stringResource(R.string.addons_original_language)) {
             BuilderCodesMobile(
                 options = CATALOG_LANGUAGE_OPTIONS,
                 selectedCodes = splitCodes(filters.withOriginalLanguage).toSet(),
@@ -876,7 +892,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Origin country") {
+        BuilderSectionMobile(stringResource(R.string.addons_origin_country)) {
             BuilderCodesMobile(
                 options = CATALOG_COUNTRY_OPTIONS,
                 selectedCodes = splitCodes(filters.withOriginCountry).toSet(),
@@ -884,7 +900,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Age rating") {
+        BuilderSectionMobile(stringResource(R.string.addons_age_rating)) {
             BuilderCodesMobile(
                 options = catalogCertificationCountryOptions(region),
                 selected = filters.certificationCountry ?: region,
@@ -898,7 +914,7 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Age rating or milder") {
+        BuilderSectionMobile(stringResource(R.string.addons_age_rating_or_milder)) {
             BuilderCodesMobile(
                 options = catalogCertificationOptions(catalog.mediaType),
                 selected = filters.certificationLte ?: "",
@@ -906,32 +922,41 @@ private fun CatalogEditorMobile(
             )
         }
 
-        BuilderSectionMobile("Minimum rating") {
+        BuilderSectionMobile(stringResource(R.string.addons_minimum_rating)) {
             BuilderNumbersMobile(
                 options = CATALOG_MIN_RATING_OPTIONS,
                 selected = filters.voteAverageGte ?: 0,
-                labelOf = { if (it == 0) "Any" else "$it+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_number_plus, it)
+                },
                 onSelect = viewModel::setMinRating
             )
         }
 
-        BuilderSectionMobile("Maximum rating") {
+        BuilderSectionMobile(stringResource(R.string.addons_maximum_rating)) {
             BuilderNumbersMobile(
                 options = CATALOG_MAX_RATING_OPTIONS,
                 selected = filters.voteAverageLte ?: 0,
-                labelOf = { if (it == 0) "Any" else "up to $it" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_up_to, it)
+                },
                 onSelect = viewModel::setMaxRating
             )
         }
 
-        BuilderSectionMobile("Minimum votes") {
+        BuilderSectionMobile(stringResource(R.string.addons_minimum_votes)) {
             BuilderNumbersMobile(
                 options = voteCountOptionsWithCustom(
                     CATALOG_MIN_VOTE_OPTIONS,
                     filters.voteCountGte
                 ),
                 selected = filters.voteCountGte ?: 0,
-                labelOf = { if (it == 0) "Any" else "$it+" },
+                labelOf = {
+                    if (it == 0) context.getString(R.string.addons_any)
+                    else context.getString(R.string.addons_number_plus, it)
+                },
                 onSelect = viewModel::setMinVotes,
                 onCustom = { customVotes = true }
             )
@@ -1108,11 +1133,11 @@ private fun PickedChipsMobile(
     excludeIds: List<Int>,
     labelOf: (Int) -> String,
     onRemove: (Int, Boolean) -> Unit,
-    emptyText: String = "Nothing picked yet."
+    emptyText: String = ""
 ) {
     if (includeIds.isEmpty() && excludeIds.isEmpty()) {
         Text(
-            text = emptyText,
+            text = emptyText.ifBlank { stringResource(R.string.addons_nothing_picked) },
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp)
@@ -1226,8 +1251,9 @@ private fun CustomVoteCountDialogMobile(
                 onDone = { value?.let(onSet) }
             )
             Text(
-                text = value?.let { "Titles with at least $it votes." }
-                    ?: "Type a positive number of votes.",
+                text = value?.let {
+                    stringResource(R.string.addons_titles_min_votes, it)
+                } ?: stringResource(R.string.addons_type_positive_votes),
                 color = if (value == null) KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelSmall
             )

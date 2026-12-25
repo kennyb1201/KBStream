@@ -986,7 +986,7 @@ class StreamsViewModel @Inject constructor(
         // debrid add-on therefore cannot hold the first-frame window open, and an
         // excluded HTTP add-on cannot close it early either.
         val autoplaySelection = AppPreferences.autoplayAddonSelection(getApplication())
-        val streamAddons =
+        val poolStreamAddons =
             if (firstResultGraceMs != null) {
                 AutoplayAddonPool.pool(
                     addons = everyStreamAddon,
@@ -996,12 +996,20 @@ class StreamsViewModel @Inject constructor(
             } else {
                 everyStreamAddon
             }
+        // Batch H: respect the manifest's stream declaration. An add-on that
+        // declares id prefixes or media types is not queried for a title it
+        // says it cannot answer; legacy manifests without the declaration
+        // stay accept-all.
+        val streamAddons = poolStreamAddons.filter { addon ->
+            com.kennyb1201.kbstream.data.addon.AddonStreamDeclaration
+                .shouldQuery(addon, contentType, streamId)
+        }
 
         if (everyStreamAddon.isEmpty()) {
             debugLines.add("No installed addon offers a 'stream' resource -- add one via Manage Add-ons.")
             return ResolvedSources(streams = emptyList(), addons = emptyList())
         }
-        if (streamAddons.isEmpty()) {
+        if (poolStreamAddons.isEmpty()) {
             // Custom, and none of the selected installs is here any more
             // (uninstalled, disabled, or the selection came from another
             // profile). Autoplay asks nothing, finds nothing, and the press falls
@@ -1010,6 +1018,12 @@ class StreamsViewModel @Inject constructor(
             debugLines.add(
                 "Autoplay add-ons: none of the ${autoplaySelection.keys.size} selected " +
                     "add-on(s) is installed -- opening the full source list"
+            )
+            return ResolvedSources(streams = emptyList(), addons = emptyList())
+        }
+        if (streamAddons.isEmpty()) {
+            debugLines.add(
+                "No stream add-on declares $contentType/$streamId -- skipping undeclared requests"
             )
             return ResolvedSources(streams = emptyList(), addons = emptyList())
         }

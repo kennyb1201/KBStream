@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.addons
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.CatalogConfiguration
 import com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
 import com.kennyb1201.kbstream.data.kb.homeColumnRailKeys
@@ -146,7 +147,7 @@ internal fun homeRailManagerRows(
                 config = null,
                 collectionKey = key,
                 title = browseRail.title,
-                subtitle = "Browse · ${browseRail.shortcuts.size} saved",
+                subtitle = railString(context, R.string.addons_rail_browse, browseRail.shortcuts.size),
                 isPinned = key in prefs.pinned,
                 isHidden = key in prefs.hiddenSet,
                 isBrowseRail = true
@@ -166,9 +167,12 @@ internal fun homeRailManagerRows(
                     context?.let { KBHomeOrderPrefs.builtinDefaultTitle(it, key) }
                         ?: KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()
                 ),
-                subtitle = "Built-in · " +
-                    (context?.let { KBHomeOrderPrefs.builtinDefaultTitle(it, key) }
-                        ?: KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()),
+                subtitle = railString(
+                    context,
+                    R.string.addons_rail_builtin,
+                    context?.let { KBHomeOrderPrefs.builtinDefaultTitle(it, key) }
+                        ?: KBHomeOrderPrefs.builtinDefaultTitle(key).orEmpty()
+                ),
                 isPinned = false,
                 isHidden = key in prefs.hiddenSet,
                 isBuiltinRail = true
@@ -185,7 +189,7 @@ internal fun homeRailManagerRows(
                 config = null,
                 collectionKey = null,
                 title = KBHomeOrderPrefs.railTitle(prefs, key, catalog.name),
-                subtitle = "Catalog · " + catalogSummaryLine(catalog),
+                subtitle = railString(context, R.string.addons_rail_catalog, catalogSummaryLine(catalog)),
                 isPinned = key in prefs.pinned,
                 isHidden = key in prefs.hiddenSet,
                 isBuiltinRail = true,
@@ -204,7 +208,7 @@ internal fun homeRailManagerRows(
                 config = null,
                 collectionKey = key,
                 title = collection.title,
-                subtitle = "Collection · ${collection.folderCount} folders",
+                subtitle = railString(context, R.string.addons_rail_collection, collection.folderCount),
                 isPinned = key in prefs.pinned,
                 isHidden = key in prefs.hiddenSet || key !in arranged
             )
@@ -250,7 +254,7 @@ internal fun homeRailManagerRows(
             config = null,
             collectionKey = null,
             title = pin.name,
-            subtitle = "Library · " + libraryRailSourceLabel(pin.source),
+            subtitle = railString(context, R.string.addons_rail_library, libraryRailSourceLabel(context, pin.source)),
             // The arrangement's pin flag is a different thing (see
             // KBHomeOrderPrefs.pinned): a Library row is pinned by definition,
             // and showing it as an arrangement pin would put a pin glyph and a
@@ -282,10 +286,19 @@ internal fun homeRailManagerRows(
  * subtitle only has to name the service. A source this build does not know
  * falls back to its stored name rather than vanishing from the row.
  */
-internal fun libraryRailSourceLabel(source: String): String =
+internal fun libraryRailSourceLabel(context: android.content.Context?, source: String): String =
     runCatching { LibrarySource.valueOf(source) }.getOrNull()
         ?.label
         ?.substringBefore(" ·")
         ?.removeSuffix(" list")
-        ?: source.ifBlank { "Library" }
+        ?: source.ifBlank { railString(context, R.string.addons_rail_library_fallback) }
+
+private fun railString(
+    context: android.content.Context?,
+    resId: Int,
+    vararg args: Any
+): String {
+    val ctx = context ?: com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+    return ctx?.getString(resId, *args) ?: ""
+}
 

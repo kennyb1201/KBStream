@@ -63,6 +63,41 @@ class AddonsImprovementsContractTest {
     }
 
     @Test
+    fun `downgrade redirect is flagged only for https to http`() {
+        assertTrue(
+            AddonUrlPolicy.isDowngrade(
+                "https://addon.example/manifest.json",
+                "http://addon.example/manifest.json"
+            )
+        )
+        assertFalse(
+            AddonUrlPolicy.isDowngrade(
+                "https://addon.example/manifest.json",
+                "https://cdn.example/manifest.json"
+            )
+        )
+    }
+
+    @Test
+    fun `stream declaration filters by id prefix and media type`() {
+        val addon = InstalledAddon(
+            manifestUrl = "https://addon.example/manifest.json",
+            id = "example",
+            name = "Example",
+            resources = listOf("stream"),
+            catalogs = emptyList(),
+            types = listOf("movie"),
+            idPrefixes = listOf("tt")
+        )
+        assertTrue(AddonStreamDeclaration.shouldQuery(addon, "movie", "tt1234567"))
+        assertTrue(AddonStreamDeclaration.shouldQuery(addon, "movie", "TT1234567"))
+        assertFalse(AddonStreamDeclaration.shouldQuery(addon, "series", "tt1234567"))
+        assertFalse(AddonStreamDeclaration.shouldQuery(addon, "movie", "tvdb:123"))
+        val legacy = addon.copy(types = emptyList(), idPrefixes = null)
+        assertTrue(AddonStreamDeclaration.shouldQuery(legacy, "series", "tvdb:123"))
+    }
+
+    @Test
     fun `manifest catalog tracks declared search extras`() {
         val plain = ManifestCatalog(type = "movie", id = "top", name = "Top")
         val searchable = plain.copy(

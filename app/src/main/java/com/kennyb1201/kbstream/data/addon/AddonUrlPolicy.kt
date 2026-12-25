@@ -50,3 +50,32 @@ object AddonUrlPolicy {
         return host.endsWith(".local", ignoreCase = true)
     }
 }
+
+/** Raised before following an HTTPS-to-HTTP manifest redirect, so the UI can
+ * warn and let the viewer explicitly allow it. */
+class AddonDowngradeRedirectException(
+    val targetUrl: String
+) : java.io.IOException("manifest redirect downgrades https to http")
+
+/** Manifest-declaration filter for stream requests. A manifest that declares
+ * id prefixes or media types is only asked for matching titles; manifests that
+ * omit the declaration stay accept-all for legacy compatibility. */
+object AddonStreamDeclaration {
+    fun shouldQuery(addon: InstalledAddon, type: String, id: String): Boolean {
+        if ("stream" !in addon.resources) return false
+        val normalizedType = normalizeType(type)
+        if (addon.types.isNotEmpty() &&
+            addon.types.none { normalizeType(it) == normalizedType }
+        ) return false
+        val prefixes = addon.idPrefixes
+        if (prefixes.isNullOrEmpty()) return true
+        val idLower = id.trim().lowercase()
+        return prefixes.any { prefix -> idLower.startsWith(prefix.trim().lowercase()) }
+    }
+
+    private fun normalizeType(type: String): String =
+        when (type.trim().lowercase()) {
+            "tv", "show" -> "series"
+            else -> type.trim().lowercase()
+        }
+}

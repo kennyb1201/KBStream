@@ -694,7 +694,7 @@ class AddonsViewModel @Inject constructor(
         val url = pendingWarningUrl ?: return
         pendingWarningUrl = null
         _urlWarning.value = null
-        addAddon(url, confirmed = true)
+        addAddon(url, confirmed = true, allowDowngrade = true)
     }
 
     fun dismissPendingUrl() {
@@ -702,7 +702,11 @@ class AddonsViewModel @Inject constructor(
         _urlWarning.value = null
     }
 
-    fun addAddon(manifestUrl: String, confirmed: Boolean = false) {
+    fun addAddon(
+        manifestUrl: String,
+        confirmed: Boolean = false,
+        allowDowngrade: Boolean = false
+    ) {
         val cleanUrl = manifestUrl.trim()
 
         if (cleanUrl.isEmpty()) {
@@ -725,7 +729,7 @@ class AddonsViewModel @Inject constructor(
             _status.value = null
 
             try {
-                val manifest = repository.fetchManifest(cleanUrl)
+                val manifest = repository.fetchManifest(cleanUrl, allowDowngrade)
 
                 // Reject pages that aren't really Stremio add-ons (e.g. a
                 // website's PWA manifest) instead of storing an empty add-on.
@@ -847,6 +851,12 @@ class AddonsViewModel @Inject constructor(
                 // Cancellation is not a failure: rethrow rather than reporting
                 // a refresh failure for a scope that was simply canceled.
                 throw e
+            } catch (e: com.kennyb1201.kbstream.data.addon.AddonDowngradeRedirectException) {
+                // Batch G: an https manifest that redirects to http needs the
+                // same explicit warning/confirmation as a direct http URL.
+                pendingWarningUrl = cleanUrl
+                _urlWarning.value = com.kennyb1201.kbstream.data.addon.AddonUrlPolicy
+                    .Risk.DOWNGRADE_REDIRECT.name
             } catch (e: Exception) {
                 // Batch E: raw exception text goes to diagnostics only.
                 android.util.Log.w("AddonsViewModel", "add add-on failed: ${e.message}")
