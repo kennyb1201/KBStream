@@ -343,7 +343,7 @@ class ContinueWatchingFreshEntryLandingContractTest {
                 landing.contains("viewerMovedFocusSinceEntry = viewerMovedFocusSinceEntry")
         )
         val fresh = landing.indexOf("continueWatchingLandsOnFreshEntry(")
-        val gate = landing.indexOf("continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail)")
+        val gate = landing.indexOf("continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail, billboardClaimInFlight)")
         assertTrue(
             "evaluated before the existing gate, whose intent is unchanged",
             fresh >= 0 && gate > fresh
@@ -394,8 +394,8 @@ class ContinueWatchingFreshEntryLandingContractTest {
             "the rail's effect still re-runs on the head, focus being in the rail " +
                 "and the remove signal - the fresh branch lives inside it rather " +
                 "than adding a key of its own",
-            rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal)") &&
-                !rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal,")
+            rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal, billboardClaimInFlight)") &&
+                !rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal, isFreshEntry")
         )
         assertTrue(
             "and the fresh branch passes the latch through from the rail's own " +

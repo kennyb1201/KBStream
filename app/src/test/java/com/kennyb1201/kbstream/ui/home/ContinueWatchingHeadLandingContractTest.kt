@@ -40,7 +40,7 @@ class ContinueWatchingHeadLandingContractTest {
      * and re-run a landing the viewer never asked for.
      */
     private val landing by lazy {
-        rail.substringAfter("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal)")
+        rail.substringAfter("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal, billboardClaimInFlight)")
             .substringBefore("Column(")
     }
 
@@ -70,6 +70,26 @@ class ContinueWatchingHeadLandingContractTest {
         assertFalse(
             "and still theirs once focus has left it",
             continueWatchingLandsOnHead(railHasFocus = false, viewerWalkedRail = true)
+        )
+    }
+
+    @Test
+    fun `relocation during a billboard turn or claim is not a rail entry`() {
+        assertFalse(
+            "a billboard turn/claim in flight stands the head landing down",
+            continueWatchingLandsOnHead(
+                railHasFocus = true,
+                viewerWalkedRail = false,
+                billboardClaimInFlight = true
+            )
+        )
+        assertTrue(
+            "once the turn/claim settles, genuine D-pad entry still lands on the head",
+            continueWatchingLandsOnHead(
+                railHasFocus = true,
+                viewerWalkedRail = false,
+                billboardClaimInFlight = false
+            )
         )
     }
 
@@ -108,7 +128,7 @@ class ContinueWatchingHeadLandingContractTest {
                 "what corrects a load that landed while the viewer was elsewhere - " +
                 "and on the remove signal, which is the one landing that is owed " +
                 "even though the viewer had walked the rail",
-            rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal)")
+            rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal, billboardClaimInFlight)")
         )
         assertTrue(
             "the key is the rail's own show identity, built the one way this " +
@@ -143,14 +163,14 @@ class ContinueWatchingHeadLandingContractTest {
     fun `the landing asks the shared rule before it touches focus or the scroll`() {
         assertTrue(
             "focus and the scroll both hang off the one gate",
-            landing.contains("continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail)")
+            landing.contains("continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail, billboardClaimInFlight)")
         )
         assertEquals(
             "two call sites, one per rail: Continue Watching, and the Upcoming " +
                 "rail whose own Hide deletes a card the same way (P2 H4). No " +
                 "third rail lands a head of its own.",
             2,
-            home.split("continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail)").size - 1
+            home.split("continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail").size - 1
         )
     }
 

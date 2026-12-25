@@ -4770,6 +4770,12 @@ private fun BuiltinContinueWatchingRail(
      */
     viewerMovedFocusSinceEntry: Boolean = false,
     /**
+     * True while a billboard turn or its entry focus claim is in flight. A
+     * relocation into this rail during that window is not a rail entry, so the
+     * head landing stands down rather than pulling focus off the billboard.
+     */
+    billboardClaimInFlight: Boolean = false,
+    /**
      * Where the rails column sits in the window, recorded from its own layout by
      * Home.
      *
@@ -4920,7 +4926,7 @@ private fun BuiltinContinueWatchingRail(
     // focus and on later loads; one line is the report.
     var loggedFreshEntryDecline by remember { mutableStateOf(false) }
 
-    LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal) {
+    LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal, billboardClaimInFlight) {
         // No cards left at all: there is nothing in this row to land on, and
         // asking a detached requester only burns the budget. The framework's
         // own relocation picks up the row below, which is the same place the
@@ -4968,7 +4974,13 @@ private fun BuiltinContinueWatchingRail(
                         "Continue Watching head " + headId + " left where it is"
                 )
             }
-            if (!continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail)) {
+            if (!continueWatchingLandsOnHead(railHasFocus, viewerWalkedRail, billboardClaimInFlight)) {
+                if (railHasFocus && !viewerWalkedRail && billboardClaimInFlight) {
+                    Log.i(
+                        "HOME_FOCUS",
+                        "CW head landing declined: billboard turn/claim in flight"
+                    )
+                }
                 return@LaunchedEffect
             }
         }
@@ -5064,6 +5076,14 @@ private fun BuiltinContinueWatchingRail(
                 )
                 else ->
                     Log.w("HOME_FOCUS", decided + " gave up after " + attempts + " frames")
+            }
+        }
+        if (!freshEntryLanding) {
+            val decided = "CW head landing"
+            if (landed) {
+                Log.i("HOME_FOCUS", "$decided landed on head $headId after $attempts frames")
+            } else {
+                Log.i("HOME_FOCUS", "$decided gave up on head $headId after $attempts frames")
             }
         }
     }
@@ -6180,6 +6200,9 @@ fun HomeScreen(
     // is a one-shot for the life of this composition, and it stands down once the
     // viewer presses anything themselves.
     var spotlightEntryFocusClaimed by remember { mutableStateOf(false) }
+    // 2026-12-25: a TV billboard turn reports its in-flight state so the CW head
+    // landing never treats an involuntary relocation as a rail entry.
+    var spotlightBillboardTurnActive by remember { mutableStateOf(false) }
     // Whether the hero's pill group holds focus right now (F4/F5), reported by
     // the billboard. The claim's success is this observed state - not the
     // boolean a focus request returns - and the billboard's own hold pauses on
@@ -7908,6 +7931,12 @@ fun HomeScreen(
                     // landing on this rail's head.
                     isFreshEntry = isFreshEntry,
                     viewerMovedFocusSinceEntry = viewerMovedFocusSinceEntry,
+                    billboardClaimInFlight = spotlightBillboardTurnActive ||
+                        (
+                            !spotlightEntryFocusClaimed &&
+                                !viewerMovedFocusSinceEntry &&
+                                !entryHasRestoreTarget
+                            ),
                     // Spotlight draws its hero as the list's first item, so the
                     // landing below must not scroll it away (spec 2026-11-12, F5).
                     heroPresent = spotlightActive,
@@ -8455,13 +8484,16 @@ fun HomeScreen(
                                         spotlightEntryFocusClaimed = true
                                     },
                                     // F4: a claim that landed and then lost the
-                                    // pill (a page settling replaces the pills,
-                                    // they are per-page) re-arms. The gates above
-                                    // still keep it off the viewer's own press
-                                    // and off a restore.
+                                    // pill re-arms. The TV overlay keeps the node
+                                    // across page turns, so this is reachable only
+                                    // on genuine loss; the gates still keep it off
+                                    // the viewer's own press and off a restore.
                                     pillHoldsFocus = spotlightHeroPillFocused,
                                     onPillFocusChange = { focused ->
                                         spotlightHeroPillFocused = focused
+                                    },
+                                    onBillboardTurnActive = { active ->
+                                        spotlightBillboardTurnActive = active
                                     },
                                     onEntryFocusLost = {
                                         spotlightEntryFocusClaimed = false

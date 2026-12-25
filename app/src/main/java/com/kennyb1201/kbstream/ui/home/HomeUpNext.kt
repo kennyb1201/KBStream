@@ -2895,8 +2895,9 @@ internal fun continueWatchingWalkedByFocus(cardIndex: Int): Boolean =
  */
 internal fun continueWatchingLandsOnHead(
     railHasFocus: Boolean,
-    viewerWalkedRail: Boolean
-): Boolean = railHasFocus && !viewerWalkedRail
+    viewerWalkedRail: Boolean,
+    billboardClaimInFlight: Boolean = false
+): Boolean = railHasFocus && !viewerWalkedRail && !billboardClaimInFlight
 
 /**
  * Whether Continue Watching may complete Home's INITIAL landing on its head

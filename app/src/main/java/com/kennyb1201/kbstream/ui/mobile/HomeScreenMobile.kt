@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -143,7 +144,6 @@ import com.kennyb1201.kbstream.data.youtube.heroTrailerIdentityRefusal
 import com.kennyb1201.kbstream.data.youtube.heroTrailerResolveFailurePoisons
 import com.kennyb1201.kbstream.data.youtube.heroTrailerRetryPlan
 import com.kennyb1201.kbstream.data.youtube.signedUrl
-import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.home.HeroLogoHeight
@@ -2637,6 +2637,8 @@ private fun MobileHero(
      * Null draws none, which is what a page that is not current passes.
      */
     actions: (@Composable () -> Unit)? = null,
+    /** TV overlay reserves the pill row's height so its action block stays put. */
+    reserveActionsSpace: Boolean = false,
     /**
      * A fixed frame height, for a screen that cannot size the hero by width.
      *
@@ -2971,6 +2973,11 @@ private fun MobileHero(
                     pills()
                 }
             }
+            if (reserveActionsSpace) {
+                // 42dp pill + 4dp top padding: the TV overlay draws the pills in
+                // the same place, so the title/meta above do not move down.
+                Spacer(modifier = Modifier.height(46.dp))
+            }
         }
     }
 }
@@ -3089,6 +3096,18 @@ internal fun MobileBillboard(
      * has not opted out keeps it.
      */
     holdCycleWhilePillsFocused: Boolean = true,
+    /**
+     * TV-only fixed control overlay (2026-12-25).
+     *
+     * When true, the pills and chevrons live ONCE on the billboard frame instead
+     * of inside the current page. The focused node therefore survives every
+     * auto-advance, swipe and wrap without any page-turn handoff. The phone keeps
+     * the original per-page wiring (default false), so touch, swipe, segments and
+     * pill taps are unchanged.
+     */
+    overlayControls: Boolean = false,
+    /** Reports whether a billboard turn is in flight, so CW can stand down. */
+    onTurnActiveChange: (Boolean) -> Unit = {},
     /**
      * True while ANOTHER surface owns the pooled player (Spotlight's expanded
      * card).
@@ -3389,47 +3408,31 @@ internal fun MobileBillboard(
     val playPillRequester = firstPillFocusRequester ?: internalPlayPillRequester
     val detailsPillRequester = remember { FocusRequester() }
     val trailerPillRequester = remember { FocusRequester() }
-    // A surface that cycles under the pills must move the focus with the page;
-    // one that holds the cycle never needs to.
-    val pillFocusFollowsPage = !holdCycleWhilePillsFocused
     // The hold, as the cycle effect keys and returns on it: constant false on a
     // surface that cycles under the pills (both of them now), so focus changes
     // there never re-enter or re-arm the timer (F1).
     val pillsHoldCycle = holdCycleWhilePillsFocused && pillsFocused
-    // A page change draws a NEW set of pills and disposes the old ones, so any
-    // focus they held went with them. Cleared here as well as by the focus
-    // observer, because a node that is simply removed is not guaranteed to
-    // report its own blur - and a stale `true` would freeze the hold (and make
-    // the UP carve-out think it had already landed).
-    LaunchedEffect(pagerState.currentPage) {
-        val pill = focusedPill
-        if (pillsFocused) {
-            pillsFocused = false
-            onPillFocusChange(false)
-        }
-        // F2 (2026-11-17): the page moved under a focused pill - hand focus to the
-        // equivalent pill of the page now in front, so the viewer's next press has
-        // somewhere to go. The equivalent may not exist (a page with no trailer
-        // draws no Trailer pill), so Play is the fallback: every page has it.
-        if (pillFocusFollowsPage && pill != null) {
-            val requester = when (pill) {
-                BillboardPill.PLAY -> playPillRequester
-                BillboardPill.DETAILS -> detailsPillRequester
-                BillboardPill.TRAILER -> trailerPillRequester
-            }
-            val restored = landFocusOn(requester)
-            if (!restored && pill != BillboardPill.PLAY) landFocusOn(playPillRequester)
-        }
+    // 2026-12-25: the TV overlay keeps the focused node alive across turns, so
+    // there is no page-turn focus handoff, no grace-clear and no claim re-arm on
+    // a normal turn. One HOME_FOCUS line per page change records the survival.
+    val turnActive = pagerState.isScrollInProgress ||
+        pagerState.currentPage != pagerState.settledPage
+    LaunchedEffect(turnActive) {
+        onTurnActiveChange(turnActive)
     }
-    // One frame of grace before forgetting which pill the hand was on: a page
-    // change disposes the old row in the same frame, and the hand-off above has to
-    // know what it is handing over. Focus that left the pills for anywhere else
-    // clears on the next frame, so a later manual swipe does not yank it back.
-    LaunchedEffect(pillsFocused, focusedPill) {
-        if (!pillsFocused && focusedPill != null) {
-            awaitFrame()
-            if (!pillsFocused) focusedPill = null
+    LaunchedEffect(pagerState.settledPage) {
+        val held = if (!pillsFocused) {
+            "none"
+        } else {
+            focusedPill?.name?.lowercase() ?: "group"
         }
+        Log.i(
+            "HOME_FOCUS",
+            "billboard turn page=${pagerState.settledPage + 1}/${pages.size} " +
+                "overlay=${if (overlayControls) "on" else "off"} " +
+                "handoff=${if (overlayControls) "overlay-survives" else "per-page"} " +
+                "focus=$held"
+        )
     }
 
     fun stopTrailer() {
@@ -4072,8 +4075,26 @@ internal fun MobileBillboard(
         }
     }
 
-    // The pills, handed to the CURRENT page's hero and drawn on the art. One
-    // block, one reveal: the copy and the pills are the page.
+    val hasTrailerForCurrent = trailerMode == BillboardTrailerMode.MANUAL &&
+        !currentPage?.trailerKey.isNullOrBlank()
+    // A3: when the Trailer pill vanishes under focus on the overlay, move that
+    // one pill to Play immediately. The row keeps its reserved slot, so nothing
+    // reflows and focus never falls to Continue Watching.
+    val trailerFocusNeedsPlayFallback = overlayControls &&
+        focusedPill == BillboardPill.TRAILER && !hasTrailerForCurrent
+    LaunchedEffect(trailerFocusNeedsPlayFallback, pagerState.currentPage) {
+        if (trailerFocusNeedsPlayFallback) {
+            runCatching { playPillRequester.requestFocus() }
+            Log.i("HOME_FOCUS", "billboard trailer pill vanished: focus moved to Play")
+            // If Play did not take (row already unfocused), drop the stale
+            // Trailer marker so a later turn cannot pull focus from the viewer.
+            if (!pillsFocused) focusedPill = null
+        }
+    }
+
+    // The pills, handed to the CURRENT page's hero and drawn on the art (phone),
+    // or drawn once on the frame as a fixed overlay (TV). One block, one reveal:
+    // the copy and the pills are the page.
     val pageActions: @Composable () -> Unit = {
         // ONE node for the pill group, so its focus state cannot race itself:
         // three pills each reporting their own boolean would leave the last
@@ -4083,6 +4104,13 @@ internal fun MobileBillboard(
         Row(
             modifier = Modifier.onFocusChanged { state ->
                 val held = state.hasFocus
+                if (!held && focusedPill != null) {
+                    // Keep TRAILER only when the pill vanished with the page:
+                    // the fallback effect above is about to hand focus to Play.
+                    val trailerVanished = overlayControls &&
+                        focusedPill == BillboardPill.TRAILER && !hasTrailerForCurrent
+                    if (!trailerVanished) focusedPill = null
+                }
                 if (held != pillsFocused) {
                     pillsFocused = held
                     onPillFocusChange(held)
@@ -4125,34 +4153,37 @@ internal fun MobileBillboard(
             // Manual mode is the ONLY mode that draws this: with Off there is
             // no trailer affordance at all, and with Auto-play the mode itself
             // is the affordance.
-            if (
-                trailerMode == BillboardTrailerMode.MANUAL &&
-                !currentPage?.trailerKey.isNullOrBlank()
-            ) {
-                BillboardAction(
-                    label = if (playback != null) stringResource(R.string.home_stop) else stringResource(R.string.home_trailer),
-                    icon = if (playback != null) {
-                        Icons.Filled.Close
-                    } else {
-                        Icons.Filled.PlayArrow
-                    },
-                    // The pause covers this one too (F5): the moments before
-                    // and after the trailer starts are focus-held, and the
-                    // trailer itself pauses the cycle through `playback`.
-                    onUp = onPillUpPressed,
-                    // Its press already reads the pager at press time (the index
-                    // handed to `startTrailer` below); this is only the identity
-                    // F2 hands back after a page change.
-                    focusRequester = trailerPillRequester,
-                    onFocused = { focusedPill = BillboardPill.TRAILER },
-                    onClick = {
-                        if (playback != null) {
-                            stopTrailer()
+            if (trailerMode == BillboardTrailerMode.MANUAL) {
+                if (hasTrailerForCurrent) {
+                    BillboardAction(
+                        label = if (playback != null) stringResource(R.string.home_stop) else stringResource(R.string.home_trailer),
+                        icon = if (playback != null) {
+                            Icons.Filled.Close
                         } else {
-                            startTrailer(pagerState.currentPage)
+                            Icons.Filled.PlayArrow
+                        },
+                        // The pause covers this one too (F5): the moments before
+                        // and after the trailer starts are focus-held, and the
+                        // trailer itself pauses the cycle through `playback`.
+                        onUp = onPillUpPressed,
+                        // Its press already reads the pager at press time (the index
+                        // handed to `startTrailer` below); this is only the identity
+                        // F2 hands back after a page change.
+                        focusRequester = trailerPillRequester,
+                        onFocused = { focusedPill = BillboardPill.TRAILER },
+                        onClick = {
+                            if (playback != null) {
+                                stopTrailer()
+                            } else {
+                                startTrailer(pagerState.currentPage)
+                            }
                         }
-                    }
-                )
+                    )
+                } else if (overlayControls) {
+                    // Reserve the trailer slot on the TV overlay so pages with
+                    // and without a trailer draw the same row width.
+                    Spacer(modifier = Modifier.width(132.dp))
+                }
             }
         }
     }
@@ -4259,9 +4290,11 @@ internal fun MobileBillboard(
                     onStopTrailer = { stopTrailer() },
                     // The TV's cap, or the phone's own width math (null).
                     heroHeight = heroHeight,
-                    // Only the page in front carries the pills: a neighbour
-                    // sliding in must not drag its own live buttons with it.
-                    actions = if (index == pagerState.currentPage) pageActions else null,
+                    // Only the page in front carries the pills on the phone. The
+                    // TV draws one fixed overlay outside the pager instead, so
+                    // its focused node survives every page turn.
+                    actions = if (!overlayControls && index == pagerState.currentPage) pageActions else null,
+                    reserveActionsSpace = overlayControls,
                     // The page-step chevrons: the page in front only, and only
                     // when there is another page to step to. A tap is manual
                     // navigation - a new `currentPage` - so the cycle effect
@@ -4277,6 +4310,7 @@ internal fun MobileBillboard(
                     // difference this spec removes. Entry focus is untouched on
                     // either surface: the TV still parks on the Play pill.
                     onPreviousPage = if (
+                        !overlayControls &&
                         index == pagerState.currentPage &&
                         pages.size > 1
                     ) {
@@ -4285,6 +4319,7 @@ internal fun MobileBillboard(
                         null
                     },
                     onNextPage = if (
+                        !overlayControls &&
                         index == pagerState.currentPage &&
                         pages.size > 1
                     ) {
@@ -4296,6 +4331,37 @@ internal fun MobileBillboard(
                     onClick = { onDetails(page) }
                 )
             }
+                if (overlayControls) {
+                    // TV-only fixed overlay (2026-12-25, Batch A): pills and
+                    // chevrons live outside the pager, so a page turn never
+                    // disposes the focused node and never drops focus to CW.
+                    if (pages.size > 1) {
+                        BillboardPageChevron(
+                            forward = false,
+                            onClick = { stepPage(-1) },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 2.dp)
+                        )
+                        BillboardPageChevron(
+                            forward = true,
+                            onClick = { stepPage(1) },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 2.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = 40.dp)
+                            .graphicsLayer {
+                                alpha = reveal.value * if (playback != null) 0f else 1f
+                            }
+                    ) {
+                        pageActions()
+                    }
+                }
             // TV has no segments (audit a4): each one was a plain `.clickable`
             // with a 24 dp target and no focus handling, so on the TV the bar was
             // a control the D-pad could not reach. Making it focusable would put

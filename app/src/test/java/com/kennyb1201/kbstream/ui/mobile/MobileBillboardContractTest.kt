@@ -322,7 +322,7 @@ class MobileBillboardContractTest {
         // reveal, and only on the page in front.
         assertTrue(
             home.contains(
-                "actions = if (index == pagerState.currentPage) pageActions else null"
+                "actions = if (!overlayControls && index == pagerState.currentPage) pageActions else null"
             )
         )
         assertTrue(hero.contains("actions?.let { pills ->"))
@@ -513,7 +513,8 @@ class MobileBillboardContractTest {
         // Off draws none: the row's Other two buttons are unconditional, so a
         // trailer button outside that gate would show in every mode.
         assertTrue(
-            home.contains("if ( trailerMode == BillboardTrailerMode.MANUAL && !currentPage?.trailerKey.isNullOrBlank() ) {")
+            home.contains("hasTrailerForCurrent") &&
+                home.contains("trailerMode == BillboardTrailerMode.MANUAL &&")
         )
         // Playback is the app's one pooled stack, and a failure is silent.
         assertTrue(

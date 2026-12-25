@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.zIndex
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
@@ -118,6 +119,8 @@ internal fun SpotlightHeroSection(
      * cannot be crossed (see `viewerMovedFocusSinceEntry`).
      */
     onEntryFocusLost: () -> Unit = {},
+    /** Reports whether a billboard turn is in flight (TV overlay, 2026-12-25). */
+    onBillboardTurnActive: (Boolean) -> Unit = {},
     /** UP from a focused pill opens the top bar (F6, Spotlight only). */
     onOpenTopBar: () -> Unit = {},
     /**
@@ -342,22 +345,31 @@ internal fun SpotlightHeroSection(
         // which - and how much of the window it took - so a claim that gave up
         // is visible rather than silent.
         SpotlightDiagTrace.spotlightClaim(landed, frames)
+        Log.i(
+            "HOME_FOCUS",
+            "billboard claim outcome=${if (landed) "landed" else "given-up"} " +
+                "frames=$frames gate=$claimEntryFocus"
+        )
         if (landed) onEntryFocusClaimed() else onEntryFocusClaimGivenUp()
     }
 
-    // A claim that landed and then LOST the pill re-arms (F4). The pills are
-    // per-page: a page that settles, or a re-deal that replaces the pool, swaps
-    // the focused node out from under the viewer without any press - and the
-    // old code closed the latch on the request, so that loss was permanent.
-    // The Home re-arms only when the viewer has not taken the D-pad and no
-    // restore owns the landing, so this can never fight either.
+    // A claim that landed and then LOST the pill re-arms (F4). The TV overlay
+    // keeps the focused node alive across page turns (2026-12-25), so a normal
+    // turn never reports a loss here. A loss during a turn is ignored too: only
+    // a genuine settle/re-deal loss may re-arm the entry claim.
     var claimObserved by remember { mutableStateOf(false) }
+    var billboardTurnInFlight by remember { mutableStateOf(false) }
     LaunchedEffect(pillHoldsFocus) {
         if (pillHoldsFocus) {
             claimObserved = true
         } else if (claimObserved) {
             claimObserved = false
-            onEntryFocusLost()
+            if (billboardTurnInFlight) {
+                Log.i("HOME_FOCUS", "billboard claim not re-armed: turn in flight")
+            } else {
+                Log.i("HOME_FOCUS", "billboard claim re-armed after genuine focus loss")
+                onEntryFocusLost()
+            }
         }
     }
 
@@ -377,6 +389,13 @@ internal fun SpotlightHeroSection(
         // against the page in front, and a page change hands focus to the new
         // page's equivalent pill, with Play as the fallback.
         holdCycleWhilePillsFocused = false,
+        // 2026-12-25, Batch A: TV pills/chevrons are one fixed overlay on the
+        // frame, so page turns never dispose the focused node.
+        overlayControls = true,
+        onTurnActiveChange = { active ->
+            billboardTurnInFlight = active
+            onBillboardTurnActive(active)
+        },
         // The single trailer surface rule: while a card is expanded the card owns
         // the pooled player and the hero shows its still; when it collapses the
         // viewer's mode comes back and the billboard's cycle restarts.

@@ -99,47 +99,47 @@ class BillboardCycleUnderFocusContractTest {
     }
 
     @Test
-    fun `focus lands on the equivalent pill of the new page`() {
-        val effect = mobile.substringAfter("LaunchedEffect(pagerState.currentPage) {")
-            .substringBefore("fun stopTrailer()")
+    fun `TV controls are one fixed overlay outside the pager`() {
         assertTrue(
-            "the page change hands focus over",
-            effect.contains("pillFocusFollowsPage && pill != null") &&
-                effect.contains("landFocusOn(requester)")
+            "the overlay is TV-only and the phone keeps its per-page controls",
+            mobile.contains("overlayControls: Boolean = false") &&
+                spotlightCall().contains("overlayControls = true")
         )
         assertTrue(
-            "to the equivalent pill, by identity",
-            effect.contains("BillboardPill.PLAY -> playPillRequester") &&
-                effect.contains("BillboardPill.DETAILS -> detailsPillRequester") &&
-                effect.contains("BillboardPill.TRAILER -> trailerPillRequester")
+            "page heroes only carry pills on the phone",
+            mobile.contains("actions = if (!overlayControls && index == pagerState.currentPage) pageActions else null")
         )
         assertTrue(
-            "with Play as the fallback when that page draws no such pill",
-            effect.contains("if (!restored && pill != BillboardPill.PLAY) landFocusOn(playPillRequester)")
+            "the TV pills and chevrons draw once on the billboard frame",
+            mobile.contains("if (overlayControls) {") &&
+                mobile.contains("align(Alignment.BottomStart)") &&
+                mobile.contains("stepPage(-1)") && mobile.contains("stepPage(1)")
         )
-        // Which pill the hand is on comes from the pill itself, not from a guess
-        // at the row level.
         assertTrue(
             "each pill reports its own focus",
             mobile.contains("onFocused = { focusedPill = BillboardPill.PLAY }") &&
                 mobile.contains("onFocused = { focusedPill = BillboardPill.DETAILS }") &&
                 mobile.contains("onFocused = { focusedPill = BillboardPill.TRAILER }")
         )
-        assertTrue(
-            "and the row waits a frame before forgetting it, so the page change can " +
-                "still hand it over",
-            mobile.contains("if (!pillsFocused && focusedPill != null) {") &&
-                mobile.contains("awaitFrame()")
-        )
         assertFalse(
-            "the hand-off is the billboard's, not each call site's: the TV gets it " +
-                "from the flag, and re-implements no focus move of its own",
-            spotlight.contains("pillFocusFollowsPage") ||
-                spotlight.contains("landFocusOn")
+            "the per-page handoff and grace-clear machinery is gone",
+            mobile.contains("pillFocusFollowsPage") ||
+                mobile.contains("if (!pillsFocused && focusedPill != null) {") ||
+                mobile.contains("landFocusOn(requester)")
         )
         assertTrue(
-            "one definition of the follow, enabled by the flag",
-            mobile.contains("val pillFocusFollowsPage = !holdCycleWhilePillsFocused")
+            "every page turn logs one HOME_FOCUS line with overlay survival and focus state",
+            mobile.contains("\"billboard turn page=") &&
+                mobile.contains("\"overlay=") &&
+                mobile.contains("overlay-survives") &&
+                mobile.contains("\"focus=")
+        )
+        assertTrue(
+            "the entry claim is not re-armed while a turn is in flight",
+            spotlight.contains("var billboardTurnInFlight") &&
+                spotlight.contains("if (billboardTurnInFlight) {") &&
+                spotlight.contains("onTurnActiveChange = { active ->") &&
+                spotlight.contains("overlayControls = true")
         )
     }
 
@@ -203,24 +203,22 @@ class BillboardCycleUnderFocusContractTest {
     }
 
     @Test
-    fun `a TV page change hands focus to the new page's equivalent pill`() {
+    fun `a vanished Trailer pill falls back to Play and keeps the row width`() {
         assertTrue(
-            "the follow is enabled by the flag the TV now passes",
-            spotlightCall().contains("holdCycleWhilePillsFocused = false") &&
-                mobile.contains("val pillFocusFollowsPage = !holdCycleWhilePillsFocused")
-        )
-        val effect = mobile.substringAfter("LaunchedEffect(pagerState.currentPage) {")
-            .substringBefore("fun stopTrailer()")
-        assertTrue(
-            "and it lands on the equivalent pill of the page now in front",
-            effect.contains("pillFocusFollowsPage && pill != null") &&
-                effect.contains("BillboardPill.PLAY -> playPillRequester") &&
-                effect.contains("BillboardPill.DETAILS -> detailsPillRequester") &&
-                effect.contains("BillboardPill.TRAILER -> trailerPillRequester")
+            "the trailer slot is reserved on the TV overlay",
+            mobile.contains("Spacer(modifier = Modifier.width(132.dp))") &&
+                mobile.contains("hasTrailerForCurrent")
         )
         assertTrue(
-            "a page that draws no Trailer pill falls back to Play, which every page has",
-            effect.contains("if (!restored && pill != BillboardPill.PLAY) landFocusOn(playPillRequester)")
+            "focus on the Trailer pill falls back to Play when the next page has none",
+            mobile.contains("trailerFocusNeedsPlayFallback") &&
+                mobile.contains("playPillRequester.requestFocus()") &&
+                mobile.contains("billboard trailer pill vanished: focus moved to Play")
+        )
+        assertTrue(
+            "the TV overlay wires the turn-active callback for CW stand-down",
+            spotlightCall().contains("onTurnActiveChange = { active ->") &&
+                mobile.contains("onTurnActiveChange(turnActive)")
         )
     }
 
