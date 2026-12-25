@@ -2780,7 +2780,8 @@
     <string name="library_rename_unavailable_note_owner">Guardada de las listas públicas de %1$s, así que su nombre pertenece a su autor (%2$s). Quítala de tu Biblioteca para dejarla ir.</string>
     <string name="library_rail_unreadable_one">No se pudo cargar \"%1$s\": la lista no respondió o es demasiado grande para leerla de una vez. Sigue fijada y volverá por sí sola.</string>
     <string name="library_rail_unreadable_many">No se pudieron cargar %1$s: esas listas no respondieron o son demasiado grandes para leerlas de una vez. Siguen fijadas y volverán por sí solas.</string>
-    <string name="library_rail_held_note">Algunas listas fijadas no se pudieron actualizar. Se muestran los últimos títulos guardados para ellas.</string>
+    <string name="library_rail_held_note_one">No se pudo actualizar \"%1$s\": se muestran los últimos títulos guardados para ella.</string>
+    <string name="library_rail_held_note_many">No se pudieron actualizar %1$s: se muestran los últimos títulos guardados para ellas.</string>
     <string name="downloads_missing_file">Esta descarga ya no está en este teléfono</string>
     <string name="guide_no_channels_in_group">No hay canales en %1$s</string>
     <string name="guide_playlist_loaded">Lista de reproducción cargada</string>

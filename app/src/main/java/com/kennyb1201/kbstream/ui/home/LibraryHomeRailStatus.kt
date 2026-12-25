@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.home
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.reporting.PinnedRailTrace
 
 /**
@@ -38,3 +41,15 @@ internal fun staleFailureHeldRails(state: LibraryHomeRailsState): List<LibraryHo
 /** The stale list names Home warns about, in rail (pin) order. */
 internal fun heldWarningNames(state: LibraryHomeRailsState): List<String> =
     staleFailureHeldRails(state).map { it.pin.name }
+
+/** Localized named warning, mirroring the unreadable line's one/many shape. */
+@Composable
+internal fun libraryRailHeldNoteLocalized(names: List<String>): String {
+    if (names.isEmpty()) return ""
+    val list = names.joinToString(", ")
+    return if (names.size == 1) {
+        stringResource(R.string.library_rail_held_note_one, list)
+    } else {
+        stringResource(R.string.library_rail_held_note_many, list)
+    }
+}

@@ -1,7 +1,9 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.data.library.EmptyAnswerVerdict
 import com.kennyb1201.kbstream.data.library.LibraryHomeRailPin
 import com.kennyb1201.kbstream.data.library.LibrarySource
+import com.kennyb1201.kbstream.data.library.emptyAnswerVerdict
 import com.kennyb1201.kbstream.data.reporting.PinnedRailTrace
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -172,6 +174,11 @@ class PinnedRailHeldWarningContractTest {
                 body.contains("rails.any { it.held }")
             )
             assertTrue(
+                "$path names the stale lists through the shared one/many helper",
+                body.contains("libraryRailHeldNoteLocalized(") &&
+                    body.contains("pinnedRailHeldNames")
+            )
+            assertTrue(
                 "$path keeps a keyed status item so the warning appearing or clearing " +
                     "does not disturb the rail keys or the D-pad chain",
                 body.contains("item(key = \"library_rail_held\", contentType = \"status\")")
@@ -189,6 +196,135 @@ class PinnedRailHeldWarningContractTest {
         )
     }
 
+    @Test
+    fun `settled warnings use named one and many strings in every locale`() {
+        val locales = listOf("values", "values-de", "values-es", "values-ja")
+        locales.forEach { locale ->
+            val strings = resFile("$locale/strings.xml").readText()
+            assertFalse(
+                "$locale must not keep the unnamed held warning as a final state",
+                strings.contains("name=\"library_rail_held_note\"")
+            )
+            listOf("library_rail_held_note_one", "library_rail_held_note_many").forEach { key ->
+                assertTrue("$locale missing $key", strings.contains("name=\"$key\""))
+            }
+            listOf("library_rail_held_note_one", "library_rail_held_note_many").forEach { key ->
+                val line = strings.lines().first { it.contains("name=\"$key\"") }
+                assertEquals(
+                    "$locale $key must keep one name placeholder",
+                    1,
+                    Regex("%1\\$s").findAll(line).count()
+                )
+            }
+        }
+        val status = read(STATUS)
+        assertTrue(
+            "the shared helper picks one/many by list count, mirroring the unreadable line",
+            status.contains("internal fun libraryRailHeldNoteLocalized(names: List<String>)") &&
+                status.contains("R.string.library_rail_held_note_one") &&
+                status.contains("R.string.library_rail_held_note_many")
+        )
+        listOf(HOME_TV, HOME_MOBILE).forEach { path ->
+            assertTrue(
+                "$path draws the named line",
+                stripComments(read(path)).contains("libraryRailHeldNoteLocalized(")
+            )
+        }
+    }
+
+    @Test
+    fun `batch B2 drops a hold only after two authoritative empty answers`() {
+        assertEquals(EmptyAnswerVerdict.KEEP_HOLD, emptyAnswerVerdict(0))
+        assertEquals(EmptyAnswerVerdict.DROP_HOLD, emptyAnswerVerdict(1))
+        assertEquals(
+            "an empty answer is authoritative, not a refresh failure",
+            setOf(PinnedRailTrace.REASON_EMPTY, PinnedRailTrace.REASON_NO_IDS),
+            HELD_AUTHORITATIVE_EMPTY_REASONS
+        )
+        val loader = read(LOADER)
+        assertTrue(
+            "the loader records settled empty answers and removes a cleared hold's rail",
+            loader.contains("PinnedRailHoldStore.noteEmptyAnswer(") &&
+                loader.contains("dropHeld = true") &&
+                loader.contains("rails.remove(pin.key)")
+        )
+        val store = read(HOLD_STORE)
+        assertTrue(
+            "the hold carries the consecutive-empty streak and keeps the first empty",
+            store.contains("val emptyAnswers: Int = 0") &&
+                store.contains("const val EMPTY_ANSWERS_TO_DROP = 2") &&
+                store.contains("fun noteEmptyAnswer(")
+        )
+    }
+
+    @Test
+    fun `batch B3 diagnostics keep their shape and name the same stale failures`() {
+        PinnedRailTrace.reset()
+        try {
+            val staleAge = HELD_WARNING_MIN_AGE_MS + 1L
+            val railsState = state(
+                listOf(
+                    rail("Alpha", ageMs = staleAge),
+                    rail(
+                        "Empty",
+                        reason = PinnedRailTrace.REASON_EMPTY,
+                        ageMs = HELD_WARNING_MIN_AGE_MS * 3
+                    )
+                ),
+                settled = true
+            )
+            PinnedRailTrace.record(
+                profile = "p1",
+                pins = listOf(
+                    PinnedRailTrace.PinOutcome(
+                        source = LibrarySource.TRAKT_LIST.name,
+                        name = "Alpha",
+                        id = "Alpha",
+                        outcome = PinnedRailTrace.OUTCOME_HELD,
+                        rows = 5,
+                        heldAgeMs = staleAge,
+                        reason = PinnedRailTrace.REASON_NULL_ROWS
+                    ),
+                    PinnedRailTrace.PinOutcome(
+                        source = LibrarySource.TRAKT_LIST.name,
+                        name = "Empty",
+                        id = "Empty",
+                        outcome = PinnedRailTrace.OUTCOME_HELD,
+                        rows = 3,
+                        heldAgeMs = HELD_WARNING_MIN_AGE_MS * 3,
+                        reason = PinnedRailTrace.REASON_EMPTY
+                    )
+                ),
+                prunedLast = 0
+            )
+            val lines = PinnedRailTrace.lines()
+            assertEquals(
+                "the settled summary keeps its existing shape",
+                "pinned-rails: profile=p1 pins=2 bingecat=0 loaded=0 held=2 hidden=0 " +
+                    "unreadable=0 empty=0 prunedLast=0",
+                lines.first()
+            )
+            val diagnosedNames = lines.drop(1)
+                .filter { line ->
+                    val age = Regex("heldAgeMs=(\\d+)").find(line)
+                        ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    line.contains("outcome=held") &&
+                        line.contains("reason=${PinnedRailTrace.REASON_NULL_ROWS}") &&
+                        age > HELD_WARNING_MIN_AGE_MS
+                }
+                .map { line ->
+                    Regex("name=\"([^\"]+)\"").find(line)?.groupValues?.get(1).orEmpty()
+                }
+            assertEquals(
+                "warned names equal the failure-held stale pins in diagnostics",
+                diagnosedNames,
+                heldWarningNames(railsState)
+            )
+        } finally {
+            PinnedRailTrace.reset()
+        }
+    }
+
 
     private fun read(path: String): String {
         val prefixes = listOf("", "app/")
@@ -203,6 +339,19 @@ class PinnedRailHeldWarningContractTest {
         throw AssertionError("source not found: $path")
     }
 
+    private fun resFile(relative: String): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/res/$relative")
+                if (candidate.isFile) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("resource not found: $relative")
+    }
+
     private fun stripComments(text: String): String =
         text.lineSequence()
             .joinToString("\n") { line ->
@@ -213,7 +362,9 @@ class PinnedRailHeldWarningContractTest {
     private companion object {
         const val BASE = "com/kennyb1201/kbstream"
         const val LOADER = "$BASE/ui/home/LibraryHomeRailLoader.kt"
+        const val STATUS = "$BASE/ui/home/LibraryHomeRailStatus.kt"
         const val HOME_TV = "$BASE/ui/home/HomeScreen.kt"
         const val HOME_MOBILE = "$BASE/ui/mobile/HomeScreenMobile.kt"
+        const val HOLD_STORE = "$BASE/data/library/PinnedRailHoldStore.kt"
     }
 }

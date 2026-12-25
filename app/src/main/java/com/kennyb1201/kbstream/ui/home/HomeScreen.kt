@@ -8558,8 +8558,8 @@ fun HomeScreen(
                             if (pinnedRailHeldNames.isNotEmpty()) {
                                 item(key = "library_rail_held", contentType = "status") {
                                     KBStatusMessage(
-                                        message = stringResource(
-                                            R.string.library_rail_held_note
+                                        message = libraryRailHeldNoteLocalized(
+                                            pinnedRailHeldNames
                                         ),
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )

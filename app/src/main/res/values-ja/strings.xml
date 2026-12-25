@@ -2756,7 +2756,8 @@
     <string name="library_rename_unavailable_note_owner">%1$sの公開リストから保存したため、名前は作成者（%2$s）のものです。ライブラリから外すと手放せます。</string>
     <string name="library_rail_unreadable_one">「%1$s」を読み込めませんでした。応答がないか、一度に読むには大きすぎます。ピン留めは残り、自動で復帰します。</string>
     <string name="library_rail_unreadable_many">%1$sを読み込めませんでした。応答がないか、一度に読むには大きすぎます。ピン留めは残り、自動で復帰します。</string>
-    <string name="library_rail_held_note">一部のピン留めリストを更新できませんでした。最後に保存したタイトルを表示しています。</string>
+    <string name="library_rail_held_note_one">「%1$s」を更新できませんでした。最後に保存したタイトルを表示しています。</string>
+    <string name="library_rail_held_note_many">%1$sを更新できませんでした。最後に保存したタイトルを表示しています。</string>
     <string name="downloads_missing_file">このダウンロードはこの電話にありません</string>
     <string name="guide_no_channels_in_group">%1$s にチャンネルがありません</string>
     <string name="guide_playlist_loaded">プレイリストを読み込みました</string>

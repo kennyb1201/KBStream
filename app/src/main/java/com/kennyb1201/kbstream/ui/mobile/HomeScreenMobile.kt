@@ -153,6 +153,7 @@ import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatReconnectNotice
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatRingLocked
 import com.kennyb1201.kbstream.ui.home.heldWarningNames
+import com.kennyb1201.kbstream.ui.home.libraryRailHeldNoteLocalized
 import com.kennyb1201.kbstream.ui.home.libraryRailUnreadableLineLocalized
 import com.kennyb1201.kbstream.ui.home.rememberLibraryHomeRailsState
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
@@ -1740,7 +1741,7 @@ fun HomeScreenMobile(
                 if (pinnedRailHeldNames.isNotEmpty()) {
                     item(key = "library_rail_held", contentType = "status") {
                         Text(
-                            text = stringResource(R.string.library_rail_held_note),
+                            text = libraryRailHeldNoteLocalized(pinnedRailHeldNames),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier

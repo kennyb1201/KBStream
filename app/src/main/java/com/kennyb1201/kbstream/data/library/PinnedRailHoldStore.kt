@@ -44,10 +44,26 @@ data class PinnedRailHold(
     val cards: List<PinnedRailHoldCard> = emptyList(),
     val profileId: String? = null,
     val ceiling: Int? = null,
-    val languageTag: String? = null
+    val languageTag: String? = null,
+    /** Consecutive settled authoritative-empty answers for this hold. */
+    val emptyAnswers: Int = 0
 ) {
     val key: String get() = libraryHomeRailKey(source, id)
 }
+
+/** What an authoritative-empty answer does to a held rail. */
+internal enum class EmptyAnswerVerdict { KEEP_HOLD, DROP_HOLD }
+
+/**
+ * Two settled empty answers in a row clear the hold; one transient empty keeps
+ * it (empty-feed guard philosophy, Batch B2).
+ */
+internal fun emptyAnswerVerdict(emptyAnswersSoFar: Int): EmptyAnswerVerdict =
+    if (emptyAnswersSoFar + 1 >= PinnedRailHoldStore.EMPTY_ANSWERS_TO_DROP) {
+        EmptyAnswerVerdict.DROP_HOLD
+    } else {
+        EmptyAnswerVerdict.KEEP_HOLD
+    }
 
 @JsonClass(generateAdapter = true)
 internal data class PinnedRailHoldsBlob(
@@ -84,6 +100,9 @@ object PinnedRailHoldStore {
 
     /** How many cards one hold keeps. */
     const val MAX_CARDS = 80
+
+    /** Consecutive authoritative-empty answers that clear a hold. */
+    const val EMPTY_ANSWERS_TO_DROP = 2
 
     private val adapter = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
@@ -236,6 +255,39 @@ object PinnedRailHoldStore {
             val next = current.filter { it.key in keep }
             if (next.size == current.size) return
             writeLocked(context, name, next)
+        }
+    }
+
+    /**
+     * Notes one settled authoritative-empty answer for [pin].
+     *
+     * Returns true when this answer cleared the hold (the second consecutive
+     * empty). A single transient empty keeps the hold with its streak bumped; a
+     * fresh non-empty read replaces the hold and resets the streak through
+     * [put]. A hold that is gone stays gone.
+     */
+    fun noteEmptyAnswer(
+        context: Context,
+        pin: LibraryHomeRailPin,
+        mappedId: Long?,
+        scope: PinnedHoldScope? = null
+    ): Boolean {
+        synchronized(cacheLock) {
+            val name = prefsName(context)
+            val raw = prefs(context).getString(KEY_BLOB, null) ?: ""
+            val current = parseLocked(name, raw)
+            val index = current.indexOfFirst { matches(pin, it, mappedId, scope) }
+            if (index < 0) return false
+            val hold = current[index]
+            val verdict = emptyAnswerVerdict(hold.emptyAnswers)
+            if (verdict == EmptyAnswerVerdict.DROP_HOLD) {
+                writeLocked(context, name, current.filterIndexed { i, _ -> i != index })
+                return true
+            }
+            val updated = current.toMutableList()
+            updated[index] = hold.copy(emptyAnswers = hold.emptyAnswers + 1)
+            writeLocked(context, name, updated)
+            return false
         }
     }
 

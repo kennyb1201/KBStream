@@ -248,6 +248,8 @@ private suspend fun loadPinnedRails(
     )
     val rails = LinkedHashMap<String, LibraryHomeRailUi>()
     val unreadable = LinkedHashSet<String>()
+    val answerOutcomes = HashMap<String, String>()
+    val answerReasons = HashMap<String, String?>()
 
     fun snapshot(settled: Boolean = false): LibraryHomeRailsState {
         val outcomes = LinkedHashMap<String, PinnedRailTrace.PinOutcome>()
@@ -257,18 +259,20 @@ private suspend fun loadPinnedRails(
             val rail = rails[pin.key]
             if (pin.key in hidden) hiddenPins += pin
             if (rail != null) drawn += rail
+            val outcome = when {
+                pin.key in hidden -> PinnedRailTrace.OUTCOME_HIDDEN
+                rail != null -> rail.outcome
+                answerOutcomes[pin.key] != null -> answerOutcomes.getValue(pin.key)
+                settled -> PinnedRailTrace.OUTCOME_UNREADABLE
+                else -> PinnedRailTrace.OUTCOME_LOADING
+            }
             outcomes[pin.key] = outcomeOf(
                 pin = pin,
-                outcome = rail?.outcome ?: if (pin.key in hidden) {
-                    PinnedRailTrace.OUTCOME_HIDDEN
-                } else if (settled) {
-                    PinnedRailTrace.OUTCOME_UNREADABLE
-                } else {
-                    PinnedRailTrace.OUTCOME_LOADING
-                },
+                outcome = outcome,
                 hidden = pin.key in hidden,
                 arranged = arranged,
-                rail = rail
+                rail = rail,
+                reasonOverride = if (rail == null) answerReasons[pin.key] else null
             )
         }
         return LibraryHomeRailsState(
@@ -308,13 +312,34 @@ private suspend fun loadPinnedRails(
                         // replaces nothing unless there was no hold at first
                         // paint (the filters run here, off main).
                         rails[pin.key] = load.rail
-                        if (!load.rail.held) unreadable.remove(pin.name)
+                        if (load.rail.held) {
+                            answerOutcomes[pin.key] = PinnedRailTrace.OUTCOME_HELD
+                            if (load.rail.reason != null) {
+                                answerReasons[pin.key] = load.rail.reason
+                            }
+                        } else {
+                            unreadable.remove(pin.name)
+                            answerOutcomes[pin.key] = PinnedRailTrace.OUTCOME_LOADED
+                            answerReasons.remove(pin.key)
+                        }
                     }
                     is PinLoad.Nothing -> {
-                        // Keep whatever was held; only a pin with no held rail is
-                        // named on Home.
+                        if (load.dropHeld) rails.remove(pin.key)
                         val heldRail = rails[pin.key]
-                        if (heldRail == null || !heldRail.held) unreadable += pin.name
+                        // Keep whatever was held; only a read failure with no
+                        // held rail is named on Home. Empty answers are answers.
+                        if (load.unreadable && (heldRail == null || !heldRail.held)) {
+                            unreadable += pin.name
+                        }
+                        if (heldRail != null && heldRail.held && load.reason != null) {
+                            rails[pin.key] = heldRail.copy(reason = load.reason)
+                        }
+                        answerOutcomes[pin.key] = load.outcome
+                        if (load.reason != null) {
+                            answerReasons[pin.key] = load.reason
+                        } else {
+                            answerReasons.remove(pin.key)
+                        }
                     }
                 }
                 onProgress(snapshot())
@@ -327,7 +352,14 @@ private suspend fun loadPinnedRails(
 /** One pin's answer: a rail to draw (fresh or held), or nothing at all. */
 private sealed class PinLoad {
     data class Drawn(val rail: LibraryHomeRailUi) : PinLoad()
-    data object Nothing : PinLoad()
+    data class Nothing(
+        val outcome: String,
+        val reason: String? = null,
+        /** True only when the list could not be READ and nothing was held. */
+        val unreadable: Boolean = false,
+        /** True when this authoritative-empty answer cleared the hold. */
+        val dropHeld: Boolean = false
+    ) : PinLoad()
 }
 
 /**
@@ -436,11 +468,46 @@ private suspend fun heldOrNothing(
     // A fresh read emptied by the ceiling or digital gate must not resurrect a
     // hold: the filter's answer wins and no above-ceiling card may paint.
     if (reason == PinnedRailTrace.REASON_KIDS || reason == PinnedRailTrace.REASON_DIGITAL) {
-        return PinLoad.Nothing
+        return PinLoad.Nothing(
+            outcome = PinnedRailTrace.OUTCOME_FILTERED_EMPTY,
+            reason = reason
+        )
     }
-    val hold = PinnedRailHoldStore.heldOffMain(context, pin, mappedId, scope) ?: return PinLoad.Nothing
+    if (reason in HELD_AUTHORITATIVE_EMPTY_REASONS) {
+        if (PinnedRailHoldStore.noteEmptyAnswer(context, pin, mappedId, scope)) {
+            return PinLoad.Nothing(
+                outcome = PinnedRailTrace.OUTCOME_EMPTY,
+                reason = reason,
+                dropHeld = true
+            )
+        }
+    }
+    val hold = PinnedRailHoldStore.heldOffMain(context, pin, mappedId, scope)
+    if (hold == null) {
+        return if (reason in HELD_WARNING_FAILURE_REASONS) {
+            PinLoad.Nothing(
+                outcome = PinnedRailTrace.OUTCOME_UNREADABLE,
+                unreadable = true
+            )
+        } else {
+            PinLoad.Nothing(
+                outcome = PinnedRailTrace.OUTCOME_EMPTY,
+                reason = reason
+            )
+        }
+    }
     val metas = hold.cards.mapNotNull { it.toMeta() }
-    if (metas.isEmpty()) return PinLoad.Nothing
+    if (metas.isEmpty()) {
+        return PinLoad.Nothing(
+            outcome = if (reason in HELD_WARNING_FAILURE_REASONS) {
+                PinnedRailTrace.OUTCOME_UNREADABLE
+            } else {
+                PinnedRailTrace.OUTCOME_EMPTY
+            },
+            reason = reason,
+            unreadable = reason in HELD_WARNING_FAILURE_REASONS
+        )
+    }
     return PinLoad.Drawn(
         LibraryHomeRailUi(
             pin = pin,
@@ -490,6 +557,7 @@ private fun outcomeOf(
     hidden: Boolean = false,
     arranged: Set<String> = emptySet(),
     rail: LibraryHomeRailUi? = null
+    reasonOverride: String? = null
 ): PinnedRailTrace.PinOutcome = PinnedRailTrace.PinOutcome(
     source = pin.source,
     name = pin.name,
@@ -508,7 +576,7 @@ private fun outcomeOf(
         pin.key in arranged -> "placed"
         else -> "unplaced"
     },
-    reason = rail?.reason ?: when (outcome) {
+    reason = rail?.reason ?: reasonOverride ?: when (outcome) {
         PinnedRailTrace.OUTCOME_EMPTY -> PinnedRailTrace.REASON_EMPTY
         PinnedRailTrace.OUTCOME_UNREADABLE -> PinnedRailTrace.REASON_NOT_READY
         else -> null

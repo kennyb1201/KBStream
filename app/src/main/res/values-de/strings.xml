@@ -2780,7 +2780,8 @@
     <string name="library_rename_unavailable_note_owner">Aus den öffentlichen Listen von %1$s gespeichert; der Name gehört daher der Person, die sie erstellt hat (%2$s). Entferne sie aus deiner Bibliothek, um sie loszulassen.</string>
     <string name="library_rail_unreadable_one">\"%1$s\" konnte nicht geladen werden: Die Liste antwortete nicht oder ist zu groß für einen Durchlauf. Sie bleibt angepinnt und kehrt von selbst zurück.</string>
     <string name="library_rail_unreadable_many">%1$s konnten nicht geladen werden: Diese Listen antworteten nicht oder sind zu groß für einen Durchlauf. Sie bleiben angepinnt und kehren von selbst zurück.</string>
-    <string name="library_rail_held_note">Einige angepinnte Listen konnten nicht aktualisiert werden. Es werden die zuletzt gespeicherten Titel dafür gezeigt.</string>
+    <string name="library_rail_held_note_one">\"%1$s\" konnte nicht aktualisiert werden. Es werden die zuletzt gespeicherten Titel dafür gezeigt.</string>
+    <string name="library_rail_held_note_many">%1$s konnten nicht aktualisiert werden. Es werden die zuletzt gespeicherten Titel dafür gezeigt.</string>
     <string name="downloads_missing_file">Dieser Download ist nicht mehr auf diesem Telefon</string>
     <string name="guide_no_channels_in_group">Keine Sender in %1$s</string>
     <string name="guide_playlist_loaded">Playlist geladen</string>

@@ -2985,7 +2985,8 @@
     <string name="library_rename_unavailable_note_owner">Saved from %1$s\'s public lists, so its name belongs to its author (%2$s). Remove it from your Library to let it go.</string>
     <string name="library_rail_unreadable_one">\"%1$s\" couldn\'t be loaded: the list did not answer, or it is too large to read in one pass. It is still pinned and returns on its own.</string>
     <string name="library_rail_unreadable_many">%1$s couldn\'t be loaded: those lists did not answer, or are too large to read in one pass. They are still pinned and return on their own.</string>
-    <string name="library_rail_held_note">Some pinned lists could not be refreshed. Showing the last titles saved for them.</string>
+    <string name="library_rail_held_note_one">\"%1$s\" couldn\'t be refreshed. Showing the last titles saved for it.</string>
+    <string name="library_rail_held_note_many">%1$s couldn\'t be refreshed. Showing the last titles saved for them.</string>
     <string name="downloads_missing_file">This download is no longer on this phone</string>
     <string name="guide_no_channels_in_group">No channels in %1$s</string>
     <string name="guide_playlist_loaded">Playlist loaded</string>
