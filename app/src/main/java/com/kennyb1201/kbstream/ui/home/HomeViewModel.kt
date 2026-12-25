@@ -1127,6 +1127,10 @@ class HomeViewModel @Inject constructor(
     val upcomingSchedule: StateFlow<List<UpcomingEpisode>> =
         _upcomingSchedule.asStateFlow()
 
+    /** Batch A2: bumped when the active profile's kids ceiling changes so a
+     * TTL-fresh leg cache cannot keep an above-ceiling card painted. */
+    private val upcomingInvalidation = MutableStateFlow(0L)
+
     /**
      * Bumped by a profile switch; a build from before it must not publish.
      *
@@ -1235,8 +1239,7 @@ class HomeViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun observeUpcomingSchedule() {
         viewModelScope.launch {
-            _upNext
-                .asStateFlow()
+            combine(_upNext.asStateFlow(), upcomingInvalidation) { items, _ -> items }
                 // Collapse a profile switch's burst of upNext emissions into
                 // one rebuild; see UPCOMING_REBUILD_DEBOUNCE_MS.
                 .debounce(UPCOMING_REBUILD_DEBOUNCE_MS)
@@ -5320,9 +5323,13 @@ Log.d(
                     // the profile we just left may survive the switch.
                     lastCaughtUpUpcomingItems = emptyList()
                     caughtUpUpcomingProfileId = null
+                    caughtUpUpcomingCacheKey = null
                     lastLocalCaughtUpUpcomingItems = emptyList()
                     localCaughtUpUpcomingProfileId = null
+                    localCaughtUpUpcomingCacheKey = null
                     caughtUpUpcomingLoadedAt = 0L
+                    localCaughtUpUpcomingLoadedAt = 0L
+                    upcomingInvalidation.value += 1
 
                     // Same for the addon rails: catalog rails for a NON-kids
                     // profile (adult content) visibly lingered for seconds
@@ -5391,6 +5398,22 @@ Log.d(
         clearCatalogVerdictMemo()
         cancelStaleRailBuild()
         resetKidsSelfHeal()
+        // Batch A2: a ceiling edit invalidates Upcoming immediately. Drop both
+        // leg caches (their keys include the ceiling), empty the published
+        // rail, and bump the invalidation flow so the Upcoming rebuild runs
+        // without waiting for the TTL or a restart. Loosening restores the
+        // cards on the next build.
+        upcomingBuildEpoch += 1
+        lastCaughtUpUpcomingItems = emptyList()
+        caughtUpUpcomingProfileId = null
+        caughtUpUpcomingCacheKey = null
+        caughtUpUpcomingLoadedAt = 0L
+        lastLocalCaughtUpUpcomingItems = emptyList()
+        localCaughtUpUpcomingProfileId = null
+        localCaughtUpUpcomingCacheKey = null
+        localCaughtUpUpcomingLoadedAt = 0L
+        _upcomingSchedule.value = emptyList()
+        upcomingInvalidation.value += 1
         rebuildRailsForActiveProfile()
     }
 
@@ -6676,6 +6699,10 @@ Log.d(
         String? =
         null
 
+    /** Batch A2/A3: profile + kids ceiling stamp for each leg cache. */
+    private var caughtUpUpcomingCacheKey: String? = null
+    private var localCaughtUpUpcomingCacheKey: String? = null
+
     /**
      * Profile [lastCaughtUpUpcomingItems] belongs to. Simkl auth is
      * per-profile while the feed is account-wide, so the cached list must
@@ -6699,11 +6726,13 @@ Log.d(
      * through here now; an unknown profile id is never a match.
      */
     private fun caughtUpUpcomingCache(
-        profileId: String
+        profileId: String,
+        cacheKey: String = upcomingLegCacheKey(profileId, tmdbRepository.kidsMaxAge())
     ): List<UpNextItem> =
         if (
             profileId.isNotBlank() &&
-            profileId == caughtUpUpcomingProfileId
+            profileId == caughtUpUpcomingProfileId &&
+            cacheKey == caughtUpUpcomingCacheKey
         ) {
             lastCaughtUpUpcomingItems
         } else {
@@ -6755,17 +6784,21 @@ Log.d(
             com.kennyb1201.kbstream.data.sync.ProfileManager
                 .activeProfile.value?.id
                 ?: ""
+        val epochAtStart = upcomingBuildEpoch
+        val ceilingAtStart = tmdbRepository.kidsMaxAge()
+        val cacheKey = upcomingLegCacheKey(profileId, ceilingAtStart)
 
         if (
             profileId.isNotBlank() &&
             profileId == caughtUpUpcomingProfileId &&
+            cacheKey == caughtUpUpcomingCacheKey &&
             System.currentTimeMillis() -
             caughtUpUpcomingLoadedAt <
             CAUGHT_UP_UPCOMING_TTL_MS
         ) {
-            return caughtUpUpcomingCache(
-                profileId
-            )
+            // Re-gate on a TTL hit as well; the cache key already misses on a
+            // ceiling edit, and this keeps the standing kids rule at the read.
+            return kidsFilterUpNext(caughtUpUpcomingCache(profileId, cacheKey))
         }
 
         val candidates =
@@ -6782,9 +6815,10 @@ Log.d(
                 )
                 UpcomingDiagTrace.note(failedLine)
                 // The last good answer stands for a flaky call - but
-                // only this profile's. See [caughtUpUpcomingCache].
+                // only this profile's and ceiling's. See [caughtUpUpcomingCache].
                 return caughtUpUpcomingCache(
-                    profileId
+                    profileId,
+                    cacheKey
                 )
             }
 
@@ -6889,10 +6923,20 @@ Log.d(
             UpcomingDiagTrace.note(cardsLine)
         }
 
-        lastCaughtUpUpcomingItems = upcomingCards
-        caughtUpUpcomingProfileId = profileId
-        caughtUpUpcomingLoadedAt =
-            System.currentTimeMillis()
+        // Batch A3: the epoch guard covers the CACHE WRITE, not only publishing.
+        // A leg that started under another profile/ceiling (or before a switch
+        // away and back) must not stamp its cards with this profile's id.
+        if (
+            epochAtStart == upcomingBuildEpoch &&
+            activeCwProfileId().orEmpty() == profileId &&
+            tmdbRepository.kidsMaxAge() == ceilingAtStart
+        ) {
+            lastCaughtUpUpcomingItems = upcomingCards
+            caughtUpUpcomingProfileId = profileId
+            caughtUpUpcomingCacheKey = cacheKey
+            caughtUpUpcomingLoadedAt =
+                System.currentTimeMillis()
+        }
 
         return upcomingCards
     }
@@ -6928,17 +6972,19 @@ Log.d(
             com.kennyb1201.kbstream.data.sync.ProfileManager
                 .activeProfile.value?.id
                 ?: ""
+        val epochAtStart = upcomingBuildEpoch
+        val ceilingAtStart = tmdbRepository.kidsMaxAge()
+        val cacheKey = upcomingLegCacheKey(profileId, ceilingAtStart)
 
         if (
             profileId.isNotBlank() &&
             profileId == localCaughtUpUpcomingProfileId &&
+            cacheKey == localCaughtUpUpcomingCacheKey &&
             System.currentTimeMillis() -
             localCaughtUpUpcomingLoadedAt <
             CAUGHT_UP_UPCOMING_TTL_MS
         ) {
-            return localCaughtUpUpcomingCache(
-                profileId
-            )
+            return kidsFilterUpNext(localCaughtUpUpcomingCache(profileId, cacheKey))
         }
 
         val candidates =
@@ -7041,10 +7087,19 @@ Log.d(
             UpcomingDiagTrace.note(localCardsLine)
         }
 
-        lastLocalCaughtUpUpcomingItems = cards
-        localCaughtUpUpcomingProfileId = profileId
-        localCaughtUpUpcomingLoadedAt =
-            System.currentTimeMillis()
+        // Batch A3: guard the cache write with the same epoch/profile/ceiling
+        // stamp the Simkl leg uses.
+        if (
+            epochAtStart == upcomingBuildEpoch &&
+            activeCwProfileId().orEmpty() == profileId &&
+            tmdbRepository.kidsMaxAge() == ceilingAtStart
+        ) {
+            lastLocalCaughtUpUpcomingItems = cards
+            localCaughtUpUpcomingProfileId = profileId
+            localCaughtUpUpcomingCacheKey = cacheKey
+            localCaughtUpUpcomingLoadedAt =
+                System.currentTimeMillis()
+        }
 
         return cards
     }
@@ -7056,11 +7111,13 @@ Log.d(
      * coincidentally replaced together.
      */
     private fun localCaughtUpUpcomingCache(
-        profileId: String
+        profileId: String,
+        cacheKey: String = upcomingLegCacheKey(profileId, tmdbRepository.kidsMaxAge())
     ): List<UpNextItem> =
         if (
             profileId.isNotBlank() &&
-            profileId == localCaughtUpUpcomingProfileId
+            profileId == localCaughtUpUpcomingProfileId &&
+            cacheKey == localCaughtUpUpcomingCacheKey
         ) {
             lastLocalCaughtUpUpcomingItems
         } else {

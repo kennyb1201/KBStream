@@ -303,6 +303,7 @@ class LibraryCalendarViewModel @Inject constructor(
     private val animeHeldEntries = mutableMapOf<String, List<AnimeTrackerEntry>>()
 
     private suspend fun animeWatchedPairs(): Map<String, Set<Pair<Int, Int>>> {
+        val heldGeneration = calendarGeneration
         val reads =
             listOf(
                 "anilist" to suspend {
@@ -342,11 +343,19 @@ class LibraryCalendarViewModel @Inject constructor(
             val ok = answer as? AnimeTrackerRead.Ok
             val legEntries =
                 if (ok != null) {
-                    animeHeldEntries[source] = ok.entries
+                    // Batch A1/A3: a read that started under the outgoing
+                    // profile must not seed the incoming profile's held entries.
+                    if (heldGeneration == calendarGeneration) {
+                        animeHeldEntries[source] = ok.entries
+                    }
                     ok.entries
                 } else {
-                    if (answer is AnimeTrackerRead.NotConfigured) animeHeldEntries.remove(source)
-                    animeHeldEntries[source].orEmpty()
+                    if (heldGeneration == calendarGeneration) {
+                        if (answer is AnimeTrackerRead.NotConfigured) animeHeldEntries.remove(source)
+                        animeHeldEntries[source].orEmpty()
+                    } else {
+                        emptyList()
+                    }
                 }
 
             entries += AnimeTintRules.watchedEntries(legEntries)
@@ -405,6 +414,18 @@ class LibraryCalendarViewModel @Inject constructor(
      * of adopting it - see [refreshShowIdsInBackground].
      */
     private var showSetGeneration = 0
+
+    /**
+     * Batch A1: bumped whenever the profile or hidden-title set changes, and
+     * checked at every publish/cache write. A month build that started before
+     * the change must not paint a row, a tint, or a count onto the new state -
+     * the generation check lives at the publish site, not only at the call site.
+     */
+    private var calendarGeneration = 0
+
+    /** Profile and kids ceiling the current show set / details belong to. */
+    private var calendarProfileId: String? = null
+    private var calendarCeiling: Int? = null
 
     /**
      * The session's tracked shows, as the ids the sources name them by.
@@ -532,6 +553,7 @@ class LibraryCalendarViewModel @Inject constructor(
 
     init {
         observeProfileSwitches()
+        observeHiddenTitles()
         // The calendar is the one pane that walks a viewer through month after
         // month of a library, and each month it keeps is a month of resolved
         // shows. Registered like every other browsing cache, so a tight heap (or
@@ -661,16 +683,19 @@ class LibraryCalendarViewModel @Inject constructor(
      * did not change, watched state did.
      */
     suspend fun refreshWatched() {
+        val generation = calendarGeneration
         val state = _uiState.value
         val showIds = state.days.values.flatten().map { it.showId }.toSet()
         if (showIds.isEmpty()) return
         val watched = mergeWatched(showIds)
+        if (generation != calendarGeneration) return
         publishWatched(
             watched.flatMapTo(HashSet()) { (showId, pairs) ->
                 pairs.map { (season, episode) ->
                     calendarWatchedKey(showId, season, episode)
                 }
-            }
+            },
+            generation = generation
         )
     }
 
@@ -694,7 +719,12 @@ class LibraryCalendarViewModel @Inject constructor(
      * removed by a local pass, and this pass removes nothing at all. Un-marking
      * is the terminal pass's job (see [publishWatched]).
      */
-    private suspend fun refreshWatchedLocal(month: YearMonth, build: MonthProgress) {
+    private suspend fun refreshWatchedLocal(
+        month: YearMonth,
+        build: MonthProgress,
+        generation: Int
+    ) {
+        if (generation != calendarGeneration) return
         val state = _uiState.value
         if (state.month != month) return
         val showIds = state.days.values
@@ -708,9 +738,9 @@ class LibraryCalendarViewModel @Inject constructor(
         // used to re-read them after every 180ms publish.
         val local = build.localWatched
             ?: localWatchedRows().also { build.localWatched = it }
-        // The viewer may have paged away during the read; a pass for a month
-        // that is no longer on screen must not tint the one that is.
-        if (_uiState.value.month != month) return
+        // The viewer may have paged away during the read (or a profile/hidden
+        // change bumped the generation); a stale pass must not tint the pane.
+        if (generation != calendarGeneration || _uiState.value.month != month) return
 
         val keys = HashSet<String>()
         for (showId in showIds) {
@@ -722,7 +752,7 @@ class LibraryCalendarViewModel @Inject constructor(
         if (keys.isEmpty()) return
 
         val current = _uiState.value
-        if (current.month != month) return
+        if (generation != calendarGeneration || current.month != month) return
         _uiState.value = current.copy(watched = current.watched + keys)
     }
 
@@ -736,7 +766,9 @@ class LibraryCalendarViewModel @Inject constructor(
      * with the full union. The replace is what picks up an un-mark made in
      * Detail; a union there would mask it forever.
      */
-    private fun publishWatched(keys: Set<String>) {
+    private fun publishWatched(keys: Set<String>, generation: Int = calendarGeneration) {
+        // Batch A1: the generation gate is HERE, at the write site.
+        if (generation != calendarGeneration) return
         _uiState.value = _uiState.value.copy(watched = keys)
     }
 
@@ -753,9 +785,9 @@ class LibraryCalendarViewModel @Inject constructor(
      * function runs under the month build's per-show semaphore permit, and a
      * Room read must not hold one.
      */
-    private fun launchLocalWatched(month: YearMonth, build: MonthProgress) {
+    private fun launchLocalWatched(month: YearMonth, build: MonthProgress, generation: Int) {
         watchedJob?.cancel()
-        watchedJob = viewModelScope.launch { refreshWatchedLocal(month, build) }
+        watchedJob = viewModelScope.launch { refreshWatchedLocal(month, build, generation) }
     }
 
     /**
@@ -777,6 +809,56 @@ class LibraryCalendarViewModel @Inject constructor(
                 loadMonth(_uiState.value.month, landingDay = null)
             }
         }
+    }
+
+    /**
+     * Batch A5: hidden titles filter the calendar live. A hide from Detail (or
+     * another device) drops the title's rows from the current month and throws
+     * away every cached month, so the next open cannot resurrect it. Unhiding
+     * bumps the same version and rebuilds, restoring the title without a
+     * process restart.
+     */
+    private fun observeHiddenTitles() {
+        viewModelScope.launch {
+            var first = true
+            HiddenTitles.version.collect {
+                if (first) {
+                    first = false
+                    return@collect
+                }
+                onHiddenTitlesChanged()
+            }
+        }
+    }
+
+    private fun onHiddenTitlesChanged() {
+        calendarGeneration += 1
+        buildJob?.cancel()
+        buildJob = null
+        watchedJob?.cancel()
+        watchedJob = null
+        monthCache.clear()
+        progress.clear()
+        val hidden = HiddenTitles.keys(appContext)
+        val state = _uiState.value
+        val filtered = state.days
+            .mapValues { (_, episodes) ->
+                episodes.filterNot { episode ->
+                    HiddenTitles.hides(
+                        hidden,
+                        "series",
+                        episode.showTitle,
+                        null,
+                        episode.showId,
+                        episode.openId
+                    )
+                }
+            }
+            .filterValues { episodes -> episodes.isNotEmpty() }
+        if (filtered.size != state.days.size || filtered.values.any { it.isEmpty() }) {
+            _uiState.value = state.copy(days = filtered)
+        }
+        loadMonth(state.month, landingDay = state.selected)
     }
 
     /**
@@ -857,6 +939,18 @@ class LibraryCalendarViewModel @Inject constructor(
 
     /** Drops every per-profile fact this session gathered. */
     private fun forgetEverything() {
+        // Batch A1: cancel in-flight work and bump both generations so nothing
+        // built for the profile being left can publish, tint, or cache onto the
+        // incoming one.
+        calendarGeneration += 1
+        buildJob?.cancel()
+        buildJob = null
+        watchedJob?.cancel()
+        watchedJob = null
+        animeHeldEntries.clear()
+        calendarProfileId = null
+        calendarCeiling = null
+        showSetFailed = false
         // A show-set read already running belongs to the profile being left, and
         // must not adopt its result onto the incoming one.
         showSetGeneration += 1
@@ -870,6 +964,7 @@ class LibraryCalendarViewModel @Inject constructor(
         details.clear()
         monthCache.clear()
         progress.clear()
+        _uiState.value = LibraryCalendarUiState()
     }
 
     /**
@@ -899,6 +994,10 @@ class LibraryCalendarViewModel @Inject constructor(
     private suspend fun loadShowIds(): Int {
         val generation = showSetGeneration + 1
         showSetGeneration = generation
+        val calendarGenerationAtStart = calendarGeneration
+        val profileIdAtStart =
+            ProfileManager.activeProfile.value?.id.orEmpty()
+        val ceilingAtStart = tmdbRepository.kidsMaxAge()
         // A new read decides this again: the failure arm must not outlive the
         // read that set it (spec 2026-11-30, audit L5).
         showSetFailed = false
@@ -1167,17 +1266,26 @@ class LibraryCalendarViewModel @Inject constructor(
         // set and the tail agree on one spelling per show.
         val folded = foldCalendarSpellings(
             sources = listOf(local, simkl, mdbList, trakt, bingecat),
-            priority = simklPriority + caughtUp
+            priority = simklPriority + caughtUp,
+            generation = calendarGenerationAtStart
         )
 
         // The fold resolves every distinct spelling through TMDB, so a profile
         // switch or another open during it owns the set now.
-        if (generation != showSetGeneration) return generation
+        if (
+            generation != showSetGeneration ||
+            calendarGenerationAtStart != calendarGeneration ||
+            ProfileManager.activeProfile.value?.id.orEmpty() != profileIdAtStart
+        ) {
+            return generation
+        }
 
         priorityIds = calendarPriorityIds(folded.priority)
 
         // Held for [mergeWatched], which must not re-page the feed (F8).
         this.bingeCatSnapshot = bingeCatSnapshot
+        calendarProfileId = profileIdAtStart
+        calendarCeiling = ceilingAtStart
 
         showIds = calendarCandidates(
             sources = folded.sources,
@@ -1219,7 +1327,8 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     private suspend fun foldCalendarSpellings(
         sources: List<List<String>>,
-        priority: List<CalendarPriorityShow>
+        priority: List<CalendarPriorityShow>,
+        generation: Int = calendarGeneration
     ): FoldedCalendarSpellings {
         val wanted = LinkedHashSet<String>()
         priority.forEach { show ->
@@ -1234,7 +1343,7 @@ class LibraryCalendarViewModel @Inject constructor(
 
         val semaphore = Semaphore(CALENDAR_CONCURRENCY)
         val canonical = HashMap<String, String>(wanted.size * 2)
-        for ((id, detail) in resolveCalendarTwinKeys(wanted, semaphore)) {
+        for ((id, detail) in resolveCalendarTwinKeys(wanted, semaphore, generation)) {
             val number = detail?.id?.takeIf { it > 0 }
             if (number != null) canonical[id] = "tmdb:$number"
         }
@@ -1255,14 +1364,15 @@ class LibraryCalendarViewModel @Inject constructor(
     /** One bounded detail lookup per spelling, as (spelling, detail) pairs. */
     private suspend fun resolveCalendarTwinKeys(
         ids: Collection<String>,
-        semaphore: Semaphore
+        semaphore: Semaphore,
+        generation: Int = calendarGeneration
     ): List<Pair<String, TmdbDetail?>> = coroutineScope {
         ids.map { id ->
             async {
                 semaphore.withPermit {
                     // getOrNull() collapses `failure` and `success(null)` into the
                     // one answer that matters here: nothing was proven.
-                    id to detailFor(id).getOrNull()
+                    id to detailFor(id, generation).getOrNull()
                 }
             }
         }.awaitAll()
@@ -1380,10 +1490,11 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     private fun loadMonth(month: YearMonth, landingDay: LocalDate?) {
         buildJob?.cancel()
+        val generation = calendarGeneration
 
         val cached = monthCache[month]
         if (cached != null) {
-            publish(cached, landingDay)
+            publish(cached, landingDay, generation = generation)
             launchFullWatched()
             return
         }
@@ -1406,7 +1517,7 @@ class LibraryCalendarViewModel @Inject constructor(
         )
 
         buildJob = viewModelScope.launch {
-            resolveMonth(month, build, landingDay, selectedWhenStarted)
+            resolveMonth(month, build, landingDay, selectedWhenStarted, generation)
         }
     }
 
@@ -1420,8 +1531,11 @@ class LibraryCalendarViewModel @Inject constructor(
         month: YearMonth,
         build: MonthProgress,
         landingDay: LocalDate?,
-        selectedWhenStarted: LocalDate
+        selectedWhenStarted: LocalDate,
+        generation: Int
     ) {
+        if (generation != calendarGeneration) return
+        val ceiling = calendarCeiling
         val remaining = showIds.filterNot { it in build.resolved }
         // Only this attempt's failures decide whether the month may be cached;
         // a previous attempt's count is spent (its candidates are in
@@ -1444,14 +1558,15 @@ class LibraryCalendarViewModel @Inject constructor(
                         // lookup: this candidate has no answer yet, so it must
                         // not count as resolved (see noteResolved).
                         val show = runCatchingCancellable {
-                            calendarShowFor(id, month, hiddenKeys)
+                            calendarShowFor(id, month, hiddenKeys, generation, ceiling)
                         }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
-                        noteResolved(month, build, id, show)
+                        noteResolved(month, build, id, show, generation)
                     }
                 }
             }.awaitAll()
         }
 
+        if (generation != calendarGeneration) return
         val built = CalendarMonth(
             month = month,
             days = build.sortedDaysForPublish()
@@ -1463,6 +1578,7 @@ class LibraryCalendarViewModel @Inject constructor(
         // ones that did not. Caching it here is what made one cold-build blip
         // permanent for the session, because the cached-month fast path in
         // [loadMonth] returns before any retry can happen.
+        if (generation != calendarGeneration) return
         if (build.failed == 0) {
             monthCache[month] = built
             trimMonthCache(keep = month)
@@ -1473,7 +1589,7 @@ class LibraryCalendarViewModel @Inject constructor(
         // wins over the one the month would have chosen for them.
         val moved = _uiState.value.selected
             .takeIf { _uiState.value.month == month && it != selectedWhenStarted }
-        publish(built, landingDay, keepSelection = moved)
+        publish(built, landingDay, keepSelection = moved, generation = generation)
         // Terminal pass: it REPLACES the set with the full five-source union, so
         // an un-mark made while the build ran is not masked by anything Pass A
         // unioned in (see [publishWatched]).
@@ -1496,8 +1612,12 @@ class LibraryCalendarViewModel @Inject constructor(
         month: YearMonth,
         build: MonthProgress,
         candidateId: String,
-        result: Result<CalendarShow?>
+        result: Result<CalendarShow?>,
+        generation: Int = calendarGeneration
     ) {
+        // Batch A1: a stale build must not count a resolved row, tint, or paint
+        // into the incoming profile's state.
+        if (generation != calendarGeneration) return
         if (result.isFailure) {
             build.failed++
             return
@@ -1514,7 +1634,7 @@ class LibraryCalendarViewModel @Inject constructor(
                 build.dirtyDays += day
             }
         }
-        if (_uiState.value.month != month) return
+        if (generation != calendarGeneration || _uiState.value.month != month) return
 
         val now = System.currentTimeMillis()
         // Every landed show used to publish immediately, which meant a cold
@@ -1533,15 +1653,19 @@ class LibraryCalendarViewModel @Inject constructor(
         )
         // Ride the publish gate: the rows that just landed get their local
         // badges now, instead of waiting for the last show of the month.
-        launchLocalWatched(month, build)
+        launchLocalWatched(month, build, generation)
     }
 
     /** Puts a built month on screen, with the day the viewer should be on. */
     private fun publish(
         month: CalendarMonth,
         landingDay: LocalDate?,
-        keepSelection: LocalDate? = null
+        keepSelection: LocalDate? = null,
+        generation: Int = calendarGeneration
     ) {
+        // Batch A1: the generation check sits at the publish site, so no caller
+        // can bypass it. A month built for the outgoing profile never paints.
+        if (generation != calendarGeneration) return
         _uiState.value = _uiState.value.copy(
             month = month.month,
             days = month.days,
@@ -1581,18 +1705,20 @@ class LibraryCalendarViewModel @Inject constructor(
     private suspend fun calendarShowFor(
         candidateId: String,
         month: YearMonth,
-        hiddenKeys: Set<String>
+        hiddenKeys: Set<String>,
+        generation: Int = calendarGeneration,
+        kidsCeiling: Int? = calendarCeiling
     ): Result<CalendarShow?> {
         // A failed detail is a failure, not "this show has nothing": it has to
         // reach [noteResolved] as one so the month is retried (see [detailFor]).
-        val detail = detailFor(candidateId)
+        val detail = detailFor(candidateId, generation)
             .getOrElse { return Result.failure(it) }
             ?: return Result.success(null)
 
         // The same ceiling every other search/rail row passes: an above-ceiling
         // show never reaches the calendar through a kids profile's BingeCat
-        // watchlist or any other source.
-        val kidsCeiling = tmdbRepository.kidsMaxAge()
+        // watchlist or any other source. Stamped for the build (Batch A1/A3).
+        if (generation != calendarGeneration) return Result.failure(IllegalStateException("stale calendar generation"))
         if (
             kidsCeiling != null &&
             !KidsMode.allowed(
@@ -1768,7 +1894,15 @@ class LibraryCalendarViewModel @Inject constructor(
      * keeps that from being a second network read when the failure was the
      * exception rather than the rule.
      */
-    private suspend fun detailFor(candidateId: String): Result<TmdbDetail?> {
+    private suspend fun detailFor(
+        candidateId: String,
+        generation: Int = calendarGeneration
+    ): Result<TmdbDetail?> {
+        // Batch A1/A3: no detail read or cache write from a superseded profile /
+        // hidden-set generation may land in the new session's details map.
+        if (generation != calendarGeneration) {
+            return Result.failure(IllegalStateException("stale calendar generation"))
+        }
         details[candidateId]?.let { return Result.success(it) }
 
         val resolved = runCatchingCancellable {
@@ -1788,7 +1922,9 @@ class LibraryCalendarViewModel @Inject constructor(
             }
         }
 
-        resolved.getOrNull()?.let { details[candidateId] = it }
+        resolved.getOrNull()?.let {
+            if (generation == calendarGeneration) details[candidateId] = it
+        }
         return resolved
     }
 

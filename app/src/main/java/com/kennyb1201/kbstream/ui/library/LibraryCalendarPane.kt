@@ -60,6 +60,9 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
+import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import android.content.Context
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBFeedbackState
@@ -1298,11 +1301,17 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
         )
     }
 
+    val spoilerFree = rememberCalendarSpoilerFree()
+    val hideEpisodeTitle = SpoilerFree.hidesIdentity(
+        enabled = spoilerFree,
+        watched = false,
+        started = false
+    )
     PosterContextMenu(
         title = episode.showTitle,
         subtitle = listOfNotNull(
             "S%02d · E%02d".format(episode.season, episode.episode),
-            episode.episodeTitle
+            episode.episodeTitle.takeUnless { hideEpisodeTitle }
         ).joinToString("  "),
         actions = rows,
         onDismiss = onDismiss
@@ -1357,7 +1366,22 @@ internal fun toggleCalendarReminder(
  * television and a phone - only the plate underneath them differs.
  */
 @Composable
+private fun rememberCalendarSpoilerFree(): Boolean {
+    val context = LocalContext.current
+    val revision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
+    return remember(context, revision) {
+        AppPreferences.getSpoilerFree(context)
+    }
+}
+
+@Composable
 private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: Boolean) {
+    val spoilerFree = rememberCalendarSpoilerFree()
+    val hideEpisodeTitle = SpoilerFree.hidesIdentity(
+        enabled = spoilerFree,
+        watched = false,
+        started = false
+    )
     AsyncImage(
         model = episode.poster ?: episode.backdrop,
         contentDescription = null,
@@ -1384,7 +1408,7 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
         Text(
             text = listOfNotNull(
                 "S%02d · E%02d".format(episode.season, episode.episode),
-                episode.episodeTitle
+                episode.episodeTitle.takeUnless { hideEpisodeTitle }
             ).joinToString("  "),
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,

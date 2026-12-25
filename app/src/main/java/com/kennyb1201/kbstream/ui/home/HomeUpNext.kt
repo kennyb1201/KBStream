@@ -320,6 +320,15 @@ data class UpNextItem(
  * cannot place (a rail type like "anime") collapses to "unknown" rather than
  * inventing a second bucket for the same show.
  */
+/**
+ * Batch A2/A3: the cache key for one Upcoming partial-leg result. The profile
+ * identity and the kids ceiling are BOTH part of the key, so tightening (or
+ * loosening) a ceiling can never serve a result built under the old one and a
+ * TTL hit always re-gates or misses (spec 2026-12-22, Batch A).
+ */
+internal fun upcomingLegCacheKey(profileId: String?, kidsMaxAge: Int?): String =
+    "${profileId.orEmpty()}:${kidsMaxAge?.toString() ?: "all"}"
+
 internal fun upNextMediaType(type: String?): String =
     when (type?.trim()?.lowercase()) {
         "movie" -> "movie"
