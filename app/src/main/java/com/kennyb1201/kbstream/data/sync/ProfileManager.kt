@@ -185,6 +185,12 @@ object ProfileManager {
      * asked on every database open, and re-decoding the profiles JSON on a path
      * that never used to touch it is work for nothing.
      */
+    /** One profile by id, from memory or the stored blob (workers included). */
+    fun profileFor(context: Context, profileId: String): Profile? {
+        _profiles.value.firstOrNull { it.id == profileId }?.let { return it }
+        return loadProfiles(context).firstOrNull { it.id == profileId }
+    }
+
     fun profileIds(context: Context): List<String> {
         val loaded = _profiles.value
         if (loaded.isNotEmpty()) return loaded.map { profile -> profile.id }
@@ -291,6 +297,13 @@ object ProfileManager {
         // profile), then drop with that id explicit, then announce it.
         onActiveProfileChanged(profile.id)
         _activeProfile.value = profile
+        // Batch F: re-arm the air-reminder round on every profile switch so
+        // switching back to a profile with alerts armed needs no restart, no
+        // toggle and no menu visit.
+        runCatching {
+            com.kennyb1201.kbstream.work.NewEpisodeWorker
+                .syncScheduleForPrefs(context)
+        }
         // The kids time guard evaluates on its 30 s tick, on app start/stop and
         // on a parent override — NOT on a switch. So picking a profile that is
         // already locked (or leaving one) left the veil answering for the other

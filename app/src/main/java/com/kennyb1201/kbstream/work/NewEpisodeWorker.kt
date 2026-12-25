@@ -99,9 +99,16 @@ class NewEpisodeWorker(
          * scheduled check at all.
          */
         fun syncScheduleForPrefs(context: Context, runImmediate: Boolean = false) {
+            val profiles = runCatching {
+                com.kennyb1201.kbstream.data.sync.ProfileManager.profileIds(context)
+            }.getOrDefault(emptyList())
+            val anyProfileToggle = profiles.any { profileId ->
+                AppPreferences.getNewEpisodeNotificationsForProfile(context, profileId)
+            }
             syncSchedule(
                 context,
                 enabled = AppPreferences.getNewEpisodeNotifications(context) ||
+                    anyProfileToggle ||
                     AirReminderStore.hasAny(context),
                 runImmediate = runImmediate
             )

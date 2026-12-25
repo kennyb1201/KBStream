@@ -17,9 +17,22 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  * Entries are plain "showKey|S3E4" strings in a StringSet — no JSON, nothing
  * to migrate, and every operation is a prefix match.
  */
-internal class NewEpisodeStore(context: Context) {
+internal class NewEpisodeStore(
+    context: Context,
+    profileId: String? = null
+) {
 
-    private val prefs = Prefs.file(context.applicationContext, ProfileStorage.prefsName(context.applicationContext, PREFS_NAME))
+    private val prefs = if (profileId.isNullOrBlank()) {
+        Prefs.file(
+            context.applicationContext,
+            ProfileStorage.prefsName(context.applicationContext, PREFS_NAME)
+        )
+    } else {
+        Prefs.file(
+            context.applicationContext,
+            ProfileStorage.prefsName(profileId, PREFS_NAME)
+        )
+    }
 
     /** The episode recorded at the last check, or null if never seen. */
     fun lastSeen(showKey: String): String? =

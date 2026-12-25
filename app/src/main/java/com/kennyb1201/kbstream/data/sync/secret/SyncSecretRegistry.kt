@@ -72,7 +72,8 @@ internal object SyncSecretRegistry {
         PrefsPayloadBuilder.KEY_DISMISSALS,
         PrefsPayloadBuilder.KEY_TASTE_SIGNALS,
         PrefsPayloadBuilder.KEY_HIDDEN_TITLES,
-        PrefsPayloadBuilder.KEY_PICKER_NOT_TONIGHT
+        PrefsPayloadBuilder.KEY_PICKER_NOT_TONIGHT,
+        PrefsPayloadBuilder.KEY_AIR_REMINDERS
     )
 
     val allKeys: Set<String> = secretKeys + plainKeys

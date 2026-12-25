@@ -391,7 +391,9 @@ internal object NotificationCenter {
         showTitle: String,
         episodeKey: String,
         episodeName: String?,
-        posterUrl: String? = null
+        posterUrl: String? = null,
+        profileId: String? = null,
+        profileName: String? = null
     ): Boolean {
         ensureChannels(context)
         if (!canPost(context)) {
@@ -425,6 +427,16 @@ internal object NotificationCenter {
             append(" is ready to watch")
         }
 
+        // Batch F: an air reminder fires for its owning profile even while
+        // another profile is active, so the alert names that profile beside
+        // the show. A tap target and notification id stay profile-specific, so
+        // two profiles' alerts for the same show do not replace each other.
+        val title = profileName?.takeIf { it.isNotBlank() }
+            ?.let { "$it · $showTitle" }
+            ?: showTitle
+        val notificationKey = profileId?.takeIf { it.isNotBlank() }
+            ?.let { "$it|$showId" }
+            ?: showId
         val poster = crestBitmap(posterUrl)
         val builder = NotificationCompat.Builder(context, CHANNEL_NEW_EPISODES)
             // A plain vector, not a launcher icon: small icons are alpha-masked
@@ -433,7 +445,7 @@ internal object NotificationCenter {
             // play glyph, scaled up to fill the frame.
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.kb_accent))
-            .setContentTitle(showTitle)
+            .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
@@ -464,7 +476,7 @@ internal object NotificationCenter {
 
         return runCatching {
             val manager = NotificationManagerCompat.from(context)
-            manager.notify(NewEpisodeRules.notificationId(showId), notification)
+            manager.notify(NewEpisodeRules.notificationId(notificationKey), notification)
             manager.notify(NEW_EPISODE_GROUP_ID, summary)
             true
         }.getOrElse {

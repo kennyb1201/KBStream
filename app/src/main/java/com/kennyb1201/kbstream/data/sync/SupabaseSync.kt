@@ -4190,6 +4190,14 @@ object SupabaseSync {
             ) {
                 return@forEach
             }
+            // Batch F: an untouched profile with no armed air reminders and no
+            // disarm tombstone publishes nothing, so its blank row cannot
+            // erase the account's armed set on a sibling.
+            if (key == PrefsPayloadBuilder.KEY_AIR_REMINDERS &&
+                !PrefsPayloadBuilder.hasAirRemindersToPublish(context)
+            ) {
+                return@forEach
+            }
             // Display prefs are merged per key, and a blob with no per-key
             // timestamps carries no evidence of a local edit. This bulk push
             // runs on every sign-in / Sync now, so a freshly created profile

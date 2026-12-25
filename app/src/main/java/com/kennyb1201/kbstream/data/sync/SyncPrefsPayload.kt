@@ -723,6 +723,13 @@ object PrefsPayloadBuilder {
      * by the push when it holds nothing live (see [buildPickerNotTonight]).
      */
     const val KEY_PICKER_NOT_TONIGHT = "picker_not_tonight"
+
+    /**
+     * The profile's air-reminder flags and removal tombstones (Batch F).
+     * Per-title timestamps mean arm/disarm merges instead of replacing, so a
+     * disarm stays disarmed on the sibling and an older arm cannot revive it.
+     */
+    const val KEY_AIR_REMINDERS = "air_reminders"
     const val KEY_PROFILES = "profiles"
 
     fun buildAll(context: Context): List<Pair<String, JsonObject>> = listOf(
@@ -784,6 +791,7 @@ object PrefsPayloadBuilder {
         // would erase the account's hidden titles on every sibling.
         KEY_HIDDEN_TITLES to buildHiddenTitles(context),
         KEY_PICKER_NOT_TONIGHT to buildPickerNotTonight(context),
+        KEY_AIR_REMINDERS to buildAirReminders(context),
         KEY_PROFILES to com.kennyb1201.kbstream.data.sync.ProfileManager.profilesSyncBlob(context)
     )
 
@@ -2012,6 +2020,13 @@ object PrefsPayloadBuilder {
         ) {
             keys += KEY_PICKER_NOT_TONIGHT
         }
+        // Batch F: an armed set or a disarm tombstone is something to retire
+        // when the profile is deleted; an untouched profile has neither.
+        if (com.kennyb1201.kbstream.data.notifications.AirReminderStore
+                .encodedForSync(context, profileId) != null
+        ) {
+            keys += KEY_AIR_REMINDERS
+        }
 
         STORE_KEYS.forEach { (key, stores) ->
             if (stores.any { store -> hasLocalPrefs(context, profileId, store) }) keys += key
@@ -2062,6 +2077,27 @@ object PrefsPayloadBuilder {
                 "entries",
                 com.kennyb1201.kbstream.data.library.PickerNotTonight
                     .encodedForSync(context)
+                    .orEmpty()
+            )
+        }
+
+    /** True when this profile has an armed air reminder or a disarm to share. */
+    fun hasAirRemindersToPublish(context: Context): Boolean =
+        com.kennyb1201.kbstream.data.notifications.AirReminderStore
+            .encodedForSync(context) != null
+
+    /**
+     * The profile's air reminders (Batch F): the store's encoded armed set and
+     * removal tombstones, plus the moment this copy was built. Blank entries
+     * mean this profile has nothing to say, which the push path skips.
+     */
+    fun buildAirReminders(context: Context, profileId: String? = null): JsonObject =
+        buildJsonObject {
+            put("updatedAt", System.currentTimeMillis())
+            put(
+                "entries",
+                com.kennyb1201.kbstream.data.notifications.AirReminderStore
+                    .encodedForSync(context, profileId)
                     .orEmpty()
             )
         }
@@ -2534,6 +2570,8 @@ object PrefsPayloadApplier {
                 applyHiddenTitles(context, payload, profileId)
             PrefsPayloadBuilder.KEY_PICKER_NOT_TONIGHT ->
                 applyPickerNotTonight(context, payload, profileId)
+            PrefsPayloadBuilder.KEY_AIR_REMINDERS ->
+                applyAirReminders(context, payload, profileId)
             PrefsPayloadBuilder.KEY_PROFILES ->
                 com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayload(
                     context, payload
@@ -2997,6 +3035,31 @@ object PrefsPayloadApplier {
             .mergeFromSync(context, entries, profileId)
         if (changed > 0) {
             android.util.Log.i(TAG, "picker not-tonight: merged $changed title(s) from the account")
+        }
+    }
+
+    /**
+     * Air reminders apply: a per-show timestamp merge, never a replace, so a
+     * disarm tombstone removes the arm on every sibling and stays removed.
+     * Any change re-arms the worker here, so a reminder arriving from the
+     * account fires without waiting for a restart or a menu visit.
+     */
+    private fun applyAirReminders(
+        context: Context,
+        payload: JsonObject,
+        profileId: String?
+    ) {
+        val entries = (payload["entries"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.content
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        val changed = com.kennyb1201.kbstream.data.notifications.AirReminderStore
+            .mergeFromSync(context, entries, profileId)
+        if (changed > 0) {
+            android.util.Log.i(TAG, "air reminders: merged $changed flag(s) from the account")
+            runCatching {
+                com.kennyb1201.kbstream.work.NewEpisodeWorker.syncScheduleForPrefs(context)
+            }
         }
     }
 

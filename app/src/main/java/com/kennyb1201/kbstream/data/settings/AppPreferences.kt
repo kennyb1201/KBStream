@@ -1161,6 +1161,10 @@ object AppPreferences {
     fun getNewEpisodeNotifications(context: Context): Boolean =
         prefs(context).getBoolean(KEY_NOTIFY_NEW_EPISODES, true)
 
+    /** Profile-scoped read for the reminder worker (every profile is covered). */
+    fun getNewEpisodeNotificationsForProfile(context: Context, profileId: String): Boolean =
+        prefs(context, profileId).getBoolean(KEY_NOTIFY_NEW_EPISODES, true)
+
     fun setNewEpisodeNotifications(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_NOTIFY_NEW_EPISODES, enabled).apply()
         syncDisplayPrefsBlob(context)

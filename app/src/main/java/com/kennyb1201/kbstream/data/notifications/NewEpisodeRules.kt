@@ -47,20 +47,30 @@ internal object NewEpisodeRules {
      * First sightings never notify: on install (or after adding a show) every
      * followed show would otherwise fire at once. Unknown air dates never
      * notify either — "maybe it aired" is not worth a buzz.
+     *
+     * Batch F: a reminder that would fire late past its recency window does
+     * not fire stale. The window is deliberately wider than one round so a
+     * missed tick still catches the same day, while an episode that aired
+     * days ago is recorded silently instead of buzzing late.
      */
     fun shouldNotify(
         previousKey: String?,
         currentKey: String,
         airDateMs: Long?,
-        nowMs: Long
+        nowMs: Long,
+        maxAgeMs: Long = RECENCY_WINDOW_MS
     ): Boolean {
         if (previousKey == null || previousKey == currentKey) return false
         val previous = parseEpisodeKey(previousKey) ?: return false
         val current = parseEpisodeKey(currentKey) ?: return false
         if (!isLater(current, previous)) return false
         if (airDateMs == null) return false
-        return airDateMs <= nowMs
+        if (airDateMs > nowMs) return false
+        return nowMs - airDateMs <= maxAgeMs
     }
+
+    /** How old an aired episode may be and still buzz as a reminder (48h). */
+    internal const val RECENCY_WINDOW_MS = 48L * 60L * 60L * 1000L
 
     /**
      * Stable notification id per show: a newer episode for a show the user
